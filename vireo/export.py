@@ -750,6 +750,11 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
     ).run()
 
 
+def _filename_subjects(entries, label):
+    """A checklist chooses one focal bird even when the photo has multiple species."""
+    return [{"name": label}] if label else entries
+
+
 def _export_requested_path(photo, folder_path, photo_destination, template,
                           output_ext, species_list, seq_counters):
     """Allocate a sequence and return a contained output path, or None."""
@@ -891,6 +896,8 @@ class _PhotoExportBatch:
         self.cancel_check = cancel_check
         self.cancel_only_check = cancel_only_check
         options = options or {}
+        self.ebird_names = options.get("ebird_names", {})
+        self.output_quality = {}
         self.recipe_overrides = options.get("recipe_overrides") or {}
         self.automatic_ids = set(options.get("automatic_ids", []))
         self.template = options.get("naming_template", "{original}")
@@ -926,6 +933,8 @@ class _PhotoExportBatch:
             "metadata_fields": self.metadata_fields, "naming_template": self.template,
             "reveal_after_export": bool(options.get("reveal_after_export")),
         }
+        if self.ebird_names:
+            self.settings["publication"] = "eBird " + options["ebird_checklist"]
         self.outputs = {}
         self._load_catalog(db)
 
@@ -1034,7 +1043,7 @@ class _PhotoExportBatch:
         source_path = self._source_path(photo)
         requested, _base, reason = _preview_requested_path(
             photo, folder_path, source_path, self.destination, self.subfolder, self.template,
-            self.output_ext, species, seq_counters,
+            self.output_ext, _filename_subjects(species, self.ebird_names.get(pid)), seq_counters,
         )
         if reason:
             return None
@@ -1129,7 +1138,7 @@ class _PhotoExportBatch:
                     raise FileNotFoundError("source file missing")
             requested_out_path = _export_requested_path(
                 photo, folder_path, photo_destination, self.template, self.output_ext,
-                species_list, self.seq_counters,
+                _filename_subjects(species_list, self.ebird_names.get(pid)), self.seq_counters,
             )
             if requested_out_path is None:
                 raise ValueError("unsafe output path rejected")
@@ -1144,9 +1153,10 @@ class _PhotoExportBatch:
                 claimed_out_path = out_path
                 self.outputs[out_path] = (pid, str(uuid.uuid4()), img.size)
                 try:
-                    _save_export_image(
-                        img, output_stream, self.format_info, self.quality,
-                    )
+                    if self.ebird_names:
+                        self.output_quality[pid] = _save_ebird_jpeg(img, output_stream, self.quality)
+                    else:
+                        _save_export_image(img, output_stream, self.format_info, self.quality)
                 finally:
                     output_stream.close()
             finally:
@@ -1198,12 +1208,17 @@ class _PhotoExportBatch:
         file is retained in ``single_file`` for manual reveal.
         """
         pid, export_id, size = self.outputs.pop(out_path)
+        settings = self.settings
+        if self.ebird_names:
+            settings = dict(settings, quality=self.output_quality[pid])
+            if os.path.getsize(out_path) >= 20_000_000:
+                self.errors.append(f"{out_path} exceeds eBird’s 20 MB limit after metadata. Export at a smaller size.")
         if self.record_history:
             try:
                 photo = self.photos_map[pid]
                 export_history.record(
                     self.db, photo, self.folders[photo["folder_id"]], export_id, out_path, size,
-                    {**self.settings, "automatic": True} if pid in self.automatic_ids else self.settings,
+                    {**settings, "automatic": True} if pid in self.automatic_ids else settings,
                     self.edit_recipes.get(pid), self.version, self.preset,
                 )
             except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
@@ -1310,6 +1325,19 @@ def save_publication_jpeg(img, output, quality):
     """Write only the rendered pixels. Destination metadata is added separately."""
     img.info.clear()
     _save_export_image(img, output, normalize_output_format("jpg"), quality)
+
+
+def _save_ebird_jpeg(img, stream, quality):
+    """Reserve space for metadata. Encode each attempt from the original pixels."""
+    while True:
+        _save_export_image(img, stream, normalize_output_format("jpg"), quality)
+        if stream.tell() < 19_500_000:
+            return quality
+        if quality <= 70:
+            raise ValueError("Too large for eBird. Choose a smaller long edge.")
+        stream.seek(0)
+        stream.truncate()
+        quality = max(70, quality - 5)
 
 
 def _save_export_image(img, output, format_info, quality):
@@ -1951,7 +1979,7 @@ def preview_export(db, photo_ids, destination=None, options=None):
         )
         requested_path, destination_base, reason = _preview_requested_path(
             photo, folder_path, source_path, destination, subfolder, template,
-            output_ext, species_map.get(pid, []), seq_counters,
+            output_ext, _filename_subjects(species_map.get(pid, []), options.get("ebird_names", {}).get(pid)), seq_counters,
         )
         if reason:
             skipped.append({"photo_id": pid, "reason": reason})

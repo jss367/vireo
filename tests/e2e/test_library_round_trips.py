@@ -62,7 +62,7 @@ def _assert_targets(page, ids, label="Export…"):
 
 
 @pytest.mark.parametrize("destination,path", [
-    ("Species", "/highlights"),
+    ("Highlights", "/highlights"),
     ("Website", "/website"),
     ("Card cleanup", "/card-cleanup"),
     ("Duplicates", "/duplicates"),

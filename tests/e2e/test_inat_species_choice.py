@@ -200,7 +200,7 @@ def test_species_queue_compares_account_and_sends_selected_candidate(live_server
     page.locator(".preview img").click(button="right")
     with page.expect_popup() as browse:
         page.get_by_role("menuitem", name="Open in Browse").click()
-    expect(browse.value).to_have_url(f"{live_server['url']}/browse?photo_id=2")
+    expect(browse.value.locator("#viewDialog")).to_have_attribute("data-photo-id", "2")
     browse.value.close()
     # The menu must pass the same account, taxon and candidate as the row button.
     page.locator(".preview img").click(button="right")

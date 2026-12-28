@@ -579,6 +579,26 @@ class LibraryRepository:
             rel.params,
         )
 
+    def checklist_window(self, rel: Relation, start: str, end: str) -> Relation:
+        """Narrow a resolved view before reading individual dates and positions."""
+        return Relation(
+            f"""SELECT p.id FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+                WHERE p.timestamp >= ? AND p.timestamp < ?
+                AND length(p.timestamp) >= 16
+                AND datetime(substr(p.timestamp,1,19)) >= datetime(?)
+                AND datetime(substr(p.timestamp,1,19)) < datetime(?)""",
+            [*rel.params, start[:10], end[:10] + "Z", start, end],
+        )
+
+    def checklist_photos(self, rel: Relation) -> list[dict]:
+        """Use reviewed or camera coordinates, never a place label's center."""
+        return [dict(r) for r in self.conn.execute(
+            f"""SELECT p.id, p.filename, p.timestamp, p.folder_id, p.file_size, p.file_mtime,
+                       coalesce(g.latitude,p.latitude) AS latitude, coalesce(g.longitude,p.longitude) AS longitude
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id LEFT JOIN reviewed_gps g ON g.photo_id=p.id""",
+            rel.params,
+        )]
+
     def checklist_members(self, rel):
         """One row per species and photo, even when several aliases match."""
         return self.conn.execute(

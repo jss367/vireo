@@ -3,7 +3,7 @@
 import {button, dialog, el, failure, input, modal, node, panel, panelSignal} from './controls.js';
 import {configureExport, exportBody, prepareExport, renderExportPlan} from './export-settings.js';
 import {configureProcess, processBody, renderProcessPlan} from './process-settings.js';
-import {bindGoogleUpload, request} from './shared.js';
+import {bindGoogleUpload, exportPresets, request} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
 
@@ -58,6 +58,50 @@ function configureAlbumReview(editor,check,signal) {
   },{once:true});
 }
 
+/** Keep the user's Main metadata and destination without changing the saved preset.
+ * @param {Data} info @param {AbortSignal} signal */
+function configureEbird(info,signal) {
+  exportPresets.applySettings({...exportPresets.collectSettings(),format:'jpg',
+    naming_template:'{species} - {original}',export_to_subfolder:true,subfolder_name:info.checklist,
+    reveal_after_export:true},false);
+  input('exportPreset').value = 'custom';
+  const controls = ['exportFormat','exportPreset','exportPresetSaveBtn','exportPresetDeleteBtn'].map(input);
+  const disabled = controls.map(field=>field.disabled);
+  for (const field of controls) field.disabled = true;
+  el('googleExport').hidden = true;
+  input('folderPreparation').disabled = true;
+  signal.addEventListener('abort',()=>{
+    el('googleExport').hidden = false;
+    input('folderPreparation').disabled = false;
+    controls.forEach((field,i)=>{field.disabled = !!disabled[i];});
+  },{once:true});
+}
+
+/** @param {Data} info */
+function ebirdNext(info) {
+  const a = node('a','Open checklist ' + info.checklist);
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.href = 'https://ebird.org/checklist/' + info.checklist;
+  modal.append(node('p','When the export finishes, choose Add Media or Manage Media on your checklist. Drag each JPEG onto its species, then mark it uploaded in Vireo.'),a);
+}
+
+/** @param {number} count @param {()=>Promise<string>} manifest @param {HTMLElement} loading
+ * @param {AbortSignal} signal @param {Data|undefined} comparison */
+function bindAlbum(count,manifest,loading,signal,comparison) {
+  bindGoogleUpload(async () => {
+    /** @type {Data} */
+    const body = {...exportBody(count),library_manifest:await manifest()};
+    if (comparison) Object.assign(body,{comparison, album:comparison.album});
+    const prepared = await prepareExport(body,loading,signal);
+    if (prepared) body.preparationNotes = [
+      prepared.automatic + ' automatic edits · ' + prepared.skipped + ' photos omitted after comparison.',
+      ...prepared.review,
+    ];
+    return body;
+  }, () => submitted('Google Photos upload submitted'),signal);
+}
+
 /** @param {string} action @param {Data} data @param {Data|undefined} previous @param {Data} targets @param {Data} [comparison] */
 export async function jobSettings(action,data,previous,targets,comparison) {
   const signal = panelSignal();
@@ -65,7 +109,8 @@ export async function jobSettings(action,data,previous,targets,comparison) {
   const editor = el(process ? 'libraryProcessEditor' : 'libraryExportEditor');
   const check = input(process ? 'libraryReviewPlan' : 'exportSubmitBtn');
   const heading = modal.querySelector('h2');
-  if (heading) heading.textContent = comparison ? 'Review photos for Google Photos' : 'Review targets · ' + (process ? 'Process' : 'Export');
+  const ebird = comparison?.ebird;
+  if (heading) heading.textContent = ebird ? 'Review eBird JPEGs' : comparison ? 'Review photos for Google Photos' : 'Review targets · ' + (process ? 'Process' : 'Export');
   if (previous) modal.append(node('p','Re-export ' + (previous.version?.name || 'the original') + ' with its latest saved edit.'));
   const loading = node('p','Loading settings…');
   loading.setAttribute('role','status');
@@ -85,20 +130,11 @@ export async function jobSettings(action,data,previous,targets,comparison) {
     loading.remove();
   }
   if (signal.aborted || !dialog.open) return;
-  if (comparison) configureAlbumReview(editor,check,signal);
+  if (ebird) configureEbird(ebird,signal);
+  else if (comparison) configureAlbumReview(editor,check,signal);
   modal.append(editor);
   const manifest = targetManifest(editor,data,targets,signal);
-  if (!process) bindGoogleUpload(async () => {
-    /** @type {Data} */
-    const body = {...exportBody(data.count),library_manifest:await manifest()};
-    if (comparison) Object.assign(body,{comparison, album:comparison.album});
-    const prepared = await prepareExport(body,loading,signal);
-    if (prepared) body.preparationNotes = [
-      prepared.automatic + ' automatic edits · ' + prepared.skipped + ' photos omitted after comparison.',
-      ...prepared.review,
-    ];
-    return body;
-  }, () => submitted('Google Photos upload submitted'),signal);
+  if (!process && !ebird) bindAlbum(data.count,manifest,loading,signal,comparison);
   check.addEventListener('click',async () => {
     if (editor.inert || editor.hidden || signal.aborted) return;
     el('dialogError').replaceChildren();
@@ -108,6 +144,7 @@ export async function jobSettings(action,data,previous,targets,comparison) {
     try {
       /** @type {Data} */
       const body = {...(process ? processBody() : exportBody(data.count)),library_manifest:await manifest()};
+      if (ebird) body.ebird = ebird;
       const preparation = process ? null : await prepareExport(body,loading,signal);
       if (signal.aborted) return;
       const plan = process ? await request('pipeline/plan',{...body,describe_run:true},signal) :
@@ -135,6 +172,7 @@ export async function jobSettings(action,data,previous,targets,comparison) {
           await request('jobs/' + (process ? 'pipeline' : 'export'),body);
           if (signal.aborted || !dialog.open) return;
           submitted('Job submitted');
+          if (ebird) ebirdNext(ebird);
         } catch (error) {
           if (!signal.aborted) failure(error);
           back.disabled = false;

@@ -68,7 +68,7 @@ def test_sidebar_card_click_opens_its_marker_popup(live_server, page):
     expect(popup).to_be_visible()
     expect(popup.locator('.popup-title')).to_have_text(filename)
     photo_id = card.get_attribute('data-id')
-    expect(popup.locator('.popup-link')).to_have_attribute('href', f'/browse?photo_id={photo_id}')
+    expect(popup.locator('.popup-link')).to_have_attribute('href', f'/library?photo_id={photo_id}')
 
 
 def test_marker_click_highlights_its_sidebar_card(live_server, page):

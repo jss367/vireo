@@ -18,6 +18,7 @@ import {describe,chipLabel,initBar,restoreBar,pausedBar,barIndex,showFilters,mis
 import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
+import {linkedScope} from './links.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
@@ -30,7 +31,7 @@ import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} 
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,review_token?:string,}} Scope */
 const tools = new Map(Object.entries({browse:'Browse', map:'Map',
-  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Species', cull:'By species', review:'Identify',
+  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Highlights', cull:'By species', review:'Identify',
   inaturalist:'iNaturalist', locations:'Review Photo Locations', audit:'Audit', 'id-conflicts':'ID Conflicts',
   misses:'Possible misses', process:'Process', export:'Export'}));
 const reviewTools = new Set(['cull','review','locations','id-conflicts','misses','audit']);
@@ -323,7 +324,8 @@ function choose(axis, choice, label = '') {
 }
 function hasFilters() {
   const {choices,rules,visual} = scope.view;
-  return !!(Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
+  // A collection still loading, or one that failed to, is no whole library.
+  return !!(scope.collection_id || Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
 }
 // True when the tab can open its tool with no review set on the photos of this view.
 /** @param {string} name */
@@ -1488,7 +1490,7 @@ async function openLinkedPhoto(id) {
   const row = result.photos.find(/** @param {Data} p */ p => p.id === id || p.members.includes(id));
   if (!row) throw new Error('This photo is no longer in the library.');
   const action = query.get('photo_action');
-  if (action === 'keyword' || action === 'collection') return openDetails([id], action);
+  if (action && ['keyword','location','collection'].includes(action)) return openDetails([id], action);
   if (action === 'export') return previewAction('export',[id]);
   await detail(id,row);
 }
@@ -1501,7 +1503,7 @@ async function reviewSpeciesExport() {
   // An empty selection has a different meaning in Library (the entire view).
   if (!ready || !transfer || transfer.key !== query.get('species_export') || transfer.catalog !== catalog.catalog
       || !Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
-    throw new Error('The export selection is unavailable. Reopen Export photos in Species.');
+    throw new Error('The export selection is unavailable. Reopen Export photos in Highlights.');
   }
   await previewAction('export', ids);
 }
@@ -1531,6 +1533,7 @@ async function start() {
   const stored = sessionStorage.getItem(sessionKey());
   let position;
   /** @type {number[]|undefined} */ let checked;
+  const linked = history.state?.scope ? null : linkedScope(query,fresh());
   if (history.state?.scope) restore(history.state);
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));
   else if (query.has('view')) {
@@ -1543,6 +1546,9 @@ async function start() {
     sessionStorage.removeItem('vireo.library.transfer');
     if (!raw) throw new Error('Reopen this view from Browse.');
     transfer(JSON.parse(raw));
+    restoreBar(scope.view);
+  } else if (linked) {
+    scope = linked;
     restoreBar(scope.view);
   } else if (query.get('source') === 'library') scope = {view:fresh()};
   else if (sessionStorage.getItem('vireo.library.active')) {

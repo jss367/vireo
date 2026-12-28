@@ -359,7 +359,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_HIGHLIGHTS, "Species")
+            &MenuItemBuilder::with_id(ids::NAV_HIGHLIGHTS, "Highlights")
                 .accelerator("CmdOrCtrl+8")
                 .build(app)?,
         )

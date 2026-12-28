@@ -569,10 +569,11 @@ class Database:
         # SELECT 1 LIMIT 1 short-circuit).
         with self.transaction():
             self.keywords.ensure_default_genres()
-        from species_identity_repair import repair_on_upgrade
+        from species_identity_repair import relink_keywords_on_upgrade, repair_on_upgrade
         repaired = repair_on_upgrade(self)
         if repaired:
             log.info("Corrected species identity for %d predictions; review decisions preserved", repaired)
+        relink_keywords_on_upgrade(self)
         self._load_catalog_key()
 
     def _load_catalog_key(self) -> None:

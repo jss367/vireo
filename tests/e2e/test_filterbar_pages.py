@@ -103,7 +103,7 @@ def test_misses_page_uses_filter_bar(live_server, page):
     assert page.locator("[data-testid^='miss-card-no_subject-']").count() == 2
 
     page.click(".vf-handoff")
-    page.wait_for_selector('.vf-handoff-menu [data-handoff-path="/browse"]')
+    page.wait_for_selector('.vf-handoff-menu [data-handoff-path="/library"]')
 
 
 def test_misses_page_hides_rejected_flag_filter(live_server, page):

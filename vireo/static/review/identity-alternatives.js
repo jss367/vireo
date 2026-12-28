@@ -205,7 +205,7 @@ function bindIdentityAlternativesPanel() {
       list.replaceChildren();
       for (const assignment of data.assignments) {
         const link = document.createElement('a');
-        link.href = '/browse?photo_id=' + assignment.photo_id;
+        link.href = '/library?photo_id=' + assignment.photo_id;
         link.textContent = assignment.species + ' · Photo ' + assignment.photo_id;
         list.append(link, document.createElement('br'));
       }

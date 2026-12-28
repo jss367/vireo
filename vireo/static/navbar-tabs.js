@@ -9,8 +9,7 @@ import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
   if (path === '/browse') {
     const match = window.location.pathname.match(/^\/edit\/(\d+)\/?$/);
     if (match) {
-      const id = encodeURIComponent(match[1] || '');
-      return document.documentElement.dataset.libraryMode ? '/library?tool=browse&focus=' + id : '/browse?photo_id=' + id;
+      return '/library?tool=browse&focus=' + encodeURIComponent(match[1] || '');
     }
   }
   const tool = document.documentElement.dataset.libraryMode && window.libraryToolForPath(path);
@@ -65,8 +64,8 @@ export var NAV_ALL_PAGES = [
    keywords: 'cull review compare favorites keepers'},
   {id: 'misses', label: 'Possible misses', href: '/misses',
    keywords: 'misses detection review queue'},
-  {id: 'highlights',      label: 'Species',      href: '/highlights',
-   keywords: 'life list highlights checklist explorer portfolio'},
+  {id: 'highlights',      label: 'Highlights',   href: '/highlights',
+   keywords: 'life list species checklist explorer portfolio'},
   {id: 'website',         label: 'Website',         href: '/website',
    keywords: 'publish export site photos'},
   {id: 'inaturalist',    label: 'iNaturalist',    href: '/inaturalist'},

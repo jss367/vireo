@@ -1,14 +1,17 @@
 """Audited, idempotent repair of known legacy common-name enrichment errors."""
 
 import json
+import logging
 
 from species_identity import COMMON_NAME_CORRECTIONS, resolution_identity
+
+log = logging.getLogger(__name__)
 
 
 def plan_repairs(db):
     """Only repair custom BioCLIP labels whose identity has verified evidence.
 
-    Raw labels, confidences, prediction IDs, keywords and all review state are
+    Raw labels, confidences, prediction IDs and all review state are
     preserved. Model-native scientific labels and hybrids are outside this
     repair: a similar common name is not evidence to rewrite their identity.
     """
@@ -77,3 +80,26 @@ def repair_on_upgrade(db):
         count = apply_repairs(db, plan_repairs(db))
         db.meta.set(marker, "1")
     return count
+
+
+def relink_keywords_on_upgrade(db):
+    """Point species tags with a corrected common name at the right species.
+
+    The tag keeps its name and its photos; only the species it stands for
+    changes. Runs once per set of corrections, so a link changed by hand
+    afterwards stays. A catalog without the species yet tries again at the
+    next start.
+    """
+    marker = "species_keyword_repair:" + resolution_identity()
+    if db.meta.get(marker) == "1":
+        return 0
+    with db.transaction():
+        changed = {name: db.keyword_taxa.relink_corrected_name(name, evidence["taxon_id"])
+                   for name, evidence in COMMON_NAME_CORRECTIONS.items()}
+        if None not in changed.values():
+            db.meta.set(marker, "1")
+    for name, count in changed.items():
+        if count:
+            log.info("Linked %d keyword(s) named %r to %s", count, name,
+                     COMMON_NAME_CORRECTIONS[name]["scientific_name"])
+    return sum(count or 0 for count in changed.values())

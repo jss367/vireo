@@ -72,6 +72,24 @@ def test_other_errors_are_not_retried(tmp_path, monkeypatch):
     assert calls["n"] == 1
 
 
+@pytest.mark.parametrize("platform, reads", [
+    (_Win32, len(file_replace._WINDOWS_READ_RETRY_DELAYS) + 1), (_Posix, 1),
+])
+def test_a_read_refused_for_good_raises_soon(monkeypatch, platform, reads):
+    calls, sleeps = [], []
+
+    def refused():
+        calls.append(1)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(file_replace, "sys", platform())
+    monkeypatch.setattr(file_replace.time, "sleep", sleeps.append)
+    with pytest.raises(PermissionError):
+        file_replace.read_replaceable(refused)
+    assert len(calls) == reads
+    assert sum(sleeps) < 1
+
+
 def test_before_attempt_runs_before_every_windows_retry_and_can_stop_it(tmp_path, monkeypatch):
     src, dst = tmp_path / "new.tmp", tmp_path / "b"
     src.write_bytes(b"new")

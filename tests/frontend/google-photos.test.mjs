@@ -18,6 +18,7 @@ class Element extends EventTarget {
   setAttribute() {}
   createTHead() { return this.add('thead'); }
   createTBody() { return this.add('tbody'); }
+  get rows() { return this.children; }
   insertRow() { return this.add('tr'); }
   insertCell() { return this.add('td'); }
   add(tag) { const el = new Element(tag); this.append(el); return el; }
@@ -209,4 +210,59 @@ test('removed photos require explicit approval with a locked comparison album', 
   await send.click();
   assert(posted[1].restore_removed);
   assert.equal(posted[1].comparison.revision,'album');
+});
+
+test('eBird comparison ignores an old checklist, selects each photo once and keeps credentials out of export', async () => {
+  const reads = [];
+  const plans = [];
+  const context = comparisonContext({
+    dialog:{open:true}, modal:new Element('section'), panel:() => 1, dialogGeneration:1,
+    panelSignal:()=>undefined,
+    entry:(placeholder,value) => Object.assign(new Element('input'),{placeholder,value,validity:{valid:true}}),
+    request:async (path,body,signal,headers)=>{
+      if (path === 'ebird/compare') return new Promise(resolve=>reads.push({body,headers,resolve}));
+      assert.equal(path,'library/preview');
+      plans.push(body);
+      return {token:'manifest',count:body.selection.length};
+    },
+    jobSettings:(...args)=>plans.push(args[4]),
+  });
+  vm.runInContext(readFileSync('vireo/static/library/ebird.js','utf8')
+    .replace(/^import .*$/gm,'').replaceAll('export function','function'),context);
+  const tools = new Element('div');
+  const scope = {catalog:1,saved_id:12,revision:2};
+  const signal = new AbortController().signal;
+  const refresh = () => context.compareSpecies(tools,scope,{},signal,()=>{},refresh);
+  refresh();
+  const [picker] = tools.find('select');
+  picker.value = 'ebird';
+  picker.dispatchEvent(new Event('change'));
+  const [id,key] = context.results.find('input');
+  key.value = 'private-key';
+  for (const sub of ['S1','S2']) {
+    id.value = sub;
+    id.dispatchEvent(new Event('input'));
+    await context.results.find('button')[0].click();
+  }
+  assert.equal(reads[1].headers['X-eBirdApiToken'],key.value);
+  assert.deepEqual(reads[1].body.library_source,scope);
+  const sample = {timestamp:'2026-01-01T08:00',state:'ready',photo_id:1,meters:40};
+  const rows = [
+    {...sample,label:'Grebe',code:'a'}, {...sample,label:'Coot',code:'b'},
+    {...sample,photo_id:2,state:'review',code:'c'}, {...sample,photo_id:3,mark:'receipt',code:'d'},
+    {...sample,photo_id:4,state:'local'},
+  ];
+  reads[1].resolve({catalog:1,checklist:'S2',start:sample.timestamp,rows});
+  await setImmediate();
+  reads[0].resolve({catalog:1,checklist:'S1',start:sample.timestamp,rows:[]});
+  await setImmediate();
+  const boxes = context.results.find('input').filter(el=>el.type==='checkbox');
+  assert.deepEqual(boxes.map(el=>el.checked),[true,false,false]);
+  boxes[1].toggle();
+  assert.deepEqual(boxes.map(el=>el.checked),[false,true,false]);
+  await context.results.find('button').find(b=>b.textContent === 'Review 1 selected…').click();
+  assert.deepEqual(Array.from(plans[0].selection),[1]);
+  assert.equal(plans[1].ebird.checklist,'S2');
+  assert.equal(plans[1].ebird.photos[0].label,'Coot');
+  assert(!JSON.stringify(plans).includes(key.value));
 });

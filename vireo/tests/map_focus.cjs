@@ -34,7 +34,7 @@ test('a name-only location offers to link it to a place', () => {
   assert.match(view.detail, /“Laguna Lake” is a name only/);
   same(view.actions, [
     {label: 'Link “Laguna Lake” to a place', href: '/keywords?link_place=1'},
-    {label: 'Open in Browse', href: '/browse?photo_id=21'},
+    {label: 'Open in Browse', href: '/library?photo_id=21'},
   ]);
 });
 
@@ -52,7 +52,7 @@ test('no location at all points at assigning one', () => {
     id: 5, filename: 'a.jpg', reason: 'no_coordinates', location_keywords: [],
   });
   assert.equal(view.detail, 'It has no EXIF GPS coordinates and no assigned location.');
-  same(view.actions, [{label: 'Assign a location in Browse', href: '/browse?photo_id=5'}]);
+  same(view.actions, [{label: 'Assign a location in Browse', href: '/library?photo_id=5&photo_action=location'}]);
 });
 
 test('an offline-folder photo blames the folder, not the coordinates', () => {

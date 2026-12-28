@@ -163,7 +163,7 @@ export function wireSummaryBar() {
   var filters = { root: { mode: 'all', rules: [
     { field: 'life_list_uncounted', op: 'is', value: entry.filter_token }
   ] } };
-  return '/browse?filters=' + encodeURIComponent(JSON.stringify(filters));
+  return '/library?filters=' + encodeURIComponent(JSON.stringify(filters));
 }
 
 /** @param {LifeUncounted[]|undefined} entries @param {number} count @param {string} message */ export function renderUncountedGroup(entries, count, message) {

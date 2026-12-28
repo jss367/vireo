@@ -47,7 +47,7 @@ class PhotoScope:
     # validated by the repository that turns it into SQL.
     rules: Any = None
     # Whether the set holds photos in folders that are not reachable, as the
-    # Species page lists them. A choice made there is then made over the
+    # Highlights page lists them. A choice made there is then made over the
     # highlights in those folders too.
     include_offline: bool = False
 

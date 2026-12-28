@@ -26,7 +26,7 @@ def test_species_evidence_editor_persists_and_links_supporting_frames(live_serve
     expect(inferred).to_contain_text('Confidence: not recorded')
     expect(inferred).to_contain_text('No calibrated probability is available')
     expect(inferred.get_by_role('link', name=f'Supporting frame {support}')).to_have_attribute(
-        'href', f'/browse?photo_id={support}')
+        'href', f'/library?photo_id={support}')
     inferred.get_by_label('Identification method').select_option('direct_visual')
     inferred.get_by_label('Reason or explanation').fill('Wing markings are visible in this frame')
     inferred.get_by_role('button', name='Save species evidence').click()
@@ -37,5 +37,5 @@ def test_species_evidence_editor_persists_and_links_supporting_frames(live_serve
     summary.click()
     expect(inferred.get_by_label('Reason or explanation')).to_have_value('Wing markings are visible in this frame')
     inferred.get_by_role('link', name=f'Supporting frame {support}').click()
-    page.locator(f'.grid-card[data-id="{support}"]').click()
-    expect(page.locator('#detailFilename')).to_have_text('hawk2.jpg')
+    expect(page.locator('#viewDialog')).to_have_attribute('data-photo-id', str(support))
+    expect(page.locator('#viewDialog')).to_contain_text('hawk2.jpg')

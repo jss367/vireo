@@ -1629,7 +1629,7 @@ class HighlightsQuery:
     """Capture date and visual membership restrictions, when applicable."""
     year: str | None = None
     include_offline: bool = False
-    """Also rank the photos in folders that are not reachable, as the Species
+    """Also rank the photos in folders that are not reachable, as the Highlights
     page does. Their cards say ``offline``. Without it those photos are left
     out and ``meta.missing_folder_photos`` counts them."""
 
@@ -2350,7 +2350,7 @@ def build_life_list_payload(
 
 
 def selected_species_photos(db, query, count):
-    """One ordered selection for Species export and both website sections.
+    """One ordered selection for Highlights export and both website sections.
 
     Take the first N distinct moments per row, as in the collapsed photo
     strips. All includes burst mates and rows beyond the first page.
