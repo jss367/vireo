@@ -494,6 +494,9 @@ class PartsRun:
             return
         part["imported"] = True
         part["process_job_id"] = result.get("process_job_id")
+        # The final check looks here for photos that never left this computer.
+        if staging := (finished.get("config") or {}).get("managed_staging"):
+            part["staging"] = staging["destination"]
         self.done.started |= set(paths)
         del self.units[:count]
         if result.get("part_verified"):
@@ -519,9 +522,12 @@ class PartsRun:
             return  # Every file was already in the library, so nothing was copied.
         process_id = result.get("process_job_id")
         source_job = import_job["id"]
+        # The job that started the transfers records any folder whose transfer did not start.
+        handoff = result
         if process_id:
             processed = self._follow(db, process_id, "processing")
             source_job = process_id
+            handoff = processed["result"]
             if processed["status"] != "completed":
                 part["processing_error"] = (
                     f"Processing of part {part['number']} {processed['status']}: "
@@ -535,9 +541,13 @@ class PartsRun:
         if error := part.get("processing_error"):
             self.done.errors.append(error)
         unsent = [move for move in moves if move["status"] != "completed"]
-        if moves and not unsent:
+        not_started = [str(error) for error in handoff.get("after_move_errors") or []]
+        if note := handoff.get("after_move_note"):
+            not_started.append(str(note))
+        if moves and not unsent and not not_started:
             return
-        reason = "; ".join(_job_error(move) for move in unsent) or "no transfer ran"
+        reason = "; ".join(
+            [_job_error(move) for move in unsent] + not_started) or "no transfer ran"
         raise _Stopped(
             f"Part {part['number']}'s photos did not reach the NAS ({reason}). They are still on this computer. "
             "Use Send to NAS to move them." + self._then_continue())

@@ -168,6 +168,41 @@ def test_failed_transfer_stops_the_rest_and_keeps_the_photos(rig):
     assert len(rig.db.pending_archives.open_with_review_collection()) == 1
 
 
+def test_a_transfer_that_did_not_start_stops_the_rest(rig, monkeypatch):
+    from services.pipeline_launch import PipelineChain
+
+    original = PipelineChain._enqueue_after_moves
+    calls = []
+
+    def enqueue(self, *args):
+        move_ids, failures = original(self, *args)
+        calls.append(move_ids)
+        if len(calls) == 2:
+            # One folder of the part started its transfer, another did not.
+            failures = [*failures, "2026-05-01/extra: folder guard refused it"]
+        return move_ids, failures
+
+    monkeypatch.setattr(PipelineChain, "_enqueue_after_moves", enqueue)
+    job = rig.run()
+    assert job["status"] == "failed"
+    result = job["result"]
+    assert len(result["parts"]) == 2
+    assert result["photos_remaining"] == 2
+    assert result["safe_to_format"] is False
+    error = next(error for error in result["errors"] if "did not reach the NAS" in error)
+    assert "folder guard refused it" in error
+    assert all(photo.exists() for photo in rig.photos)
+
+
+def test_photos_left_in_a_parts_staging_keep_the_card(rig, monkeypatch):
+    # Every part of this run is checked for originals still on this computer.
+    monkeypatch.setattr(import_parts_run, "directory_bytes", lambda _path: 1)
+    result = rig.run()["result"]
+    assert result["photos_remaining"] == 0
+    assert result["safe_to_format"] is False
+    assert {entry["path"] for entry in result["unsafe_files"]} >= {"Part 1", "Part 2", "Part 3"}
+
+
 def test_failed_processing_still_sends_the_part_and_goes_on(rig):
     def fail(params):
         if len(rig.processed) == 1:
