@@ -72,8 +72,9 @@ def test_companions_and_colliding_names_stay_in_one_part():
 
 
 def test_undated_files_come_last():
-    files = {Path("/card/b.jpg"): None, Path("/card/a.jpg"): START}
-    assert [unit.paths for unit in build_units(dict.fromkeys(files, 1), files, "")] == [("/card/a.jpg",), ("/card/b.jpg",)]
+    undated, dated = Path("/card/b.jpg"), Path("/card/a.jpg")
+    files = {undated: None, dated: START}
+    assert [unit.paths for unit in build_units(dict.fromkeys(files, 1), files, "")] == [(str(dated),), (str(undated),)]
 
 
 def test_usable_bytes_keeps_the_reserve(monkeypatch):
