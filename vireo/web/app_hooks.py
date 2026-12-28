@@ -20,7 +20,8 @@
   so a user who edits settings via any blueprint still learns their
   configuration was replaced.
 * ``errorhandler(Exception)``: ``_handle_error``, which answers a search
-  interrupted by ``claim_search_lane`` with a quiet 409.
+  interrupted by ``claim_search_lane`` with a quiet 409, and a read whose
+  client disconnected with a quiet 499.
 * ``teardown_appcontext``: ``close_request_db`` closes the per-request
   ``Database`` that ``get_request_db`` opened on ``g``.
 * ``teardown_request``: ``_release_workspace_mutation`` and
@@ -34,6 +35,7 @@ import json
 import logging
 import re
 import secrets
+import sqlite3
 import threading
 import time
 import uuid
@@ -47,6 +49,7 @@ from flask import abort, g, has_request_context, jsonify, request
 from jobs import WorkspaceBusyError
 from repositories.predictions import DeferredIdentificationError
 from services import search_lanes
+from web.client_connection import client_gone_check
 from web.request_watch import REQUEST_WATCH, describe_shape
 from web.responses import json_error
 from werkzeug.exceptions import HTTPException
@@ -58,23 +61,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Sending and source cleanup establish their own exclusive reservations.
-# Control requests remain available while a transfer holds the library.
-# ``create_app`` copies this into the mutable set it hands to
-# ``register_app_hooks``; its /api/v1 alias loop then adds ``v1_<view>`` for
-# every aliased endpoint listed here, so headless clients get the same
-# exemptions.
-RESERVATION_EXEMPT_ENDPOINTS = frozenset({
-    "imports.api_send_pending_archive",
-    "system.api_shutdown", "system.api_v1_shutdown",
-    "jobs.api_job_cancel", "jobs.api_job_pause", "jobs.api_job_resume",
-    "jobs.api_jobs_cancel_queued",
-    "move_cleanup.source_cleanup", "media.api_cancel_edit_preview",
-}) | frozenset({
-    # Reads that use POST only because their body (a rule tree or an id
-    # list) is too big for a query string. Browse issues them on every
-    # folder or filter change, so reserving for them blocked browsing for
-    # the length of a NAS send. Only add a route here if it writes nothing.
+# Reads that use POST only because their body (a rule tree or an id list) is
+# too big for a query string. Browse issues them on every folder or filter
+# change, so reserving for them blocked browsing for the length of a NAS send.
+# They also stop when their client disconnects. Only add a route here if it
+# writes nothing.
+READ_ONLY_POST_ENDPOINTS = frozenset({
     "photos.api_photos_query", "photos.api_photos_companion_count",
     "review_snapshots.review_photos",
     "photos.api_photos_by_ids", "photos.api_photos_geo",
@@ -92,6 +84,24 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "google_photos.preview",
     "pipeline.api_pipeline_plan",
     "edit_suggestions.api_edit_suggestions_status",
+})
+_STOPS_WITHOUT_CLIENT = READ_ONLY_POST_ENDPOINTS | {
+    f"v1_{endpoint.rpartition('.')[2]}" for endpoint in READ_ONLY_POST_ENDPOINTS
+}
+
+# Sending and source cleanup establish their own exclusive reservations.
+# Control requests remain available while a transfer holds the library.
+# ``create_app`` copies this into the mutable set it hands to
+# ``register_app_hooks``; its /api/v1 alias loop then adds ``v1_<view>`` for
+# every aliased endpoint listed here, so headless clients get the same
+# exemptions.
+RESERVATION_EXEMPT_ENDPOINTS = frozenset({
+    "imports.api_send_pending_archive",
+    "system.api_shutdown", "system.api_v1_shutdown",
+    "jobs.api_job_cancel", "jobs.api_job_pause", "jobs.api_job_resume",
+    "jobs.api_jobs_cancel_queued",
+    "move_cleanup.source_cleanup", "media.api_cancel_edit_preview",
+}) | READ_ONLY_POST_ENDPOINTS | frozenset({
     # Explicit diagnostic action, but its MCP tool calls only read the catalog.
     "system.api_system_mcp_check",
 }) | frozenset({
@@ -200,6 +210,8 @@ def get_request_db(db_path: str) -> Database:
             if (not review or not 0 < review < 2**63 or not g.db.catalog_key
                     or not g.db.library.bind_import_review(g.db.catalog_key, review)):
                 abort(404)
+        if has_request_context() and request.endpoint in _STOPS_WITHOUT_CLIENT:
+            _stop_without_client(g.db)
     return g.db
 
 
@@ -210,28 +222,40 @@ def close_request_db(exc: BaseException | None) -> None:
         db.close()
 
 
+def _stop_without_client(db: Database) -> None:
+    """Interrupt this request's reads once its client has disconnected.
+
+    Only for requests that write nothing: a write must finish even when the
+    page that asked for it is gone.
+    """
+    if "client_gone" not in g:
+        g.client_gone = client_gone_check(request.environ)
+    checks = [check for check in (g.get("search_superseded"), g.client_gone) if check]
+    if checks:
+        search_lanes.cancel_when(db, *checks)
+
+
 def claim_search_lane(db: Database) -> None:
     """Let a newer request on this request's search lane cancel it.
 
     Read routes the page re-issues on every search change call this with
-    their ``Database``. A request without the lane headers is unaffected.
+    their ``Database``. The read also stops when its client disconnects,
+    with or without the lane headers.
     """
     parsed = search_lanes.parse_lane(
         request.headers.get(search_lanes.LANE_HEADER),
         request.headers.get(search_lanes.SEQ_HEADER),
     )
-    if parsed is None:
-        return
-    superseded = search_lanes.SEARCH_LANES.claim(*parsed)
-    g.search_superseded = superseded
-    search_lanes.cancel_when_superseded(db, superseded)
+    if parsed is not None:
+        g.search_superseded = search_lanes.SEARCH_LANES.claim(*parsed)
+    _stop_without_client(db)
 
 
 def check_search_lane() -> None:
-    """Honor supersession between filesystem reads as well as during SQL."""
-    if g.get("search_superseded") and g.search_superseded():
-        import sqlite3
-        raise sqlite3.OperationalError("interrupted")
+    """Stop an abandoned read between filesystem reads as well as during SQL."""
+    for abandoned in (g.get("search_superseded"), g.get("client_gone")):
+        if abandoned and abandoned():
+            raise sqlite3.OperationalError("interrupted")
 
 
 def _start_timer() -> None:
@@ -379,10 +403,10 @@ def _log_request_timing(response: Response) -> None:
                 detail,
                 getattr(g, "request_id", "-"),
             )
-        elif elapsed > 0.5 and not getattr(g, "search_superseded_response", False):
-            # A superseded read was interrupted on purpose; its elapsed
-            # time is how long the page waited before the next keystroke,
-            # not a real slow request.
+        elif elapsed > 0.5 and not g.get("request_abandoned"):
+            # An abandoned read was interrupted on purpose; its elapsed
+            # time is how long the page waited before the next keystroke
+            # or before it closed, not a real slow request.
             log.warning(
                 "Slow request: %s %s took %.1fs request_id=%s",
                 request.method,
@@ -442,15 +466,22 @@ def _handle_error(e: Exception) -> ErrorResponse | HTTPException:
         return json_error(str(e), 409, code="workspace_busy")
     if isinstance(e, HTTPException):
         return e
-    if search_lanes.is_superseded_interrupt(e, g.get("search_superseded")):
+    if search_lanes.is_interrupt_for(e, g.get("search_superseded")):
         # The page already sent a newer request for this loader and will
         # ignore this response; the interrupt is the point, not a fault.
         log.info("Superseded: %s %s", request.method, request.path)
-        g.search_superseded_response = True
+        g.request_abandoned = True
         return json_error(
             "A newer request replaced this one", 409,
             code=search_lanes.SUPERSEDED_CODE,
         )
+    if search_lanes.is_interrupt_for(e, g.get("client_gone")):
+        log.info(
+            "Stopped %s %s: the page or script that asked for it disconnected request_id=%s",
+            request.method, request.path, getattr(g, "request_id", "-"),
+        )
+        g.request_abandoned = True
+        return json_error("The client disconnected", 499, code="client_disconnected")
     log.exception("Unhandled error: %s %s", request.method, request.path)
     return jsonify({
         "error": "Internal server error",

@@ -5,7 +5,7 @@ import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
   createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, pickDirectory, safeEventSource,
-  estimateSuffix, jobLink, safeFetch, showToast,
+  estimateSuffix, jobLink, preflightRequest, safeFetch, showToast,
 } from './shared.js';
 
 let selectionToken = '';
@@ -146,6 +146,8 @@ export async function refreshPublishPreflight() {
   var options = publishRequestOptions();
   state.publishPreflightReady = false;
   btn.disabled = true;
+  // Cancels the estimate still running, also when nothing is left to estimate.
+  const init = preflightRequest({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
   if (!options.include_life_list && !options.include_highlights) {
     preview.textContent = 'Select the species checklist, photo gallery, or both.';
     return;
@@ -153,8 +155,7 @@ export async function refreshPublishPreflight() {
   preview.textContent = 'Calculating what will be published…';
   try {
     /** @type {WebsitePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      ...init,
       body: JSON.stringify({...options, ...sourceRequest(), cover_choices: options.include_pages}),
     }, { toast: false });
     if (sequence !== state.publishPreflightSequence) return;

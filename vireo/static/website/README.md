@@ -6,7 +6,8 @@ first publishing estimate. `publish.js` builds the request and follows the
 job. `site-export.js` handles the separate full-resolution export dialog.
 
 - `refreshPublishPreflight()` owns `state.publishPreflightSequence`. Any settings
-  change increments it and invalidates earlier responses. `state.publishPreflightReady` keeps
+  change increments it and invalidates earlier responses, and a new preflight
+  cancels the one still running. `state.publishPreflightReady` keeps
   Publish disabled until the current preflight succeeds.
 - `state.publishJob` is the job the page started and follows to the end.
   Progress and completion callbacks ignore a stream whose job is no longer
