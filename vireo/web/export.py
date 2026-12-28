@@ -80,6 +80,18 @@ def _prepare_publication(
     return run
 
 
+def _publish_or_list_problems(
+    publish: Callable[[JobDict, Database], JsonDict], job: JobDict, db: Database,
+) -> JsonDict:
+    """Run ``publish``; when chosen photos need review first, the result lists every one."""
+    from publication import ReviewNeeded
+
+    try:
+        return publish(job, db)
+    except ReviewNeeded as exc:
+        return {"ok": False, "errors": exc.problems}
+
+
 def _composite_progress(kind: str, count: int, current: int, total: int, phase: str) -> JsonDict:
     """Separate per-frame passes from the one-off stitching and encoding steps."""
     event: JsonDict = {"current": current, "total": total, "phase": phase, "current_file": phase,
@@ -1020,20 +1032,16 @@ def create_export_blueprint(
         def work(job: JobDict) -> JsonDict:
             with ctx.thread_db() as thread_db:
                 site_source.bind(thread_db, members, launch=body)
-                return publish(job, thread_db)
+                return _publish_or_list_problems(publish, job, thread_db)
 
         def publish(job: JobDict, thread_db: Database) -> JsonDict:
-            from publication import ReviewNeeded
             from site_publish import publish_site
 
             life_list, highlights = _build_publish_site_payloads(thread_db, options, launch=body)
             run = None
             if options["auto_prepare"]:
-                try:
-                    run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
-                                               config["THUMB_CACHE_DIR"])
-                except ReviewNeeded as exc:
-                    return {"ok": False, "errors": exc.problems}
+                run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
+                                           config["THUMB_CACHE_DIR"])
             photo_ids = _publish_site_photo_ids(life_list, highlights)
             if members is not None:
                 site_source.validate_publication(thread_db, body["library_source"], options,
