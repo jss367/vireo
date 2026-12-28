@@ -242,3 +242,26 @@ def test_route_is_aliased_under_v1_and_saves_nothing(app_and_db):
     response = client.get(f"/api/v1/photos/contact-sheet?photo_ids={pid}", headers={"X-Vireo-Token": "test-token-123"})
     assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
     assert tuple(db.conn.execute("SELECT flag, rating FROM photos WHERE id = ?", (pid,)).fetchone()) == tuple(before)
+
+
+def test_no_detection_shows_camera_detail_beside_its_unedited_frame(app_and_db, tmp_path):
+    from test_one_primary_subject import _af_metadata
+
+    app, db = app_and_db
+    pid = _with_originals(db, tmp_path)[0]
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (_af_metadata(625, 625), pid))
+    db.set_photo_edit_recipe(pid, {"crop": {"x": 0, "y": 0, "w": 0.4, "h": 0.4}})
+    db.commit()
+    client = app.test_client()
+    facts, image = _sheet(client, f"photo_ids={pid}&labels=0")
+    cell = facts["cells"][0]
+    assert cell["shown"] == "frame" and cell["pixels"] == "unedited_frame"
+    assert cell["detection_id"] is None and cell["autofocus"] == [.625, .625]
+    assert "camera focus" in cell["note"]
+    assert _near(image.getpixel((image.width // 8, image.height // 2)), BLUE)
+    assert _near(image.getpixel((3 * image.width // 4, image.height // 2)), RED)
+    facts, _ = _sheet(client, f"photo_ids={pid}&view=frame")
+    assert "autofocus" not in facts["cells"][0]
+    _animal(db, pid)
+    facts, _ = _sheet(client, f"photo_ids={pid}")
+    assert "autofocus" not in facts["cells"][0] and facts["cells"][0]["shown"] == "subject"

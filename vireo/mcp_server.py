@@ -510,6 +510,9 @@ def _focus_notes(facts):
         notes.append("Centered on the eye Process located for this photo's subject. That location "
                      "is not tied to this subject analysis and no eye sharpness is reported for "
                      "it; check that the head is in the crop before judging focus.")
+    elif facts["basis"] == "autofocus":
+        notes.append("Centered on the camera focus point. Check the full frame for the animal before judging focus. "
+                     "Use size=1024 for more context or give a manual center.")
     elif facts["basis"] == "frame":
         notes.append(f"No subject box was used; this is the middle of the frame. {FIND_HEAD}")
     if facts["subject_clipped"]:
@@ -1106,7 +1109,10 @@ def _register_focus_tools(server, client):
 
         By default the crop centers on the head when the analysis located
         it, then on the eye Process located for the photo when it lies on
-        the subject's mask (basis ``photo_eye``), otherwise on the subject box. Set prefer_eye to center on a verified
+        the subject's mask (basis ``photo_eye``), otherwise on the subject box.
+        When that box is missing, weak or very broad, the camera focus point
+        (basis ``autofocus``) can guide an unmasked inspection. It may miss
+        the animal. Set prefer_eye to center on a verified
         eye when available. Check the returned basis for the actual region. To aim it, give ``center_x`` and
         ``center_y`` as fractions (0 to 1) of the unedited frame, which
         view_photo(view="source") shows; the edited preview may be cropped or
@@ -1169,7 +1175,8 @@ def _register_sheet_tools(server, client):
 
         ``view`` is ``subject`` (the primary animal cropped from the frame,
         with the whole frame inset in the corner and the crop outlined on it;
-        a photo with no detected animal shows its whole frame and says so) or
+        a photo without a detection shows the whole frame with a detail on
+        the right when the camera recorded an autofocus point) or
         ``frame`` (the whole preview). ``columns`` is 1 to 6; ``labels`` off
         leaves out the id, filename, flag and rating under each cell. Use it
         to narrow many candidates, then view_photo and focus_crop on the few

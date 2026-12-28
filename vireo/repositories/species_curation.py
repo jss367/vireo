@@ -724,6 +724,7 @@ class SpeciesCurationRepository:
                                    AND md.box_x = pm.prompt_x AND md.box_y = pm.prompt_y
                                    AND md.box_w = pm.prompt_w AND md.box_h = pm.prompt_h)
                       END AS measured_detection_id,
+                      choice.detection_id AS chosen_detection_id,
                       pm.prompt_w AS subject_box_w,
                       pm.prompt_h AS subject_box_h,
                       {EMPTY_MASK_COLUMN},
@@ -732,6 +733,7 @@ class SpeciesCurationRepository:
                JOIN photos p ON p.id = scope.id
                JOIN folders f ON f.id = p.folder_id
                {ACTIVE_MASK_JOIN}
+               LEFT JOIN photo_subject_choices choice ON choice.photo_id = p.id
                LEFT JOIN (
                    SELECT pk.photo_id,
                           group_concat(DISTINCT k.name) AS keyword_names

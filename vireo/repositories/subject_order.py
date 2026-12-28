@@ -83,11 +83,24 @@ def primary_terms(alias="detections"):
     # A whole-frame match cannot locate the animal. Preserve the raw match
     # for the later proximity tie-break against an unfocused edge strip.
     localized_af = localized_focus_sql(alias, focus_term("af"))
+    # A large region can contain the AF point by chance. A confident,
+    # compact animal overlapping the AF area can then be a better target.
+    # Score each row independently so rejected and below-floor proposals
+    # cannot influence the order of retained subjects.
+    area = f"({alias}.box_w * {alias}.box_h)"
+    focused = f"""CASE
+        WHEN {localized_af} = {FocusMatch.CENTER} AND
+             ({alias}.detector_model != 'megadetector-v6' OR {alias}.kept_subject = 1
+              OR {area} < 0.25) THEN 1
+        WHEN {localized_af} = {FocusMatch.AREA} AND {area} <= 0.10
+             AND {alias}.detector_confidence >= {CONFIDENT_DETECTION} THEN 1
+        ELSE 0 END"""
     return [
         ("Animal region", f"CASE WHEN {alias}.category = 'animal' AND {alias}.detector_model != 'full-image' "
          "THEN 1 ELSE 0 END", "DESC"),
         ("Your choice", chosen_subject_sql(alias), "DESC"),
         ("Tighter animal detection inside a broad autofocus region", _tight_animal_sql(alias, classifier_confidence), "DESC"),
+        ("Localized animal at the camera AF area", focused, "DESC"),
         ("Contains the camera AF point", f"({localized_af} = {FocusMatch.CENTER})", "DESC"),
         ("Overlaps the camera AF area", f"({localized_af} = {FocusMatch.AREA})", "DESC"),
         ("Region fits within the frame", f"MAX({alias}.box_w, {alias}.box_h) >= {FRAME_SPANNING_EXTENT}", "ASC"),

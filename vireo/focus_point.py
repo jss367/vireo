@@ -6,6 +6,10 @@ from typing import NamedTuple
 
 from exif_orientation import exif_orientation
 
+# A box covering at least half the image gives little guidance about
+# where to search for a subject or center a native inspection window.
+BROAD_FRAME_AREA = 0.50
+
 
 class FocusMatch(IntEnum):
     NONE = 0

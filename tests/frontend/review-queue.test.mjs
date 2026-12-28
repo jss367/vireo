@@ -63,6 +63,25 @@ test('progress counts unique photographs, keeps burst members, and distinguishes
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.rqProgress())), {total:3,inspected:1,decided:2,unresolved:1});
 });
 
+test('a camera focus detail beside the frame leaves the subject and manual center unset', async () => {
+  const {ctx, element} = harness();
+  ctx.reviewQueue.current = {id:1};
+  ctx.reviewQueue.subjects = [{id:42, inspection_reason:'weak region'}];
+  ctx.fetch = async url => {
+    assert.match(url, /basis=autofocus/);
+    assert.doesNotMatch(url, /size=/);
+    return new Response('pixels', {headers:{'Content-Type':'image/jpeg', 'X-Vireo-Focus-Basis':'autofocus',
+      'X-Vireo-Focus-Center': '0.75,0.2'}});
+  };
+  ctx.URL = {revokeObjectURL(){}, createObjectURL(){return 'blob:new';}};
+  await ctx.rqLoadCrop();
+  assert.equal(element('rqCrop').hidden, false);
+  assert.equal(element('rqCenter').style.left, '75%');
+  assert.match(element('rqCropStatus').textContent, /Camera focus point/);
+  assert.equal(ctx.rqItem(1).center, null);
+  assert.equal(ctx.rqItem(1).subject, null);
+});
+
 test('late crop pixels cannot replace the current photo or create an object URL', async () => {
   const {ctx, element} = harness();
   ctx.reviewQueue.current = {id:1};
