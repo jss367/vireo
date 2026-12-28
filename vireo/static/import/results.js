@@ -2,6 +2,7 @@
 // ES module.
 
 import { refreshImportRecoveryOptions, renderFolderTable, retryBodyFromFinishedJob } from './jobs.js';
+import { renderPartsResult } from './parts.js';
 import { importFailedBeforeStart } from './shared.js';
 import { state } from './state.js';
 
@@ -145,6 +146,7 @@ function renderResultNotes(res) {
   renderModelWarning(res);
   renderWorkingCopyNotice(res);
   renderSidecarFailures(res);
+  renderPartsResult(res);
 }
 
 /**
@@ -344,6 +346,8 @@ function showCopyStatus(res, status, pill, unsafe) {
     pill.className = 'pill pill-ok';
     pill.textContent = res.nas_transfer_deferred
       ? 'Photos kept locally for review — choose Send to NAS when you are ready'
+      : res.parts
+      ? 'Card files verified and on the NAS — check for other files before formatting'
       : res.local_processing
       ? 'Card files verified in local temporary storage — see the processing and NAS transfer jobs for archive completion'
       : 'Supported photos and XMP sidecars verified — check for other files before formatting';

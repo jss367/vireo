@@ -4,7 +4,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from e2e.in_page_dialogs import accept_dialog, answer_dialogs
+from e2e.in_page_dialogs import accept_dialog, answer_dialogs, dismiss_dialog
 from e2e.module_pages import install_page_module_exposure
 
 
@@ -6473,3 +6473,100 @@ def test_copy_import_lost_receipt_searches_the_recorded_job_type(live_server, pa
     page.locator("#btnStart").click()
     expect(page.locator("#importJobLink")).to_have_attribute("href", re.compile(r"^/jobs\?type=import&since=\d+$"))
     expect(page.locator("#importError")).to_contain_text("Import status unknown")
+
+
+PARTS = {"count": 3, "first_part_bytes": 1, "covered_bytes": 3,
+         "summary": "The photos do not fit on this computer at once. Vireo will import them in about 3 parts, "
+                    "and send each part to the NAS before it starts the next."}
+
+
+def _fill_local_processing_form(live_server, page):
+    """Fill the form for an import that is processed here before the NAS."""
+    process_id = next(p["id"] for p in live_server["db"].processes.list_all() if p["name"] == "Identify birds")
+    page.route("**/api/remote-targets", lambda route: route.fulfill(json={
+        "rsync_available": True, "ssh_available": True,
+        "targets": [{"id": "nas1", "name": "NAS", "host": "nas", "user": "photo",
+                     "remote_path": "/volume1/Photos", "mount_path": "/Volumes/Photos"}],
+    }))
+    page.goto(f"{live_server['url']}/import")
+    _suppress_auto_preview(page)
+    page.locator("#modeCopy").check()
+    page.locator("#sourceInput").fill("/tmp/card-a")
+    page.locator("#btnAddSource").click()
+    page.locator("#destInput").fill("/Volumes/Photos/2026")
+    page.locator("#afterImportSelect").select_option(str(process_id))
+    expect(page.locator("#chkDeferNasTransfer")).to_be_checked()
+    expect(page.locator("#btnStart")).to_be_enabled()
+
+
+@pytest.mark.parametrize("agree", [True, False])
+def test_import_that_does_not_fit_asks_before_it_drops_the_local_review(live_server, page, agree):
+    posted = []
+
+    def start(route):
+        posted.append(route.request.post_data_json)
+        if posted[-1]["defer_nas_transfer"]:
+            route.fulfill(status=409, json={
+                "error": "These photos do not fit on this computer at once.", "split_needs_transfer": True, "parts": PARTS})
+        else:
+            route.fulfill(json={"job_id": "import-parts-1", "estimated_parts": 3})
+
+    page.route("**/api/jobs/import-photos", start)
+    capacity = {"required_bytes": 9, "free_bytes": 4, "shortfall_bytes": 5, "enough": False}
+    page.route("**/api/import/storage-preview", lambda route: route.fulfill(json={
+        "file_count": 6, "source_bytes": 9, "derived_bytes": 1, "reserved_free_bytes": 1,
+        "staging": capacity, "archive": capacity, "parts": PARTS}))
+    _fill_local_processing_form(live_server, page)
+    page.locator("#checkImportSpace").click()
+    expect(page.locator("#importSpaceResult")).to_contain_text("in about 3 parts")
+    expect(page.locator("#importSpaceResult")).to_contain_text("asks before turning it off")
+    page.locator("#btnStart").click()
+    dialog = page.locator("#vireoConfirmDialog")
+    expect(dialog).to_contain_text("Import in parts?")
+    expect(dialog).to_contain_text("cannot stay on this computer for review")
+    (accept_dialog if agree else dismiss_dialog)(page)
+    if agree:
+        expect(page.locator("#progressCard")).to_be_visible()
+        assert [body["defer_nas_transfer"] for body in posted] == [True, False]
+        assert all(body["split_to_fit"] for body in posted)
+        expect(page.locator("#chkDeferNasTransfer")).not_to_be_checked()
+    else:
+        expect(page.locator("#btnStart")).to_be_enabled()
+        expect(page.locator("#chkDeferNasTransfer")).to_be_checked()
+        assert len(posted) == 1
+
+
+def test_split_import_result_lists_parts_and_continues(live_server, page):
+    replies = [(409, {"error": "This computer still has too little free space for another part."}),
+               (200, {"job_id": "import-parts-2"})]
+
+    def answer(route):
+        status, body = replies.pop(0)
+        route.fulfill(status=status, json=body)
+
+    page.route("**/api/jobs/import-parts/split-1/continue", answer)
+    page.goto(f"{live_server['url']}/import")
+    _wait_for_page_init(page)
+    job = {"id": "split-1", "type": "import-parts", "status": "failed", "config": {"sources": ["/card"]}, "result": {
+        "parts": [{"number": 1, "photos": 2, "outcome": "On the NAS"}], "photos_remaining": 4, "discovered": 6,
+        "copied": 2, "skipped_duplicate": 0, "failed": 0, "local_processing": True, "safe_to_format": False,
+        "errors": ["This computer has 1 GB it can use."], "folders": {},
+        "unsafe_files": [{"path": "Photos not imported", "reason": "4 photos are only on the source"}]}}
+    page.evaluate("""job => { window.EventSource = class { addEventListener() {} close() {} };
+      importState.lastFinishedImportJob = job; pageModules.results.renderResult(job.result, job.status); }""", job)
+    expect(page.locator("#importPartsList")).to_have_text("Part 1 · 2 photos · On the NAS")
+    expect(page.locator("#importPartsErrors")).to_contain_text("1 GB it can use")
+    expect(page.locator("#safeToFormatPill")).to_have_text("Do NOT format the card yet")
+    button = page.get_by_role("button", name="Import the remaining 4 photos")
+    button.click()
+    expect(page.locator("#continuePartsHint")).to_contain_text("too little free space")
+    expect(button).to_be_enabled()
+    button.click()
+    expect(page.locator("#resultCard")).to_be_hidden()
+    assert page.evaluate("importState.activeJobId") == "import-parts-2"
+    done = {**job["result"], "photos_remaining": 0, "errors": [], "unsafe_files": [], "safe_to_format": True}
+    page.evaluate("result => pageModules.results.renderResult(result, 'completed')", done)
+    expect(page.locator("#safeToFormatPill")).to_contain_text("verified and on the NAS")
+    expect(page.locator("#btnContinueParts")).to_be_hidden()
+    page.evaluate("pageModules.results.renderResult({discovered: 1, copied: 1, folders: {}}, 'completed')")
+    expect(page.locator("#importPartsResult")).to_be_hidden()

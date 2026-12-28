@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from import_job.import_types import UnsafeFile
+    from import_job.part_plan import ImportPart
     from import_job.state import ImportParams
 
 
@@ -188,7 +189,8 @@ def _selection_summary(params: ImportParams, include_paths: set[str] | None, *, 
     and a swapped ``copied``/``failed`` reads as a clean run.
     """
     if include_paths is not None and params.checked_count is not None:
-        return (f"{params.checked_count} selected of {discovered} "
+        scope = f"in part {params.part.number}" if params.part is not None else "selected"
+        return (f"{params.checked_count} {scope} of {discovered} "
                 f"discovered, {copied} copied, "
                 f"{skipped_duplicate} already present, {failed} failed")
     return (f"{copied} copied, {skipped_duplicate} already present, "
@@ -196,7 +198,7 @@ def _selection_summary(params: ImportParams, include_paths: set[str] | None, *, 
 
 
 def _append_selection_unsafe(unsafe_files: list[UnsafeFile], *, deselected: int, vanished_paths: set[str],
-                             appeared: int) -> None:
+                             appeared: int, part: ImportPart | None = None) -> None:
     """Append the selection-drift lines to ``unsafe_files``, in place.
 
     Shared by both copy paths, and the reporting counterpart to
@@ -234,7 +236,16 @@ def _append_selection_unsafe(unsafe_files: list[UnsafeFile], *, deselected: int,
     Counts are pluralized (``_plural`` + verb agreement) because 1 is the
     single most likely real case — one frame deselected, one file gone.
     """
-    if deselected > 0:
+    if part is not None and deselected > 0:
+        unsafe_files.append({
+            "path": f"Part {part.number} of a larger import",
+            "reason": (
+                f"{deselected:,} other file{_plural(deselected)} on the source "
+                f"{'is' if deselected == 1 else 'are'} not in this part. The "
+                "import that started this part reports on the whole source"
+            ),
+        })
+    elif deselected > 0:
         unsafe_files.append({
             "path": "Deselected files",
             "reason": (

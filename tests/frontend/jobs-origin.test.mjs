@@ -28,7 +28,7 @@ function harness() {
   context.window = context;
   vm.runInContext(readFileSync('vireo/static/vireo-eta.js', 'utf8'), context);
   Object.assign(context, context.VireoEta);
-  for (const name of ['state', 'format', 'lineage', 'import-retry', 'outcome', 'job-card', 'list']) {
+  for (const name of ['state', 'format', 'lineage', 'import-retry', 'import-parts', 'outcome', 'job-card', 'list']) {
     vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), context);
   }
   for (const name of ['bpActiveProgress', 'bpProgressPct', 'bpPhaseStep', 'bpPhaseCounts', 'bpCountText', 'bpIssueCounts', 'bpIssueText', 'bpIssueParts', 'isWaitingJob', 'renderJobList']) {
@@ -272,6 +272,19 @@ test('audit links keep the fixed review while running and in history', () => {
     const card = context.renderJobCard(job);
     assert.match(card, /audit\?job=audit-1-1&amp;library_review=my\+photos&amp;collection_id=7/);
     assert.equal(card.match(/Open audit results/g).length, 1);
+  }
+});
+
+test('a split import offers its remaining photos until a later run takes them', () => {
+  const {context, state} = harness();
+  const job = row({id: 'split', type: 'import-parts', status: 'failed', result: {photos_remaining: 1200}});
+  assert.match(context.renderJobCard(job), /data-continue-parts="split">Import the remaining 1,200 photos</);
+  state.activeJobs = [row({id: 'later', type: 'import-parts', status: 'running', parent_job_id: 'split'})];
+  assert.match(context.renderJobCard(job), /took over the remaining 1,200 photos.*data-show-job="later"/);
+  assert.doesNotMatch(context.renderJobCard(job), /data-continue-parts/);
+  state.activeJobs = [];
+  for (const other of [{status: 'running'}, {result: {photos_remaining: 0}}, {type: 'import'}]) {
+    assert.doesNotMatch(context.renderJobCard({...job, ...other}), /data-continue-parts/);
   }
 });
 

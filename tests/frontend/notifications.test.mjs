@@ -324,7 +324,7 @@ test('boot.js sets pendingLinkedJobId from ?job=X and defers to the resolver', a
     document: {hidden: false, addEventListener() {}},
     HTMLButtonElement: Element, HTMLSelectElement: Element, HTMLInputElement: Element, jobsElement: () => new Element(),
     registerPageHooks() {}, bindJobListClicks() {}, bindSourceCleanupConfirm() {}, bindDetailPaneActions() {},
-    retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {}, setInterval() {},
+    bindPartsRecovery() {}, retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {}, setInterval() {},
     fetchJobs: () => Promise.resolve(true), fetchHistory: () => Promise.resolve(true),
     resolvePendingLinkedJob: () => resolveCalls.push(null)});
   vm.runInContext(source, context);

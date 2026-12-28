@@ -49,6 +49,7 @@ UNPAUSABLE_JOBS = {
     "download-taxonomy": DOWNLOAD_REASON,
     "load-taxonomy": "Pause is unavailable while the taxonomy is loaded into the catalog.",
     "download-megadetector": DOWNLOAD_REASON,
+    "import-parts": "Pause the import, Process or move job of the part that is running instead.",
     "sync": "Pause is unavailable while metadata changes are being written to sidecars.",
     "batch-delete": "Pause is unavailable while deleting photos and reconciling the library.",
     "work-locally-stage": LOCAL_TRANSITION_REASON,

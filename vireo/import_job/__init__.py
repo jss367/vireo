@@ -59,6 +59,8 @@ re-exports the names callers outside the package import):
 
 - ``run`` — ``run_import_job``, the entry point.
 - ``planning`` — discovery, selection and batching (``IMPORT_BATCH_SIZE``).
+- ``part_plan`` — how an import too large for this computer divides into
+  parts, each its own run (``services.import_parts_run``).
 - ``batch_loop`` — ``_ImportBatchLoop``, the per-batch loop.
 - ``preflight`` — the per-batch guard chain and the mount-loss rollback.
 - ``duplicate_gate`` / ``twins`` — the duplicate gate, catalog twins, and

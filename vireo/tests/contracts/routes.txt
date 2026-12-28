@@ -436,6 +436,7 @@ POST         /api/jobs/hdr
 POST         /api/jobs/import
 POST         /api/jobs/import-in-place
 POST         /api/jobs/import-in-place/<job_id>/restart
+POST         /api/jobs/import-parts/<job_id>/continue
 POST         /api/jobs/import-photos
 POST         /api/jobs/inat-submit
 POST         /api/jobs/library-discovery

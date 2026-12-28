@@ -5,6 +5,7 @@ import { registerPageHooks } from './shared.js';
 import { isLiveStatus } from './format.js';
 import { jobsElement, state } from './state.js';
 import { bindDetailPaneActions } from './actions.js';
+import { bindPartsRecovery } from './import-parts.js';
 import { applyFilters, applyJobSearch, applyOriginFilter, bindJobListClicks } from './list.js';
 import { fetchHistory, fetchJobs, resolvePendingLinkedJob, retryJobsPolling } from './polling.js';
 import { bindSourceCleanupConfirm } from './source-cleanup.js';
@@ -17,6 +18,7 @@ registerPageHooks({
 bindJobListClicks();
 bindSourceCleanupConfirm();
 bindDetailPaneActions();
+bindPartsRecovery();
 jobsElement('retryJobsPolling', HTMLButtonElement).addEventListener('click', retryJobsPolling);
 jobsElement('includeRoutine', HTMLInputElement).addEventListener('change', () => fetchHistory());
 

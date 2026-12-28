@@ -24,6 +24,7 @@ if TYPE_CHECKING:
         UnsafeFile,
         WorkingCopySources,
     )
+    from import_job.part_plan import ImportPart
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +101,11 @@ class ImportParams:
     recover_landed_files: dict[str, LandedIdentity] | None = None
     # Let additional copy phases share the initial mount observation.
     on_destination_ready: Callable[[str, dict[str, bool]], None] | None = None
+    # Set when this run imports one part of a larger import. ``include_paths``
+    # is then the part's files, and the card's other files belong to other
+    # parts: they still keep ``safe_to_format`` off, but are never described
+    # as deselected. See ``result.part_verified``.
+    part: ImportPart | None = None
 
 
 @dataclass(frozen=True)
@@ -163,6 +169,9 @@ class _ImportRunState:
     verified_versions: dict[str, tuple[int, ...] | None] = field(default_factory=dict)
     verified_hashes: dict[str, str] = field(default_factory=dict)
     sidecar_copies: dict[tuple[int, int], set[str]] = field(default_factory=dict)
+    # The final check of one part of a split import found every file of the
+    # part, and its sidecars, in the archive (``check_format_safety``).
+    part_archived: bool = False
     linked_dup_dirs: set[str] = field(default_factory=set)
     run_dest_folders: dict[DupToken, str] = field(default_factory=dict)
     run_verified_hashes: dict[DupToken, str | None] = field(default_factory=dict)

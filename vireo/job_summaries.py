@@ -618,6 +618,17 @@ def _import_photos(result: dict, config: dict) -> tuple[str, list[str]]:
     return "", details
 
 
+def _import_parts(result: dict, config: dict) -> tuple[str, list[str]]:
+    """A split import: the totals, each part's outcome, and what is left."""
+    parts = [part for part in result.get("parts") or [] if isinstance(part, dict)]
+    summary = _ingest(result, config)[0] + f" in {_n(len(parts), 'part')}"
+    if remaining := _int(result, "photos_remaining"):
+        summary += f", {remaining:,} left to import"
+    details = [f"Part {part.get('number')} ({_n(part.get('photos'), 'photo')}): {_text(part.get('outcome'))}"
+               for part in parts]
+    return summary, details + _import_photos(result, config)[1]
+
+
 def _local_stage(result: dict, config: dict) -> tuple[str, list[str]]:
     folders = result.get("folders")
     rows = folders if isinstance(folders, list) else [result]
@@ -1323,6 +1334,7 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "ingest": _ingest,
     "import": _import_photos,
     "import-in-place": _import_photos,
+    "import-parts": _import_parts,
     "metadata-repair": _scan,
     "exif_search_backfill": _exif_search,
     "subject-search": _subject_search,

@@ -65,7 +65,7 @@ def _finalize_import(job: JobDict, runner: JobRunner, db: Database, state: _Impo
     _append_run_unsafe_files(
         state, discovered=discovered, deselected=deselected,
         vanished_paths=vanished_paths, appeared=appeared,
-        remote_unverified=remote_unverified,
+        remote_unverified=remote_unverified, params=params,
     )
 
     # Safe to format iff every discovered file reached a verified
@@ -156,7 +156,8 @@ def _working_copy_summary_suffix(state: _ImportRunState) -> str:
 
 
 def _append_run_unsafe_files(state: _ImportRunState, *, discovered: int, deselected: int,
-                             vanished_paths: set[str], appeared: int, remote_unverified: bool) -> None:
+                             vanished_paths: set[str], appeared: int, remote_unverified: bool,
+                             params: ImportParams) -> None:
     """Append the run-level ``unsafe_files`` entries, in render order:
     discovery errors, the remote honesty gate, likely duplicates, then
     selection drift.
@@ -197,7 +198,7 @@ def _append_run_unsafe_files(state: _ImportRunState, *, discovered: int, deselec
     # Selection drift entries.
     _append_selection_unsafe(
         state.unsafe_files, deselected=deselected, vanished_paths=vanished_paths,
-        appeared=appeared,
+        appeared=appeared, part=params.part,
     )
 
 
@@ -325,6 +326,10 @@ def _import_result_fields(
         "unverified_duplicates_only": unverified_duplicates_only,
         "failed": state.failed,
         "safe_to_format": safe_to_format,
+        # One part of a split import: every file of the part, and its
+        # sidecars, was found in the archive by the final check. The import
+        # that started the parts builds its card verdict from these.
+        **({"part_verified": state.part_archived and not state.cancelled} if params.part is not None else {}),
         "unsafe_files": state.unsafe_files,
         "folders": state.folder_counts,
         "cancelled": state.cancelled,

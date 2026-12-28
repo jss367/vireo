@@ -31,6 +31,7 @@ _JOB_NAMES = {
     "import": "Import",
     "import-in-place": "Import",
     "import-photos": "Import",
+    "import-parts": "Import",
 }
 
 

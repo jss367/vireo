@@ -970,3 +970,18 @@ def test_non_duplicate_files_keeps_zero_byte_sources(tmp_path):
         [fresh, empty_a, empty_b], {EMPTY_FILE_SHA256},
     )
     assert survivors_with_poisoned_known == [fresh, empty_a, empty_b]
+
+
+def test_retry_needs_no_room_for_files_already_in_staging(tmp_path, monkeypatch):
+    staged = tmp_path / "staging" / "Trip"
+    staged.mkdir(parents=True)
+    (staged / "a.jpg").write_bytes(b"x" * 1000)
+    assert local_processing.directory_bytes(str(tmp_path / "staging")) == 1000
+    assert local_processing.directory_bytes(str(tmp_path / "missing")) == 0
+
+    need = local_processing.estimate_required_bytes(5000)
+    monkeypatch.setattr(
+        local_processing.shutil, "disk_usage", lambda _path: Usage(need, 1000, need - 1000))
+    plan = {"source_bytes": 5000, "reserved_free_bytes": 0}
+    assert not local_processing.storage_plan(str(tmp_path), **plan)["enough"]
+    assert local_processing.storage_plan(str(tmp_path), **plan, staged_bytes=1000)["enough"]

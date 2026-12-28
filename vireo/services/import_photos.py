@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, cast
 
 import path_guard
@@ -12,8 +13,10 @@ import volume_reachability
 from app_paths import media_root
 from config import config_value
 from db import Database
+from import_job.part_plan import ImportPart
 from import_job.remote_view import DestinationUnavailable
 from job_contract import progress_event
+from job_runner.lineage import JobLineage
 from services import saved_processes
 from services.imports import ImportFailure, import_photos_ok
 from services.local_folder import local_copy_scan_conflict, stage_pending_source_paths
@@ -32,7 +35,23 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> dict | ImportFailure:
+@dataclass(frozen=True)
+class PartLaunch:
+    """One part of a split import, launched by the job that runs the parts.
+
+    ``frozen`` is that job's config. The part keeps the process stages the
+    user accepted when the import started, and refuses a remote target that
+    was edited since.
+    """
+
+    part: ImportPart
+    parts_job_id: str
+    frozen: JsonDict
+
+
+def enqueue_import_photos(
+    service: ImportService, db: Database, body: dict, launch: PartLaunch | None = None,
+) -> dict | ImportFailure:
     """Copy card photos to the archive, hash-verify, and catalog incrementally.
 
     Distinct from ``POST /api/jobs/import`` (Lightroom catalog import),
@@ -40,6 +59,24 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
     imports are I/O-bound and must not queue behind a GPU run; that
     coupling is exactly what the split removes.
     """
+    request = validate_import_request(service, db, body, launch)
+    if isinstance(request, ImportFailure):
+        return request
+    return admit_import_request(service, db, request)
+
+
+def admit_import_request(
+    service: ImportService, db: Database, request: _ImportPhotosRequest,
+) -> dict | ImportFailure:
+    """Start the import job for a validated request."""
+    outcome = _admit_import_job(service, db, request)
+    return outcome if isinstance(outcome, ImportFailure) else {"job_id": outcome}
+
+
+def validate_import_request(
+    service: ImportService, db: Database, body: dict, launch: PartLaunch | None = None,
+) -> _ImportPhotosRequest | ImportFailure:
+    """Check an import-photos body without starting anything."""
     from image_loader import is_excluded_scan_path
     from ingest import _is_unsafe_path
 
@@ -51,6 +88,7 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
         service, db, body,
         is_excluded_scan_path=is_excluded_scan_path,
         is_unsafe_path=_is_unsafe_path,
+        launch=launch,
     )
     for phase in (
         request.parse_sources,
@@ -66,6 +104,7 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
         request.validate_carry_photo_ids,
         request.check_retry_source_drift,
         request.check_retry_remote_target,
+        request.check_part_remote_target,
         request.plan_after_import_transfer,
         request.check_retry_move_target,
         request.check_pending_archive,
@@ -79,8 +118,7 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
         return ImportFailure("Video copy requires a direct destination without a chained move.")
     if "new_workspace_name" in body:
         return ImportFailure("Import into the library, then save a view to organize your photos.")
-    outcome = _admit_import_job(service, db, request)
-    return outcome if isinstance(outcome, ImportFailure) else {"job_id": outcome}
+    return request
 
 
 def _admit_import_job(service: ImportService, db: Database, request: _ImportPhotosRequest) -> str | ImportFailure:
@@ -134,6 +172,7 @@ def _admit_import_job(service: ImportService, db: Database, request: _ImportPhot
             "import", import_job.work, config=job_config,
             workspace_id=request.active_ws, pausable=True,
             workspace_paths=workspace_paths,
+            lineage=JobLineage.following(request.launch.parts_job_id if request.launch else None),
         )
 
 
@@ -214,7 +253,9 @@ class _ImportPhotosRequest:
     def __init__(
         self, service: ImportService, db: Database, body: JsonDict, *,
         is_excluded_scan_path: Callable[[str], bool], is_unsafe_path: Callable[[str], bool],
+        launch: PartLaunch | None = None,
     ) -> None:
+        self.launch = launch
         self.service = service
         self.db = db
         self.active_ws = db.catalog_key
@@ -550,6 +591,13 @@ class _ImportPhotosRequest:
                 return ImportFailure("Start a new import to add videos to the selection.")
         return None
 
+    def import_part(self) -> ImportPart | None:
+        """The part of a split import this run carries; a retry keeps its parent's."""
+        if self.launch is not None:
+            return self.launch.part
+        inherited = (self.parent_config or {}).get("import_part")
+        return ImportPart(**inherited) if inherited else None
+
     def recheck_parent_takeover(self) -> ImportFailure | None:
         """Cheap DB/runner evidence only; caller holds the admission guard."""
         fresh: JsonDict = {}
@@ -587,7 +635,7 @@ class _ImportPhotosRequest:
         )
         return self.service._validate_after_import(
             self.after_import, self.db,
-            allow_missing=parent_has_snapshot_for_after_import,
+            allow_missing=parent_has_snapshot_for_after_import or self.launch is not None,
         )
 
     def read_import_options(self) -> ImportFailure | None:
@@ -764,6 +812,18 @@ class _ImportPhotosRequest:
             )
         return None
 
+    def check_part_remote_target(self) -> ImportFailure | None:
+        """Refuse a part whose remote target was edited since the import started."""
+        if self.launch is None:
+            return None
+        if self.service._remote_target_snapshot(self.remote_archive_config) != self.launch.frozen.get("remote_target_snapshot"):
+            return ImportFailure(
+                "The remote target changed since this import started. Check "
+                "Settings → Remote targets, then start a new import for the "
+                "remaining photos."
+            )
+        return None
+
     def snapshot_after_import_process(self) -> ImportFailure | None:
         """Freeze the after-import process's stage flags.
 
@@ -787,7 +847,9 @@ class _ImportPhotosRequest:
         after_import = self.after_import
         parent_config = self.parent_config
         self.after_import_snapshot = None
-        if after_import is not None:
+        if self.launch is not None:
+            self.after_import_snapshot = self.launch.frozen["after_import_snapshot"]
+        elif after_import is not None:
             reused_parent_snapshot = None
             if parent_config is not None:
                 parent_after_import = parent_config.get("after_import")
@@ -1036,6 +1098,9 @@ class _ImportPhotosRequest:
             ),
             "workspace_id": self.active_ws,
         }
+        part = self.import_part()
+        if part is not None:
+            job_config["import_part"] = asdict(part)
         job_config.update(self._recovery_job_config())
         if include_paths is not None:
             job_config["previewed_count"] = self.previewed_count
@@ -1397,6 +1462,7 @@ class _ImportPhotosJob:
         self.include_paths = request.include_paths
         self.previewed_count = request.previewed_count
         self.checked_count = request.checked_count
+        self.part = request.import_part()
         self.after_import = request.after_import
         self.after_import_snapshot = request.after_import_snapshot
         self.move_target_snapshot = request.move_target_snapshot
@@ -1449,10 +1515,9 @@ class _ImportPhotosJob:
             include_paths=self.include_paths,
             previewed_count=self.previewed_count,
             checked_count=self.checked_count,
+            part=self.part,
             carry_photo_ids=self.carry_photo_ids,
-            recover_landed_files=(
-                parent_resume["landed_files"] if parent_resume else None
-            ),
+            recover_landed_files=parent_resume["landed_files"] if parent_resume else None,
         )
         try:
             result = run_import_job(job, runner, service.db_path, self.active_ws, params)
@@ -1602,7 +1667,7 @@ class _ImportPhotosJob:
         import_destination = self.destination
         managed_staging = self.managed_staging
         if managed_staging:
-            from local_processing import selected_source_files, storage_plan, total_file_bytes
+            from local_processing import directory_bytes, selected_source_files, storage_plan, total_file_bytes
             import_destination = managed_staging["destination"]
             files = selected_source_files(self.sources, self.file_types, self.recursive)
             if not self.source_snapshots:
@@ -1613,7 +1678,10 @@ class _ImportPhotosJob:
                 self.source_snapshots = _capture_source_snapshots(files, self.sources)
             if self.include_paths is not None:
                 files = [p for p in files if str(p) in self.include_paths]
-            space = storage_plan(self.vireo_dir, total_file_bytes(list(dict.fromkeys(files))))
+            space = storage_plan(
+                self.vireo_dir, total_file_bytes(list(dict.fromkeys(files))),
+                staged_bytes=directory_bytes(import_destination),
+            )
             if not space["enough"]:
                 raise ValueError("Not enough free space on this computer for temporary processing. Free up space or import fewer photos.")
             os.makedirs(import_destination, exist_ok=True)
@@ -1715,6 +1783,7 @@ class _ImportPhotosJob:
         ]
         thread_db, col_id = service._record_import_collection(
             result, active_ws, chain_photo_ids=carry_photo_ids,
+            label=f" (part {self.part.number})" if self.part is not None else "",
         )
         if pending_archive_id:
             if thread_db is not None:

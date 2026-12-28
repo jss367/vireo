@@ -78,6 +78,7 @@
     "routes": [
       "POST /api/jobs/assign-locations",
       "POST /api/jobs/import",
+      "POST /api/jobs/import-parts/<job_id>/continue",
       "POST /api/jobs/import-photos",
       "POST /api/jobs/recompute-misses",
       "POST /api/misses/recompute"

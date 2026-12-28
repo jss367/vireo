@@ -54,7 +54,7 @@ ranked AS (
     SELECT id, ROW_NUMBER() OVER (
                PARTITION BY origin, CASE
                    WHEN origin = 'user' AND type IN (
-                       'import', 'import-full', 'import-in-place', 'ingest',
+                       'import', 'import-full', 'import-in-place', 'import-parts', 'ingest',
                        'move-folder', 'move-photos', 'send-to-nas'
                    ) THEN 'transfer'
                    WHEN origin = 'user' AND type IN (

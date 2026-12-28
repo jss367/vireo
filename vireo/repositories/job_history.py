@@ -192,6 +192,14 @@ class JobHistoryRepository:
             "SELECT * FROM job_history WHERE id = ?", (job_id,)
         ).fetchone()
 
+    def followers(self, parent_id: str, job_type: str) -> list[sqlite3.Row]:
+        """The ``job_type`` jobs ``parent_id`` started, oldest first."""
+        return self.conn.execute(
+            "SELECT id, type, status, workspace_id, config, result FROM job_history "
+            "WHERE parent_job_id = ? AND type = ? ORDER BY started_at, rowid",
+            (parent_id, job_type),
+        ).fetchall()
+
     def set_result(self, job_id: str, result_json: str) -> None:
         """Replace the stored ``result`` JSON of ``job_id`` (no commit)."""
         self.conn.execute(
