@@ -79,6 +79,41 @@ def taxon_condition(op, value):
             SELECT kid FROM lineage WHERE identity IN (SELECT value FROM json_each(?))))""", [json.dumps(value)]
 
 
+def required_species_groups(rules):
+    """The groups every photo of a rule tree must have a species in.
+
+    One set of identities per condition that has to hold; a photo needs a
+    species in at least one identity of each set. A condition that could be
+    met another way (one side of an "any" group), an exclusion, and a name
+    linked to no taxon require nothing.
+    """
+    if isinstance(rules, dict) and "rules" not in rules:
+        field, op, value = rules.get("field"), rules.get("op"), rules.get("value")
+        values = [value] if field == "species_branch" and op in ("under", "exact", "only") else (
+            value if field == "taxon" and op == "in" else [])
+        if not isinstance(values, list) or not values or not all(
+                isinstance(v, str) and v.startswith(("inat:", "taxon:")) for v in values):
+            return []
+        return [frozenset(values)]
+    mode = rules.get("mode", "all") if isinstance(rules, dict) else "all"
+    children = rules["rules"] if isinstance(rules, dict) else rules
+    if not isinstance(children, list) or mode not in ("all", "any"):
+        return []
+    found = [required_species_groups(child) for child in children]
+    if mode == "all":
+        return [group for groups in found for group in groups]
+    return [frozenset().union(*(g for groups in found for g in groups))] if found and all(found) else []
+
+
+def taxa_in_groups(conn, identities):
+    """The local taxon IDs of tagged species at or below any of ``identities``."""
+    return {row[0] for row in conn.execute(f"""
+        WITH RECURSIVE {_TAGS}, {_lineage()}
+        SELECT DISTINCT t.taxon_id FROM lineage l JOIN tags t ON t.kid = l.kid
+        WHERE t.taxon_id IS NOT NULL AND l.identity IN (SELECT value FROM json_each(?))
+    """, [json.dumps(sorted(identities))])}
+
+
 def taxon_choices(conn, query, params, q, limit):
     """The groups above species rank that the queried photos belong to, largest first."""
     groups = [row for row in species_counts(conn, query, params) if row["rank"] in _GROUP_RANKS]

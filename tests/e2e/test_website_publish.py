@@ -22,6 +22,22 @@ def test_website_starts_with_the_browse_refinements(live_server, page):
     expect(page.locator("#siteScope")).to_contain_text("5 source photos")
 
 
+def test_summary_lists_replaced_photos_and_labels_to_check(live_server, page):
+    page.route("**/api/jobs/publish-site/preflight", lambda route: route.fulfill(json={
+        "life_list_species": 3, "highlight_buckets": 3, "gps_count": 0, "image_count": 3,
+        "data_file_count": 3, "page_count": 5,
+        "label_checks": {"changed": ["Redhead — a.jpg → b.jpg (reason)"],
+                         "kept": ["Wren — c.jpg: reason", "Kestrel — d.jpg: reason"]},
+    }))
+    page.goto(f"{live_server['url']}/website")
+    lists = page.locator("#publishPreflight details")
+    expect(lists.locator("summary")).to_have_text([
+        "Photos replaced because their labels are disputed (1)", "Labels to check, published as they are (2)"])
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    lists.nth(1).locator("summary").click()
+    expect(lists.nth(1).get_by_text("Kestrel — d.jpg: reason")).to_be_visible()
+
+
 def test_publish_site_defaults_and_preflight_summary(live_server, page):
     requests = []
 

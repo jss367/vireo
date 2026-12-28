@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from repositories.species_navigation import required_species_groups
 from services import photo_ingest, workspace_folders
 from services.species_choices import PhotoScope
 from services.species_navigation import species_navigation
@@ -218,3 +219,57 @@ def test_library_view_filters_by_taxonomic_group(app_and_db):
     saved = client.post("/api/library/views", json={**source, "action": "create", "name": "Birds"})
     assert saved.status_code == 200, saved.get_json()
     assert json.loads(db.library.saved(saved.get_json()["id"])["definition"])["rules"] == [rule]
+
+
+IN_BIRDS = {"field": "taxon", "op": "in", "value": ["inat:3"]}
+
+
+@pytest.mark.parametrize("rules, groups", [
+    ([], []),
+    ([IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}], [{"inat:3"}]),
+    ([{"field": "species_branch", "op": "under", "value": "taxon:7"}], [{"taxon:7"}]),
+    ([{**IN_BIRDS, "op": "not_in"}], []),
+    ({"mode": "any", "rules": [IN_BIRDS, {**IN_BIRDS, "value": ["inat:4"]}]}, [{"inat:3", "inat:4"}]),
+    # The rating can be met by a photo with no bird, so birds are not required.
+    ({"mode": "any", "rules": [IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}]}, []),
+    ({"mode": "none", "rules": [IN_BIRDS]}, []),
+    ([{"field": "species_branch", "op": "under", "value": "name:Unknown bird"}], []),
+])
+def test_groups_a_view_requires(rules, groups):
+    assert required_species_groups(rules) == groups
+
+
+def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
+    app, db = app_and_db
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)",
+        [(901, 3, "Aves", "Birds", "class", None),
+         (902, 9083, "Cardinalis cardinalis", "Northern Cardinal", "species", 901),
+         (903, 40151, "Mammalia", "Mammals", "class", None),
+         (904, 43327, "Equus caballus", "Domestic Horse", "species", 903)],
+    )
+    db.conn.execute("UPDATE keywords SET is_species = 1, taxon_id = 902 WHERE name = 'Cardinal'")
+    pid = db.conn.execute("SELECT photo_id FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id "
+                          "WHERE k.name = 'Cardinal'").fetchone()[0]
+    for keyword, name, taxon in ((910, "Domestic horse", 904), (911, "Mystery bird", None)):
+        db.conn.execute("INSERT INTO keywords (id, name, type, is_species, taxon_id) VALUES (?, ?, 'taxonomy', 1, ?)",
+                        (keyword, name, taxon))
+        db.conn.execute("INSERT INTO photo_keywords (photo_id, keyword_id) VALUES (?, ?)", (pid, keyword))
+    db.commit()
+
+    def species(*rules):
+        source = {"catalog": db.library.catalog(),
+                  "view": {"version": 1, "source": {"kind": "library"}, "rules": list(rules)}}
+        page = app.test_client().get("/api/highlights", query_string={
+            "scope": "workspace", "library_view": json.dumps(source), "confirmation": "confirmed"}).get_json()
+        site = app.test_client().post("/api/jobs/publish-site/preflight", json={
+            "library_source": source, "species_preset": "life"}).get_json()
+        return {b["species"] for b in page["buckets"]}, site["life_list_species"]
+
+    # Nothing shows that a name with no known taxon is outside the group. The
+    # life list leaves such names out in any view.
+    assert species() == ({"Cardinal", "Domestic horse", "Mystery bird"}, 2)
+    assert species(IN_BIRDS) == ({"Cardinal", "Mystery bird"}, 1)
+    assert species({**IN_BIRDS, "value": ["inat:40151"]}) == ({"Domestic horse", "Mystery bird"}, 1)
+    # Birds and mammals together ask for the photo holding one of each.
+    assert species(IN_BIRDS, {**IN_BIRDS, "value": ["inat:40151"]})[1] == 2

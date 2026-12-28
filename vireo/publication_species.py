@@ -1,7 +1,8 @@
 """Cross-check automatic website choices against saved, per-animal evidence.
 
 A catalog tag can name a background animal or come from an old import. Keep
-the tag intact. A missing prediction or one dissenting model is inconclusive.
+the tag intact. A missing prediction, one dissenting model, or two that are
+unsure and name different species are inconclusive.
 Replacing a photo requires positive evidence for the new main subject.
 """
 
@@ -26,6 +27,11 @@ from species_presence import (
     subjects_in_view,
 )
 from sql_chunks import chunked
+
+#: Two models that name different species dispute a tag only if one is this sure.
+SURE_DISSENT = .9
+#: The most photos of one species looked through for an undisputed replacement.
+REPLACEMENT_SEARCH = 256
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,7 @@ class WebsiteSubjects:
         self.db = db
         self.checkpoint = checkpoint
         self.canonical = species_canonicalizer(db)
+        self._evidence = {}
 
     @cached_property
     def resolver(self):
@@ -112,25 +119,40 @@ class WebsiteSubjects:
         # Only a visible animal about as large as the main one exempts the
         # tag; a small background animal cannot outvote the main subject.
         named_subjects = [s for s in named if s in visible and co_subject_sized(s, primary)]
-        if not named_subjects and len(leaders) >= 2:
+        if not named_subjects and len(leaders) >= 2 and self._firm(leaders):
             return SubjectCheck(conflict="multiple models disagree with the label on the main subject")
         return SubjectCheck()
+
+    def _firm(self, leaders):
+        """Whether dissenting models agree on another species, or one is sure of it."""
+        names = {self._key(p["species"]) for p in leaders}
+        return len(names) == 1 or max(p["confidence"] for p in leaders) >= SURE_DISSENT
+
+    def _read(self, ids):
+        """``{photo_id: (candidate row or None, live predictions)}``"""
+        self.checkpoint()
+        rows = {r["id"]: r for r in self.db.species_curation.get_highlights_candidates(None, photo_ids=ids)}
+        predictions = self.db.predictions.get_live_rows_by_photo(ids)
+        return {pid: (rows.get(pid), predictions.get(pid, ())) for pid in ids}
+
+    def preload(self, ids):
+        """Read the evidence of many species' chosen photos at once, for ``check``."""
+        for batch in chunked(list(dict.fromkeys(ids)), 500):
+            self._evidence.update(self._read(batch))
 
     def check(self, entry, ids, overrides):
         """Keep evidence private and bounded even for large Life List buckets."""
         for batch in chunked(ids, 128):
-            self.checkpoint()
-            rows = self.db.species_curation.get_highlights_candidates(None, photo_ids=batch)
-            by_id = {row["id"]: row for row in rows}
-            predictions = self.db.predictions.get_live_rows_by_photo(batch)
+            missing = [pid for pid in batch if pid not in self._evidence]
+            evidence = {**self._evidence, **self._read(missing)} if missing else self._evidence
             for pid in batch:
-                row = by_id.get(pid)
+                row, predictions = evidence[pid]
                 if row is None:
                     yield pid, SubjectCheck(conflict="the photo is no longer available")
                     continue
                 if pid in overrides:
-                    row["crop_geometry"] = crop_geometry(overrides[pid])
-                yield pid, self._check(entry, row, predictions.get(pid, ()))
+                    row = {**row, "crop_geometry": crop_geometry(overrides[pid])}
+                yield pid, self._check(entry, row, predictions)
 
     def alternatives(self, entry, photos, count):
         """Shortlist up to three distinct moments per missing placement.
@@ -154,3 +176,49 @@ class WebsiteSubjects:
                     if len(candidates) >= 3 * count:
                         return candidates
         return candidates
+
+
+class SelectionReview:
+    """Settle disputed photos of a species selection before anything is prepared.
+
+    The website shows the photos Species shows, with one exception: a photo
+    nobody chose by hand, whose animal the saved predictions name as another
+    species, gives its place to the next photo whose animal does match. When
+    the species has none, the photo stays, because the label is the
+    photographer's. Both outcomes are listed for the person publishing.
+    """
+
+    def __init__(self, db, checkpoint=lambda: None):
+        self.subjects = WebsiteSubjects(db, checkpoint)
+        self.changed = []
+        self.kept = []
+
+    def settle(self, rows, count):
+        """The first ``count`` photos of each ``(row, ranked photos)``, disputes replaced."""
+        self.subjects.preload([p["id"] for _, photos in rows for p in photos[:count] if not p.get("is_highlighted")])
+        return [self._row(row, photos, count) for row, photos in rows]
+
+    def _row(self, row, photos, count):
+        selected = photos[:count]
+        ids = [p["id"] for p in selected if not p.get("is_highlighted")]
+        disputed = {pid: check.conflict for pid, check in self.subjects.check(row, ids, {}) if check.conflict}
+        if not disputed:
+            return selected
+        spares = self._undisputed(row, photos[count:count + REPLACEMENT_SEARCH])
+        settled = []
+        for photo in selected:
+            problem = disputed.get(photo["id"])
+            spare = next(spares, None) if problem else None
+            if problem:
+                name = f"{row['species']} — {photo['filename']}"
+                if spare:
+                    self.changed.append(f"{name} → {spare['filename']} ({problem})")
+                else:
+                    self.kept.append(f"{name}: {problem}")
+            settled.append(spare or photo)
+        return settled
+
+    def _undisputed(self, row, photos):
+        for batch in chunked(photos, 32):
+            matches = {pid for pid, check in self.subjects.check(row, [p["id"] for p in batch], {}) if check.match}
+            yield from (p for p in batch if p["id"] in matches)

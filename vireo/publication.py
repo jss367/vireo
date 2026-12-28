@@ -991,6 +991,10 @@ class Publication:
         self.versions.pop(pid, None)
         self.reused_edits[pid] = (recipe, from_copy)
 
+    def drop_edit(self, pid):
+        """Publish the photo as it is saved, without the edit Vireo made for it."""
+        self._restore_override(pid, None, False)
+
     def _override(self, pid):
         version = self.versions.get(pid)
         if version is None:
@@ -1044,8 +1048,35 @@ def preparation_status(db, cache_dir):
     return Publication(db, media_root(cache_dir), db.effective_config(), cache_dir=cache_dir).prepared
 
 
+def _check_prepared(run, subjects, entry, photos, cover, noted):
+    """Check the photos as they will be published, and list what is wrong with them.
+
+    The selection was settled against the saved edits, so a new problem comes
+    from the automatic edit: publish that photo without it. Any other dispute
+    had no better photo to give way to and is left for the photographer.
+    """
+    ids = [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover]
+    agreed = []
+    for pid, check in subjects.check(entry, ids, run.overrides(ids)):
+        problem = check.conflict
+        if problem and run.overrides([pid]):
+            _, saved = next(subjects.check(entry, [pid], {}))
+            if not saved.conflict:
+                run.drop_edit(pid)
+                run.changed.append(f"{entry['species']} — {photos[pid]['filename']}: "
+                                   f"published without its automatic edit ({problem})")
+                problem = ""
+        if not problem:
+            agreed.append(pid)
+        elif pid not in noted:
+            noted.add(pid)
+            run.review.append(f"{entry['species']} — {photos[pid]['filename']}: {problem}")
+    if agreed:
+        run._site_checks.append((entry, agreed, False))
+
+
 def _prepare_species_selection(run, groups, cover):
-    """Prepare each selected file once. A conflict requires review, never a silent swap."""
+    """Prepare each selected file once, keeping the selection the preview showed."""
     photos = {p["id"]: p for entry in groups for p in entry["photos"]}
     run.candidate_total = run.placements = len(photos)
     for pid, photo in photos.items():
@@ -1053,16 +1084,10 @@ def _prepare_species_selection(run, groups, cover):
         if run.explicit(pid) is None:
             raise ValueError(f"{photo['filename']} is unavailable. Review the species selection.")
     subjects = WebsiteSubjects(run.db, run.checkpoint)
+    noted = set()
     for entry in groups:
-        if not entry.get("species"):
-            continue
-        ids = [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover]
-        for pid, check in subjects.check(entry, ids, run.overrides(ids)):
-            if check.conflict:
-                raise ValueError(f"{entry['species']} — {photos[pid]['filename']}: {check.conflict}. "
-                                 "Review the photo in Highlights before publishing.")
-        if ids:
-            run._site_checks.append((entry, ids, False))
+        if entry.get("species"):
+            _check_prepared(run, subjects, entry, photos, cover, noted)
     run._report("")
 
 

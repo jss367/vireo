@@ -7,7 +7,7 @@ import os
 import time
 from typing import TYPE_CHECKING
 
-from library_view import canonical, digest
+from library_view import LibraryView, canonical, digest
 from services.library_views import ResolvedView, saved_reference
 from services.visual_scope import VisualScope
 
@@ -137,6 +137,18 @@ def resolve(db: Database, body: JsonDict, *, launch: bool = False) -> tuple[Json
         if launch and (not ids or body.get("source_token") != token):
             raise ValueError("Source photos or settings changed. Refresh the preview.")
     return {"source_count": len(ids), "source_name": label, "source_token": token}, ids
+
+
+def view_rules(db: Database, body: JsonDict) -> list[JsonDict]:
+    """The rules of a source ``resolve`` accepted, empty for a whole library without one."""
+    source = body.get("library_source")
+    if source is None:
+        return []
+    raw = source.get("view")
+    if raw is None:
+        saved = saved_reference(db, source)
+        raw = json.loads(saved["definition"]) if saved else {"version": 1, "source": {"kind": "library"}}
+    return LibraryView.parse(raw).rules()
 
 
 def bind(db: Database, ids: list[int] | None, *, launch: JsonDict | None = None) -> None:
