@@ -1023,13 +1023,17 @@ def create_export_blueprint(
                 return publish(job, thread_db)
 
         def publish(job: JobDict, thread_db: Database) -> JsonDict:
+            from publication import ReviewNeeded
             from site_publish import publish_site
 
             life_list, highlights = _build_publish_site_payloads(thread_db, options, launch=body)
             run = None
             if options["auto_prepare"]:
-                run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
-                                           config["THUMB_CACHE_DIR"])
+                try:
+                    run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
+                                               config["THUMB_CACHE_DIR"])
+                except ReviewNeeded as exc:
+                    return {"ok": False, "errors": exc.problems}
             photo_ids = _publish_site_photo_ids(life_list, highlights)
             if members is not None:
                 site_source.validate_publication(thread_db, body["library_source"], options,
