@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 88
+SCHEMA_VERSION = 89
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -849,7 +849,7 @@ _CHOICE_PHOTO = "(SELECT c.photo_id FROM species_choices c WHERE c.id = {row}.ch
 _SEGMENTATION_SOURCE_COLUMNS = ("file_hash", "file_size", "file_mtime", "companion_path")
 HIGHLIGHT_RANKING_INPUTS = (
     ("photos", (
-        "folder_id", "filename", "extension", "timestamp", "width", "height",
+        "folder_id", "filename", "extension", "timestamp", "camera_model", "width", "height",
         "rating", "flag", "thumb_path", "quality_score", "subject_sharpness",
         "subject_size", "sharpness", "phash_crop", "mask_path",
         "active_mask_variant", "subject_tenengrad", "bg_tenengrad",
@@ -864,6 +864,7 @@ HIGHLIGHT_RANKING_INPUTS = (
      "(SELECT d.photo_id FROM predictions pr JOIN detections d ON d.id = pr.detection_id"
      " WHERE pr.id = {row}.prediction_id)"),
     ("classifier_match_scores", None, "photo", _DETECTION_PHOTO),
+    ("detection_evidence_reviews", ("detection_id", "decision", "workspace_id"), "photo", _DETECTION_PHOTO),
     ("subject_focus", None, "photo", _DETECTION_PHOTO),
     ("subject_candidates", ("detection_id", "classifier_model", "detector_category", "promoted"),
      "photo", _DETECTION_PHOTO),
@@ -919,6 +920,21 @@ def _highlight_ranking_mark(kind, key, row):
     )
 
 
+def _mark_previous_neighbors():
+    """Only a move, time/camera correction or deletion loses the old neighborhood.
+
+    Other changes are expanded once, from the dirty photos at refresh time.
+    """
+    from repositories.repeated_background import neighbor_sql
+
+    return f"""INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id)
+                    SELECT r.workspace_id, n.id FROM highlight_rankings r
+                    CROSS JOIN photos n ON {neighbor_sql("OLD")}
+                    WHERE r.stale = 0 AND NOT EXISTS (
+                        SELECT 1 FROM highlight_ranking_dirty_photos listed
+                        WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = n.id);"""
+
+
 def highlight_ranking_triggers():
     """``(name, sql)`` of every trigger that marks the stored rankings."""
     triggers = []
@@ -946,6 +962,17 @@ def highlight_ranking_triggers():
                 AFTER {timing} ON {table}{when}
                 BEGIN
                     {body}
+                END"""))
+    for event in ("DELETE", "UPDATE OF timestamp, camera_model, folder_id"):
+        name = "trg_highlight_ranking_previous_neighbors_" + event.split()[0].lower()
+        changed = "" if event == "DELETE" else """
+                  AND (OLD.timestamp IS NOT NEW.timestamp OR OLD.camera_model IS NOT NEW.camera_model
+                       OR OLD.folder_id IS NOT NEW.folder_id)"""
+        triggers.append((name, f"""CREATE TRIGGER IF NOT EXISTS {name}
+                AFTER {event} ON photos
+                WHEN OLD.camera_model != '' AND OLD.timestamp IS NOT NULL{changed}
+                BEGIN
+                    {_mark_previous_neighbors()}
                 END"""))
     return triggers
 

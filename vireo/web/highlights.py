@@ -57,7 +57,7 @@ from services.library_views import ResolvedView
 from services.pending_changes import queue_keyword_add, queue_keyword_remove
 from services.species_choices import PhotoScope
 from services.visual_scope import VisualScope, collection_rules_state
-from species_memberships import photo_species_memberships, subject_from_row
+from species_memberships import photo_species_memberships
 from web.background_jobs import JobLaunch, make_background_job
 from web.photo_review import flag_provenance
 from web.request_args import request_bool_arg
@@ -496,13 +496,14 @@ def _species_confirm_targets(db: Database, photo_ids: list[int], species: str) -
     canonicalize = species_canonicalizer(db)
     target_key = _species_key(canonicalize, species)
     subjects_by_pid = db.predictions.top_unrejected_by_detection(photo_ids)
+    subjects = db.species_curation.highlight_subjects(subjects_by_pid)
     names_by_pid = db.photo_species.get_species_for_photos(photo_ids)
     targets, skips = {}, {}
     for pid in photo_ids:
         rows = subjects_by_pid.get(pid, [])
         memberships = photo_species_memberships({
             "species_names": list(names_by_pid.get(pid, [])),
-            "subject_predictions": [subject_from_row(r) for r in rows],
+            "subject_predictions": subjects.get(pid, []),
         }, canonicalize)
         membership = next((
             m for m in memberships

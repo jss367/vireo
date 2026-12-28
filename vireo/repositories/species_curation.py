@@ -72,6 +72,7 @@ from repositories.prediction_review import (
     prediction_review_join,
     prediction_review_status,
 )
+from repositories.repeated_background import mark_conflicts
 from repositories.retained_regions import retained_region_sql
 from repositories.species_choices import SpeciesChoiceRepository
 from repositories.subject_order import chosen_subject_sql, subject_rank_sql
@@ -859,6 +860,13 @@ class SpeciesCurationRepository:
         # subject_rank is unique within each photo and leads the evidence key.
         for row in rows:
             subjects.setdefault(row["photo_id"], []).append(subject_from_row(row))
+        mark_conflicts(self.conn, ws, self._detector_floor(), subjects)
+        return subjects
+
+    def highlight_subjects(self, rows_by_photo):
+        """Apply the same neighborhood check to single-photo and Confirm reads."""
+        subjects = {pid: [subject_from_row(r) for r in rows] for pid, rows in rows_by_photo.items()}
+        mark_conflicts(self.conn, self.workspace_id, self._detector_floor(), subjects)
         return subjects
 
     def get_life_list_candidates(

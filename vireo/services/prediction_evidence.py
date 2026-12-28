@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+from collections import Counter
 from collections.abc import Callable, Iterable
 from functools import partial
 from typing import TYPE_CHECKING
@@ -12,6 +13,7 @@ import match_confidence
 import nearby_species
 from location_cells import is_coordinate_pair
 from repositories.location_picks import picks_in_force
+from repositories.repeated_background import weak_match
 from services import location_picks, species_consensus
 from services.service_types import JsonDict
 from services.species_locations import NearbySpecies
@@ -107,6 +109,11 @@ def _review_reasons(prediction: JsonDict, evidence: JsonDict) -> list[str]:
         reasons.append('Not enough evidence — revisit identification')
     if decision == 'invalid_subject':
         reasons.append('Reviewer marked region as not an identifiable animal')
+    if labels := evidence.get('conflicting_labels'):
+        reasons.append(f"Possible background. Nearby photos give conflicting guesses for this area "
+                       f"({', '.join(labels)}). Check the region before identifying it.")
+        if count := evidence.get('nearby_dismissals'):
+            reasons.append(f'Overlapping boxes in {count} other photos were marked “Not an animal”.')
     if evidence.get('consensus', {}).get('state') == 'uncertain':
         reasons.append('Combined evidence is uncertain — check the subject')
     if evidence['disagreement']:
@@ -294,6 +301,19 @@ def _top_candidates(siblings: list[JsonDict]) -> dict[int, dict[str, JsonDict]]:
     return tops
 
 
+def _region_conflicts(db: Database, tops: dict[int, dict[str, JsonDict]],
+                      contexts: dict[int, JsonDict]) -> dict[int, JsonDict]:
+    """Use the Species page's decision, even on a filtered Review card."""
+    counts = Counter(next(iter(models.values()))['photo_id'] for models in tops.values())
+    ids = {r['photo_id'] for models in tops.values() for r in models.values()
+           if counts[r['photo_id']] > 1 and weak_match(contexts.get(r['id'], {}))}
+    if not ids:
+        return {}
+    rows = db.predictions.top_unrejected_by_detection(ids)
+    subjects = db.species_curation.highlight_subjects(rows)
+    return {s['detection_id']: s for group in subjects.values() for s in group if s.get('conflicting_labels')}
+
+
 def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config: JsonDict) -> None:
     """Batch subject evidence and cross-model names, independent of row filters."""
     if not predictions:
@@ -314,6 +334,7 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
         *predictions, *(row for detection in shown for row in tops.get(detection, {}).values()),
     ], config, resolver)
     picks = _LocationPicks(db, predictions, config, nearby, resolver)
+    conflicts = _region_conflicts(db, tops, contexts)
     combined = species_consensus.suggestions(db, tops, contexts, resolver, nearby, config, _top_candidates)
     # A region's candidates are the same for every row of it, so they are read once.
     regions: dict[int, tuple[list[JsonDict], bool, JsonDict | None]] = {}
@@ -351,7 +372,10 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
                 nearby.result(prediction),
             ),
         }
-        if detection in combined:
+        if detection in conflicts:
+            evidence['conflicting_labels'] = conflicts[detection]['conflicting_labels']
+            evidence['nearby_dismissals'] = conflicts[detection]['nearby_dismissals']
+        elif detection in combined:
             evidence['consensus'] = combined[detection]
         if comparison is not None:
             evidence['location_comparison'] = comparison

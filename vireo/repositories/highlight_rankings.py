@@ -27,6 +27,10 @@ import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from repositories.repeated_background import MAX_LABEL_LEAD, neighbor_sql
+from repositories.retained_regions import retained_region_sql
+from species_memberships import SECONDARY_SUBJECT_FLOOR
+
 #: One stored section: whether it is a row under the species rows, its name
 #: (the species, or that row's key), its summary and its photos' card rows,
 #: in order.
@@ -148,6 +152,18 @@ class HighlightRankingRepository:
         return [row[0] for row in self.conn.execute(
             "SELECT photo_id FROM highlight_ranking_dirty_photos WHERE workspace_id = ? ORDER BY photo_id",
             (self.workspace_id,),
+        )]
+
+    def affected_neighbors(self, ids: list[int]) -> list[int]:
+        """Photos whose possible second species may depend on another frame."""
+        return [row[0] for row in self.conn.execute(
+            f"""SELECT DISTINCT n.id FROM photos p CROSS JOIN photos n ON {neighbor_sql('p')}
+                WHERE p.id IN (SELECT value FROM json_each(?))
+                  AND EXISTS (SELECT 1 FROM detections d
+                              JOIN classifier_match_scores m ON m.detection_id = d.id
+                              WHERE d.photo_id = n.id AND {retained_region_sql('d')}
+                                AND m.score_kind = 'cosine' AND m.max_match_score - m.background_score <= ?)""",
+            (_ids_json(ids), SECONDARY_SUBJECT_FLOOR, MAX_LABEL_LEAD),
         )]
 
     def dirty_species(self) -> list[str]:

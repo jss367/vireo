@@ -204,7 +204,7 @@ def co_subject_sized(subject, main):
     return floor > 0 and _area(subject) >= floor
 
 
-def _cut_off_by_frame(subject):
+def cut_off_by_frame(subject):
     """True when the subject's box touches the border of the uncropped
     frame, so part of the bird is probably outside the photo. A subject
     without a box is not known to be cut off."""
@@ -277,7 +277,7 @@ def species_presence(row, memberships, canonicalize_species=None):
         key_of(s) not in bucket_keys and floor > 0 and _area(s) >= floor
         for s in in_view
     )
-    main_is_whole = not _cut_off_by_frame(main)
+    main_is_whole = not cut_off_by_frame(main)
     # The region Process measured is the primary subject whatever the crop
     # shows, and a background-like primary is still the one it measured.
     scored = primary_subject(
@@ -286,7 +286,7 @@ def species_presence(row, memberships, canonicalize_species=None):
     scored_key = key_of(scored) if scored is not None else None
 
     def is_co_subject(subject):
-        if main_is_whole and _cut_off_by_frame(subject):
+        if main_is_whole and cut_off_by_frame(subject):
             return False
         return floor > 0 and _area(subject) >= floor
 
