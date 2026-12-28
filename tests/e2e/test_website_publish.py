@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
@@ -101,14 +102,19 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["include_pages"] is False
 
 
-def test_changing_an_option_cancels_the_running_estimate(live_server, page):
+@pytest.mark.parametrize("deselected, summary", [
+    (["#publishLifeList"], "Will publish"),
+    (["#publishLifeList", "#publishHighlights"], "Select the species checklist, photo gallery, or both."),
+])
+def test_changing_an_option_cancels_the_running_estimate(live_server, page, deselected, summary):
     held = []
     page.route("**/api/jobs/publish-site/preflight", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/jobs/publish-site/preflight"):
         page.goto(f"{live_server['url']}/website")
     with page.expect_event("requestfailed", lambda request: request.url.endswith("/publish-site/preflight")):
-        page.locator("#publishLifeList").uncheck()
-    expect(page.locator("#publishPreflight")).to_contain_text("Will publish")
+        # Both boxes change before the page's short wait to estimate again.
+        page.evaluate("ids => ids.forEach(id => document.querySelector(id).click())", deselected)
+    expect(page.locator("#publishPreflight")).to_contain_text(summary)
     assert len(held) == 1
 
 

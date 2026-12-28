@@ -146,17 +146,18 @@ export async function refreshPublishPreflight() {
   var options = publishRequestOptions();
   state.publishPreflightReady = false;
   btn.disabled = true;
+  // Cancels the estimate still running, also when nothing is left to estimate.
+  const init = preflightRequest({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
   if (!options.include_life_list && !options.include_highlights) {
     preview.textContent = 'Select the species checklist, photo gallery, or both.';
     return;
   }
   preview.textContent = 'Calculating what will be published…';
   try {
-    /** @type {WebsitePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', preflightRequest({
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    /** @type {WebsitePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', {
+      ...init,
       body: JSON.stringify({...options, ...sourceRequest(), cover_choices: options.include_pages}),
-    }), { toast: false });
+    }, { toast: false });
     if (sequence !== state.publishPreflightSequence) return;
     renderPublishPreflight(data);
     state.publishPreflightReady = true;
