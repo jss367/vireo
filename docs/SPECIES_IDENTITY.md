@@ -67,11 +67,18 @@ and iNaturalist taxon 18976.
 
 On the first normal database initialization after upgrade, Vireo repairs matching
 legacy custom-label BioCLIP predictions. It preserves prediction IDs, raw labels,
-confidence, keywords, and the library's review decisions. Fixed-head outputs,
+confidence, and the library's review decisions. Fixed-head outputs,
 source-backed predictions, hybrids, and other ambiguous historical mismatches
 are excluded. This is not a general replacement of “Amazon” with “Parrot.”
 
-Every changed row has a before/after record in `species_identity_repairs`, including
+Species keywords with a corrected name are linked to the right species in the
+same way: once for each set of corrections, and logged. The keyword keeps its
+name and its photos. A keyword whose own source names its taxon is left alone.
+If the catalog does not hold the species yet, Vireo tries again at the next
+start. Two keywords for one species, such as “Red-crowned Amazon” and
+“Red-crowned Parrot”, stay separate until you merge them on the Keywords page.
+
+Every changed prediction has a before/after record in `species_identity_repairs`, including
 the reason, resolution version digest, and time. The repair is transactional and
 idempotent. A preview is available programmatically through
 `species_identity_repair.plan_repairs(connection)` on an initialized schema;
