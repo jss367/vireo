@@ -59,6 +59,7 @@ def species_condition(op, value):
 
 
 _GROUP_RANKS = ("kingdom", "phylum", "class", "order", "family", "genus")
+_MAX_WAYS = 256
 
 
 def taxon_condition(op, value):
@@ -80,12 +81,12 @@ def taxon_condition(op, value):
 
 
 def required_species_groups(rules):
-    """The groups every photo of a rule tree must have a species in.
+    """The ways a photo can meet a rule tree, as the species groups each asks for.
 
-    One set of identities per condition that has to hold; a photo needs a
-    species in at least one identity of each set. A condition that could be
-    met another way (one side of an "any" group), an exclusion, and a name
-    linked to no taxon require nothing.
+    Each way is a tuple of identity sets, and a photo that meets the tree that
+    way has a species in at least one identity of every set. An empty tuple
+    means some photo can match without any particular species. An exclusion
+    and a name linked to no taxon ask for nothing.
     """
     if isinstance(rules, dict) and "rules" not in rules:
         field, op, value = rules.get("field"), rules.get("op"), rules.get("value")
@@ -93,16 +94,33 @@ def required_species_groups(rules):
             value if field == "taxon" and op == "in" else [])
         if not isinstance(values, list) or not values or not all(
                 isinstance(v, str) and v.startswith(("inat:", "taxon:")) for v in values):
-            return []
-        return [frozenset(values)]
+            return [()]
+        return [(frozenset(values),)]
     mode = rules.get("mode", "all") if isinstance(rules, dict) else "all"
     children = rules["rules"] if isinstance(rules, dict) else rules
     if not isinstance(children, list) or mode not in ("all", "any"):
-        return []
+        return [()]
     found = [required_species_groups(child) for child in children]
-    if mode == "all":
-        return [group for groups in found for group in groups]
-    return [frozenset().union(*(g for groups in found for g in groups))] if found and all(found) else []
+    return _every_child(found) if mode == "all" else _any_child(found)
+
+
+def _any_child(found):
+    ways = [way for child in found for way in child]
+    if not ways or () in ways:
+        return [()]
+    # "Birds or mammals" is one group, however the choice was written.
+    single = frozenset().union(*(way[0] for way in ways if len(way) == 1))
+    return ([(single,)] if single else []) + [way for way in ways if len(way) > 1]
+
+
+def _every_child(found):
+    ways = [()]
+    for child in found:
+        ways = list(dict.fromkeys(way + more for way in ways for more in child))
+        if len(ways) > _MAX_WAYS:
+            # Too many combinations to work out. Every listed taxon stays.
+            return [(frozenset().union(*(group for c in found for way in c for group in way)),)]
+    return ways
 
 
 def ancestor_identities(conn, identities):

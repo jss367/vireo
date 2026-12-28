@@ -1750,14 +1750,14 @@ def _within_species_groups(db, buckets, rules):
     with a horse behind the bird. The horse is not a species of that view. A
     name with no known taxon stays, since nothing says it is outside.
     """
-    groups = required_species_groups(rules)
-    if not groups:
+    ways = required_species_groups(rules)
+    if () in ways:
         return buckets
     taxa = _bucket_taxon_ids(db, buckets)
     ancestors = db.species_curation.get_ancestor_identities(
-        {f"taxon:{tid}" for tid in taxa if tid is not None}.union(*groups),
+        {f"taxon:{tid}" for tid in taxa if tid is not None}.union(*(group for way in ways for group in way)),
     )
-    allowed = shared_group(groups, ancestors)
+    allowed = set().union(*(shared_group(way, ancestors) for way in ways))
     return [b for b, tid in zip(buckets, taxa, strict=True)
             if tid is None or not ancestors[f"taxon:{tid}"].isdisjoint(allowed)]
 

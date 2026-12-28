@@ -225,19 +225,53 @@ def test_library_view_filters_by_taxonomic_group(app_and_db):
 IN_BIRDS = {"field": "taxon", "op": "in", "value": ["inat:3"]}
 
 
-@pytest.mark.parametrize("rules, groups", [
-    ([], []),
-    ([IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}], [{"inat:3"}]),
-    ([{"field": "species_branch", "op": "under", "value": "taxon:7"}], [{"taxon:7"}]),
-    ([{**IN_BIRDS, "op": "not_in"}], []),
-    ({"mode": "any", "rules": [IN_BIRDS, {**IN_BIRDS, "value": ["inat:4"]}]}, [{"inat:3", "inat:4"}]),
+MAMMALS, REPTILES, FISH, ANIMALS = ({**IN_BIRDS, "value": [f"inat:{n}"]} for n in (4, 5, 6, 1))
+
+
+def _either(*rules):
+    return {"mode": "any", "rules": list(rules)}
+
+
+def _both(*rules):
+    return {"mode": "all", "rules": list(rules)}
+
+
+@pytest.mark.parametrize("rules, ways", [
+    ([], [()]),
+    ([IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}], [({"inat:3"},)]),
+    ([{"field": "species_branch", "op": "under", "value": "taxon:7"}], [({"taxon:7"},)]),
+    ([{**IN_BIRDS, "op": "not_in"}], [()]),
+    (_either(IN_BIRDS, MAMMALS), [({"inat:3", "inat:4"},)]),
     # The rating can be met by a photo with no bird, so birds are not required.
-    ({"mode": "any", "rules": [IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}]}, []),
-    ({"mode": "none", "rules": [IN_BIRDS]}, []),
-    ([{"field": "species_branch", "op": "under", "value": "name:Unknown bird"}], []),
+    (_either(IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}), [()]),
+    (_either(), [()]),
+    ({"mode": "none", "rules": [IN_BIRDS]}, [()]),
+    ([{"field": "species_branch", "op": "under", "value": "name:Unknown bird"}], [()]),
+    ([IN_BIRDS, _either(_both(MAMMALS, ANIMALS), FISH)],
+     [({"inat:3"}, {"inat:6"}), ({"inat:3"}, {"inat:4"}, {"inat:1"})]),
 ])
-def test_groups_a_view_requires(rules, groups):
-    assert required_species_groups(rules) == groups
+def test_groups_a_view_requires(rules, ways):
+    assert required_species_groups(rules) == ways
+
+
+@pytest.mark.parametrize("rules, kept", [
+    ([IN_BIRDS, _either(_both(MAMMALS, ANIMALS), FISH)], {3, 4, 6}),
+    # One way asks for a reptile beside the bird, so the reptile stays.
+    ([IN_BIRDS, _either(_both(IN_BIRDS, REPTILES), MAMMALS)], {3, 5, 4}),
+    ([_either(IN_BIRDS, MAMMALS), _either(IN_BIRDS, REPTILES)], {3}),
+    # More combinations than are worked out: nothing listed is hidden.
+    ([_either(_both(IN_BIRDS, {**FISH, "value": [f"inat:{n}"]}), _both(MAMMALS, REPTILES)) for n in range(100, 112)],
+     {3, 4, 5}),
+])
+def test_alternatives_keep_the_species_each_one_asks_for(db, rules, kept):
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, rank, parent_id) VALUES (?,?,?,?,?)",
+        [(9001, 1, "Animalia", "kingdom", None)] + [
+            (9000 + n, n, f"Class {n}", "class", 9001) for n in (3, 4, 5, 6, 7)],
+    )
+    db.commit()
+    rows = [{"species": str(n), "taxon_id": 9000 + n} for n in (3, 4, 5, 6, 7)]
+    assert {int(row["species"]) for row in _within_species_groups(db, rows, rules)} == kept
 
 
 def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
