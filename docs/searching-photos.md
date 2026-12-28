@@ -34,10 +34,10 @@ shows a message and keeps the last valid filters applied until you finish or
 clear the search. Searches are limited to 4,096 characters and 16 levels of
 parentheses or negation.
 
-Search combines with the page's scope and other filters. Save it with
-**Filters → Save as Collection…** to reuse the whole expression. In the rule
-builder, **All metadata** offers literal **contains** and **doesn't contain**
-rules; Boolean syntax belongs in the main search box.
+Search combines with the page's scope and other filters. In Browse, choose
+**Save view → Save new live view** to reuse the whole expression. In the
+rule builder, **All metadata** offers literal **contains** and **doesn't
+contain** rules. Use the main search box for Boolean syntax.
 
 Metadata edits take effect immediately. For keywords, ratings, and color
 labels, search uses the editable library values so removed tags and old

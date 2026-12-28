@@ -10,7 +10,7 @@ export const SHORTCUT_LABELS = {
     pipeline: 'Go to Process',
     pipeline_review: 'Go to Review',
     review: 'Go to Identify',
-    cull: 'Go to Review by species',
+    cull: 'Go to By species',
     browse: 'Go to Browse',
     map: 'Go to Map',
     dashboard: 'Go to Dashboard',

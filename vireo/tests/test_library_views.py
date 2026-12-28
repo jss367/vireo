@@ -913,6 +913,7 @@ def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared
     query = view(visual={"prompt": "bird", "strength": "balanced"})
     data = post(client, view=query)
     assert {row["id"] for row in data["photos"]} == {1, remote}
+    assert all(row["similarity"] == 1.0 for row in data["photos"])
     assert data["coverage"]["indexed"] == 2
     assert data["coverage"]["candidates"] == 4
     assert post(client, view=query, ids_only=True)["coverage"] == data["coverage"]

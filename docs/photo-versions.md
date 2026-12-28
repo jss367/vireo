@@ -3,23 +3,25 @@
 Use virtual copies to keep several independently editable looks for one photo,
 such as a tight crop, a wider crop, and a black-and-white treatment.
 
-In **Browse**, right-click a photo and choose **Create virtual copy**. In the
-photo editor, the **Versions** panel offers the same action. Give the copy a
-name or leave the name blank for an automatic name. A copy starts with the
-current adjustments, including unsaved editor changes, without changing the
-original's saved edit.
+In **Browse**, right-click one photo and choose **Create virtual copy**.
+The editor opens the new copy with the original’s saved adjustments. Save
+any edits you want to carry over before creating the copy.
 
-The Versions panel shows the original and its copies together with previews.
-Click **Edit** to switch versions. Save changes before switching, or confirm
-that you want to discard unsaved changes. Each copy has independent geometry,
-color, detail, and subject/background adjustments. The underlying file,
-species, location, ratings, and analysis remain shared. Browse shows the
-number of virtual copies on the original's card; **View versions** opens the
-editor. Copies do not inflate photo or species counts.
+Choose **View versions** in the same menu to open the editor. Use **Editing**
+to switch between the original and its copies. Save changes before switching
+or confirm that you want to discard unsaved changes. Each copy has independent
+geometry, color, detail, and subject/background adjustments. The underlying
+file, species, location, ratings, and analysis remain shared. Browse shows the
+number of copies on the original’s card. Copies do not inflate photo or
+species counts.
 
-**Save Snapshot** records a named checkpoint of the current settings. A
-snapshot is fixed: **Restore** saves those settings into the version currently
-being edited. Rename or delete copies and snapshots in the Versions panel.
+Double-click a photo in Browse and use **Version** to choose a copy for
+editing or export. Snapshots are read-only in this viewer. Its preview and
+Highlights always show the original’s current edit.
+
+**Save snapshot** records a named checkpoint of the current settings. A
+snapshot is fixed. **Restore** saves those settings into the version currently
+being edited. Rename or delete copies and snapshots in the editor.
 Deleting a copy does not delete the source file. Creating, editing, renaming,
 and deleting versions can be undone through Edit History.
 

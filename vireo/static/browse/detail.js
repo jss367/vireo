@@ -44,7 +44,7 @@ export async function showUndoToast() {
 
 /* showToast is now provided globally by _navbar.html */
 
-export async function loadDetail(/** @type {number} */ id) {
+export async function loadDetail(/** @type {number} */ id, tool='') {
   // If a multi-selection is already active, skip this single-photo load — it
   // would strip .batch-mode and rewire the sidebar (rating stars → setRating(id))
   // to the anchor while the user still has N photos selected. Common flow:
@@ -87,6 +87,7 @@ export async function loadDetail(/** @type {number} */ id) {
       // enriched rows Review does (nested alternatives, disagreement context)
       // instead of a second, thinner idea of what a prediction is.
       loadDetailPredictions(id);
+      if (tool) revealPhotoTools(tool);
     }
   } catch(e) {}
 }
@@ -122,7 +123,16 @@ function renderDetailKeywords(/** @type {BrowsePhoto} */ photo) {
   keywordsEl.innerHTML = kwHtml;
   bindBrowseMarkup(keywordsEl);
   renderSpeciesProvenance(photo, keywordsEl);
+}
 
+/** @param {string} tool */
+function revealPhotoTools(tool) {
+  const panel = document.getElementById(tool === 'location' ? 'locationSection' : 'detailKeywords');
+  if (!panel) return;
+  if (tool === 'evidence') {
+    for (const row of panel.querySelectorAll('details.species-provenance')) row.setAttribute('open','');
+  }
+  panel.scrollIntoView({block:'center'});
 }
 
 function renderDetail(/** @type {BrowsePhoto} */ photo) {

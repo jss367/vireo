@@ -20,11 +20,12 @@ placed subject guides and eye positions. It runs no image analysis.
 
 ## Screenshots
 
-The screenshots show Vireo running with an isolated catalog of eight
-photographs. The four other subjects are a Saffron Finch, an American
+The screenshots use isolated demo catalogs with illustrative dates and
+ratings. The four other subjects are a Saffron Finch, an American
 Oystercatcher, a Social Flycatcher, and a Monk Parakeet.
 
-- [Browse](vireo-browse.png) shows all eight photos with the finch selected.
+- [Browse](vireo-browse.png) shows the four Guira Cuckoo frames in the default
+  Library grid with the profile frame selected.
 - [Compare](vireo-compare.png) shows the last two cuckoo frames side by side.
 - [Edit](vireo-edit.png) shows the oystercatcher in flight.
 - [Map](vireo-map.png) shows the seven geotagged photos at regional scale.

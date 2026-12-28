@@ -1,6 +1,10 @@
 /// <reference path="../loading-status.d.ts" />
 
 interface Window {
+  openPanoramaModal(ids:number[], kind:'panorama'|'hdr'|'stack'):void;
+  closePanoramaModal():void;
+  startPanorama():Promise<void>;
+  buildOpenInEditorMenuItems(ids:number[]):PhotoMenuItem[];
   VireoLoadingStatus: VireoLoadingStatusApi;
   formatBytes(value:number):string;
   vireoEditNav?: {
@@ -60,6 +64,8 @@ interface Window {
 interface Window {
   openLightbox(id:number, filename:string, rows:Record<string,any>[], options:{readOnly?:boolean;readOnlyMessage?:string}):void;
   closeLightbox():void;
+  vireoPhotoIsRawJpegPair(photo:Record<string,any>):boolean;
+  _vireoPairSource(id:number):string|null;
   lightboxNav(delta:number):void;
   refreshLightboxCounter():void;
   vireoLightboxSession: {capture():unknown;isCurrent(token:unknown):boolean;requestedPhotoId():number|null;displayedPhotoId():number|null};

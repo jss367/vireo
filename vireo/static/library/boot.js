@@ -1,3 +1,4 @@
+import {cardBadges,detailedGrid,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
 import {runAction} from './batch-actions.js';
 import {embedded} from './metadata.js';
 import {bindInspector,visualSearchStatus} from './inspector.js';
@@ -35,6 +36,7 @@ const tools = new Map(Object.entries({browse:'Browse', map:'Map',
 const reviewTools = new Set(['cull','review','locations','id-conflicts','misses','audit']);
 /** @param {string} name */
 function toolPath(name) { return name === 'locations' ? '/locations/review' : '/' + name; }
+bindComposites();
 const url = new URL(location.href);
 const query = url.searchParams;
 let tool = query.get('tool') || 'browse';
@@ -49,6 +51,10 @@ let page = 1;
 /** @type {ReturnType<typeof showGrid>|undefined} */ let grid;
 let ready = false;
 let savedCopy = '';
+let lostChecks = false;
+// An out-of-view link has its own grid until the viewer closes. Leave the
+// originating tab's remembered view alone while inspecting that photo.
+let linkedPhoto = false;
 let pendingSave = query.has('save');
 let cancel = new AbortController();
 const size = 80;
@@ -150,9 +156,15 @@ function transfer(old) {
   scope = {view};
   if (base.collection_id) Object.assign(scope, {collection_id:base.collection_id, });
 }
+for (const [id,action] of Object.entries({detailedGrid:'grid',detectionGrid:'boxes',calendarGrid:'calendar'})) {
+  el(id).addEventListener('click',()=>{
+    if (ready) detailedGrid(scope,action);
+  });
+}
 function remember(push = false, leaving = false) {
+  if (push) linkedPhoto = false;
   if (push && grid) savePosition();
-  const state = {scope, tool, page, savedCopy, paused:pausedBar(), catalog:catalog.catalog, labels:[...labels.entries()]};
+  const state = {scope, tool, page, savedCopy, lostChecks, linkedPhoto, paused:pausedBar(), catalog:catalog.catalog, labels:[...labels.entries()]};
   const addr = new URL('/library', location.href);
   if (scope.saved_id) {
     addr.searchParams.set('view', String(scope.saved_id));
@@ -171,13 +183,32 @@ function remember(push = false, leaving = false) {
     lastTool = tool;
     window.dispatchEvent(new Event('vireo:library-tool'));
   }
-  sessionStorage.setItem(sessionKey(), JSON.stringify(handoff));
+  if (!linkedPhoto) sessionStorage.setItem(sessionKey(), JSON.stringify(handoff));
   sessionStorage.setItem('vireo.library.active', catalog.catalog);
+}
+// Full-page navigation bypasses openLibraryTool, including links, desktop
+// commands and the location bar. pagehide also covers Back and reload.
+function saveDeparture() {
+  if (!ready || !scope || !catalog || linkedPhoto) return;
+  if (grid) savePosition();
+  const current = history.state;
+  const state = {scope,tool,savedCopy,paused:pausedBar(),catalog:catalog.catalog,labels:[...labels.entries()],
+    page:current?.position ? current.page : page, position:current?.position,
+    toolSelection:[...selected], lostChecks};
+  saveViewHistory({...current,...state});
+  try {
+    sessionStorage.setItem(sessionKey(),JSON.stringify(state));
+  } catch {
+    // Never leave a stale selection behind if a large set exceeds storage.
+    sessionStorage.removeItem(sessionKey());
+  }
 }
 /** @param {Data} state */
 function restore(state) {
   if (state.catalog !== catalog.catalog) throw new Error('Catalog changed. Choose a source.');
   scope = state.scope;
+  lostChecks = !!state.lostChecks;
+  linkedPhoto = !!state.linkedPhoto;
   restoreBar(scope.view,state.paused);
   savedCopy = state.savedCopy || '';
   tool = tools.has(state.tool) ? state.tool : 'browse';
@@ -190,6 +221,12 @@ async function openSaved(id, push = true) {
   if (push && grid) savePosition();
   const seq = ++generation;
   opening = id;
+  const recheck = !push && scope?.saved_id === id;
+  if (!recheck) {
+    selected.clear();
+    lostChecks = false;
+  }
+  linkedPhoto = false;
   el('keywordManager').hidden = true;
   el('libraryFilters').inert = true;
   ready = false;
@@ -202,14 +239,13 @@ async function openSaved(id, push = true) {
   cancel = new AbortController();
   setViewInert(true);
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
-  selected.clear();
   dialog.close();
   results.replaceChildren();
   errorBox.hidden = true;
   showView(id, 'Opening view…');
   try {
     // Resolve the definition, counts, and first page in the same read snapshot.
-    const data = await readPage({saved_id:id, catalog:catalog.catalog}, 1);
+    const data = await readPage({saved_id:id, catalog:catalog.catalog, retain:selectionToCheck()}, 1);
     if (generation !== seq) return;
     labels.clear();
     scope = {saved_id:id, revision:data.saved.revision, view:{...data.view, catalog:catalog.catalog, choices:data.view.choices || {}}};
@@ -217,6 +253,7 @@ async function openSaved(id, push = true) {
     savedCopy = JSON.stringify(scope.view);
     page = 1;
     remember(push);
+    dirty = selected.size > 0;
     await load(0, data);
   } catch (e) {
     if (generation !== seq) return;
@@ -240,6 +277,7 @@ function relax() {
   void load(Number(anchor?.dataset.photo || 0));
 }
 function change(push = true) {
+  lostChecks = false;
   page = 1;
   selected.clear();
   remember(push);
@@ -255,13 +293,13 @@ function openLibraryTool(next) {
     if (!selected.size && wholeLibrary(next)) return void leaveFor(next);
   }
   if (scope && !opening && ready) {
-    history.replaceState({...history.state,toolSelection:[...selected]}, '');
+    saveViewHistory({...history.state,toolSelection:[...selected]});
     tool = next;
     return relax();
   }
   tool = next;
   if (opening) { void openSaved(opening); return; }
-  if (scope) change();
+  if (scope) relax();
 }
 /** @param {boolean} inert */
 function setViewInert(inert) {
@@ -572,6 +610,14 @@ function reconcile(inspected=0) {
   return load(anchor, null, undefined, !!card?.matches('.lv-frame'));
 }
 dialog.addEventListener('close', async () => {
+  if (!dialog.open && ready && linkedPhoto && !inspecting()) {
+    const previous = JSON.parse(sessionStorage.getItem(sessionKey()) || 'null');
+    if (previous?.scope) {
+      restore(previous);
+      tool = 'browse';
+      return loadFromHistory(previous.toolSelection,previous.position).catch(failure);
+    }
+  }
   if (dialog.open || (!returnCard && !dirty)) return;
   // The grid stays inert while the browser exits native fullscreen.
   await leaveFullscreen();
@@ -707,11 +753,19 @@ function review(ids, edit, {toggle = true} = {}) {
   });
 }
 
+// Inspect and both Edit commands follow the opened stack when a frame
+// is visible, and otherwise the grid in its displayed order.
+/** @param {number} id @returns {Data[]} */
+function photoOrder(id) {
+  const rows = result.photos || result.groups || [];
+  const cover = rows.find(/** @param {Data} row */ row => row.frames?.some(/** @param {Data} frame */ frame => frame.id === id));
+  return cover?.frames || rows;
+}
 /** @param {number} id */
 function inspectPhoto(id) {
   if (!ready || !grid || inspecting() || !result.photos) return false;
-  const cover = result.photos.find(/** @param {Data} p */ p => p.frames?.some(/** @param {Data} f */ f => f.id === id));
-  const rows = cover?.frames || result.photos;
+  const rows = photoOrder(id);
+  const cover = rows !== result.photos;
   const row = rows.find(/** @param {Data} p */ p => p.id === id);
   if (!row) return false;
   const total = cover ? rows.length : result.card_total ?? result.total;
@@ -788,7 +842,7 @@ async function detail(id, row={}, full=false) {
   marksRow.fill(data);
   for (const member of current?.members || []) view.status.before(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
-  const heading = photoHeading(data, photos.map(/** @param {Data} row */ row => row.id), selected,
+  const heading = photoHeading(data, photoOrder(id).map(row => row.id), selected,
     highlights.comparison, version => previewAction('export', [id], version));
   // Undo and redo reopen this photo through afterHistoryChange. Keep the
   // chosen species and comparison, and the stack row a member came from.
@@ -807,6 +861,7 @@ async function detail(id, row={}, full=false) {
 
 /** @param {HTMLElement} narrow @param {Data} data @param {number} id */
 function narrowPhoto(narrow,data,id) {
+  narrow.append(button('Species evidence and predictions…',()=>detailedGrid(scope,'evidence',[id])));
   narrow.append(button('Show in folder',()=>{
     scope = {view:fresh(scope.view.source.id)};
     restoreBar(scope.view);
@@ -891,6 +946,7 @@ function card(row) {
   img.addEventListener('error', () => { placeholder.textContent = 'Thumbnail unavailable'; });
   img.addEventListener('load', () => { placeholder.hidden = true; });
   preview.append(img, placeholder);
+  cardBadges(preview,row);
   open.append(preview);
   if (!row.filename || !catalog.card_fields || catalog.card_fields.includes('filename')) {
     const name = row.life_number ? '#' + row.life_number + ' · ' + row.label : row.filename || row.label;
@@ -928,7 +984,10 @@ function card(row) {
       event.stopPropagation();
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
+      const edit = (version='') => editPhoto(row.id,photoOrder(row.id).map(p=>p.id),selected,version);
+      const signal = cancel.signal;
       photoMenu(event, ids, row, {
+        detailed:action=>detailedGrid(scope,action,ids), edit:()=>edit(), copy:()=>createCopy(scope,row.id,signal,edit),
         open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
@@ -986,6 +1045,7 @@ function openDetails(ids, action) {
 }
 
 function clearChecked() {
+  lostChecks = false;
   if (gridActions) return gridActions.clear();
   selected.clear();
   actionLabel();
@@ -993,6 +1053,9 @@ function clearChecked() {
 el('clearSelection').addEventListener('click',clearChecked);
 
 function actionLabel() {
+  if (selected.size) lostChecks = false;
+  // A reload can snapshot history before pagehide fires.
+  if (ready && history.state?.scope) saveViewHistory({...history.state,toolSelection:[...selected],lostChecks});
   updateInspector();
   showSelection(selected.size);
   el('clearSelection').hidden = !selected.size && !reviewTools.has(tool) && !['browse','export','process'].includes(tool);
@@ -1079,11 +1142,18 @@ function render(position) {
         refine({field:'capture_period',op:'under',value:r.year,workspace_id:null});
         tool='browse'; change();
       }),r.total,r.available,r.picks,r.rated,r.places,r.identified]));
+    status.append(button('Classification inventory · whole library',()=>location.assign('/dashboard#classInvSection')));
     showDashboard(result,scope,cancel.signal,browseRule);
     return;
   }
   if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
-  if (tool === 'map') return mapView(result,detail,cancel.signal,media);
+  if (tool === 'map') return mapView(result,detail,cancel.signal,media,()=>{
+    for (const field of ['has_reviewed_gps','has_gps','has_coord_location_keyword']) {
+      refine({field,op:'is',value:0});
+    }
+    tool='browse';
+    change();
+  });
   if (tool === 'keywords') {
     status.append(button('Manage keywords', () => manageKeywords(), 'lv-primary'),
       '  ' + total.toLocaleString() + ' tags used in this view');
@@ -1095,6 +1165,9 @@ function render(position) {
   if (lifeHandled) return;
   if (tool === 'process' || tool === 'export') status.append(button(
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
+  if (tool === 'process') status.append(
+    button('Library subject evidence',()=>location.assign('/pipeline#subjectCounts')),
+    button('Collections, labels and maintenance…',()=>location.assign('/pipeline?from=library')));
   results.className = 'lv-grid';
   grid = showGrid({data:result, page, size, signal:cancel.signal, card,
     read:(index,anchor) => readPage(scope, index,anchor),
@@ -1133,15 +1206,18 @@ function readPage(target, index, anchor=0) {
     preview:tool === 'inaturalist', size, page:index, ...(anchor ? {anchor} : {}),
     ...ordering(), ...(autoSort ? {sort:'auto'} : {}), ...(tool === 'life-list' ? lifeOrdering() : {})}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
+// A whole-view selection can be larger than the request body limit.
+function selectionToCheck() {
+  return selected.size && selected.size <= 1000 ? [...selected] : undefined;
+}
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
 async function load(anchor=0, initial=null, position=undefined, expand=false) {
   const gen = ++generation;
   refreshCovers = false;
   // Validate small selections against the same read snapshot as the page.
-  // A whole-view selection can be larger than the request body limit.
   const checkSelection = dirty && selected.size;
-  const within = checkSelection && selected.size <= 1000 ? [...selected] : undefined;
+  const within = checkSelection && selectionToCheck();
   opening = 0;
   el('keywordManager').hidden = true;
   cancel.abort();
@@ -1169,7 +1245,13 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
       const ids = data.retained ?? (await request('library/resolve',{...scope,ids_only:true},cancel.signal)).ids;
       if (gen !== generation) return;
       const visible = new Set(ids);
+      const before = selected.size;
       for (const id of selected) if (!visible.has(id)) selected.delete(id);
+      if (selected.size < before) {
+        lostChecks = !selected.size;
+        window.showToast?.(selected.size.toLocaleString() + ' of ' + before.toLocaleString() +
+          ' selected photos still match this view.', 'warning');
+      }
     }
     // A flag or rating can remove the last match on this page. Group queries
     // may only know their full count when at least one card was returned.
@@ -1226,7 +1308,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
 async function refresh() {
   await catalogInfo();
   if (opening) return openSaved(opening, false);
-  selected.clear();
+  if (selected.size) dirty = true;
   if (scope?.saved_id) {
     const id = scope.saved_id;
     const row = catalog.saved.find(/** @param {Data} r */ r => r.id === id);
@@ -1238,8 +1320,15 @@ el('refreshView').addEventListener('click', () => refresh().catch(failure));
 
 
 /** @param {string} action @param {number[]} [ids] @param {Data} [previous] @param {import('./keyboard.js').Edit} [edit] */
-async function previewAction(action,ids=[...selected],version='',previous,edit) {
+async function previewAction(action,ids=[...selected],version='',previous,edit,wholeConfirmed=false) {
   if (!ready) return;
+  if (!ids.length && lostChecks && !wholeConfirmed) {
+    panel('Selection changed');
+    modal.append(node('p','None of the photos you checked still match this view. Select photos again or preview the entire view.'));
+    if (result.total) modal.append(button('Preview all ' + photoCount(result.total),
+      () => previewAction(action,[],version,previous,edit,true)));
+    return;
+  }
   const seq = panel('Review targets');
   const targets = {...scope,action,
     ...(ids.length ? {selection:ids} : {}), ...(version ? {version_id:version} : {})};
@@ -1298,7 +1387,7 @@ function openLibraryExport() {
   if (ids.length) return previewAction('export',ids).catch(failure);
   panel('Export photos');
   modal.append(node('p', 'No photos selected. Select photos in Browse or preview the entire view.'));
-  if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export')));
+  if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export',[],'',undefined,undefined,true)));
 }
 // A rating, flag or color chosen in the menu changes up to this many checked
 // photos at once. A larger selection, or the whole view, confirms its count first.
@@ -1316,7 +1405,16 @@ el('actionMenu').addEventListener('click', () => {
   /** @type {[string, (() => unknown)?, {disabled?:boolean, disabledHint?:string, danger?:boolean}?][]} */
   const commands = [['Export…',()=>previewAction('export')],['Process…',()=>previewAction('process')],
     ['Fixed collection…',()=>previewAction('collection')]];
-  if (ids.length) commands.push(['']);
+  if (ids.length) commands.push([''],['Detailed grid for selection…',()=>detailedGrid(scope,'grid',ids)]);
+  if (ids.length > 1) for (const {label,onClick,disabled,disabledHint} of composites(ids)) {
+    commands.push([label,onClick,{disabled,disabledHint}]);
+  }
+  const single = ids[0];
+  if (ids.length === 1 && single && result.photos) {
+    const signal = cancel.signal;
+    const edit = (version='')=>editPhoto(single,photoOrder(single).map(p=>p.id),selected,version);
+    commands.push(['Create virtual copy',()=>createCopy(scope,single,signal,edit)],['View versions',()=>edit()]);
+  }
   if (ids.length > 1) commands.push(['Compare in pairs',()=>compare(ids)],['Review as a burst',()=>burst(ids)]);
   if (ids.length) commands.push([ids.length > 1 ? 'Rank these photos' : 'Rank this burst',()=>rank(ids)],
     ['Add keyword…',()=>openDetails(ids,'keyword')],['Add to collection…',()=>openDetails(ids,'collection')],
@@ -1334,13 +1432,12 @@ el('actionMenu').addEventListener('click', () => {
 });
 
 /** @param {number[]} [checked] */
-async function loadFromHistory(checked = history.state?.toolSelection) {
+async function loadFromHistory(checked = history.state?.toolSelection, position = history.state?.position, focus = 0) {
   const editor = history.state?.editorReturn;
   const back = editor || history.state?.detailsReturn;
-  if (!editor && back) dirty = true;
+  if (back?.selected?.length) dirty = true;
   // Leaving for the editor fires pagehide, which saves the grid position
   // and its batch. Fall back to anchoring on the edited photo without one.
-  const position = history.state?.position;
   remember();
   selected.clear();
   if (!back && checked?.length) {
@@ -1356,7 +1453,7 @@ async function loadFromHistory(checked = history.state?.toolSelection) {
     input('viewStacks').checked = back.stacks;
     for (const id of back.selected) selected.add(id);
   }
-  const loading = load(position ? 0 : back?.id || 0, null, position);
+  const loading = load(focus || (position ? 0 : back?.id || 0), null, focus ? undefined : position);
   const gen = generation;
   await loading;
   if (!editor || gen !== generation || !ready || dialog.open) return;
@@ -1371,7 +1468,16 @@ async function loadFromHistory(checked = history.state?.toolSelection) {
 async function openLinkedPhoto(id) {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid photo link.');
   if (query.has('catalog') && query.get('catalog') !== catalog.catalog) throw new Error('Photo belongs to another catalog.');
+  if (query.has('library_review')) {
+    // Validate before following the link. Detailed Browse carries the fixed
+    // review header on subsequent requests, including read-only restrictions.
+    await request('library/resolve',{view:fresh(),collection_id:Number(query.get('collection_id')),
+      review_token:query.get('library_review'),selection:[id],browse_rules:true});
+    location.replace('/browse' + url.search);
+    return;
+  }
   tool = 'browse';
+  linkedPhoto = sessionStorage.getItem('vireo.library.active') === catalog.catalog && !!sessionStorage.getItem(sessionKey());
   scope = {view:fresh()};
   restoreBar(scope.view);
   remember();
@@ -1381,6 +1487,9 @@ async function openLinkedPhoto(id) {
   if (gen !== generation || !ready) return;
   const row = result.photos.find(/** @param {Data} p */ p => p.id === id || p.members.includes(id));
   if (!row) throw new Error('This photo is no longer in the library.');
+  const action = query.get('photo_action');
+  if (action === 'keyword' || action === 'collection') return openDetails([id], action);
+  if (action === 'export') return previewAction('export',[id]);
   await detail(id,row);
 }
 
@@ -1420,6 +1529,7 @@ async function start() {
     read: () => ready ? {scope,signal:cancel.signal} : null, choose, labels, chips, sessionKey,
   }, predictions);
   const stored = sessionStorage.getItem(sessionKey());
+  let position;
   /** @type {number[]|undefined} */ let checked;
   if (history.state?.scope) restore(history.state);
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));
@@ -1442,13 +1552,15 @@ async function start() {
     restore(saved);
     checked = saved.toolSelection;
     tool = destination;
-    page = 1;
+    if (destination === saved.tool) position = saved.position;
+    else page = 1;
   } else scope = {view:fresh()};
   if (openHighlights) return leaveFor('highlights', null, {replace:true});
   // A review tab reached from another page opens its tool on the whole library,
   // as a click on that tab here does. An entry already in history shows the grid.
   if (!history.state?.scope && !checked?.length && reviewTools.has(tool) && wholeLibrary(tool)) return leaveFor(tool, null, {replace:true});
-  await loadFromHistory(checked);
+  const focus = !history.state?.scope && tool === 'browse' ? Number(query.get('focus')) : 0;
+  await loadFromHistory(checked, position, Number.isSafeInteger(focus) && focus > 0 ? focus : 0);
   if (query.has('species_export')) return reviewSpeciesExport().catch(failure);
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();
@@ -1474,7 +1586,10 @@ window.addEventListener('popstate',event=>{
     loadFromHistory().catch(failure);
   } catch (error) { failure(error); }
 });
-window.addEventListener('pagehide', event => { if (grid) savePosition(); if (!event.persisted) cancel.abort(); });
+window.addEventListener('pagehide', event => {
+  saveDeparture();
+  if (!event.persisted) cancel.abort();
+});
 window.addEventListener('pageshow',event=>{
   if (event.persisted && scope) loadFromHistory().catch(failure);
 });

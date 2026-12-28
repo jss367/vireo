@@ -34,7 +34,7 @@ function rangeSelectionIds(/** @type {number} */ id, /** @type {number} */ idx) 
   return ids;
 }
 
-export function selectPhoto(/** @type {Pick<MouseEvent, "shiftKey" | "metaKey" | "ctrlKey"> & Partial<Pick<MouseEvent, "detail">>} */ e, /** @type {number} */ id, /** @type {number} */ idx, /** @type {{stackAware?: boolean}} */ opts = {}) {
+export function selectPhoto(/** @type {Pick<MouseEvent, "shiftKey" | "metaKey" | "ctrlKey"> & Partial<Pick<MouseEvent, "detail">>} */ e, /** @type {number} */ id, /** @type {number} */ idx, /** @type {{stackAware?: boolean, tool?:string}} */ opts = {}) {
   // Preserve the pre-first-click batch through the second click of a
   // double-click, which otherwise looks identical to reaffirming a batch.
   if (!(e && (e.detail || 0) > 1)) selection.captureClick();
@@ -62,7 +62,7 @@ export function selectPhoto(/** @type {Pick<MouseEvent, "shiftKey" | "metaKey" |
     abandonDetailFocusForBatch();
   } else {
     selection.selectSingle(id, idx);
-    loadDetail(id);
+    loadDetail(id,opts.tool);
   }
   refreshCardSelectionVisuals();
   noteFocusedCardVisibility();

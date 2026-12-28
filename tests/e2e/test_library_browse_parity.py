@@ -50,7 +50,7 @@ def test_library_species_search_and_saved_place(live_server, page):
     expect(cards).to_have_count(1)
     page.locator("#saveView").click()
     page.get_by_label("View name").fill("Hummingbirds in Brazil")
-    page.get_by_text("Save new live view").click()
+    page.get_by_role("button", name="Save new live view", exact=True).click()
     expect(page.locator("#navPhotoView option:checked")).to_have_text("Hummingbirds in Brazil")
     link = page.url
     page.locator("#navPhotoView").select_option("0")

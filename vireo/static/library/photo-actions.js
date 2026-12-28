@@ -1,7 +1,8 @@
 // The editor works on a single photo or copy. Species choices always
 // belong to the underlying photo, independent of the selected version.
-import {button, el, input, node, panelSignal, select} from './controls.js';
-import {editNavigation, request} from './shared.js';
+import {button, el, node, panelSignal, select} from './controls.js';
+import {editPhoto} from './photo-tools.js';
+import {request} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{ids: number[], leaders: number[]}} Order */
@@ -19,20 +20,7 @@ export function photoHeading(data, ids, selected, comparison, exportPhoto) {
   /** @type {{id:string, kind:string, name:string}[]} */
   const versions = data.versions;
   const version = select('Version', [['', 'Current edit'], ...versions.map(v => [v.id, v.name])]);
-  const edit = button('Edit photo', () => {
-    const nav = editNavigation();
-    nav?.setList(ids.includes(data.id) ? [...new Set(ids)] : [], data.id);
-    // Keep the return target local to this history entry. A later visit to
-    // the same saved view should not reopen a viewer from another session.
-    const back = {
-      id:data.id, comparison:comparison(), selected:[...selected], top:el('library').querySelector('main')?.scrollTop,
-      sort:input('viewSort').value, group:input('viewGroup').value, stacks:input('viewStacks').checked,
-    };
-    history.replaceState({...history.state, editorReturn:back}, '');
-    const url = new URL('/edit/' + data.id, location.href);
-    if (version.value) url.searchParams.set('version', version.value);
-    location.assign(url);
-  }, 'lv-primary');
+  const edit = button('Edit photo', () => editPhoto(data.id,ids,selected,version.value,comparison()), 'lv-primary');
   const note = node('small');
   version.addEventListener('change', () => {
     const active = versions.find(v => v.id === version.value);

@@ -5,6 +5,12 @@ All notable changes to Vireo are documented in this file.
 ## Unreleased
 
 ### Changed
+- **Return to checked photos in Browse.** Refresh and navigation keep the
+  photos that still match the view. If all checked photos drop out, confirm
+  before previewing an action on the whole view.
+- **More tools in Browse.** Create virtual copies, combine exposures or focus
+  brackets, stitch panoramas and inspect species evidence. Open Library tools
+  for smart collections, detection boxes and the calendar heatmap.
 - **Review iNaturalist observations together.** Add photos from your library,
   switch between observations by thumbnail, and choose tags, coordinates,
   and geoprivacy for each one before sending. **Add view** puts other
@@ -54,7 +60,7 @@ All notable changes to Vireo are documented in this file.
   settings under Display control it: **Stacks: burst time gap** (3 seconds by
   default) and **Stacks: keyword changes**, which chooses whether a change
   part-way through a run breaks it in shooting order or regroups it by
-  keyword set. Both can be overridden per workspace.
+  keyword set. Both settings apply to the current library.
 - **ID Conflicts loads a page at a time.** The page used to fetch every photo
   in the collection and render every matching row at once — on a large
   catalog that meant a 159 MB response and tens of thousands of table rows,

@@ -3,14 +3,15 @@ import { vireoSyncNumberedNavigation } from './navbar-command-palette-open.js';
 import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
 
 /* ---------- Unified tab strip + ephemeral slot + overflow ---------- */
-// Preserve the photo context when leaving the editor for Browse. Browse's
-// existing photo_id deep link owns the folder switch, bounded page load,
-// centering, and highlight; navigation surfaces only need to hand it the
-// editor photo currently shown in the URL.
+// Focus the current edit within the returning Library view. A photo_id
+// link would open a different view even when the photo still matches.
 /** @type {NavbarApi['vireoResolveNavigationHref']} */ export function vireoResolveNavigationHref(path) {
   if (path === '/browse') {
     const match = window.location.pathname.match(/^\/edit\/(\d+)\/?$/);
-    if (match) return '/browse?photo_id=' + encodeURIComponent(match[1] || '');
+    if (match) {
+      const id = encodeURIComponent(match[1] || '');
+      return document.documentElement.dataset.libraryMode ? '/library?tool=browse&focus=' + id : '/browse?photo_id=' + id;
+    }
   }
   const tool = document.documentElement.dataset.libraryMode && window.libraryToolForPath(path);
   return tool ? '/library?tool=' + tool : path;

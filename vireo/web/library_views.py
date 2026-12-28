@@ -37,6 +37,25 @@ if TYPE_CHECKING:
     from web.web_types import AppConfig, GetDb, SuggestEdits
 
 
+def _attach_grid_badges(db: Database, cards: list[JsonDict]) -> None:
+    """Read only the displayed covers and keep submission details out of the grid."""
+    ids = [card["id"] for card in cards]
+    copies = db.photo_versions.counts(ids)
+    excluded = db.photo_review.wildlife_excluded_states(ids)
+    submitted = db.inat.get_submissions(ids)
+    best = db.species_curation.best_photo_ids_on_page(ids)
+    for card in cards:
+        pid = card["id"]
+        if pid in copies:
+            card["virtual_copy_count"] = copies[pid]
+        if pid in submitted:
+            card["inat_submitted"] = True
+        if excluded.get(pid):
+            card["wildlife_excluded"] = True
+        if pid in best:
+            card["is_species_representative"] = True
+
+
 def _body() -> JsonDict:
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -211,6 +230,7 @@ def create_library_blueprint(
                 # The text checklist and taxonomy summary have no photo covers to hydrate.
                 cards = result.get("photos") or [g for g in result.get("groups") or [] if "id" in g]
                 if result.get("photos"):
+                    _attach_grid_badges(db, cards)
                     fields = db.effective_config().get("browse_card_fields") or []
                     if "species" in fields:
                         attach_species(db, cards)

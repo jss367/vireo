@@ -841,6 +841,11 @@ document.addEventListener('contextmenu', function(e) {
   // Don't fire if the right-click landed on another context menu.
   if (/** @type {HTMLElement | null} */ (e.target instanceof Element ? e.target.closest('.vireo-ctx-menu') : null)) return;
   e.preventDefault();
+  folderMenu(ti,e);
+});
+
+/** @param {HTMLElement} ti @param {{clientX:number,clientY:number}} e */
+export function folderMenu(ti,e) {
   var fid = parseInt(ti.dataset.folderId || '', 10);
   if (isNaN(fid)) return;
   var items = [
@@ -865,7 +870,7 @@ document.addEventListener('contextmenu', function(e) {
     });
   }
   openContextMenu(e, items);
-});
+}
 
 /* ---------- Collection sidebar context menu ---------- */
 async function renameCollection(/** @type {number} */ cid, /** @type {string} */ currentName) {
