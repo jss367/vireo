@@ -2444,7 +2444,8 @@ def test_trip_automatic_edits_apply_to_the_selected_file_once(tmp_path, monkeypa
     db.close()
 
 
-def test_publish_reports_a_label_conflict_and_leaves_the_folder_alone(tmp_path, monkeypatch):
+@pytest.mark.parametrize("available", [True, False])
+def test_a_disputed_label_is_listed_but_a_missing_photo_stops_the_site(tmp_path, monkeypatch, available):
     import publication
     import publication_species
 
@@ -2453,16 +2454,22 @@ def test_publish_reports_a_label_conflict_and_leaves_the_folder_alone(tmp_path, 
     monkeypatch.setattr(publication_species.WebsiteSubjects, "_check", lambda *args: conflict)
     monkeypatch.setattr(publication.Publication, "_best_render", lambda *args: publication.Version(
         publication.Appearance(.9, 500, 0, 1), None, False))
+    if not available:
+        monkeypatch.setattr(publication.Publication, "explicit", lambda *args: None)
     dest = tmp_path / "conflict"
     body = dict(library_source=source, species_preset="life", auto_prepare=True, destination=str(dest))
     pre = client.post("/api/jobs/publish-site/preflight", json=body).json
     run = client.post("/api/jobs/publish-site", json={
         **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
     job = wait_for_job_via_client(client, run.json["job_id"])
-    assert job["status"] == "failed", job
-    [problem] = job["result"]["errors"]
-    assert problem in job["errors"] and "another animal is the main subject" in problem
-    assert not (dest / "index.html").exists()
+    assert (dest / "index.html").exists() is available
+    if available:
+        assert job["status"] == "completed", job
+        assert "another animal is the main subject" in str(job["result"])
+    else:
+        assert job["status"] == "failed", job
+        [problem] = job["result"]["errors"]
+        assert problem in job["errors"] and "is unavailable" in problem
     db.close()
 
 

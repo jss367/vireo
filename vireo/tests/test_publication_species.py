@@ -409,3 +409,18 @@ def test_a_crop_that_removes_the_named_animal_is_not_published(db, frame, monkey
     assert problems == [] and not run.review and not run.overrides([photo["id"]])
     assert run.changed == ["Canada Goose — goose.jpg: published without its automatic edit "
                            "(the crop excludes the identified subject)"]
+
+
+def test_unusable_photos_stop_a_site_together_before_others_are_prepared(db, frame, monkeypatch):
+    photos = [frame(f"{name}.jpg", "Canada Goose")[0] for name in ("good", "rejected", "gone")]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (photos[1]["id"],))
+    photos[2]["id"] += 1000
+    prepared = []
+    run = Publication(db, "/cache", db.effective_config())
+    monkeypatch.setattr(run, "_version", lambda c: prepared.append(c.pid))
+    with pytest.raises(ReviewNeeded) as stopped:
+        _prepare_species_selection(run, [_goose_row(*photos)], None)
+    assert stopped.value.problems == [
+        f"{name}.jpg is unavailable. Review the species selection." for name in ("rejected", "gone")]
+    assert photos[0]["id"] not in prepared
