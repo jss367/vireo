@@ -546,12 +546,14 @@ class SpeciesCurationRepository:
             self.workspace_id, scope_sql, scope_params,
         )
         crops = self._highlight_crop_geometry(scope_sql, scope_params)
+        located = self._photos_with_animal_box(scope_sql, scope_params)
         for row in rows:
             names = species_names.get(row["id"], [])
             preds = subjects.get(row["id"], [])
             row["species_names"] = names
             row["subject_predictions"] = preds
             row["crop_geometry"] = crops.get(row["id"])
+            row["animal_located"] = row["id"] in located
             row["species"] = names[0] if names else None
             top = preds[0] if preds else None
             row["prediction_id"] = top["prediction_id"] if top else None
@@ -786,6 +788,17 @@ class SpeciesCurationRepository:
             if geometry:
                 crops[row["photo_id"]] = geometry
         return crops
+
+    def _photos_with_animal_box(self, scope_sql, scope_params):
+        """The scoped photos in which the detector boxed an animal, whether
+        or not a classifier has read the box yet."""
+        return {row[0] for row in self.conn.execute(
+            f"""WITH scope AS ({scope_sql})
+               SELECT DISTINCT d.photo_id FROM detections d
+               WHERE d.photo_id IN (SELECT id FROM scope) AND d.category = 'animal'
+                 AND d.detector_model != 'full-image' AND {retained_region_sql('d')}""",
+            (*scope_params, self._detector_floor()),
+        )}
 
     def _highlight_subject_predictions(self, ws, scope_sql, scope_params):
         """``{photo_id: [subject, ...]}``: each scoped photo's detections'

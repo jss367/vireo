@@ -135,6 +135,10 @@ def test_frame_with_a_located_animal_leads_the_unmeasured_ones(app_and_db):
     entry = _best(app)
     assert [p["id"] for p in entry["photos"]] == [ids["boxed"], ids["a"], ids["b"], ids["c"]]
     assert entry["decision"]["kind"] == "unanalyzed"
+    # The box counts before a classifier has read it.
+    db.conn.execute("DELETE FROM predictions")
+    db.commit()
+    assert _best(app)["photos"][0]["id"] == ids["boxed"]
 
 
 def test_region_the_classifier_named_as_the_tagged_species_keeps_its_score(app_and_db):

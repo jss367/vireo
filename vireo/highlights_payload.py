@@ -164,14 +164,13 @@ def _has_measurements(photo):
 
 
 def _animal_located(row):
-    """Whether the detector drew a box around an animal in the photo. A
-    whole-frame guess and a background-like region locate none."""
-    return any(
-        subject.get("detection_id") is not None
-        and not subject_is_whole_frame(subject)
-        and (subject_is_chosen(subject) or not subject_is_background_like(subject))
-        for subject in candidate_subjects(row)
-    )
+    """Whether the detector boxed an animal in the photo (the row's
+    ``animal_located``). A box no classifier has read counts. Boxes the
+    classifier found background-like do not."""
+    if not row.get("animal_located"):
+        return False
+    read = [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
+    return not read or any(subject_is_chosen(s) or not subject_is_background_like(s) for s in read)
 
 
 def _measures_subject(photo):
@@ -1356,11 +1355,8 @@ def _highlight_candidate_photo(
         "rating": r.get("rating") or 0,
         "flag": r.get("flag") or "none",
         "quality_score": r.get("quality_score"),
-        "is_analyzed": (
-            _has_measurements(r)
-            and not background_scored and not other_scored
-            and not r.get("empty_subject_mask")
-        ),
+        "is_analyzed": (_has_measurements(r) and not background_scored
+                        and not other_scored and not r.get("empty_subject_mask")),
         "animal_located": _animal_located(r),
         "scored_region_is_background": background_scored,
         "scored_on_other_subject": other_scored,
