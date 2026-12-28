@@ -63,7 +63,7 @@ def test_pipeline_projects_only_pending_serial_steps_from_live_work():
         {"id": "extract_masks", "status": "pending"},
         {"id": "eye_keypoints", "status": "pending"},
     ]}
-    estimator = JobEta({"classify:a": 2})
+    estimator = JobEta({"classify:a": (1, 4)})
     for stage in ("scan", "thumbnails", "detect"):
         for count in (0, 10, 20):
             progress = {
@@ -74,13 +74,13 @@ def test_pipeline_projects_only_pending_serial_steps_from_live_work():
             result = estimator.estimate(job, progress, count)
         assert result["seconds"] == 80
         if stage == "detect":
-            assert result["overall"] == (40, 500)
+            assert result["overall"] == (40, 560)
         else:
             assert "overall" not in result
 
 
 def test_classifier_waits_for_uncached_inference_and_counts_each_model_once():
-    estimator = JobEta({"classify:b": 1.0})
+    estimator = JobEta({"classify:b": (0.5, 1.7)})
     step = {"id": "classify:a", "status": "running", "progress": {
         "eta_kind": "classification", "eta_state": "estimating", "total": 100,
     }}
@@ -99,22 +99,85 @@ def test_classifier_waits_for_uncached_inference_and_counts_each_model_once():
     assert estimator.estimate(job, data, 110) is None
 
 
+def _forecast(costs, stages, later, current="extract_masks"):
+    """The overall range of a run 20 photos into ``current``, at a steady second each."""
+    job = {"type": "pipeline", "status": "running", "steps": [
+        {"id": current, "status": "running"}, *({"id": name, "status": "pending"} for name in later),
+    ]}
+    estimator = JobEta(costs)
+    for count in range(21):
+        stages[current] = {**stages.get(current, {}), "status": "running", "count": count, "total": 1000}
+        if "share" in stages[current]:
+            stages[current]["rebuilt"] = count * stages[current]["share"]
+        result = estimator.estimate(job, {"stage_id": current, "stages": stages}, count)
+    assert result["seconds"] == 980
+    low, high = result.get("range", (980, 980))
+    return result["overall"][0] - low, result["overall"][1] - high
+
+
+def test_a_step_that_counts_no_photos_is_never_multiplied_by_them():
+    """A minute or four of suggested edits stays that, however many photos the run has."""
+    costs = {"suggest_edits": (60, 245), "rank_highlights": (2, 6)}
+    assert _forecast(costs, {}, ["suggest_edits", "rank_highlights"]) == (62, 251)
+
+
+@pytest.mark.parametrize("share, low", [(1, 300), (0.5, 150), (0, 0)])
+def test_low_end_counts_eyes_only_for_masks_made_in_this_run(share, low):
+    costs = {"eye_keypoints": (0.3, 0.5)}
+    assert _forecast(costs, {"extract_masks": {"share": share}}, ["eye_keypoints"]) == (low, 500)
+
+
+@pytest.mark.parametrize("rebuilt, with_animal, low", [
+    (1000, 1000, 3000), (1000, 100, 1200), (0, 1000, 0),
+])
+def test_low_end_counts_later_work_of_photos_detected_again(rebuilt, with_animal, low):
+    """Every one is classified again, but only one with an animal gets a mask."""
+    detect = {"status": "completed", "count": 1000, "rebuilt": rebuilt, "with_animal": with_animal}
+    costs = {"classify:a": (1, 2), "extract_masks": (2, 4)}
+    assert _forecast(costs, {"detect": detect}, ["classify:a", "extract_masks"], "previews") == (low, 6000)
+
+
+def _store_run(db, index, workspace, steps, status="completed", result=None):
+    tree = [{"id": key, "duration": seconds, "status": "completed", "progress": progress}
+            for key, seconds, progress in steps]
+    db.conn.execute(
+        "INSERT INTO job_history (id, workspace_id, type, status, tree, result) VALUES (?, ?, 'pipeline', ?, ?, ?)",
+        (str(index), workspace, status, json.dumps(tree), result),
+    )
+
+
 def test_pipeline_history_uses_finished_steps_for_this_catalog(app_and_db):
     app, db = app_and_db
     workspace = db.catalog_key
-    other = None
+    done = {"current": 100, "total": 100}
     for index, (ws, duration, status) in enumerate([
-        (workspace, 100, "completed"), (workspace, 200, "completed"),
-        (workspace, 20000, "completed"), (workspace, 5, "failed"), (other, 5, "completed"),
+        (workspace, 100, "completed"), (workspace, 200, "completed"), (workspace, 300, "completed"),
+        (workspace, 200, "completed"), (workspace, 20000, "completed"),
+        (workspace, 5, "failed"), (None, 5, "completed"),
     ]):
-        tree = [{"id": "extract_masks", "duration": duration, "status": "completed",
-                 "progress": {"current": 100, "total": 100}}]
-        db.conn.execute(
-            "INSERT INTO job_history (id, workspace_id, type, status, tree) VALUES (?, ?, 'pipeline', ?, ?)",
-            (str(index), ws, status, json.dumps(tree)),
-        )
+        _store_run(db, index, ws, [("extract_masks", duration, done)], status)
     db.commit()
-    assert JobHistory(app.config["DB_PATH"]).pipeline_costs(workspace) == {"extract_masks": 2.0}
+    assert JobHistory(app.config["DB_PATH"]).pipeline_costs(workspace) == {"extract_masks": (1.6, 3.0)}
+
+
+def test_pipeline_history_times_whole_steps_and_ignores_reused_results(app_and_db):
+    app, db = app_and_db
+    workspace = db.catalog_key
+    done = {"current": 100, "total": 100}
+    reused = json.dumps({"stages": {"detect": {"reused": 100}, "extract_masks": {"reused": 90}}})
+    _store_run(db, "fresh", workspace, [
+        ("detect", 170, done), ("extract_masks", 340, done), ("classify:a", 170, {**done, "cache_hits": 5}),
+        ("suggest_edits", 170, done), ("regroup", 17, {"current": 0, "total": 0}),
+    ], result="not JSON")
+    _store_run(db, "cached", workspace, [
+        ("detect", 1, done), ("extract_masks", 1, done), ("classify:a", 1, {**done, "cache_hits": 95}),
+    ], result=reused)
+    db.commit()
+    costs = JobHistory(app.config["DB_PATH"]).pipeline_costs(workspace)
+    assert {key: tuple(round(bound, 2) for bound in bounds) for key, bounds in costs.items()} == {
+        "detect": (1.0, 2.89), "extract_masks": (2.0, 5.78), "classify:a": (1.0, 2.89),
+        "suggest_edits": (100.0, 289.0), "regroup": (10.0, 28.9),
+    }
 
 
 def test_download_estimates_bytes_and_resumed_offsets_without_file_counts(tmp_path, monkeypatch):

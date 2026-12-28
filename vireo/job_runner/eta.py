@@ -2,6 +2,7 @@
 
 from collections import deque
 from math import isfinite
+from statistics import median, quantiles
 
 
 class RollingRate:
@@ -58,17 +59,70 @@ class RollingRate:
         return estimate
 
 
-# Later stages run serially. These are the per-item planning costs from
-# pipeline_plan._process_time_hint and the subject feature benchmark.
-# Use a range because downstream work can be cached or filtered out.
+# Later stages run serially. These are the per-photo planning costs from
+# pipeline_plan._process_time_hint and the subject feature benchmark, used
+# for a step this catalog has no timing for.
 _PROCESS_COST = {
     "previews": 0.23, "detect": 0.40, "classify": 0.65,
     "extract_masks": 4.53, "eye_keypoints": 0.11, "regroup": 9 / 2549,
 }
+# Steps whose time grows with the photos in the run. Every other step counts
+# something else (suggested edits, iNaturalist requests) or nothing at all, so
+# its history is the time of the whole step and is never multiplied by photos.
+PER_PHOTO_STEPS = frozenset({"previews", "detect", "classify", "extract_masks", "eye_keypoints", "archive"})
 
 
-def _process_range(job, step_id, stages, seconds, total, costs):
+def cost_range(samples):
+    """The usual ``(low, high)`` of past timings: the middle half of them.
+
+    Never narrower than 20% below to 25% above the median, because a few
+    similar runs do not prove that the next one will match them.
+    """
+    middle = median(samples)
+    if len(samples) == 1:
+        return (middle / 1.7, middle * 1.7)
+    low, _, high = quantiles(samples, n=4, method="inclusive")
+    return (min(low, middle * 0.8), max(high, middle * 1.25))
+
+
+def _redone_share(name, stages):
+    """The share of photos whose ``name`` result this run is known to need.
+
+    A photo detected again needs classifying again, and a mask if it shows an
+    animal. A new mask needs its eyes located again. Work the upstream stage
+    reused says nothing about the later stage, which may be cached or owed.
+    """
+    masks = stages.get("extract_masks") or {}
+    if name == "eye_keypoints" and masks.get("count"):
+        return min(1.0, masks.get("rebuilt", 0) / masks["count"])
+    detect = stages.get("detect") or {}
+    if not detect.get("count"):
+        return 0.0
+    redone = detect.get("rebuilt", 0)
+    if name in ("extract_masks", "eye_keypoints"):
+        redone = min(redone, detect.get("with_animal", redone))
+    return min(1.0, redone / detect["count"])
+
+
+def _step_range(step, stages, total, costs):
+    """``(low, high)`` seconds for one step that has not started."""
+    name = step["id"].split(":")[0]
+    known = costs.get(step["id"])
+    if known and name not in PER_PHOTO_STEPS:
+        return known
+    default = _PROCESS_COST.get(name, 0)
+    low, high = known or (default / 1.7, default * 1.7)
+    # The current selection is a proxy until the step reports its own queue.
+    units = (step.get("progress") or {}).get("total") or total
+    return (units * low * _redone_share(name, stages), units * high)
+
+
+def _process_range(job, step_id, stages, current, total, costs):
     """Bound the remaining serial work, never extrapolate a weighted percent.
+
+    ``current`` is the running stage's own ``(low, high)``. The low end adds
+    only the later work this run is known to need; the high end assumes no
+    later result is cached.
 
     Scan, thumbnails and model loading overlap. Wait for the first serial
     stage rather than summing those workers' wall times. A classifier row
@@ -76,7 +130,7 @@ def _process_range(job, step_id, stages, seconds, total, costs):
     """
     if step_id.split(":")[0] not in _PROCESS_COST:
         return None
-    remaining = 0.0
+    low, high = current
     found = False
     config = job.get("config") or {}
     for step in job.get("steps", []):
@@ -96,13 +150,10 @@ def _process_range(job, step_id, stages, seconds, total, costs):
         if name == "archive" and step["id"] not in costs:
             # A remote transfer can dominate the remaining processing.
             return None
-        # The current selection is a proxy until the next stage reports
-        # its own queue. An enabled stage can still turn out fully cached.
-        units = (step.get("progress") or {}).get("total") or total
-        remaining += units * costs.get(step["id"], _PROCESS_COST.get(name, 0))
-    if not found:
-        return None
-    return (seconds, seconds + round(remaining * 1.7))
+        step_low, step_high = _step_range(step, stages, total, costs)
+        low += step_low
+        high += step_high
+    return (round(low), round(high)) if found else None
 
 
 class JobEta:
@@ -204,8 +255,9 @@ class JobEta:
             return None
         seconds = result["seconds"]
         result["step"] = step_id
-        overall = _process_range(job, step_id, stages, seconds, total, self.costs)
+        overall = _process_range(
+            job, step_id, stages, result.get("range", (seconds, seconds)), total, self.costs,
+        )
         if overall:
-            low, high = result.get("range", (seconds, seconds))
-            result["overall"] = (low, high + overall[1] - seconds)
+            result["overall"] = overall
         return result

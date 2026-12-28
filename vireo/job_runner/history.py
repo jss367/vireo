@@ -12,8 +12,8 @@ import logging
 import sqlite3
 import time
 from datetime import datetime
-from statistics import median
 
+from job_runner.eta import PER_PHOTO_STEPS, cost_range
 from job_runner.outcome import attach_result_text, build_summary, error_total
 
 # These lines were logged by ``jobs.JobRunner``; keep the logger name the log
@@ -75,6 +75,15 @@ DELETE FROM job_history WHERE id IN (
 """
 
 
+# The step tree, and how many photos' detections and masks the run reused.
+_PIPELINE_TIMINGS_SQL = """
+SELECT tree, json_extract(body, '$.stages.detect.reused'), json_extract(body, '$.stages.extract_masks.reused')
+  FROM (SELECT tree, CASE WHEN json_valid(result) THEN result END AS body FROM job_history
+         WHERE workspace_id IS ? AND type='pipeline' AND status='completed' AND tree IS NOT NULL
+         ORDER BY started_at DESC LIMIT 12)
+"""
+
+
 class JobHistoryUnavailable(RuntimeError):
     """The ``job_history`` rows could not be read from the catalog.
 
@@ -101,6 +110,30 @@ def _load_json(blob):
         return json.loads(blob)
     except (json.JSONDecodeError, TypeError):
         return None
+
+
+def _step_seconds(step, reused):
+    """One finished step's seconds, per photo for ``PER_PHOTO_STEPS``, or None.
+
+    A run too small to time, or one that mostly reused earlier results, says
+    nothing about how long the work itself takes. ``reused`` maps a step id
+    to its reused photos; a classifier records its own cache hits.
+    """
+    if not isinstance(step, dict) or step.get("status") != "completed":
+        return None
+    key, seconds = step.get("id"), step.get("duration")
+    if not isinstance(key, str) or not isinstance(seconds, (float, int)) or not 0 < seconds < 365 * 86400:
+        return None
+    if key.split(":")[0] not in PER_PHOTO_STEPS:
+        return seconds
+    progress = step.get("progress")
+    if not isinstance(progress, dict) or progress.get("unit") == "labels":
+        return None
+    total = progress.get("total")
+    if not isinstance(total, int) or total < 20 or progress.get("current") != total:
+        return None
+    cached = reused.get(key) or progress.get("cache_hits") or 0
+    return seconds / total if cached <= total * 0.2 else None
 
 
 class JobHistory:
@@ -556,39 +589,29 @@ class JobHistory:
         )
 
     def pipeline_costs(self, workspace_id):
-        """Typical seconds per item for each completed step, including model id.
+        """Usual ``(low, high)`` seconds of each step in recent Process runs.
 
-        Only the small step trees are read. Use a median so one slow run
-        (or a long pause in an older job) doesn't dominate later forecasts.
+        Per photo for ``PER_PHOTO_STEPS`` (a classifier's id names its model),
+        and for the whole step otherwise. ``cost_range`` drops the outer
+        samples so one slow run, or a long pause, doesn't dominate forecasts.
         """
         if not self.db_path:
             return {}
         try:
             with contextlib.closing(sqlite3.connect(self.db_path, timeout=0.2)) as conn:
-                rows = conn.execute(
-                    "SELECT tree FROM job_history WHERE workspace_id IS ? AND type='pipeline' "
-                    "AND status='completed' AND tree IS NOT NULL ORDER BY started_at DESC LIMIT 12",
-                    (workspace_id,),
-                ).fetchall()
+                rows = conn.execute(_PIPELINE_TIMINGS_SQL, (workspace_id,)).fetchall()
         except sqlite3.Error:
             log.warning("Process timing history is unavailable", exc_info=True)
             return {}
         samples = {}
-        for (tree,) in rows:
+        for tree, detections_reused, masks_reused in rows:
             steps = _load_json(tree)
-            if not isinstance(steps, list):
-                continue
-            for step in steps:
-                if not isinstance(step, dict) or step.get("status") != "completed":
-                    continue
-                key, progress = step.get("id"), step.get("progress")
-                if not isinstance(key, str) or not isinstance(progress, dict) or progress.get("unit") == "labels":
-                    continue
-                total, seconds = progress.get("total"), step.get("duration")
-                if (isinstance(total, int) and total >= 20 and progress.get("current") == total
-                        and isinstance(seconds, (float, int)) and 0 < seconds < 365 * 86400):
-                    samples.setdefault(key, []).append(seconds / total)
-        return {key: median(values) for key, values in samples.items()}
+            reused = {"detect": detections_reused, "extract_masks": masks_reused}
+            for step in steps if isinstance(steps, list) else []:
+                seconds = _step_seconds(step, reused)
+                if seconds is not None:
+                    samples.setdefault(step["id"], []).append(seconds)
+        return {key: cost_range(values) for key, values in samples.items()}
 
     def origin_of(self, job_id):
         """The recorded origin of ``job_id``, or None when there is no row."""
