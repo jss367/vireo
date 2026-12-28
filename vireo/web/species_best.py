@@ -157,12 +157,26 @@ def _library_refusal(
     if not rivals:
         return None
     ids = ", ".join(str(rival["id"]) for rival in rivals)
+    also = [pid for pid in beaten if pid != photo_id]
+    if over is not None:
+        retry = "with these ids and the ones you already compared in over."
+    else:
+        retry = "with these ids in over"
+        if also:
+            retry += f", and the highlights it was already chosen over: {', '.join(map(str, also[:MAX_CHOICE_OVER]))}"
+        retry += "."
+    if not scope.is_everything:
+        retry += (" Leave out folder_id, collection_id, rules and dates, which cannot be combined with over. "
+                  "Only the photos in over are then recorded as beaten.")
+    if len(also) + len(rivals) > MAX_CHOICE_OVER:
+        retry += (f" over holds at most {MAX_CHOICE_OVER} ids: send the ids named first here with as many of the "
+                  "others as fit, then make the same choice again over the rest.")
     return jsonify({
         "error": (
             f"Nothing was saved. A highlight leads {species} across the whole library, and photo {photo_id} "
             f"was not compared with these strong photos from other days: {ids}. View them. If {photo_id} is "
-            "still the best, send the choice again with these ids and the ones you already compared in "
-            "over. If one of these is better, choose it instead, or leave the species as it is."
+            f"still the best, send the choice again {retry} If one of these is better, choose it instead, "
+            "or leave the species as it is."
         ),
         "code": "compare_library_first",
         "compare_with": rivals,

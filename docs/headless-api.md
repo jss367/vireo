@@ -938,7 +938,11 @@ route saves nothing and answers 409 with code `compare_library_first`. Its
 photo of the five best-ranked days, then three where the animal fills the most
 pixels. `why` says which (`highlight`, `pick`, `score`, `large in the frame`).
 View them, then send the choice again with their ids in `over`, choose a better
-one instead, or record nothing. The list does not depend on the photo proposed,
+one instead, or record nothing. `over` replaces a scope, so leave out
+`folder_id`, `collection_id` and `rules` on that retry; only the photos in
+`over` are then recorded as beaten, and the error names the highlights the
+scope covered. `over` holds at most 500 ids. When they do not all fit, send the
+ones in `compare_with` first and the rest in a second choice. The list does not depend on the photo proposed,
 so one comparison is enough.
 
 In a choice's `reason`, use a photo ID in brackets, as in

@@ -69,9 +69,12 @@ def uncompared(db: Database, species: str, photo_id: int, over: Iterable[int]) -
     canonical = db.keyword_taxa.resolve_species_display(species)
     rows = db.species_curation.get_life_list_candidates(canonical)
     buckets: dict[Any, dict[str, Any]] = ranked_confirmed_species(db, rows)
-    key = next((k for k, b in buckets.items() if any(p["id"] == photo_id for p in b["photos"])), None)
-    if key is None:
+    if not buckets:
         return []
+    # A keyword linked to one taxon and sourced from another can leave the
+    # photo out of its species' list. It still has to face that list.
+    key = max(buckets, key=lambda k: (
+        any(p["id"] == photo_id for p in buckets[k]["photos"]), len(buckets[k]["photos"])))
     earlier, through = confirmed_species_choices(db, {key: buckets[key]})[key]
     # The animal's share of the frame in original pixels, 0 when unmeasured.
     pixels = {r["id"]: (r["subject_size"] or 0) * (r["width"] or 0) * (r["height"] or 0) for r in rows}

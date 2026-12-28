@@ -61,6 +61,59 @@ def test_a_trip_scope_does_not_excuse_the_comparison(finches):
 
     assert refused.status_code == 409
     assert [p["id"] for p in refused.get_json()["compare_with"]] == [other]
+    assert "Leave out folder_id" in refused.get_json()["error"]
+    assert _choose(client, photo_id=trip, over=[other]).status_code == 200
+
+
+def test_the_refusal_names_the_highlights_a_scope_had_covered(finches):
+    client, db, add = finches
+    other = add("2025-04-01T08:00:00", 0.9)
+    earlier, trip = add("2026-12-26T08:00:00", 0.3), add("2026-12-27T08:00:00", 0.3)
+    with db.transaction():
+        choose_best(db, "House Finch", earlier)
+    rules = [{"field": "timestamp", "op": "between", "value": ["2026-12-01", "2026-12-31"]}]
+
+    error = _choose(client, photo_id=trip, rules=rules).get_json()["error"]
+
+    assert f"already chosen over: {earlier}." in error
+    assert _choose(client, photo_id=trip, over=[other, earlier]).status_code == 200
+
+
+def test_a_full_over_list_can_be_sent_in_two_choices(finches, monkeypatch):
+    client, db, add = finches
+    monkeypatch.setattr("web.species_best.MAX_CHOICE_OVER", 2)
+    best = add("2026-12-27T08:00:00", 0.3)
+    # Frames of one day: the first leads it, so the others are no rivals.
+    lead, *frames = (add(f"2026-12-26T08:0{i}:00", 0.5 - i / 10) for i in range(3))
+    other = add("2025-04-01T08:00:00", 0.9)
+
+    refused = _choose(client, photo_id=best, over=[lead, frames[0]]).get_json()
+    assert [p["id"] for p in refused["compare_with"]] == [other]
+    assert "at most 2 ids" in refused["error"]
+
+    assert _choose(client, photo_id=best, over=[other, lead]).status_code == 200
+    assert _choose(client, photo_id=best, over=frames).status_code == 200
+    assert {c.worse for c in db.species_choices.comparisons("House Finch")} == {other, lead, *frames}
+
+
+def test_a_photo_missing_from_the_species_list_is_still_compared(finches):
+    client, db, add = finches
+    listed = add("2025-04-01T08:00:00", 0.9)
+    odd = add("2026-12-27T08:00:00", 0.3)
+    # Linked to the finch, sourced from another taxon: eligible, but listed there.
+    db.conn.executemany("INSERT INTO taxa (id, inat_id, name, rank) VALUES (?, ?, ?, 'species')",
+                        [(801, 9801, "Haemorhous mexicanus"), (802, 9802, "Haemorhous purpureus")])
+    db.conn.execute("UPDATE keywords SET taxon_id = 801 WHERE name = 'House Finch'")
+    alias = db.keywords.add("Red finch", is_species=True)
+    db.conn.execute("UPDATE keywords SET taxon_id = 801, source_taxon_id = 9802 WHERE id = ?", (alias,))
+    db.conn.execute("UPDATE photo_keywords SET keyword_id = ? WHERE photo_id = ?", (alias, odd))
+    db.commit()
+
+    refused = _choose(client, photo_id=odd)
+
+    assert refused.status_code == 409
+    assert [p["id"] for p in refused.get_json()["compare_with"]] == [listed]
+    assert _choose(client, photo_id=odd, over=[listed]).status_code == 200
 
 
 def test_earlier_choices_count_as_compared_and_a_lone_photo_is_free(finches):
