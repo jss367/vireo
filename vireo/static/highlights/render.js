@@ -155,7 +155,7 @@ export function bucketDecision(bucket) {
   } else if (kind === 'unanalyzed') {
     text = first.scored_on_other_subject
       ? 'First photo: Vireo scored another bird in each photo here, so the order is capture order'
-      : 'First photo: not analyzed yet, so in capture order';
+      : 'First photo: none here is analyzed yet, so photos with an animal found in them come first, in capture order';
   }
   if (!text) return '';
   return '<div class="bucket-decision ' + escapeAttr(kind) + '">' + escapeAttr(text)

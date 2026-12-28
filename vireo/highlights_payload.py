@@ -157,14 +157,31 @@ def _no_subject_measured(photo):
     )
 
 
+def _has_measurements(photo):
+    """Whether Process measured the photo's subject. The quality score is
+    written by a later step than the focus and exposure measurements, so a
+    photo can have the measurements the ranking uses and no score yet."""
+    return any(photo.get(key) is not None for key in ("quality_score", "subject_tenengrad"))
+
+
+def _animal_located(row):
+    """Whether the detector boxed an animal in the photo (the row's
+    ``animal_located``). A box no classifier has read counts. Boxes the
+    classifier found background-like do not."""
+    if not row.get("animal_located"):
+        return False
+    read = [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
+    return not read or any(subject_is_chosen(s) or not subject_is_background_like(s) for s in read)
+
+
 def _measures_subject(photo):
-    """Whether the photo has a quality score measured on this entry's
-    species. False for a photo with no score, for one scored on a
-    background-like region, for one whose subject mask is empty and for one
-    scored on another of its subjects; all are ordered by capture time,
-    after the scored photos."""
+    """Whether the photo was measured on this entry's species. False for a
+    photo with no measurements, for one measured on a background-like
+    region, for one whose subject mask is empty and for one measured on
+    another of its subjects. Those follow the measured photos, the ones with
+    a located animal first, then by capture time."""
     return (
-        photo.get("quality_score") is not None
+        _has_measurements(photo)
         and not _no_subject_measured(photo)
         and not photo.get("scored_on_other_subject")
     )
@@ -240,10 +257,12 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
                 + 0.16 * composition
                 + 0.10 * area
                 + 0.08 * noise
-                + 0.06 * (p.get("quality_score") or 0.0)
             )
+            quality = p.get("quality_score")
+            # A missing score is unknown, so the other parts carry its weight.
+            score = score / 0.94 if quality is None else score + 0.06 * quality
         else:
-            score = p.get("quality_score") if _measures_subject(p) else 0.0
+            score = (p.get("quality_score") or 0.0) if _measures_subject(p) else 0.0
 
         rating = p.get("rating") or 0
         if rating >= 4:
@@ -405,9 +424,10 @@ def _sort_highlight_bucket(photos, picked_first):
     if picked_first:
         # Highlights page ordering: four contiguous regions —
         #   1. picks (flagged): analyzed first (by score desc), then
-        #      unanalyzed picks in capture order;
+        #      unanalyzed picks, ordered like region 3;
         #   2. analyzed non-picks: unsupported measurements last, then by score;
-        #   3. unanalyzed non-picks: capture order (earliest first). A
+        #   3. unanalyzed non-picks: those with a located animal first,
+        #      then capture order (earliest first). A
         #      photo scored on a background-like region, or one whose
         #      subject mask is empty, is unanalyzed here
         #      (``_measures_subject``): its score describes no subject. The
@@ -443,6 +463,7 @@ def _sort_highlight_bucket(photos, picked_first):
                 0 if analyzed else 2 if p.get("scored_on_other_subject") else 1,
                 bool(analyzed and not _pick_counts(p) and p.get("score_region_unverified")),
                 -(p.get("highlight_score") or 0) if analyzed else 0.0,
+                0 if analyzed or p.get("animal_located") else 1,
                 (ts is None, ts),
                 p.get("id", 0),
             )
@@ -634,7 +655,8 @@ def best_decision(top, ranking, note, fallback_kind=None):
     nothing is highlighted here, and ``fallback_kind`` (or, when None, the
     Highlights page's own order) names what put it first: ``pick`` (a flagged
     pick, by Vireo's score among picks), ``score`` (Vireo's score) or
-    ``unanalyzed`` (no score of its subject, so nothing but capture order:
+    ``unanalyzed`` (no measurements of its subject, so a located animal and
+    then capture order decide:
     not analyzed yet, scored on a background-like region, segmentation
     found no subject, or scored on another of the photo's subjects). When no
     photo has the species as its subject, ``in_frame`` or ``outside_crop``
@@ -1049,7 +1071,7 @@ def _score_region(row, membership, canonicalize_species, species_count):
     A tag can borrow an unrelated prediction. Defer to the user's choice
     of region, and leave legacy scores with unknown geometry alone.
     """
-    if row.get("quality_score") is None or row.get("empty_subject_mask"):
+    if not _has_measurements(row) or row.get("empty_subject_mask"):
         return None, False
     localized = [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
     measured = row.get("measured_detection_id")
@@ -1344,11 +1366,9 @@ def _highlight_candidate_photo(
         "rating": r.get("rating") or 0,
         "flag": r.get("flag") or "none",
         "quality_score": r.get("quality_score"),
-        "is_analyzed": (
-            r.get("quality_score") is not None
-            and not background_scored and not other_scored
-            and not r.get("empty_subject_mask")
-        ),
+        "is_analyzed": (_has_measurements(r) and not background_scored
+                        and not other_scored and not r.get("empty_subject_mask")),
+        "animal_located": _animal_located(r),
         "scored_region_is_background": background_scored,
         "scored_on_other_subject": other_scored,
         "empty_subject_mask": bool(r.get("empty_subject_mask")),

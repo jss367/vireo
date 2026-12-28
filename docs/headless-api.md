@@ -863,7 +863,7 @@ by Vireo's score, then everything else by score. Each species carries a
 | `tie` | Several highlights in the scope have never been compared (`tied_photo_ids`). The newest is shown until someone compares them. |
 | `pick` | Nothing is highlighted here; a flagged pick leads, by Vireo's score among the picks. |
 | `score` | Nothing is highlighted or flagged; Vireo's score ordered the photos. |
-| `unanalyzed` | Nothing is highlighted and the first photo has no score of its subject, so the order is capture order. Process has not analyzed it, the detector found no animal in it, or Process measured another bird in it (see below). |
+| `unanalyzed` | Nothing is highlighted and the first photo has no measurements of its subject. Photos in which the detector boxed an animal come first, and capture order decides the rest. Process has not analyzed it, the detector found no animal in it, or Process measured another bird in it (see below). |
 
 `contender_ids` lists every highlight of the species in the scope, best first,
 and each photo carries `is_highlighted` and `highlight_rank` (its place among
@@ -882,7 +882,9 @@ tagged with, and the user did not choose the region as the subject. Such a
 photo has `scored_region_is_background: true`, `is_analyzed: false`, a
 `highlight_score` of 0 and the reason "scored on a background-like region";
 it keeps its stored `quality_score` and is ordered by capture time with the
-photos that have no score. A photo with no measurements at all carries the
+photos that were not measured. A photo with a measured subject and a null
+`quality_score` has `is_analyzed: true` and is ranked by those measurements. A
+photo with no measurements at all carries the
 reason "not analyzed". To give these photos a real score, draw the subject
 box in the Subjects panel (`docs/reviewer-selected-subjects.md`).
 
