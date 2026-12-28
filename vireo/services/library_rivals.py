@@ -17,9 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from highlights_payload import ranked_confirmed_species
-from services.species_choices import traversal_set
-from species_preference import Preferences
+from highlights_payload import confirmed_species_choices, ranked_confirmed_species
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -64,25 +62,26 @@ def uncompared(db: Database, species: str, photo_id: int, over: Iterable[int]) -
     """The library's leading photos of ``species`` that ``photo_id`` was not chosen over.
 
     ``over`` names the photos the new choice beats. Photos an earlier choice
-    already put behind ``photo_id`` count as compared, as far as the species'
-    ranking still follows those choices. Empty when nothing is
-    left to look at, including when these are the species' only photos.
+    already put behind ``photo_id`` count as compared, by the same reading of
+    those choices that ranks the species. Empty when nothing is left to look
+    at, including when these are the species' only photos.
     """
     canonical = db.keyword_taxa.resolve_species_display(species)
     rows = db.species_curation.get_life_list_candidates(canonical)
-    buckets: Iterable[dict[str, Any]] = ranked_confirmed_species(db, rows).values()
-    photos = next((b["photos"] for b in buckets if any(p["id"] == photo_id for p in b["photos"])), [])
+    buckets: dict[Any, dict[str, Any]] = ranked_confirmed_species(db, rows)
+    key = next((k for k, b in buckets.items() if any(p["id"] == photo_id for p in b["photos"])), None)
+    if key is None:
+        return []
+    earlier, through = confirmed_species_choices(db, {key: buckets[key]})[key]
     # The animal's share of the frame in original pixels, 0 when unmeasured.
     pixels = {r["id"]: (r["subject_size"] or 0) * (r["width"] or 0) * (r["height"] or 0) for r in rows}
     compared = {photo_id, *over}
-    earlier = Preferences(db.species_choices.comparisons(canonical))
-    through = traversal_set(db, canonical)
     return [
         {
             "id": photo["id"], "filename": photo["filename"], "timestamp": photo.get("timestamp"),
             "flag": photo.get("flag") or "none", "is_highlighted": bool(photo.get("is_highlighted")),
             "why": why,
         }
-        for photo, why in _shortlist(photos, pixels)
+        for photo, why in _shortlist(buckets[key]["photos"], pixels)
         if photo["id"] not in compared and not earlier.beats(photo_id, photo["id"], through)
     ]

@@ -91,6 +91,24 @@ def test_a_chain_through_a_photo_no_longer_tagged_compares_nothing(finches):
     assert [p["id"] for p in uncompared(db, "House Finch", best, [])] == [first]
 
 
+def test_choices_made_under_another_name_of_the_species_count(finches):
+    _client, db, add = finches
+    taxon = db.conn.execute("INSERT INTO taxa (name, rank) VALUES ('Haemorhous mexicanus', 'species')").lastrowid
+    scientific = db.keywords.add("Haemorhous mexicanus", is_species=True)
+    db.conn.execute("UPDATE keywords SET taxon_id = ? WHERE id = ? OR name = 'House Finch'", (taxon, scientific))
+    first, middle, best = (add(f"{year}-04-01T08:00:00") for year in (2024, 2025, 2026))
+    for photo in (first, middle):
+        keyword_tagging.tag_photo(db, photo, scientific)
+    db.commit()
+    assert {p["id"] for p in uncompared(db, "House Finch", best, [])} == {first, middle}
+
+    with db.transaction():
+        choose_best(db, "Haemorhous mexicanus", first)
+        choose_best(db, "Haemorhous mexicanus", middle, over=[first])
+        choose_best(db, "House Finch", best, over=[middle])
+    assert uncompared(db, "House Finch", best, []) == []
+
+
 def test_the_shortlist_is_one_photo_per_day_and_adds_the_closest(finches):
     _client, db, add = finches
     ranked = []
