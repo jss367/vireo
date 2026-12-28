@@ -13,7 +13,6 @@ import re
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime
-from functools import partial
 from operator import itemgetter
 
 import nearby_species
@@ -2418,6 +2417,16 @@ def selected_species_photos(db, query, count, *, settle=None):
     return buckets, other
 
 
+def _checklist_records(db, photos):
+    """The accepted species-rank names behind ``photos``, by photo and name."""
+    accepted = {p["id"] for p in photos if p["has_accepted_species"]}
+    records = {}
+    for row in db.species_curation.get_life_list_candidates(photo_ids=accepted) if accepted else ():
+        if row["taxon_rank"] == "species":
+            records.setdefault((row["id"], row["species"]), []).append(row)
+    return records
+
+
 def _confirmed_gallery_entries(db, buckets, identities):
     """Join accepted names to selected photos without promoting a prediction.
 
@@ -2425,13 +2434,7 @@ def _confirmed_gallery_entries(db, buckets, identities):
     frame, preserving the order in which it appears in its own gallery row.
     """
     selected = [p for b in buckets for p in b["photos"] if p["has_accepted_species"]]
-    if not selected:
-        return []
-    rows = db.species_curation.get_life_list_candidates(photo_ids={p["id"] for p in selected})
-    records = {}
-    for row in rows:
-        if row["taxon_rank"] == "species":
-            records.setdefault((row["id"], row["species"]), []).append(row)
+    records = _checklist_records(db, selected)
     groups = {}
     for photo in selected:
         for row in records.get((photo["id"], photo["species"]), ()):
@@ -2496,6 +2499,14 @@ def _selected_checklist(db, buckets, count, query):
     }}
 
 
+def _checklist_only(db, settle):
+    """``settle`` for a site without a gallery, whose pages show only checklist names."""
+    def settle_listed(rows, count):
+        return settle(rows, count, listed=_checklist_records(db, [p for row, _ in rows for p in row["photos"]]))
+
+    return settle_listed
+
+
 def species_site_payloads(db, options, *, settle=None, rules=None):
     """The page switches project one selection. Preparing edits cannot change it.
 
@@ -2510,8 +2521,7 @@ def species_site_payloads(db, options, *, settle=None, rules=None):
     )
     count = options["photos_per_species"] or None
     if settle and not options["include_highlights"] and preset != "life":
-        # The checklist alone leaves out every predicted name.
-        settle = partial(settle, confirmed_only=True)
+        settle = _checklist_only(db, settle)
     buckets, other = selected_species_photos(db, query, count, settle=settle)
     checklist = _selected_checklist(db, buckets if options["include_life_list"] else [], count, query)
     if not options["include_highlights"]:

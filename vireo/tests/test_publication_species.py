@@ -1,6 +1,7 @@
 """Automatic website selections use per-animal evidence without revising the catalog."""
 
 import pytest
+from highlights_payload import species_site_payloads
 from publication import Publication, Version, _prepare_species_selection, prepare_site
 from publication_quality import Appearance
 from publication_species import SelectionReview, WebsiteSubjects
@@ -256,12 +257,29 @@ def test_disputed_photo_gives_way_to_the_next_one_that_matches(db, frame):
     assert len(review.kept) == 1
 
 
-def test_review_leaves_out_predicted_names_the_site_does_not_list(db, frame):
-    ducks, [bird] = frame("ducks.jpg", "Canada Goose")
-    db.predictions.add(bird, "Mallard", .8, "one")
-    db.predictions.add(bird, "Mallard", .7, "two")
-    assert not _settle(db, dict(ducks, has_accepted_species=False), confirmed_only=True)[1].kept
-    assert _settle(db, dict(ducks, has_accepted_species=True), confirmed_only=True)[1].kept
+def test_review_leaves_out_names_the_site_does_not_list(db, frame):
+    db.conn.execute("INSERT INTO taxa (id, inat_id, name, common_name, rank) "
+                    "VALUES (700, 7089, 'Branta canadensis', 'Canada Goose', 'species')")
+    db.commit()
+    for label in ("Canada Goose", "Mystery Goose"):
+        _, [bird] = frame(f"{label}.jpg", label)
+        db.predictions.add(bird, "Mallard", .8, "one")
+        db.predictions.add(bird, "Mallard", .7, "two")
+    db.conn.execute("UPDATE keywords SET taxon_id = 700 WHERE name = 'Canada Goose'")
+    db.commit()
+
+    def reviewed(gallery):
+        review = SelectionReview(db)
+        checklist, highlights = species_site_payloads(db, {
+            "species_preset": "highlights", "photos_per_species": 1,
+            "include_life_list": True, "include_highlights": gallery,
+        }, settle=review.settle)
+        names = {e["species"] for e in checklist["species"]} | {b["species"] for b in highlights["buckets"]}
+        return {line.split(" — ")[0] for line in review.kept}, names
+
+    # "Mystery Goose" is linked to no species, so only the gallery lists it.
+    assert reviewed(gallery=False) == ({"Canada Goose"}, {"Canada Goose"})
+    assert reviewed(gallery=True) == ({"Canada Goose", "Mystery Goose"}, {"Canada Goose", "Mystery Goose"})
 
 
 def test_models_that_spell_one_species_differently_agree(db, frame):

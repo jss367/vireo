@@ -201,17 +201,18 @@ class SelectionReview:
         self.changed = []
         self.kept = []
 
-    def settle(self, rows, count, *, confirmed_only=False):
+    def settle(self, rows, count, *, listed=None):
         """The photos each ``(row, moments)`` shows, with disputed ones replaced.
 
         A moment is a photo and the other frames of its burst, and gives at
         most one photo. ``count`` is None when every photo is shown: a
-        dispute is then reported and nothing is replaced. ``confirmed_only``
-        ignores photos that hold the species as a prediction, for a page
-        that does not list those.
+        dispute is then reported and nothing is replaced. ``listed`` holds
+        the ``(photo id, species)`` pairs the site can show, when that is
+        fewer than the rows hold. The others are neither reported nor used
+        as replacements.
         """
         def reviewed(photo):
-            return not confirmed_only or bool(photo.get("has_accepted_species"))
+            return listed is None or (photo["id"], photo["species"]) in listed
 
         if count:
             self.subjects.preload([
