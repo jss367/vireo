@@ -18,7 +18,7 @@ def test_build_static_produces_files():
 
         # Check that output files exist
         expected_pages = [
-            "browse.html", "review.html", "lightroom.html", "audit.html",
+            "browse.html", "library.html", "review.html", "lightroom.html", "audit.html",
             "cull.html", "pipeline.html", "pipeline_review.html",
             "workspace.html", "id_conflicts.html",
             "settings.html", "stats.html", "logs.html", "system_health.html",

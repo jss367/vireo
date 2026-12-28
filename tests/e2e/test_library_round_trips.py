@@ -477,7 +477,7 @@ def test_editing_an_expanded_stack_follows_the_frame_order(live_server, page):
 def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server, page):
     ids = _check(_home(live_server, page))
     _action(page, "Fixed collection…")
-    page.get_by_label("Collection name", exact=True).fill("Checked frames")
+    page.locator("#viewDialog").get_by_label("Collection name", exact=True).fill("Checked frames")
     with page.expect_response("**/api/library/collections") as created:
         page.get_by_role("button", name="Create collection", exact=True).click()
     review = created.value.json()
@@ -638,7 +638,7 @@ def test_manage_smart_collection_without_leaving_library(live_server, page):
     page.locator("#libraryMaintenance summary").click()
     page.locator("#manageCollections").click()
     page.get_by_role("button", name="New smart collection…").click()
-    page.locator("#collectionName").fill("Hawk flight")
+    page.locator("#collectionModal").get_by_label("Collection name", exact=True).fill("Hawk flight")
     page.locator('#ruleRows [data-rule-key="value"]').fill("Hawk")
     page.locator("#collectionVisualEnabled").check()
     page.locator("#collectionPrompt").fill("landing")
