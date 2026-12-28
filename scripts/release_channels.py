@@ -39,7 +39,7 @@ def observe(state, live, now):
             record[channel] = now
 
 
-def advance(state, action, tag, now, alpha_hours, beta_hours):
+def advance(state, action, tag, now, alpha_hours, beta_hours, *, stable_frozen=False):
     releases = state["releases"]
     if action in ("pause", "resume"):
         state["paused"] = action == "pause"
@@ -49,6 +49,8 @@ def advance(state, action, tag, now, alpha_hours, beta_hours):
         if min(alpha_hours, beta_hours) <= 0:
             raise ValueError("Promotion delays must be positive")
         for source, target, hours in (("alpha", "beta", alpha_hours), ("beta", "stable", beta_hours)):
+            if target == "stable" and stable_frozen:
+                continue
             current = heads(state)[target]
             eligible = [
                 t for t, r in releases.items()
@@ -78,6 +80,8 @@ def advance(state, action, tag, now, alpha_hours, beta_hours):
         elif action in ("require-approval", "approve"):
             record["approval_required"] = action == "require-approval"
         elif action in ("promote-beta", "promote-stable"):
+            if action == "promote-stable" and stable_frozen:
+                raise ValueError("Stable is frozen. Clear STABLE_FROZEN before promoting.")
             target = action.removeprefix("promote-")
             if record.get("blocked") or (target == "stable" and record.get("approval_required")):
                 raise ValueError("Clear the block or approval requirement first")
@@ -199,11 +203,15 @@ def main():
     live = deployed_channels()
     previous = heads(state)
     observe(state, live, now)
+    stable_frozen = os.environ.get("STABLE_FROZEN", "").strip().lower() not in ("", "false")
     if action == "publish":
         version(tag)
         register(state, api(f"releases/tags/{tag}"), now, approval=os.environ.get("REQUIRE_APPROVAL") == "true")
     else:
-        advance(state, action, tag, now, int(os.environ["ALPHA_HOURS"]), int(os.environ["BETA_HOURS"]))
+        advance(
+            state, action, tag, now, int(os.environ["ALPHA_HOURS"]), int(os.environ["BETA_HOURS"]),
+            stable_frozen=stable_frozen,
+        )
         # A separate website deployment can pick up the branch immediately.
         # Validate changed feeds before pushing any new channel decisions.
         for channel, selected in heads(state).items():
@@ -219,6 +227,8 @@ def main():
         subprocess.run([*git, "push", "origin", "HEAD:refs/heads/release-channels"], check=True)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print("Automatic promotion", "paused" if state["paused"] else "enabled", file=summary)
+        if stable_frozen:
+            print("\nStable promotions are frozen (STABLE_FROZEN).", file=summary)
         for channel, selected in heads(state).items():
             print(f"\n- {channel.capitalize()} {selected}", file=summary)
         for t, r in state["releases"].items():

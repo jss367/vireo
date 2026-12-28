@@ -43,6 +43,16 @@ def test_boundaries_and_catch_up_without_another_release(state):
     assert run(state, 96) == (NEXT, NEXT, NEXT)
 
 
+def test_stable_freeze_keeps_beta_moving_and_rejects_manual_promotion(state):
+    run(state, 24)
+    publish(state, FIX, 25)
+    channels.advance(state, "tick", "", 100 * HOUR, 24, 72, stable_frozen=True)
+    assert channels.heads(state) == {"alpha": FIX, "beta": FIX, "stable": BASE}
+    with pytest.raises(ValueError, match="Stable is frozen"):
+        channels.advance(state, "promote-stable", FIX, 101 * HOUR, 24, 72, stable_frozen=True)
+    assert run(state, 102) == (FIX, FIX, NEXT)
+
+
 def test_missing_deployment_does_not_start_clock(state):
     channels.register(state, {"tag_name": FIX, "prerelease": True}, 0)
     run(state, 0, "block")
@@ -167,6 +177,7 @@ def test_only_reviewed_prereleases_enter_channels():
     controls = yaml.safe_load((workflows / "release-channels.yml").read_text())
     assert controls["concurrency"] == {"group": "release-channels", "queue": "max"}
     env = controls["jobs"]["update"]["steps"][-1]["env"]
+    assert "vars.STABLE_FROZEN" in env["STABLE_FROZEN"]
     assert "24" in env["ALPHA_HOURS"] and "72" in env["BETA_HOURS"]
     deploy = (workflows / "deploy-website.yml").read_text()
     assert "website/public/updates/stable.json" in deploy

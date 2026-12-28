@@ -72,5 +72,6 @@ jobs:
           TAG: ${{ inputs.release_tag || inputs.tag }}
           REQUIRE_APPROVAL: ${{ inputs.require_stable_approval || false }}
           ALPHA_HOURS: ${{ vars.ALPHA_HOURS || '24' }}
+          STABLE_FROZEN: ${{ vars.STABLE_FROZEN }}
           BETA_HOURS: ${{ vars.BETA_HOURS || '72' }}
         run: python3 scripts/release_channels.py

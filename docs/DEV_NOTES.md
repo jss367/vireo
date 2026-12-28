@@ -200,6 +200,13 @@ advance automatically. Set the repository Actions variables `ALPHA_HOURS` and
 `BETA_HOURS` to positive whole hours to change the delays, including for
 pending builds.
 
+To freeze Stable alone, set the repository Actions variable `STABLE_FROZEN`
+to `true`. Alpha publishing, Beta promotions and emergency withdrawals continue.
+Both automatic and manual Stable promotions stop, even after a global `resume`.
+Before deleting the variable or setting it to `false`, review pending builds and
+any temporary `BETA_HOURS` override. Time spent in Beta still counts, so the
+next check can immediately promote an eligible build. Individual holds remain.
+
 Open [Actions → Release channels](https://github.com/jss367/vireo/actions/workflows/release-channels.yml),
 choose **Run workflow** on `main`, select an action and enter the tag with
 the leading `v`. Check the run summary for the version on each channel and
