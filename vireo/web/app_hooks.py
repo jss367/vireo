@@ -7,7 +7,8 @@
   (``_start_timer``), the browser-surface guard
   (``_protect_browser_surface``), the ``/api/v1`` token check
   (``_enforce_api_v1_token``), the non-object JSON body check
-  (``_reject_non_object_json_body``), and the library mutation
+  (``_reject_non_object_json_body``), the long-request watch
+  (``_watch_request``), and the library mutation
   reservation (``_reserve_workspace_mutation``). Flask runs them in
   registration order and stops at the first that returns a response, so the
   order is part of the security contract: a cross-site or malformed request
@@ -22,7 +23,8 @@
   interrupted by ``claim_search_lane`` with a quiet 409.
 * ``teardown_appcontext``: ``close_request_db`` closes the per-request
   ``Database`` that ``get_request_db`` opened on ``g``.
-* ``teardown_request``: ``_release_workspace_mutation``.
+* ``teardown_request``: ``_release_workspace_mutation`` and
+  ``_unwatch_request``.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ from flask import abort, g, has_request_context, jsonify, request
 from jobs import WorkspaceBusyError
 from repositories.predictions import DeferredIdentificationError
 from services import search_lanes
+from web.request_watch import REQUEST_WATCH, describe_shape
 from web.responses import json_error
 from werkzeug.exceptions import HTTPException
 
@@ -482,6 +485,24 @@ def _reject_non_object_json_body() -> ErrorResponse | None:
     )
 
 
+def _watch_request() -> None:
+    """Let ``web.request_watch`` log this request if it is still running much later."""
+    if not request.path.startswith("/api/"):
+        return
+    body = request.get_json(silent=True) if request.is_json else None
+    g.request_watch_key = REQUEST_WATCH.begin(
+        f"{request.method} {request.path}",
+        describe_shape(request.args.to_dict() if body is None else body),
+        g.request_id,
+    )
+
+
+def _unwatch_request(exc: BaseException | None) -> None:
+    key = g.pop("request_watch_key", None)
+    if key is not None:
+        REQUEST_WATCH.end(key)
+
+
 def _release_workspace_mutation(exc: BaseException | None) -> None:
     reservation = g.pop("nas_workspace_mutation", None)
     if reservation is not None:
@@ -558,6 +579,7 @@ def register_app_hooks(
         return None
 
     app.before_request(_reject_non_object_json_body)
+    app.before_request(_watch_request)
 
     @app.before_request
     def _reserve_workspace_mutation() -> None:
@@ -578,3 +600,4 @@ def register_app_hooks(
         return None
 
     app.teardown_request(_release_workspace_mutation)
+    app.teardown_request(_unwatch_request)
