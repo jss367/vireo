@@ -2149,13 +2149,15 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
     inspector draws them, with its top prediction and what Highlights does
     with it (``species_memberships.explain_subject_roles``)."""
     from highlights_payload import species_canonicalizer
-    from species_memberships import explain_subject_roles, subject_from_row, subject_spans_frame
+    from species_memberships import explain_subject_roles, subject_spans_frame
     from subjects import faint_reason, kept_by
     rows = db.predictions.top_unrejected_by_detection([photo_id]).get(photo_id, [])
     picks = {row["detection_id"]: location_picks.row_sentence(row) for row in rows}
     names = db.photo_species.get_species_for_photos([photo_id]).get(photo_id, [])
+    subjects = db.species_curation.highlight_subjects({photo_id: rows})[photo_id]
+    conflicts = {s["detection_id"]: s["conflicting_labels"] for s in subjects if s.get("conflicting_labels")}
     roles = explain_subject_roles(
-        {"species_names": list(names), "subject_predictions": [subject_from_row(r) for r in rows]},
+        {"species_names": list(names), "subject_predictions": subjects},
         species_canonicalizer(db),
     )
     top: dict[int, JsonDict] = {}
@@ -2187,6 +2189,7 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
             "top_species": best["species"] if best else None,
             "top_confidence": best["confidence"] if best else None,
             "highlights_role": role,
+            "conflicting_labels": conflicts.get(det["id"]),
             "highlights_species": species,
             # Why Highlights names a species other than the best label: a
             # nearby-species list chose it (``services.location_picks``).

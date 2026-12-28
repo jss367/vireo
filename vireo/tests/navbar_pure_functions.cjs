@@ -32,6 +32,18 @@ const inspector = 'navbar-pipeline-inspector.js';
 const banners = 'navbar-folder-banners.js';
 const helpers = 'navbar-shared-helpers.js';
 
+test('a repeated background warning names the conflicting guesses and escapes them once', () => {
+  const ctx = load(['highlightsRoleText', 'regionDetectorText', 'renderRegionTable'].map(name => fn(inspector, name)), {
+    escapeHtml: value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;'),
+  });
+  const html = ctx.renderRegionTable([{
+    number: 2, detector_confidence: 0.72, top_species: 'Serval', top_confidence: 0.96,
+    highlights_role: 'conflicting_labels', conflicting_labels: ['Serval', 'Wild Boar', 'A & B <test>'],
+  }], 50);
+  assert.match(html, /Possible background.*Serval, Wild Boar, A &amp; B &lt;test>.*Omitted from species suggestions/);
+  assert.doesNotMatch(html, /<test>|&amp;amp;/);
+});
+
 test('detection-only pipeline describes the crop without claiming classification ran', () => {
   const content = {innerHTML: ''};
   const ctx = load([

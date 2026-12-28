@@ -124,6 +124,12 @@ The response contains:
   `subject` means the species outscored every prompt or the detector was
   trusted; `unavailable` means the run never scored them (a run from before
   the prompts existed, or a model without them).
+- `evidence.conflicting_labels` lists the species guessed for a similar box in
+  nearby frames when a possible second animal looks like scenery. This check
+  is independent of the single-frame background score above. Review still
+  shows the region and predictions, with a reason to inspect the crop.
+  The region contributes no consensus suggestion or `candidate_selections`
+  entry. Marking **Animal visible** clears this warning for the region.
 - `evidence.geography`: whether iNaturalist has recorded the predicted species
   near where the photo was taken. `state` is `recorded_nearby` (with
   `observation_count`), `not_recorded_nearby` or `unknown`, and `explanation`
@@ -328,7 +334,15 @@ the detector. A change of primary invalidates measurements tied to its previous 
 Highlights opens the primary's species unless it is background-like. Another
 region suggests a second species only at or above
 `species_memberships.SECONDARY_SUBJECT_FLOOR` and only if it does not span
-the frame. The Processing steps panel (**Show processing steps**) draws every retained
+the frame. Vireo also sets aside an unreviewed second species when the
+box is separate from the subject, weakly distinguished from background,
+and given at least three different names across two or more taxonomic
+orders in nearby frames. A species with a majority of the matching frames
+keeps its place. The check uses box positions within 30 seconds of the photo.
+It cannot establish that two boxes contain the same object. The original
+predictions, saved identifications, and subject choices are preserved.
+
+The Processing steps panel (**Show processing steps**) draws every retained
 region numbered, marks the subject, labels each prediction with its region,
 and says what Highlights did with each region and why.
 

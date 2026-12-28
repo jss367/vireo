@@ -1261,6 +1261,7 @@ MIGRATIONS = (
     Migration(86, "audit_reports", create_audit_reports),
     Migration(87, "capture_time_history", create_capture_time_history),
     Migration(88, "publications", create_publications),
+    Migration(89, "highlight_neighbors", partial(create_highlight_ranking_triggers, replace=True)),
 )
 
 

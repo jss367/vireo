@@ -1,0 +1,163 @@
+"""Check a possible second animal against detections in nearby frames.
+
+The neighborhood is independent of the displayed filters, even when inspecting
+a single photo. Read only stored, comparable classifier runs. Never write a
+verdict: the observer can still identify the animal or choose the region.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from operator import itemgetter
+from typing import Any
+
+from clipped_subjects import coverage, iou
+from repositories.photo_visibility import photo_visible_in_workspace_sql
+from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.retained_regions import retained_region_sql
+from species_memberships import SECONDARY_SUBJECT_FLOOR, bucket_opening_subjects, primary_subject
+
+# Weak scenery matches can fall just outside the single-frame background
+# margin. Require independent evidence across photos before setting one aside.
+MAX_LABEL_LEAD = 0.18
+WINDOW_SECONDS = 30
+MIN_RELATIVE_SCORE = .5
+
+
+def neighbor_sql(anchor: str) -> str:
+    """Indexed range on (folder_id, camera_model, timestamp), rounded outwards."""
+    return f"""n.folder_id = {anchor}.folder_id AND n.camera_model = {anchor}.camera_model
+        AND n.camera_model != ''
+        AND n.timestamp >= strftime('%Y-%m-%dT%H:%M:%S', {anchor}.timestamp, '-{WINDOW_SECONDS} seconds')
+        AND n.timestamp < strftime('%Y-%m-%dT%H:%M:%S', {anchor}.timestamp, '+{WINDOW_SECONDS + 1} seconds')"""
+
+
+def _valid_box(row: dict | sqlite3.Row) -> bool:
+    for pos, size in (('box_x', 'box_w'), ('box_y', 'box_h')):
+        if row[pos] is None or row[size] is None or not (0 <= row[pos] < row[pos] + row[size] <= 1.000001):
+            return False
+    return True
+
+
+def weak_match(subject: dict) -> bool:
+    """Could this run be confusing an animal with its surroundings?"""
+    return (subject.get('score_kind') == 'cosine' and subject.get('background_score') is not None
+            and subject.get('max_match_score') is not None
+            and subject['max_match_score'] - subject['background_score'] <= MAX_LABEL_LEAD)
+
+
+def _box(row: dict | sqlite3.Row) -> dict[str, float]:
+    return {k: row['box_' + k] for k in 'xywh'}
+
+
+def _candidates(subjects: list[dict]) -> list[dict]:
+    if len(subjects) < 2:
+        return []
+    opening = bucket_opening_subjects(subjects)
+    main = primary_subject(opening)
+    if not main or not _valid_box(main):
+        return []
+    return [
+        s for s in opening
+        if s is not main and not s['subject_chosen'] and s['species'] != main['species']
+        and (s['confidence'] or 0) >= MIN_RELATIVE_SCORE
+        and weak_match(s) and _valid_box(s) and iou(_box(s), _box(main)) == 0
+    ]
+
+
+def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[int]) -> sqlite3.Cursor:
+    """Read a photo's neighborhood once even if several regions need checking.
+
+    A run's best label must still be current and unreviewed. A runner-up
+    exposed by a rejection is not an independent vote for a new species.
+    """
+    return conn.execute(f"""
+        WITH nearby AS MATERIALIZED (
+            SELECT DISTINCT n.id FROM photos p
+            CROSS JOIN photos n ON {neighbor_sql('p')}
+            WHERE p.id IN (SELECT value FROM json_each(?))
+        )
+        SELECT n.id AS photo_id, n.folder_id, n.camera_model, julianday(n.timestamp) AS day,
+               d.box_x, d.box_y, d.box_w, d.box_h, d.detector_model,
+               pr.id, pr.classifier_model, pr.labels_fingerprint, pr.species, pr.taxonomy_order
+        FROM nearby
+        JOIN photos n ON n.id = nearby.id
+        JOIN detections d ON d.photo_id = n.id
+        JOIN classifier_match_scores m ON m.detection_id = d.id
+        CROSS JOIN predictions pr ON pr.detection_id = d.id AND pr.classifier_model = m.classifier_model
+             AND pr.labels_fingerprint = m.labels_fingerprint AND pr.species = m.top_species
+        {prediction_review_join('pr')}
+        WHERE {retained_region_sql('d')} AND d.category = 'animal'
+          AND d.kept_subject = 0 AND d.detector_model NOT IN ('full-image','reviewer-selected')
+          AND m.score_kind = 'cosine' AND m.max_match_score - m.background_score <= ?
+          AND pr.confidence >= {MIN_RELATIVE_SCORE} AND pr.labels_fingerprint != 'legacy'
+          AND pr.labels_fingerprint = (
+              SELECT latest.labels_fingerprint FROM predictions latest
+              WHERE latest.detection_id = d.id AND latest.classifier_model = pr.classifier_model
+              ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
+          AND {prediction_review_status()} = 'pending'
+          AND NOT EXISTS (SELECT 1 FROM photo_subject_choices c WHERE c.detection_id = d.id AND c.photo_id = n.id)
+          AND NOT EXISTS (SELECT 1 FROM detection_evidence_reviews er
+                          WHERE er.detection_id = d.id AND er.workspace_id = ? AND er.decision = 'subject_valid')
+          AND {photo_visible_in_workspace_sql('n.id')}
+        """, (json.dumps(ids), workspace, max(floor, SECONDARY_SUBJECT_FLOOR), MAX_LABEL_LEAD, workspace, workspace, workspace))
+
+
+def _conflict(target: sqlite3.Row, nearby: list[sqlite3.Row]) -> list[str]:
+    """One vote per frame, from the closest box. Never chain overlapping boxes."""
+    box = _box(target)
+    votes = {target['photo_id']: (1., target)}
+    for other in nearby:
+        pid = other['photo_id']
+        if pid == target['photo_id']:
+            continue
+        candidate = _box(other)
+        if min(coverage(box, candidate), coverage(candidate, box)) < .5:
+            continue
+        overlap = iou(box, candidate)
+        if pid not in votes or overlap > votes[pid][0]:
+            votes[pid] = overlap, other
+    # Require a close repeat as well as disagreement across unrelated
+    # animals. Confusion among similar birds alone should never suffice.
+    if sum(score >= .75 for score, _ in votes.values()) < 2:
+        return []
+    # Two stray guesses in a long sequence must not displace a stable ID.
+    if sum(r['species'] == target['species'] for _, r in votes.values()) > len(votes) / 2:
+        return []
+    labels = {r['species'] for _, r in votes.values()}
+    orders = {r['taxonomy_order'] for _, r in votes.values() if r['taxonomy_order']}
+    return sorted(labels) if len(labels) >= 3 and len(orders) >= 2 else []
+
+
+def mark_conflicts(conn: sqlite3.Connection, workspace: int, floor: float,
+                   by_photo: dict[int, list[dict[str, Any]]]) -> None:
+    """Annotate only secondary, unchosen regions with weak species evidence."""
+    targets = {}
+    for pid, subjects in by_photo.items():
+        for subject in _candidates(subjects):
+            targets[subject['prediction_id']] = (pid, subject)
+    if not targets:
+        return
+    groups = defaultdict(list)
+    for row in _matches(conn, workspace, floor, list({pid for pid, _ in targets.values()})):
+        if row['day'] is None or not _valid_box(row):
+            continue
+        key = (row['folder_id'], row['camera_model'], row['detector_model'],
+               row['classifier_model'], row['labels_fingerprint'])
+        groups[key].append(row)
+    # Limit comparisons to the capture window, even for a whole-library read.
+    # Allow for Julian-day float rounding, less than one timestamp tick.
+    span = (WINDOW_SECONDS + .0001) / 86400
+    for group in groups.values():
+        group.sort(key=itemgetter('day', 'id'))
+        times = [r['day'] for r in group]
+        for row in group:
+            if row['id'] not in targets:
+                continue
+            first = bisect_left(times, row['day'] - span)
+            last = bisect_right(times, row['day'] + span)
+            if labels := _conflict(row, group[first:last]):
+                targets[row['id']][1]['conflicting_labels'] = labels

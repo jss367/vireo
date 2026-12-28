@@ -245,7 +245,7 @@ def bucket_opening_subjects(subjects):
     """
     eligible = [
         s for s in subjects
-        if subject_is_chosen(s) or not subject_is_background_like(s)
+        if subject_is_chosen(s) or (not s.get("conflicting_labels") and not subject_is_background_like(s))
     ]
     localized = [s for s in eligible if not subject_is_whole_frame(s)]
     if localized:
@@ -373,8 +373,10 @@ def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0
 
 def unopened_reason(subject):
     """Why a subject outside :func:`bucket_opening_subjects` opens no bucket:
-    ``whole_frame_unused``, ``background``, ``below_floor`` or
+    ``whole_frame_unused``, ``background``, ``conflicting_labels``, ``below_floor`` or
     ``spans_frame`` (see :func:`explain_subject_roles`)."""
+    if subject.get("conflicting_labels"):
+        return "conflicting_labels"
     if subject_is_whole_frame(subject):
         return "whole_frame_unused"
     if subject_is_background_like(subject) and not subject_is_chosen(subject):
@@ -419,9 +421,10 @@ def explain_subject_roles(row, canonicalize_species=None):
     ``tags_disagree`` — the photo's tags match no region, so no prediction
     opens a bucket; ``whole_frame_unused`` — a whole-frame guess on a photo
     with a localized subject; ``background`` — it matched background scenery
-    about as well as any species; ``below_floor`` — a second region under
-    ``SECONDARY_SUBJECT_FLOOR``; ``spans_frame`` — a second region spanning
-    the frame.
+    about as well as any species; ``conflicting_labels`` — weak matches in the
+    same area of nearby photos disagree across taxonomic orders;
+    ``below_floor`` — a second region under ``SECONDARY_SUBJECT_FLOOR``;
+    ``spans_frame`` — a second region spanning the frame.
     """
     def canonical(name):
         if canonicalize_species is None:
