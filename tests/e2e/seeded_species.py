@@ -2,7 +2,7 @@
 
 
 def link_seeded_species(db):
-    """Link both tagged species to a taxon. The Species tab's Life List and
+    """Link both tagged species to a taxon. The Highlights tab's Life List and
     the website checklist count only confirmed species that have one."""
     with db.transaction():
         for name, scientific in (("Red-tailed Hawk", "Buteo jamaicensis"),

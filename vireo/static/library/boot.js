@@ -30,7 +30,7 @@ import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} 
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,review_token?:string,}} Scope */
 const tools = new Map(Object.entries({browse:'Browse', map:'Map',
-  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Species', cull:'By species', review:'Identify',
+  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Highlights', cull:'By species', review:'Identify',
   inaturalist:'iNaturalist', locations:'Review Photo Locations', audit:'Audit', 'id-conflicts':'ID Conflicts',
   misses:'Possible misses', process:'Process', export:'Export'}));
 const reviewTools = new Set(['cull','review','locations','id-conflicts','misses','audit']);
@@ -1501,7 +1501,7 @@ async function reviewSpeciesExport() {
   // An empty selection has a different meaning in Library (the entire view).
   if (!ready || !transfer || transfer.key !== query.get('species_export') || transfer.catalog !== catalog.catalog
       || !Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
-    throw new Error('The export selection is unavailable. Reopen Export photos in Species.');
+    throw new Error('The export selection is unavailable. Reopen Export photos in Highlights.');
   }
   await previewAction('export', ids);
 }

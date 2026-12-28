@@ -22,7 +22,7 @@ Vireo compares against this catalog’s upload history for the same account, cli
 
 ## Find species missing from an album
 
-Open **Species → Checklist** for the trip or saved view you want to check. In versions with a separate **Life List** tab, use that tab. Choose **Compare species with… → Google Photos** and select a Vireo album. The same selector opens the iNaturalist comparison.
+Open **Highlights → Checklist** for the trip or saved view you want to check. In versions with a separate **Life List** tab, use that tab. Choose **Compare species with… → Google Photos** and select a Vireo album. The same selector opens the iNaturalist comparison.
 
 By default, Vireo checks its local upload history. To detect photos removed or moved in Google Photos, use **Settings → Integrations → Google Photos → Enable album access**. Approve the [additional read permission](https://developers.google.com/photos/overview/authorization) with the same Google account. Your automatic upload rules stay in place. Return to the comparison and refresh.
 

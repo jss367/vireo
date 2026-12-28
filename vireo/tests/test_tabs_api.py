@@ -173,17 +173,23 @@ def test_only_unchanged_legacy_tabs_adopt_grouped_review_navigation(app_and_db):
         assert body["tabs"] == expected
 
 
-def test_species_replaces_both_pins_and_keeps_classic_links(app_and_db):
+def test_highlights_combines_both_pins_and_keeps_classic_links(app_and_db):
     app, db = app_and_db
     with db.transaction():
         db.conn.execute("""UPDATE catalog_settings SET tabs='["life_list","browse","highlights"]'""")
     client = app.test_client()
     state = client.get("/api/catalog/tabs").json
     assert state["tabs"] == ["highlights", "browse"]
-    species = next(p for p in state["all_pages"] if p["id"] == "highlights")
-    assert species["label"] == "Species" and "life list" in species["keywords"]
+    highlights = next(p for p in state["all_pages"] if p["id"] == "highlights")
+    assert highlights["label"] == "Highlights"
+    assert highlights["href"] == "/highlights"
+    assert "life list" in highlights["keywords"] and "species" in highlights["keywords"]
     assert not any(p["id"] == "life_list" for p in state["all_pages"])
     assert client.get("/life-list?classic=1").status_code == 200
-    page = client.get(species["href"]).text
-    for label in ("Photos", "Checklist", "Explorer", "Life List", "Highlights", "Portfolio", "Needs identification"):
-        assert label in page
+    page = client.get(highlights["href"]).text
+    assert "<title>Vireo - Highlights</title>" in page
+    assert "<h1>Highlights</h1>" in page
+    for view in ("Photos", "Checklist", "Explorer"):
+        assert f">{view}</button>" in page
+    for preset in ("Life List", "Highlights", "Portfolio", "Needs identification"):
+        assert f">{preset}</option>" in page

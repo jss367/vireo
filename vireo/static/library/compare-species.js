@@ -22,7 +22,7 @@ export function compareSpecies(tools, source, ordering, signal, browse, refresh)
     tools.append(picker);
     return false;
   }
-  tools.replaceChildren(button('Back to Species', () => { destination = ''; refresh(); }),node('span','Compare with'),picker);
+  tools.replaceChildren(button('Back to Highlights', () => { destination = ''; refresh(); }),node('span','Compare with'),picker);
   if (destination === 'inaturalist') showComparison(results,source,signal,'photos in this view');
   else if (destination === 'ebird') ebirdChecklist(structuredClone(source),signal,browse);
   else void albums(structuredClone(source),ordering,signal,browse).catch(failure);

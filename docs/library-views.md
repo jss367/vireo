@@ -161,7 +161,7 @@ A successful publish saves the destination, source, cover, content and location 
 
 The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. Use the sidebar to search, organize and pin saved views.
 
-Choose a tab to switch tools. Open **Pages** to see every tool that works with the current photo view, including Map, Dashboard, Keywords and Species. Selecting an unpinned tool opens a temporary tab. Use its pin to keep it in the strip. Drag pinned tabs to reorder them. Numbered shortcuts and the command palette use the same view.
+Choose a tab to switch tools. Open **Pages** to see every tool that works with the current photo view, including Map, Dashboard, Keywords and Highlights. Selecting an unpinned tool opens a temporary tab. Use its pin to keep it in the strip. Drag pinned tabs to reorder them. Numbered shortcuts and the command palette use the same view.
 
 **Identify**, **By species**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** are review tools. In **All photos** with no filters, the **Identify**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** tabs open their tool on your whole library. The tool then ignores the collection, single photo and filters it was left on. In a saved or filtered view, the tab keeps the grid and adds one button, such as **Review these 412 photos in Identify**. That button opens the tool on exactly the photos in the grid. To review only some photos, check them, then choose the tab. A tool that cannot show your whole library gets the same button in **All photos** instead of opening directly. **By species** always does: opened on its own, it shows the analysis it last stored, which can cover only part of your library. ID Conflicts does when no collection holds every photo, because it reads one collection at a time.
 
@@ -169,13 +169,13 @@ Choose **Pages → Audit** to check a saved view, the filtered grid or just the 
 
 You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see progress, pause, resume or cancel. **Open audit results** returns to that run. Each completed check keeps its findings even if you cancel a later check. Results from a fixed review stay separate from the whole library summary. Vireo must stay open for the job to continue.
 
-**Species** opens on Photos and ranks the photos of the current photo view. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Species** again.
+**Highlights** opens on **Photos** and ranks the photos in your current view by species. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
 
-While you are in a review tool or on the Species page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
+While you are in a review tool or on the Highlights page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
 
 The **Actions** badge shows how many photos are checked. Returning in the same tab and library, reloading, or choosing **Refresh** keeps the photos that still belong to the view. If some drop out, check the remaining count. If none remain, select photos again or explicitly preview the entire view. Use **Clear selection** to start over. A new view starts with no checks. Saved views and shared links do not include checkmarks.
 
-Map, Dashboard and Species summarize the current view. Use **Show on map** to restrict Map to a selection. In Map, **Browse photos without coordinates** narrows the current view to photos with no usable position. Older bookmarks with `classic=1` still open their original pages.
+Map, Dashboard and Highlights summarize the current view. Use **Show on map** to restrict Map to a selection. In Map, **Browse photos without coordinates** narrows the current view to photos with no usable position. Older bookmarks with `classic=1` still open their original pages.
 
 ### Edit photos and open detailed tools
 
@@ -257,7 +257,7 @@ If you have multiple whole-library local copies in progress, finish syncing them
 ## Try a trip view
 
 1. Choose **All photos**. In Places, choose Brazil. In Dates, choose 2026. If a parent is hidden because it has only one child, type its name in the section search.
-2. Open **Map**. It uses this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set. Open **Species** to see the best photos of each species in this set.
+2. Open **Map**. It uses this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set. Open **Highlights** to see the best photos of each species in this set.
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
 4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
@@ -301,7 +301,7 @@ When the photo uses the saved point, the iNaturalist submission form includes th
 
 **Dashboard** shows when you took photos, your ratings and flags, common tags and species, and how much analysis has finished. Choose a year or a folder to see the matching photos in Browse.
 
-**Species** keeps the Library photo view as you switch between **Photos**, **Checklist** and **Explorer**. In Photos, choose a preset or adjust the filters.
+**Highlights** keeps the Library photo view as you switch between **Photos**, **Checklist** and **Explorer**. In Photos, choose a preset or adjust the filters.
 
 - **Life List** shows one available photo per confirmed species with a species-rank match. An unscored photo can lead. Increase **Photos per species** to see more without changing the first choice.
 - **Highlights** starts at five photos per row, including predictions. Use **Identification** to restrict the rows and **Include unidentified** to show or hide photos without a usable species name.

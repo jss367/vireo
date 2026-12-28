@@ -1060,7 +1060,7 @@ def _prepare_species_selection(run, groups, cover):
         for pid, check in subjects.check(entry, ids, run.overrides(ids)):
             if check.conflict:
                 raise ValueError(f"{entry['species']} — {photos[pid]['filename']}: {check.conflict}. "
-                                 "Review the photo in Species before publishing.")
+                                 "Review the photo in Highlights before publishing.")
         if ids:
             run._site_checks.append((entry, ids, False))
     run._report("")

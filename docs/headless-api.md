@@ -818,7 +818,7 @@ species held only by an unconfirmed prediction (left out otherwise and counted
 in `meta.unconfirmed_species_omitted`). Rejected photos are never listed.
 
 Photos in a folder marked missing (its drive is unmounted) are never listed
-either, because their originals cannot be read. The Species page lists them,
+either, because their originals cannot be read. The Highlights page lists them,
 marked Offline. `meta.missing_folders` says
 what that left out of the scope, so a list with part of a trip offline is not
 taken for the whole trip:

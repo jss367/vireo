@@ -16,7 +16,7 @@ to date before it is read:
 
 One ranking is stored per catalog, for the quality floor, confidence
 threshold and confirmation filter the page last asked for. It ranks the photos
-in folders that are not reachable with the rest, as the Species page lists
+in folders that are not reachable with the rest, as the Highlights page lists
 them (``HighlightsQuery.include_offline``). Whether a species
 has a highlight is read off the stored sections, so that filter is not part
 of what is stored. A search, a folder, a collection or a capture year is
