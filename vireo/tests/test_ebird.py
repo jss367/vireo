@@ -127,6 +127,30 @@ def test_export_and_manual_publication_are_separate(client_with_photo, cornell, 
     assert client.post("/api/ebird/mark", json=mark).status_code == 409
 
 
+def test_mark_checks_duplicates_under_writer_lock(client_with_photo, cornell, monkeypatch):
+    """Two tabs marking the same species must not both pass the duplicate check."""
+    from repositories.photo_exports import PhotoExportsRepository
+
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    birds(db)
+    with db.transaction():
+        db.conn.execute("INSERT INTO photo_keywords(photo_id, keyword_id) VALUES (?,101)", (pid,))
+    result = compare(client)
+    locked = []
+    original = PhotoExportsRepository.ebird_marks
+
+    def spy(self, checklist):
+        locked.append(self.conn.in_transaction)
+        return original(self, checklist)
+
+    monkeypatch.setattr(PhotoExportsRepository, "ebird_marks", spy)
+    mark = dict(checklist="S123", catalog=result["catalog"], row=result["rows"][0])
+    assert client.post("/api/ebird/mark", json=mark).json["mark"]
+    assert client.post("/api/ebird/mark", json=mark).status_code == 409
+    assert locked and all(locked)
+
+
 @pytest.mark.parametrize("bad", ["https://evil.test/checklist/S123", "https://ebird.org/tripreport/617992", "../abc", ""])
 def test_reject_non_checklists(bad):
     with pytest.raises(ValueError):

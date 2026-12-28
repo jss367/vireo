@@ -164,7 +164,7 @@ def mark(db: Database, body: JsonDict) -> str | None:
     row = body.get("row")
     if db.library.catalog() != body.get("catalog") or not isinstance(row, dict) or not isinstance(row.get("code"), str):
         raise ValueError("Refresh this checklist in the current catalog.")
-    with db.transaction():
+    with db.transaction(immediate=True):
         current = db.photo_exports.ebird_marks(sub).get(row["code"])
         if current:
             if current["operation"] != row.get("mark") or not db.library.contains(current["photo_id"]):
