@@ -402,3 +402,30 @@ def test_inspector_returns_to_unrendered_photo_after_deletion(live_server, page,
     page.keyboard.press("Escape")
     expect(target).to_be_focused()
     expect(cards.first.locator("input")).to_be_checked()
+
+
+@pytest.mark.parametrize("entry", ["viewer", "menu"])
+def test_editor_follows_the_entire_filtered_order(live_server, page, large_library, entry):
+    page.add_init_script("localStorage.setItem('vireo.library.viewSort','date')")
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    page.locator("#findPhotos").fill("bird")
+    expect(page.locator("#coverage")).to_contain_text("162 photos")
+    expect(cards.first).to_contain_text("bird000.jpg")
+    if entry == "viewer":
+        cards.first.locator("button").first.dblclick()
+        page.get_by_role("button", name="Edit photo", exact=True).click()
+    else:
+        cards.first.click(button="right")
+        page.get_by_role("menuitem", name="Edit photo", exact=True).click()
+    expect(page.locator("#editorNavPos")).to_have_text("1 / 162")
+    # Open the last loaded photo with the same editor navigation state.
+    page.goto(live_server["url"] + f"/edit/{large_library[79]}")
+    expect(page.locator("#editorNavPos")).to_have_text("80 / 162")
+    page.locator("#nextBtn").click()
+    page.wait_for_url(f"**/edit/{large_library[80]}")
+    expect(page.locator("#editorNavPos")).to_have_text("81 / 162")
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator("#findPhotos")).to_have_value("bird")
+    expect(page.locator(f'.lv-card[data-photo="{large_library[80]}"] button').first).to_be_focused()

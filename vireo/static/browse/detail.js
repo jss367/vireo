@@ -2,7 +2,7 @@
    browse/README.md). */
 import { openExportModal } from './export.js';
 import { selection } from './selection-state.js';
-import {renderSpeciesProvenance, speciesDisplayLabel} from './species-provenance.js';
+import {renderSpeciesProvenance, speciesDisplayLabel} from '../species-evidence/forms.js';
 import { searchLaneSeq, state } from './state.js';
 import {
   VireoFilter, VireoTextSearch, VireoTime, doRedo, doUndo, escapeHtml, exportHistory, exposureSummaryParts, safeFetch,
@@ -122,7 +122,7 @@ function renderDetailKeywords(/** @type {BrowsePhoto} */ photo) {
   var keywordsEl = /** @type {HTMLElement} */ (document.getElementById('detailKeywords'));
   keywordsEl.innerHTML = kwHtml;
   bindBrowseMarkup(keywordsEl);
-  renderSpeciesProvenance(photo, keywordsEl);
+  renderSpeciesProvenance(photo, keywordsEl, id=>loadDetail(id));
 }
 
 /** @param {string} tool */

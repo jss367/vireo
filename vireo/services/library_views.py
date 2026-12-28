@@ -338,13 +338,16 @@ class ResolvedView:
     def ordered_ids(self, body: JsonDict) -> list[int]:
         repo = self.db.library.source()
         order = self._order(body)
+        covers_only = body.get("covers_only") is True
         if self.ranked is not None:
+            if covers_only:
+                return [cover for cover, _ in self._visual_cards(body)]
             return [pid for cover, members in self._visual_cards(body)
                     for pid in (cover, *(m for m in members if m != cover))]
         if body.get("stacks") is True:
             return repo._stacked_photo_ids(
                 self.rules, sort=order, folder_id=self.folder, include_offline_folders=True,
-                stack_config=normalize_browse_stack_config(self.db.effective_config()),
+                stack_config=normalize_browse_stack_config(self.db.effective_config()), covers_only=covers_only,
             )
         return repo.query_photo_ids(self.rules, sort=order, folder_id=self.folder, include_offline_folders=True)
 

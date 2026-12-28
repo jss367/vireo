@@ -243,12 +243,20 @@ def test_detailed_tools_use_the_filtered_view_and_return_to_the_batch(live_serve
     ids = _check(_home(live_server, page))
     page.locator("#libraryMaintenance summary").click()
     page.get_by_role("button", name=tool, exact=True).click()
-    expect(page.locator(".grid-card")).to_have_count(3)
     if tool == "Calendar heatmap":
-        expect(page.locator("#calGrid [data-date]").first).to_be_visible()
-    if tool == "Detection boxes":
-        expect(page.locator(".grid-card .det-box").first).to_be_visible()
-    _back(page)
+        days = page.locator(".lv-months [data-date]")
+        expect(days.first).to_be_visible()
+        assert sum(int(title.split(" · ")[1].split()[0]) for title in days.evaluate_all(
+            "days => days.map(day => day.title)")) == 3
+        page.locator("#closeViewDialog").click()
+    elif tool == "Detection boxes":
+        boxes = page.locator(".lv-card .lv-detections rect")
+        expect(boxes.first).to_be_visible()
+        page.locator("#detectionGrid").click()
+        expect(boxes).to_have_count(0)
+    else:
+        expect(page.locator(".grid-card")).to_have_count(3)
+        _back(page)
     _assert_targets(page, ids)
 
 
@@ -272,19 +280,71 @@ def test_evidence_and_collection_tools_are_reachable_with_a_return_path(live_ser
     evidence = page.locator(".species-provenance").filter(has_text="Mallard")
     expect(evidence.get_by_label("Reason or explanation")).to_have_value("Same bird")
     expect(evidence.get_by_role("link", name=f"Supporting frame {support}")).to_be_visible()
+    expect(page.locator("#viewDialog")).to_be_visible()
+    evidence.get_by_label("Reason or explanation").fill("Checked the wing markings")
+    evidence.get_by_role("button", name="Save species evidence").click()
+    expect(evidence.get_by_text("Reason: Checked the wing markings", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Review predictions in detailed grid…").click()
+    expect(page.locator("#detailKeywords .species-provenance").first).to_be_visible()
     _back(page)
     expect(cards).to_have_count(3)
     expect(cards.last.locator("input").first).to_be_checked()
     page.locator("#clearSelection").click()
     ids = _check(cards)
     page.locator("#libraryMaintenance summary").click()
-    page.get_by_role("link", name="Manage smart collections…").click()
-    page.locator("#collectionList .tree-item", has_text="Field picks").click(button="right")
-    page.get_by_role("menuitem", name="Edit rules", exact=True).click()
+    page.get_by_role("button", name="Manage smart collections…").click()
+    page.get_by_role("region", name="Field picks").get_by_role("button", name="Edit rules…").click()
     expect(page.locator("#collectionName")).to_have_value("Field picks")
     page.keyboard.press("Escape")
     _back(page)
     _assert_targets(page, ids)
+
+
+def test_open_smart_collection_in_library_and_return_to_original_checks(live_server, page):
+    import json
+
+    db = live_server["db"]
+    with db.transaction():
+        collection = db.collections.add("One shoot", json.dumps([{"field": "rating", "op": "is", "value": 4}]))
+    cards = _home(live_server, page)
+    ids = _check(cards)
+    page.locator("#libraryMaintenance summary").click()
+    page.get_by_role("button", name="Manage smart collections…").click()
+    page.get_by_role("searchbox", name="Find a smart collection").fill("shoot")
+    page.get_by_role("region", name="One shoot").get_by_role("button", name="Browse photos").click()
+    expect(page.locator("#viewDialog")).to_be_hidden()
+    expected = db.collections.get_photo_ids(collection)
+    expect(cards).to_have_count(len(expected))
+    assert {int(pid) for pid in cards.evaluate_all("cards => cards.map(card => card.dataset.photo)")} == set(expected)
+    expect(cards.locator("input:checked")).to_have_count(0)
+    page.go_back()
+    _assert_targets(page, ids)
+
+
+def test_place_suggestion_is_limited_to_the_inspected_photo(live_server, page):
+    pid = live_server["data"]["photos"][0]
+    with live_server["db"].transaction():
+        live_server["db"].conn.execute("UPDATE photos SET latitude=1.5, longitude=2.5 WHERE id=?", (pid,))
+    page.route("**/api/places/reverse-geocode?*", lambda route: route.fulfill(
+        json={"place_id": "test-park", "summary": "Test park"}))
+    page.route("**/api/batch/location", lambda route: route.fulfill(json={"updated": 1}))
+    cards = _home(live_server, page)
+    cards.last.locator("input").first.check()
+    lookup = page.get_by_role("button", name="Suggest place from GPS")
+    with page.expect_request("**/api/places/reverse-geocode?*") as geocode:
+        lookup.click()
+    assert parse_qs(urlsplit(geocode.value.url).query) == {"lat": ["1.5"], "lng": ["2.5"]}
+    accept = page.get_by_role("button", name="Accept place", exact=True)
+    expect(accept).to_be_visible()
+    cards.first.locator("input").first.check()
+    expect(accept).to_have_count(0)
+    cards.first.locator("input").first.uncheck()
+    lookup.click()
+    with page.expect_request("**/api/batch/location") as save:
+        accept.click()
+    body = save.value.post_data_json
+    assert body["photo_ids"] == [pid] and body["place_id"] == "test-park"
+    assert body["only_unlocated"] and body["require_editable"] and body["inspector_revision"]
 
 
 def test_folder_menu_targets_the_clicked_folder(live_server, page):
@@ -432,3 +492,27 @@ def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server,
     expect(page.locator(f'.grid-card[data-id="{outside}"]')).to_have_count(0)
     _back(page)
     _assert_targets(page, ids)
+
+
+def test_leaving_during_refresh_keeps_the_checked_targets(live_server, page):
+    ids = _check(_home(live_server, page))
+    held = []
+
+    def delay_refresh(route):
+        body = route.request.post_data_json
+        if not held and body.get("page") and body.get("retain"):
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/library/resolve", delay_refresh)
+    with page.expect_request(lambda r: r.url.endswith("/api/library/resolve") and "retain" in r.post_data_json):
+        page.locator("#refreshView").click()
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "true")
+    _go(page, "Jobs")
+    page.wait_for_url("**/jobs")
+    assert held
+    page.unroute("**/api/library/resolve", delay_refresh)
+    _back(page)
+    for label in ["Export…", "Process…", "Fixed collection…"]:
+        _assert_targets(page, ids, label)

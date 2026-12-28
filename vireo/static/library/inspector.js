@@ -2,9 +2,9 @@ import {button, el, failure, node, select} from './controls.js';
 import {confirmInPage, request} from './shared.js';
 import {keepPosition} from './scroll.js';
 import {layoutPanels} from './sidebar.js';
-import {detailedGrid} from './photo-tools.js';
+import {detailedGrid,evidence} from './photo-tools.js';
 import {tagControls} from './inspector-tags.js';
-import {gpsPanel} from './inspector-gps.js';
+import {gpsPanel,placeSuggestion} from './inspector-gps.js';
 import {fileDetails} from './metadata.js';
 
 /** @typedef {Record<string, any>} Data */
@@ -162,10 +162,11 @@ function showMetadata(data, save, signal, scope) {
   editor.disabled = !data.editable;
   reviewControls(editor,data,save);
   tagControls(editor,data,save,signal,photo ? gpsPanel(scope,photo.id,data.gps,signal) : null);
+  if (data.unlocated && data.gps?.source === 'camera') editor.append(placeSuggestion(data.gps,signal,save));
   body.append(editor);
   if (photo) body.append(
-    button('Species evidence and predictions…',()=>detailedGrid(scope,'evidence',[photo.id])),
-    button('Place suggestions…',()=>detailedGrid(scope,'location',[photo.id])),
+    button('Species evidence and predictions…',()=>evidence(scope,photo.id)),
+    button('More place tools in detailed grid…',()=>detailedGrid(scope,'location',[photo.id])),
     fileDetails(photo,scope,signal));
 }
 

@@ -55,7 +55,6 @@ interface Window {
 }
 interface Window {GOOGLE_MAPS_API_KEY: string; GOOGLE_MAPS_PREFER_ENGLISH: boolean; _vireoShortcuts?: Record<string, Record<string, string>>; _cfgPromise?: Promise<BrowseConfig | null>}
 declare function showToast(message: string, type?: string): void;
-declare function escapeHtml(value: string | number): string;
 declare function escapeAttr(value: string | number): string;
 declare function exposureSummaryParts(metadata: unknown): string[];
 declare var VireoViewPreferences: {read(key: string): string | null; write(key: string, value: string): void; restoreAll(root?: Element | null): void};
@@ -233,25 +232,6 @@ interface BrowseLocalFolderData {legacy_workspace_session?: boolean; folders?: B
 interface Window {vireoLocalFolderData?: BrowseLocalFolderData; vireoPendingArchives?: {folder_ids: number[]; state: string; destination?: string; source_available?: boolean; error?: string}[]}
 interface BrowseFolderStatusResult {statuses: Record<string, BrowseFolderStatus>; synthetic: BrowseFolder[]}
 
-interface BrowseSpeciesNames {
-  display_name?: string; synonyms?: string[];
-  taxon_id?: number; source_taxon_id?: number | null; scientific_name?: string | null;
-}
-interface BrowseReviewNote {
-  reviewer: string; reason: string; evidence_source: string; recorded_at: string;
-}
-interface BrowseAssignmentReview {
-  id: string; species: string; conflict: BrowseReviewNote;
-  original_provenance: Pick<BrowseSpeciesAssignment, 'method' | 'reviewer' | 'reason' | 'evidence_source' | 'supporting_photo_ids'>;
-  resolution: (BrowseReviewNote & {action: string; species?: string}) | null;
-}
-interface BrowseSpeciesAssignment extends BrowseSpeciesNames {
-  photo_id: number; keyword_id: number; species: string; method: string;
-  review_version?: string; review?: BrowseAssignmentReview | null;
-  reviewer?: string | null; reason?: string | null; evidence_source?: string | null;
-  supporting_photo_ids?: number[]; detection_id?: number | null; subject_photo_id?: number | null;
-  confidence?: number | null; confidence_meaning?: string;
-}
 interface BrowsePhotoDeepLink {
   photoId: number; healthSeq: number; sort: string; loaded: boolean;
   finishLoad: () => boolean; datasetIsCurrent: (() => boolean) | null;

@@ -1,6 +1,6 @@
-import {el,input,node,failure} from './controls.js';
+import {el,input,node,failure,panel,panelSignal,modal,button} from './controls.js';
 import {saveViewHistory} from './scroll.js';
-import {browseForFolder,editNavigation,request} from './shared.js';
+import {browseForFolder,editNavigation,request,renderSpeciesProvenance} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
 
@@ -88,4 +88,34 @@ export function detailedGrid(scope,action,ids) {
     }));
     location.assign('/browse?library_selection=' + key);
   } catch { failure('Could not open the detailed grid. Try a smaller selection or allow tab storage.'); }
+}
+
+// Review forms are shared with the detailed grid. Recheck membership after
+// every save, since amending a species can remove this photo from the view.
+/** @param {Data} scope @param {number} id */
+export async function evidence(scope,id) {
+  panel('Species evidence and predictions');
+  const signal = panelSignal();
+  const body = node('div','Loading species evidence…');
+  modal.append(body);
+  async function draw() {
+    const {editable} = await request('library/resolve',{...scope,selection:[id],check_edits:true},signal);
+    const photo = await request('photos/' + id,undefined,signal);
+    if (signal.aborted) return;
+    const forms = node('fieldset');
+    forms.disabled = !editable;
+    renderSpeciesProvenance(photo,forms,async()=>{
+      document.dispatchEvent(new Event('photo:metadatachanged'));
+      if (!signal.aborted) {
+        body.replaceChildren();
+        await draw().catch(failure);
+      }
+    });
+    for (const row of forms.querySelectorAll('details')) row.open = true;
+    body.replaceChildren(node('strong',photo.filename));
+    if (!editable) body.append(node('p','Read only. This photo is offline or has a pending transfer.'));
+    body.append(forms.childElementCount ? forms : node('p','No species evidence recorded for this photo.'),
+      button('Review predictions in detailed grid…',()=>detailedGrid(scope,'evidence',[id])));
+  }
+  await draw().catch(error=>{ body.replaceChildren(); failure(error); });
 }

@@ -3,6 +3,8 @@
 set -euo pipefail
 common=(
   tests/e2e/test_library_recovery.py
+  tests/e2e/test_library_round_trips.py
+  tests/e2e/test_library_scroll.py::test_editor_follows_the_entire_filtered_order
   tests/e2e/test_library_interactions.py
   tests/e2e/test_library_browse_parity.py
   tests/e2e/test_library_photo_actions.py

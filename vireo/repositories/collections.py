@@ -1513,7 +1513,7 @@ class CollectionRepository:
 
     def _stacked_photo_ids(self, rules, sort="date",
                            collection_id=None, folder_id=None,
-                           stack_config=None, include_offline_folders=False):
+                           stack_config=None, include_offline_folders=False, *, covers_only=False):
         """Shared cover-first stacked ID projection used by every select-all
         endpoint that honors Stacks. For each stack (in the same order
         ``query_browse_stacks`` places covers) emits the cover ID first, then
@@ -1531,6 +1531,8 @@ class CollectionRepository:
             WHERE _stack_cover_rank = 1
             ORDER BY {order}
         """
+        if covers_only:
+            return [row["id"] for row in self.conn.execute(query, params)]
         photo_ids = []
         for row in self.conn.execute(query, params).fetchall():
             cover_id = row["id"]

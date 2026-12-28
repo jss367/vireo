@@ -144,6 +144,52 @@ def test_upgrade_detaches_legacy_cascades_without_losing_analysis(earlier_catalo
         assert not conn.execute("PRAGMA foreign_key_check").fetchall()
 
 
+def test_upgrade_large_mixed_library_and_reopen(earlier_catalog):
+    """Exercise the complete upgrade and normal Library reads with more than one page of edits."""
+    from edit_recipe import copy_recipe, recipe_to_json
+
+    path, (owner, _), (offline, online, extra) = earlier_catalog
+    ids = set(range(1000, 6000))
+    missing = {pid for pid in ids if pid % 5 == 0}
+    pairs = {pid: f"/second/frame-{pid}.jpg" for pid in ids if pid % 3 == 0 and pid not in missing}
+    edits = {pid: {"adjustments": {"exposure": 0.75}, "rotation": 90} for pid in ids if pid % 11 == 0}
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        folders = dict(conn.execute("SELECT id,folder_id FROM photos"))
+        def photo_row(pid):
+            suffix = ".nef" if pid in pairs else ".jpg"
+            folder = folders[offline if pid in missing else online]
+            return pid, folder, f"frame-{pid}" + suffix, suffix, pairs.get(pid), 5 if pid in edits else 0
+
+        conn.executemany(
+            """INSERT INTO photos(id,folder_id,filename,extension,companion_path,timestamp,rating)
+               VALUES (?,?,?,?,?,'2024-09-18 11:22:33',?)""",
+            map(photo_row, sorted(ids)),
+        )
+        conn.executemany(
+            """INSERT INTO photo_edit_recipes(photo_id,recipe_json,updated_at) VALUES (?,?,'2025-02-01')""",
+            ((pid, recipe_to_json(recipe)) for pid, recipe in edits.items()),
+        )
+        rules = [{"field": "extension", "op": "is", "value": ".nef"}]
+        collection = conn.execute("INSERT INTO collections(name,rules,workspace_id) VALUES ('RAW picks',?,?)",
+                                  (json.dumps(rules), owner)).lastrowid
+
+    for _ in range(2):
+        schema.ensure_schema(path)
+        with Database(path) as db:
+            assert db.conn.execute("PRAGMA foreign_key_check").fetchall() == []
+            root = {"version": 1, "catalog": db.library.catalog(), "source": {"kind": "library"}, "choices": {}}
+            library = ResolvedView(db, {"view": root}, VisualScope())
+            summary = library.summary()
+            assert (summary["total"], summary["offline"]) == (len(ids) + 3, len(missing) + 1)
+            assert set(library.ordered_ids({"sort": "date"})) == ids | {offline, online, extra}
+            assert _selection(db, {"view": root, "collection_id": collection}) == set(pairs)
+            assert set(db.collections.get_photo_ids(1)) == ids - missing | {online}
+            assert dict(db.conn.execute("SELECT id,companion_path FROM photos WHERE companion_path IS NOT NULL")) == pairs
+            assert db.edits.get_photo_recipes(sorted(ids)) == {pid: copy_recipe(r) for pid, r in edits.items()}
+            assert {r[0] for r in db.conn.execute("SELECT id FROM photos WHERE rating=5")} == set(edits)
+
+
 def test_upgrade_filters_large_explicit_lists_with_bounded_work(earlier_catalog):
     path, (first, survivor), (photo, _, _) = earlier_catalog
     with sqlite3.connect(path) as conn:

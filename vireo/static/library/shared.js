@@ -30,6 +30,7 @@ export function binding(name) { return window._vireoShortcuts?.browse?.[name] ??
 /** @param {string} keys */
 export function shortcutText(keys) { return window.formatShortcut(keys); }
 
+export {renderSpeciesProvenance} from '../species-evidence/forms.js';
 export {exportHistory} from '../export-history/panel.js';
 
 /** @param {VireoConfirmOptions} options */

@@ -68,3 +68,32 @@ export function gpsPanel(scope, id, point, signal) {
   }
   return panel;
 }
+
+// Only send camera coordinates to the configured geocoder on request.
+// The inspector owns the selection and cancels a lookup if it changes.
+/** @param {LibraryGps} point @param {AbortSignal} signal @param {import('./inspector-tags.js').Save} save */
+export function placeSuggestion(point,signal,save) {
+  const row = node('div','','li-gps');
+  const status = node('small');
+  status.setAttribute('role','status');
+  const find = button('Suggest place from GPS',async()=>{
+    find.disabled = true;
+    status.textContent = 'Looking up coordinates…';
+    try {
+      const params = new URLSearchParams({lat:String(point.lat),lng:String(point.lng)});
+      const data = await request('places/reverse-geocode?' + params,undefined,signal);
+      if (signal.aborted) return;
+      if (!data.place_id || !data.summary) {
+        status.textContent = 'No match. Check the Google Maps key in Settings or enter a place name.';
+        return;
+      }
+      const accept = button('Accept place',()=>save('location',{place_id:data.place_id,only_unlocated:true}));
+      row.replaceChildren(node('strong',data.summary),accept);
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error instanceof Error ? error.message : 'Place lookup failed.';
+    } finally { find.disabled = false; }
+  });
+  status.textContent = 'Look up this photo’s coordinates with Google Maps.';
+  row.append(find,status);
+  return row;
+}

@@ -1,6 +1,7 @@
 /// <reference path="../loading-status.d.ts" />
 
 interface Window {
+  safeFetch<T>(url:string, options?:RequestInit):Promise<T>;
   openPanoramaModal(ids:number[], kind:'panorama'|'hdr'|'stack'):void;
   closePanoramaModal():void;
   startPanorama():Promise<void>;

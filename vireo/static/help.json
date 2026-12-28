@@ -419,6 +419,6 @@
       "filters",
       "reuse"
     ],
-    "answer": "Choose Save view → Save new live view to keep filters that match future imports. Use Actions → Fixed collection… to keep the current photos. Check individual photos first to include only those, then verify the count in the preview. To edit existing rules, open Library tools → Manage smart collections… and right-click the collection."
+    "answer": "Choose Save view → Save new live view to keep filters that match future imports. Use Actions → Fixed collection… to keep the current photos. Check individual photos first to include only those, then verify the count in the preview. To edit existing rules, open Library tools → Manage smart collections… and choose Edit rules beside the collection."
   }
 ]

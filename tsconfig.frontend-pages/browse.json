@@ -1,6 +1,8 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/species-evidence.d.ts",
+    "../vireo/static/species-evidence/forms.js",
     "../vireo/static/google-photos/upload.js",
     "../vireo/static/export-history/panel.js",
     "../types/species-navigation.d.ts",
@@ -27,7 +29,6 @@
     "../vireo/static/browse/config.js",
     "../vireo/static/browse/context-menus.js",
     "../vireo/static/browse/detail.js",
-    "../vireo/static/browse/species-provenance.js",
     "../vireo/static/browse/edit-actions.js",
     "../vireo/static/browse/export.js",
     "../vireo/static/browse/folder-health.js",

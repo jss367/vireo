@@ -1,4 +1,5 @@
-import {cardBadges,detailedGrid,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
+import {calendar,drawDetections,smartCollections} from './grid-tools.js';
+import {cardBadges,evidence,detailedGrid,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
 import {runAction} from './batch-actions.js';
 import {embedded} from './metadata.js';
 import {bindInspector,visualSearchStatus} from './inspector.js';
@@ -93,10 +94,10 @@ function leaveFor(name, set = null, {replace = false, gen = generation} = {}) {
   else location.assign(toolAddress(name, set));
   return true;
 }
-/** @param {Data} row */
-function browseReview(row) {
+/** @param {number} collection @param {string} [review] */
+function browseCollection(collection,review) {
   tool = 'browse';
-  scope = {view:fresh(),collection_id:row.collection,review_token:row.review};
+  scope = {view:fresh(),collection_id:collection,review_token:review};
   restoreBar(scope.view);
   labels.clear();
   change();
@@ -110,7 +111,7 @@ async function reopenReview() {
   for (const row of data.reviews) {
     modal.append(node('h3',row.name),node('p',reviewSetFacts(row)));
     const actions = node('div','','lv-tools');
-    actions.append(button('Browse',()=>browseReview(row)));
+    actions.append(button('Browse',()=>browseCollection(row.collection,row.review)));
     for (const path of reviewTools) {
       actions.append(button(tools.get(path) || path,()=>leaveFor(path, row)));
     }
@@ -156,11 +157,20 @@ function transfer(old) {
   scope = {view};
   if (base.collection_id) Object.assign(scope, {collection_id:base.collection_id, });
 }
-for (const [id,action] of Object.entries({detailedGrid:'grid',detectionGrid:'boxes',calendarGrid:'calendar'})) {
-  el(id).addEventListener('click',()=>{
-    if (ready) detailedGrid(scope,action);
-  });
-}
+el('manageCollections').addEventListener('click',()=>{
+  if (ready) smartCollections(browseCollection).catch(failure);
+});
+el('detailedGrid').addEventListener('click',()=>{ if (ready) detailedGrid(scope,'grid'); });
+el('calendarGrid').addEventListener('click',()=>{
+  if (ready) calendar(scope,day=>browseRule({field:'capture_period',op:'under',value:day})).catch(failure);
+});
+function showBoxes() { return el('detectionGrid').getAttribute('aria-pressed') === 'true'; }
+el('detectionGrid').addEventListener('click',()=>{
+  if (!ready) return;
+  el('detectionGrid').setAttribute('aria-pressed',String(!showBoxes()));
+  savePosition();
+  void load();
+});
 function remember(push = false, leaving = false) {
   if (push) linkedPhoto = false;
   if (push && grid) savePosition();
@@ -189,7 +199,9 @@ function remember(push = false, leaving = false) {
 // Full-page navigation bypasses openLibraryTool, including links, desktop
 // commands and the location bar. pagehide also covers Back and reload.
 function saveDeparture() {
-  if (!ready || !scope || !catalog || linkedPhoto) return;
+  // Refresh temporarily disables the grid. Preserve the checks even while
+  // the new page is in flight. Return always resolves membership again.
+  if (!scope || !catalog || linkedPhoto || (opening && opening !== scope.saved_id)) return;
   if (grid) savePosition();
   const current = history.state;
   const state = {scope,tool,savedCopy,paused:pausedBar(),catalog:catalog.catalog,labels:[...labels.entries()],
@@ -761,6 +773,24 @@ function photoOrder(id) {
   const cover = rows.find(/** @param {Data} row */ row => row.frames?.some(/** @param {Data} frame */ frame => frame.id === id));
   return cover?.frames || rows;
 }
+// The grid only retains the batches it has rendered. Ask for ordered IDs,
+// without fetching thumbnails or metadata for the rest of the shoot.
+/** @param {number} id @param {AbortSignal} signal @param {string} [version] @param {Data} [comparison] */
+async function editFromView(id,signal,version='',comparison) {
+  if (!ready || signal.aborted) return;
+  const rows = photoOrder(id);
+  const partial = rows === result.photos && rows.length < (result.card_total ?? result.total);
+  const gen = generation;
+  try {
+    const ids = partial ? (await request('library/resolve',
+      {...scope,...ordering(),ids_only:true,covers_only:true},signal)).ids : rows.map(row=>row.id);
+    if (signal.aborted || gen !== generation) return;
+    if (partial && !ids.includes(id)) throw new Error('This photo left the view. Refresh before editing.');
+    editPhoto(id,ids,selected,version,comparison);
+  } catch (error) {
+    if (!signal.aborted && gen === generation) failure(error);
+  }
+}
 /** @param {number} id */
 function inspectPhoto(id) {
   if (!ready || !grid || inspecting() || !result.photos) return false;
@@ -842,8 +872,8 @@ async function detail(id, row={}, full=false) {
   marksRow.fill(data);
   for (const member of current?.members || []) view.status.before(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
-  const heading = photoHeading(data, photoOrder(id).map(row => row.id), selected,
-    highlights.comparison, version => previewAction('export', [id], version));
+  const heading = photoHeading(data, version => editFromView(id,signal,version,highlights.comparison()),
+    version => previewAction('export', [id], version));
   // Undo and redo reopen this photo through afterHistoryChange. Keep the
   // chosen species and comparison, and the stack row a member came from.
   reopen = () => detail(id, current && current.id !== id ? current :
@@ -861,7 +891,7 @@ async function detail(id, row={}, full=false) {
 
 /** @param {HTMLElement} narrow @param {Data} data @param {number} id */
 function narrowPhoto(narrow,data,id) {
-  narrow.append(button('Species evidence and predictions…',()=>detailedGrid(scope,'evidence',[id])));
+  narrow.append(button('Species evidence and predictions…',()=>evidence(scope,id)));
   narrow.append(button('Show in folder',()=>{
     scope = {view:fresh(scope.view.source.id)};
     restoreBar(scope.view);
@@ -944,7 +974,10 @@ function card(row) {
   img.alt = '';
   img.dataset.thumbnailSrc = media(row.id) + '?v=' + encodeURIComponent(row.render_key);
   img.addEventListener('error', () => { placeholder.textContent = 'Thumbnail unavailable'; });
-  img.addEventListener('load', () => { placeholder.hidden = true; });
+  img.addEventListener('load', () => {
+    placeholder.hidden = true;
+    if (row.detections) drawDetections(preview,img,row);
+  });
   preview.append(img, placeholder);
   cardBadges(preview,row);
   open.append(preview);
@@ -984,10 +1017,10 @@ function card(row) {
       event.stopPropagation();
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
-      const edit = (version='') => editPhoto(row.id,photoOrder(row.id).map(p=>p.id),selected,version);
       const signal = cancel.signal;
+      const edit = (version='') => editFromView(row.id,signal,version);
       photoMenu(event, ids, row, {
-        detailed:action=>detailedGrid(scope,action,ids), edit:()=>edit(), copy:()=>createCopy(scope,row.id,signal,edit),
+        evidence:()=>evidence(scope,row.id), edit:()=>edit(), copy:()=>createCopy(scope,row.id,signal,edit),
         open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
@@ -999,7 +1032,7 @@ function card(row) {
     tick.setAttribute('aria-label','Select ' + row.filename);
     checkCard(tick,row,selected);
     div.append(tick);
-    if (row.members?.length > 1) div.append(disclosure(row,members(row),scope,cancel.signal,card));
+    if (row.members?.length > 1) div.append(disclosure(row,members(row),{...scope,detections:showBoxes()},cancel.signal,card));
   }
   return div;
 }
@@ -1202,7 +1235,7 @@ function ordering() {
 }
 /** @param {Data} target @param {number} index */
 function readPage(target, index, anchor=0) {
-  return request('library/resolve', {...target, tool:reviewTools.has(tool) ? 'review' : tool,
+  return request('library/resolve', {...target, detections:showBoxes(), tool:reviewTools.has(tool) ? 'review' : tool,
     preview:tool === 'inaturalist', size, page:index, ...(anchor ? {anchor} : {}),
     ...ordering(), ...(autoSort ? {sort:'auto'} : {}), ...(tool === 'life-list' ? lifeOrdering() : {})}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
@@ -1308,6 +1341,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
 async function refresh() {
   await catalogInfo();
   if (opening) return openSaved(opening, false);
+  if (grid) savePosition();
   if (selected.size) dirty = true;
   if (scope?.saved_id) {
     const id = scope.saved_id;
@@ -1374,7 +1408,7 @@ function createSet(data) {
       if (reviewTools.has(tool)) {
         modal.append(button('Open collection in ' + tools.get(tool),()=>leaveFor(tool, created),'lv-primary'));
       }
-      modal.append(button('Open collection in Browse',()=>browseReview(created)));
+      modal.append(button('Open collection in Browse',()=>browseCollection(created.collection,created.review)));
     } finally { submit.disabled = false; }
   },'lv-primary');
   modal.append(node('p','Save these photos as a fixed collection. New matches stay out.'),name,submit);
@@ -1412,7 +1446,7 @@ el('actionMenu').addEventListener('click', () => {
   const single = ids[0];
   if (ids.length === 1 && single && result.photos) {
     const signal = cancel.signal;
-    const edit = (version='')=>editPhoto(single,photoOrder(single).map(p=>p.id),selected,version);
+    const edit = (version='')=>editFromView(single,signal,version);
     commands.push(['Create virtual copy',()=>createCopy(scope,single,signal,edit)],['View versions',()=>edit()]);
   }
   if (ids.length > 1) commands.push(['Compare in pairs',()=>compare(ids)],['Review as a burst',()=>burst(ids)]);

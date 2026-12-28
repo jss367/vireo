@@ -33,7 +33,7 @@ is involved.
 | `pagination.js` | Private page range, page size, totals, readiness and loading ownership |
 | `keyboard.js` | Shortcuts and arrow-key navigation |
 | `lightbox.js` | Opening the shared lightbox from the grid and reconciling its events |
-| `species-provenance.js` | Per-species evidence display and editing, including supporting-frame links |
+| `../species-evidence/forms.js` | Per-species evidence display and editing, including supporting-frame links |
 | `detail.js` | The single-photo detail panel, metadata, the summary panel, undo/redo |
 | `histogram.js` | RGB histogram and near-clipping feedback sampled from the current detail preview, refreshed on image loads and source changes |
 | `edit-actions.js` | Detail-panel edits and the batch inspector |

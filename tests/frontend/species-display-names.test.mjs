@@ -16,7 +16,8 @@ test('keyword chip and evidence heading explain the same alias and escape names'
     escapeHtml: text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     _rememberKeywordNames() {}, bindBrowseMarkup() {},
   });
-  vm.runInContext(moduleAsScript(readFileSync('vireo/static/browse/species-provenance.js', 'utf8')), ctx);
+  ctx.window = ctx;
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/species-evidence/forms.js', 'utf8')), ctx);
   vm.runInContext('evidenceForm = () => ({form: true})', ctx);
   const source = readFileSync('vireo/static/browse/detail.js', 'utf8');
   const fn = parse(source, {ecmaVersion: 'latest', sourceType: 'module'}).body

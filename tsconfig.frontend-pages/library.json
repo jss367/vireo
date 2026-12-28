@@ -1,6 +1,8 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/species-evidence.d.ts",
+    "../vireo/static/species-evidence/forms.js",
     "../vireo/static/google-photos/upload.js",
     "../types/pages/life-explorer.d.ts",
     "../types/dialogs.d.ts",
@@ -10,6 +12,7 @@
     "../vireo/static/photo-pins/map.js",
     "../vireo/static/process-settings/fields.js",
     "../vireo/static/process-settings/models.js",
+    "../vireo/static/library/grid-tools.js",
     "../vireo/static/library/dashboard.js",
     "../vireo/static/life-export/columns.js",
     "../vireo/static/library/life-list.js",

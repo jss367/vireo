@@ -71,8 +71,8 @@ export function mapHint(ids, rows) {
 
 /** @param {MouseEvent} event @param {number[]} ids @param {Data} row
  * @param {{open:()=>void, map:()=>void, mapHint?:string, paste:()=>Promise<boolean>, details:(action?:string)=>void, exportPhotos:()=>void,
- *   edit:()=>void, copy:()=>void, detailed:(action:string)=>void, review:import('./keyboard.js').Review, narrow:()=>void}} handlers */
-export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,exportPhotos,edit,copy,detailed,review,narrow}) {
+ *   edit:()=>void, copy:()=>void, evidence:()=>void, review:import('./keyboard.js').Review, narrow:()=>void}} handlers */
+export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,exportPhotos,edit,copy,evidence,review,narrow}) {
   event.preventDefault();
   const menu = window.buildPhotoMenu(ids, {
     here:'browse', filename:row.filename,
@@ -85,7 +85,7 @@ export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,expor
   });
   if (ids.length === 1) {
     menu.push({label:'Create virtual copy',onClick:copy}, {label:'View versions',onClick:edit},
-      {label:'Species evidence and predictions…',onClick:()=>detailed('evidence')});
+      {label:'Species evidence and predictions…',onClick:evidence});
   } else menu.push(...composites(ids));
   menu.push(...window.buildOpenInEditorMenuItems(ids));
   const copied = window.vireoEditNav?.getCopiedRecipe();

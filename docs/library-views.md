@@ -175,10 +175,13 @@ Map, Dashboard and Species summarize the current view. Use **Show on map** to re
 
 ### Edit photos and open detailed tools
 
-- Right-click a photo and choose **Edit photo**, or double-click it and choose **Edit photo** in the viewer. Both use the grid order. In the editor, **Back** returns to where you started. **Browse** focuses the current photo in your view. Use **Show in folder** in the viewer to see its neighbors on disk.
+- Right-click a photo and choose **Edit photo**, or double-click it and choose **Edit photo** in the viewer. Both follow the whole filtered grid, including photos you have not scrolled to yet. Editing inside an expanded stack follows just its frames. In the editor, **Back** returns to where you started. **Browse** focuses the current photo in your view. Use **Show in folder** in the viewer to see its neighbors on disk.
 - Choose **Create virtual copy** or **View versions** for one photo. See [Virtual copies and snapshots](photo-versions.md). To combine checked frames, open **Actions** and choose **Create panorama**, **Merge to HDR**, or **Stack focus**. Right-click the selection for external editor choices.
-- For one photo, choose **Species evidence and predictions** or **Place suggestions** in the Inspector. For a batch, choose **Actions → Detailed grid for selection**. The detailed grid checks that the photos still belong to the view before opening them.
-- Under **Library tools**, open **Detection boxes**, **Calendar heatmap**, or **Detailed grid and badges** for the current view. **Manage smart collections** opens the collection list. Right-click a collection to edit its rules. To keep a fixed set instead, use **Actions → Fixed collection** in Browse.
+- In the Inspector, open **Species evidence and predictions** to review supporting frames, change the evidence or report a conflict. **Review predictions in detailed grid** opens the classifier results for that photo.
+- For a photo with camera coordinates and no assigned place, **Suggest place from GPS** asks Google Maps for a name. Check the suggestion before choosing **Accept place**. **More place tools in detailed grid** opens additional search options.
+- Under **Library tools**, toggle **Detection boxes** to see where the detector found subjects. Boxes stay hidden for JPEG companions and edits that change the image geometry. **Calendar heatmap** counts photos in the current view. Choose a year and click a day to narrow the view.
+- **Library tools → Manage smart collections** lets you search by name and browse the matching photos. **Edit rules** opens the rule editor for a metadata collection. For a fixed set, use **Actions → Fixed collection** in Browse.
+- Choose **Library tools → Detailed grid and badges** for the full view or **Actions → Detailed grid for selection** for a batch. Vireo checks that the selected photos still belong to the view before opening them.
 - In **Folders**, use the menu beside the folder name to rescan, reveal or move that folder and manage local copies. Confirm the folder before making changes. Use **Browse** to return.
 - In **Dashboard**, **Classification inventory** shows the entire library. In **Process**, **Collections, labels and maintenance** opens processing options with their own source controls. Check the source before starting a run.
 
