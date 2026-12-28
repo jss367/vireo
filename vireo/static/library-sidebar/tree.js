@@ -6,6 +6,7 @@ import {hasDay} from './dates.js';
 /** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
 /** @typedef {{axis:string, rows:Data[], opened:Set<string>, keyName:string, find:HTMLInputElement,
  *   mode:HTMLSelectElement, list:HTMLElement, direct:HTMLInputElement, selected:Choice|undefined, empty:string,
+ *   manageFolder?:(id:number,path:string,anchor:HTMLElement,filter:()=>void)=>void,
  *   choose:(axis:string,choice:Choice,label:string,action:Action)=>void}} Tree */
 
 /** Which folders a choice includes and excludes, and which rows sit inside an included folder.
@@ -29,11 +30,13 @@ function folderState(selected,rows) {
 /** The name, state and exclude control of one folder row.
  * @param {Tree} tree @param {Data} r @param {HTMLButtonElement} pick @param {HTMLElement} row
  * @param {ReturnType<typeof folderState>} state @param {Choice} choice */
-function folderRow({axis,mode,direct,choose},r,pick,row,state,choice) {
+function folderRow({axis,mode,direct,choose,manageFolder},r,pick,row,state,choice) {
   const off = state.excluded.has(r.id);
-  if (document.getElementById('library')) {
+  if (manageFolder) {
     if (r.activity) pick.append(node('small',r.activity));
-    const manage = () => location.assign('/browse?panel=folder&folder_id=' + encodeURIComponent(r.id));
+    function manage() {
+      manageFolder?.(Number(r.id),r.context,more,()=>choose(axis,choice,r.label,'open'));
+    }
     pick.addEventListener('contextmenu',event=>{ event.preventDefault(); manage(); });
     const more = button('…',manage,'lv-folder-actions');
     more.dataset.row = 'manage-' + r.id;

@@ -2,11 +2,10 @@
    browse/README.md). */
 import { openExportModal } from './export.js';
 import { selection } from './selection-state.js';
-import {renderSpeciesProvenance, speciesDisplayLabel} from '../species-evidence/forms.js';
 import { searchLaneSeq, state } from './state.js';
 import {
   VireoFilter, VireoTextSearch, VireoTime, doRedo, doUndo, escapeHtml, exportHistory, exposureSummaryParts, safeFetch,
-  searchLaneHeaders, showToast,
+  renderSpeciesProvenance, searchLaneHeaders, showToast, speciesDisplayLabel,
   vireoRememberPhotoEditRecipe, vireoRememberPhotoPair, vireoThumbnailUrl,
   vireoUpdatePairSourceControls,
 } from './shared.js';

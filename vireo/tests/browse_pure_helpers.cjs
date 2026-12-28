@@ -151,7 +151,7 @@ test('browseStackCoverCompare prefers flagged, then quality, then sharpness', ()
 });
 
 test('asciiCaseFoldKey lowercases ASCII letters only', () => {
-  const {asciiCaseFoldKey} = load({'prediction-panels.js': ['asciiCaseFoldKey']});
+  const {asciiCaseFoldKey} = load({'../species-evidence/predictions.js': ['asciiCaseFoldKey']});
   assert.equal(asciiCaseFoldKey("Say's Phoebe"), "say's phoebe");
   assert.equal(asciiCaseFoldKey('ÉCLAIR'), 'Éclair');
   assert.equal(asciiCaseFoldKey(null), '');
@@ -160,7 +160,7 @@ test('asciiCaseFoldKey lowercases ASCII letters only', () => {
 });
 
 test('formatPredictionConfidence rounds to a two-decimal percentage', () => {
-  const {formatPredictionConfidence} = load({'prediction-panels.js': ['formatPredictionConfidence']});
+  const {formatPredictionConfidence} = load({'../species-evidence/predictions.js': ['formatPredictionConfidence']});
   assert.equal(formatPredictionConfidence(null), 'confidence unknown');
   assert.equal(formatPredictionConfidence(undefined), 'confidence unknown');
   assert.equal(formatPredictionConfidence(0), '0%');
@@ -171,7 +171,7 @@ test('formatPredictionConfidence rounds to a two-decimal percentage', () => {
 
 test('predictionIsDecided covers accepted, rejected and reviewed', () => {
   const {predictionIsDecided} = load({
-    'prediction-panels.js': ['PREDICTION_DECIDED_STATUSES', 'predictionIsDecided'],
+    '../species-evidence/predictions.js': ['PREDICTION_DECIDED_STATUSES', 'predictionIsDecided'],
   });
   for (const status of ['accepted', 'rejected', 'reviewed']) {
     assert.equal(predictionIsDecided({status}), true, status);
@@ -182,7 +182,7 @@ test('predictionIsDecided covers accepted, rejected and reviewed', () => {
 });
 
 test('prediction ambiguity trusts the fresh effective_category over the stored one', () => {
-  const ctx = load({'prediction-panels.js': ['predictionIsAmbiguous', 'predictionAmbiguityReason']});
+  const ctx = load({'../species-evidence/predictions.js': ['predictionIsAmbiguous', 'predictionAmbiguityReason']});
   // Alternatives are always ambiguous.
   assert.equal(ctx.predictionIsAmbiguous({alternatives: [{}], effective_category: 'match'}), true);
   // A stale stored conflict is cleared by a fresh comparison that found none.
@@ -206,7 +206,7 @@ test('prediction ambiguity trusts the fresh effective_category over the stored o
 });
 
 test('unlisted-run helpers index by detection and model and count detections', () => {
-  const ctx = load({'prediction-panels.js': ['buildUnlistedRunIndex', 'unlistedGroupReason']});
+  const ctx = load({'../species-evidence/predictions.js': ['buildUnlistedRunIndex', 'unlistedGroupReason']});
   const index = ctx.buildUnlistedRunIndex({unlisted_runs: [
     {state: 'unlisted', detection_id: 7, classifier_model: 'bioclip'},
     {state: 'listed', detection_id: 8, classifier_model: 'bioclip'},
@@ -309,7 +309,7 @@ test('browseFocusCandidateChunks keeps each focused lookup under the server cap'
 });
 
 test('normalizeCollectionRules accepts every stored rule shape', () => {
-  const {normalizeCollectionRules} = load({'collection-editor.js': ['normalizeCollectionRules']});
+  const {normalizeCollectionRules} = load({'../collection-rules/editor.js': ['normalizeCollectionRules']});
   const leaf = {field: 'rating', op: '>=', value: 3};
   same(normalizeCollectionRules([leaf]), {mode: 'all', rules: [leaf]});
   same(normalizeCollectionRules(JSON.stringify([leaf])), {mode: 'all', rules: [leaf]});
@@ -321,7 +321,7 @@ test('normalizeCollectionRules accepts every stored rule shape', () => {
 });
 
 test('walkRuleTree visits every leaf through nested groups', () => {
-  const {walkRuleTree} = load({'collection-editor.js': ['walkRuleTree']});
+  const {walkRuleTree} = load({'../collection-rules/editor.js': ['walkRuleTree']});
   const seen = [];
   walkRuleTree({mode: 'all', rules: [
     {field: 'a'},
@@ -333,7 +333,7 @@ test('walkRuleTree visits every leaf through nested groups', () => {
 });
 
 test('coerceRuleForSave types each value the way the backend expects', () => {
-  const ctx = load({'collection-editor.js': ['NUMERIC_RULE_FIELDS', 'coerceRuleForSave']});
+  const ctx = load({'../collection-rules/editor.js': ['NUMERIC_RULE_FIELDS', 'coerceRuleForSave']});
   const save = rule => JSON.parse(JSON.stringify(ctx.coerceRuleForSave(rule)));
   const numeric = ctx.NUMERIC_RULE_FIELDS[0];
   assert.deepEqual(save({field: numeric, op: '>=', value: '2.5'}), {field: numeric, op: '>=', value: 2.5});

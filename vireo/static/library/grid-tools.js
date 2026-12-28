@@ -1,5 +1,5 @@
-import {button,modal,node,panel,panelSignal,select} from './controls.js';
-import {request} from './shared.js';
+import {button,dialog,failure,modal,node,panel,panelSignal,select} from './controls.js';
+import {openRuleEditor,request} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
 /** @typedef {Record<string,number>} Counts */
@@ -76,7 +76,7 @@ export function drawDetections(preview,image,row) {
 }
 
 /** @param {(id:number)=>void} open */
-export async function smartCollections(open) {
+export async function smartCollections(open, query = '', focusId = 0, includeFixed = false) {
   panel('Manage smart collections');
   const signal = panelSignal();
   const rows = await request('collections',undefined,signal);
@@ -86,28 +86,87 @@ export async function smartCollections(open) {
   find.placeholder = 'Find a smart collection';
   find.setAttribute('aria-label',find.placeholder);
   const list = node('div');
-  const more = node('a','All collections and advanced tools…');
-  more.href = '/browse?panel=collections#collectionList';
-  modal.append(find,list,more);
+  find.value = query;
+  const all = node('input');
+  all.type = 'checkbox';
+  const label = node('label');
+  label.append(all,' Include fixed collections');
+  /** @param {BrowseCollection|null} row */
+  function edit(row) {
+    dialog.close();
+    void openRuleEditor(row,document.getElementById('manageCollections'),saved=>{
+      smartCollections(open,saved ? '' : find.value,row?.id,all.checked).catch(failure);
+    }).catch(failure);
+  }
+  modal.append(find,button('New smart collection…',()=>edit(null)),label,list);
   function draw() {
     list.replaceChildren();
     for (const row of rows) {
-      if (row.can_add_photos || !row.name.toLowerCase().includes(find.value.trim().toLowerCase())) continue;
+      if ((!all.checked && row.can_add_photos) || !row.name.toLowerCase().includes(find.value.trim().toLowerCase())) continue;
       const group = node('section');
       group.setAttribute('aria-label',row.name);
       const actions = node('div','','lv-tools');
       group.append(node('strong',row.name),actions);
       if (row.count_error) actions.append(node('span','Rules unavailable'));
       else actions.append(button('Browse photos',()=>open(row.id)));
-      // The existing rule editor only understands metadata. Do not let a
-      // metadata-only save silently remove the visual clause.
       if (row.has_visual) actions.append(node('small','Includes a visual search'));
-      else actions.append(button('Edit rules…',()=>location.assign('/browse?panel=collections&edit_rules=' + row.id)));
+      if (!row.count_error && !row.has_visual && !row.visual_json) {
+        const locations = node('details');
+        locations.append(node('summary','Location tools'),
+          button('Name locations from GPS',()=>reviewLocations(row.id,false)),
+          button('Group missing GPS by time',()=>reviewLocations(row.id,true)));
+        group.append(locations);
+      }
+      if (!row.can_add_photos) {
+        const editButton = button('Edit rules…',()=>edit(row));
+        editButton.dataset.collection = row.id;
+        actions.append(editButton);
+      }
+      actions.append(button('Rename…',()=>rename(row)),button('Duplicate',async()=>{
+        await request('collections/' + row.id + '/duplicate',{});
+        if (!signal.aborted) await smartCollections(open,find.value,0,all.checked);
+      }),button('Delete…',()=>remove(row)));
       list.append(group);
     }
     if (!list.childElementCount) list.append(node('p',find.value ? 'No matches.' : 'No smart collections.'));
   }
+  /** @param {BrowseCollection} row */
+  function rename(row) {
+    const name = node('input');
+    name.value = row.name;
+    name.setAttribute('aria-label','Collection name');
+    const save = button('Rename',async()=>{
+      if (!name.value.trim()) return name.focus();
+      await window.safeFetch('/api/collections/' + row.id,{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name:name.value.trim()})});
+      if (!signal.aborted) await smartCollections(open,'',row.id,all.checked);
+    });
+    modal.replaceChildren(node('h2','Rename collection'),name,save,button('Cancel',back));
+    name.select();
+  }
+  function back() { return smartCollections(open,find.value,0,all.checked); }
+  /** @param {BrowseCollection} row */
+  function remove(row) {
+    const cancel = button('Cancel',back);
+    modal.replaceChildren(node('h2','Delete “' + row.name + '”?'),node('p','Photos and files will stay in your library.'),
+      cancel,button('Delete collection',async()=>{
+        await window.safeFetch('/api/collections/' + row.id,{method:'DELETE'});
+        if (!signal.aborted) await back();
+      }));
+    cancel.focus();
+  }
+  all.checked = includeFixed;
+  all.addEventListener('change',draw);
   find.addEventListener('input',draw);
   draw();
-  find.focus();
+  const opener = list.querySelector('[data-collection="' + focusId + '"]');
+  if (opener instanceof HTMLElement) opener.focus();
+  else find.focus();
+}
+
+/** @param {number} id @param {boolean} time */
+function reviewLocations(id,time) {
+  try { sessionStorage.setItem('vireoLocationReviewReturn',location.href); }
+  catch { /* Location review still uses the collection from the URL. */ }
+  location.assign('/locations/review?collection_id=' + id + (time ? '&mode=time' : ''));
 }

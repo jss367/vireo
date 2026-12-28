@@ -17,6 +17,8 @@
 <link rel="stylesheet" href="/static/vireo-keywords.css">
 <link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/vireo-inaturalist.css">
+<link rel="stylesheet" href="/static/vireo-collection-rules.css">
+<link rel="stylesheet" href="/static/vireo-predictions.css">
 </head>
 <body>
 {% include '_navbar.html' %}
@@ -30,6 +32,7 @@
         All photos
       </button>
     </div>
+    {% include '_pending_archives.html' %}
     {% include '_library_sidebar.html' %}
     <details id="libraryMaintenance">
       <summary>Library tools</summary>
@@ -104,6 +107,10 @@
   </section>
   {% include '_library_dialog.html' %}
 </div>
+{% with collection_label='Name for smart collection' %}
+{% include '_collection_rules.html' %}
+{% endwith %}
+{% include '_work_locally_stage_modal.html' %}
 {% include '_keyword_dialogs.html' %}
 {% include '_library_job_settings.html' %}
 {% include '_photo_pins.html' %}
@@ -119,6 +126,7 @@
 <script defer src="/static/vireo-preview-histogram.js"></script>
 <script defer src="/static/vireo-batch-edits.js"></script>
 <script defer src="/static/vireo-release-originals.js"></script>
+<script defer src="/static/vireo-work-locally.js"></script>
 <script defer src="/static/vireo-browse-compare.js"></script>
 <script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-thumbnail-queue.js"></script>

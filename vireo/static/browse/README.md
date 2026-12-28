@@ -47,11 +47,11 @@ is involved.
 | `selection-panel.js` | The multi-selection panel: paste edits, compare, keyword and wildlife state |
 | `selection-panel-state.js` | The selection panel's row snapshots (`selectionPanel`) |
 | `selection-panel-events.js` | The panel's delegated action listener (`bindSelectionPanelActions`) |
-| `prediction-panels.js` | Prediction panels for the detail and selection views, `afterHistoryChange` |
+| `prediction-panels.js` | Prediction panel actions for detail and selection views with rows shared by Library, `afterHistoryChange` |
 | `panel-requests.js` | Request lanes for the panels (`panelRequests`, below) |
 | `panel-loaders.js` | The typed panel loaders (`panelLoaders`, below) |
 | `sidebar-folders.js`, `sidebar-keywords.js`, `sidebar-collections.js` | The three sidebar trees and their loaders |
-| `collection-editor.js` | The collection rule editor and its live match count |
+| `collection-editor.js` | Refresh and focus after using the shared collection rule editor |
 | `folder-health.js` | Refreshing Browse when folder health changes |
 | `calendar.js`, `view-controls.js`, `layout.js` | The calendar heatmap, the view controls, the resizable panes |
 | `context-menus.js` | Right-click menus for cards, folders and collections, plus the clickable Kept Locally badge menu; retained import folders open the existing NAS transfer controls through `vireo:show-pending-archive` |

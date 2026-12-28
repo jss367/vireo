@@ -1,5 +1,7 @@
 import {calendar,drawDetections,smartCollections} from './grid-tools.js';
 import {cardBadges,evidence,detailedGrid,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
+import {folderMenu} from './folder-menu.js';
+import {selectionPredictions} from './predictions.js';
 import {runAction} from './batch-actions.js';
 import {embedded} from './metadata.js';
 import {bindInspector,visualSearchStatus} from './inspector.js';
@@ -1020,7 +1022,8 @@ function card(row) {
       const signal = cancel.signal;
       const edit = (version='') => editFromView(row.id,signal,version);
       photoMenu(event, ids, row, {
-        evidence:()=>evidence(scope,row.id), edit:()=>edit(), copy:()=>createCopy(scope,row.id,signal,edit),
+        evidence:()=>ids.length > 1 ? selectionPredictions(scope,ids).catch(failure) : evidence(scope,row.id),
+        edit:()=>edit(), copy:()=>createCopy(scope,row.id,signal,edit),
         open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
@@ -1560,6 +1563,7 @@ async function start() {
   });
   await catalogInfo();
   reloadAxes = bindAxes({
+    manageFolder:(id,path,anchor,filter)=>folderMenu(id,path,anchor,filter,()=>reset(),cancel.signal).catch(failure),
     read: () => ready ? {scope,signal:cancel.signal} : null, choose, labels, chips, sessionKey,
   }, predictions);
   const stored = sessionStorage.getItem(sessionKey());

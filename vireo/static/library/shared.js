@@ -37,3 +37,5 @@ export {exportHistory} from '../export-history/panel.js';
 export function confirmInPage(options) { return window.Vireo.confirm(options); }
 
 export {bindGoogleUpload} from '../google-photos/upload.js';
+export {openRuleEditor, hideCollectionModal} from '../collection-rules/editor.js';
+export {formatPredictionConfidence, openPredictionInReview, photoPredictions, selectionPredictionRowHtml} from '../species-evidence/predictions.js';

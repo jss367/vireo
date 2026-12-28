@@ -1,0 +1,16 @@
+.rule-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.rule-row select, .rule-row input {
+  background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-secondary);
+  border-radius: 4px; padding: 5px 8px; font-size: 12px; outline: none;
+}
+.rule-row select:focus, .rule-row input:focus { border-color: var(--accent); }
+.rule-row .remove-rule { background: transparent; border: 0; color: var(--text-ghost); cursor: pointer; font-size: 16px; }
+.rule-row .remove-rule:hover { color: var(--danger); }
+
+#collectionModal .rule-row { flex-wrap: wrap; }
+#collectionModal .rule-row > * { max-width: 100%; min-width: 0; }
+#collectionModal .modal-input { box-sizing: border-box; }
+#collectionModal label { font-size: 13px; }
+#collectionVisualFields { margin: 10px 0; }
+#collectionWarning { color: var(--danger); }
+#ruleRows { margin-top: 12px; }

@@ -36,6 +36,8 @@ BURST_MODULES = {
 }
 PREVIEW_MODULE = "../burst-review/previews.js"
 SHARED_TOOLS = {
+    "collection-rules": ({"library", "browse"}, {"editor.js"}),
+    "species-evidence": ({"library", "browse"}, {"forms.js", "predictions.js"}),
     "life-export": ({"library", "life-list"}, {"columns.js"}),
     "photo-pins": ({"library", "browse"}, {"editor.js"}),
     "process-settings": ({"library", "pipeline"}, {"fields.js"}),

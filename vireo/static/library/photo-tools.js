@@ -1,4 +1,5 @@
-import {el,input,node,failure,panel,panelSignal,modal,button} from './controls.js';
+import {el,input,node,failure,panel,panelSignal,modal} from './controls.js';
+import {showPhotoPredictions} from './predictions.js';
 import {saveViewHistory} from './scroll.js';
 import {browseForFolder,editNavigation,request,renderSpeciesProvenance} from './shared.js';
 
@@ -114,8 +115,8 @@ export async function evidence(scope,id) {
     for (const row of forms.querySelectorAll('details')) row.open = true;
     body.replaceChildren(node('strong',photo.filename));
     if (!editable) body.append(node('p','Read only. This photo is offline or has a pending transfer.'));
-    body.append(forms.childElementCount ? forms : node('p','No species evidence recorded for this photo.'),
-      button('Review predictions in detailed grid…',()=>detailedGrid(scope,'evidence',[id])));
+    body.append(forms.childElementCount ? forms : node('p','No species evidence recorded for this photo.'));
+    await showPhotoPredictions(body,scope,id,editable,signal,draw);
   }
-  await draw().catch(error=>{ body.replaceChildren(); failure(error); });
+  await draw().catch(failure);
 }

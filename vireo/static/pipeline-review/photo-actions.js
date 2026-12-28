@@ -147,7 +147,6 @@ export function openPipelinePhotoEditor(photoId) {
     return false;
   }
   if (!isPhotoActionableInReviewScope(photoId)) return false;
-  setEditNavList(pipelineReviewVisiblePhotoList(photoId), photoId);
   var url = '/edit/' + photoId;
   var groupOpen = /** @type {HTMLElement} */ (document.getElementById('grmOverlay')).classList.contains('open');
   var tauri = isTauri();
@@ -155,8 +154,16 @@ export function openPipelinePhotoEditor(photoId) {
     showToast('Apply or close Group Review before leaving this page', 'warning');
     return false;
   }
+  setEditNavList(pipelineReviewVisiblePhotoList(photoId), photoId);
   if (groupOpen && !tauri) {
-    window.open(url, '_blank', 'noopener');
+    // Inherit this tab's editor order, then detach before navigating.
+    const editor = window.open('about:blank', '_blank');
+    if (!editor) {
+      showToast('Allow pop-ups to open the photo editor.', 'warning');
+      return false;
+    }
+    editor.opener = null;
+    editor.location.href = url;
   } else {
     window.location.href = url;
   }

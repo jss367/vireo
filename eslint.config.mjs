@@ -331,6 +331,7 @@ export default [
   ...modulePageConfig('photo-pins', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('life-export', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('process-settings', {pageHooks: [], sharedWrites: []}),
+  ...modulePageConfig('collection-rules', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('species-evidence', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('library-sidebar', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('inat-comparison', {pageHooks: [], sharedWrites: []}),

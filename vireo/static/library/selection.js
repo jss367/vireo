@@ -86,7 +86,7 @@ export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,expor
   if (ids.length === 1) {
     menu.push({label:'Create virtual copy',onClick:copy}, {label:'View versions',onClick:edit},
       {label:'Species evidence and predictions…',onClick:evidence});
-  } else menu.push(...composites(ids));
+  } else menu.push({label:'Review predictions…',onClick:evidence},...composites(ids));
   menu.push(...window.buildOpenInEditorMenuItems(ids));
   const copied = window.vireoEditNav?.getCopiedRecipe();
   menu.push({separator:true},

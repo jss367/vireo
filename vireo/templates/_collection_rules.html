@@ -1,0 +1,27 @@
+<!-- Collection Modal -->
+<div class="modal-overlay" id="collectionModal" role="dialog" aria-modal="true" aria-labelledby="collectionModalTitle">
+  <div class="modal">
+    <h3 id="collectionModalTitle">New Smart Collection</h3>
+    <input class="modal-input" id="collectionName" aria-label="{{ collection_label|default('Collection name') }}" placeholder="{{ collection_label|default('Collection name') }}">
+    <div id="collectionWarning" role="alert"></div>
+    <label><input type="checkbox" id="collectionVisualEnabled"> Include visual search</label>
+    <div id="collectionVisualFields" hidden>
+      <input id="collectionPrompt" class="modal-input" aria-label="Visual search" placeholder="Describe what to look for">
+      <label>Match strength
+        <select id="collectionStrength">
+          <option value="broad">Broad</option>
+          <option value="balanced">Balanced</option>
+          <option value="strict">Strict</option>
+        </select>
+      </label>
+    </div>
+    <div id="ruleRows"></div>
+    <button data-rule-action="addRuleRow" style="background:var(--bg-tertiary);color:var(--info);border:none;border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;margin-bottom:8px;">+ Add Rule</button>
+    <button data-rule-action="addRuleGroup" style="background:var(--bg-tertiary);color:var(--info);border:none;border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;margin-bottom:8px;">+ Add Group</button>
+    <div class="modal-preview" id="rulePreview"></div>
+    <div class="modal-actions">
+      <button data-rule-action="saveCollection" class="modal-btn modal-btn-primary" id="collectionSaveBtn">Save</button>
+      <button data-rule-action="hideCollectionModal" class="modal-btn modal-btn-cancel">Cancel</button>
+    </div>
+  </div>
+</div>

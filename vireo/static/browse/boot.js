@@ -667,7 +667,7 @@ function renderInitSidebars(/** @type {any} */ data) {
     const list = document.getElementById('collectionList');
     list?.scrollIntoView({block:'center'});
     const collection = state.collectionsById[editRules];
-    if (collection && !collection.visual_json && !collection.has_visual && !collection.can_add_photos) {
+    if (collection && !collection.can_add_photos) {
       void editCollection(editRules,list?.querySelector('[data-collection-id="' + editRules + '"]'));
     }
     return;

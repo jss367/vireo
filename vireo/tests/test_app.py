@@ -15305,12 +15305,12 @@ def _browse_editor_field_ops():
     reading the registry, so tests have to read them the way the browser
     does to catch drift.
     """
-    text = (Path(__file__).parent.parent / "static" / "browse"
-            / "collection-editor.js").read_text(encoding="utf-8")
+    text = (Path(__file__).parent.parent / "static" / "collection-rules"
+            / "editor.js").read_text(encoding="utf-8")
     numeric_start = text.find("var NUMERIC_OPS = [")
     numeric_ops = re.findall(
         r"'([^']+)'", text[numeric_start:text.find("];", numeric_start)])
-    assert numeric_ops, "NUMERIC_OPS not found in browse/collection-editor.js"
+    assert numeric_ops, "NUMERIC_OPS not found in collection-rules/editor.js"
     ops_start = text.find("var FIELD_OPS = {")
     block = text[ops_start:text.find("};", ops_start)]
     field_ops = {}
@@ -20986,13 +20986,13 @@ def _browse_escape_helpers():
 
 def _run_detail_prediction_panel(html, mode, payload):
     """Run Browse's single-photo prediction renderer for real."""
-    start = html.find("function predictionIsAmbiguous(")
-    end = html.find("function openPredictionInReview(")
-    assert start != -1 and end > start, (
-        "Browse's detail prediction panel could not be located"
-    )
+    start = html.index("function predictionIsAmbiguous(")
+    end = html.index("export function openPredictionInReview(", start)
+    handlers = html.index("function toggleDetailPredictions(")
+    rendered = html.index("export function renderDetailPredictions(", handlers)
     source = "\n".join([
         _PANEL_DOM_STUB, _browse_escape_helpers(), html[start:end],
+        html[handlers:rendered], _browse_js_function_body(html, "function renderDetailPredictions("),
         _PANEL_DRIVER,
     ])
     import json as _json
@@ -23186,7 +23186,7 @@ def test_browse_detail_panel_keeps_row_data_out_of_markup(app_and_db):
         )
         assert "JSON.stringify(g.species)" not in rendered
     assert 'data-prediction-action="accept"' in row
-    assert "detailPredictionGroups = shown;" in body
+    assert "detailPredictionGroups = result.groups;" in body
     handler = _browse_js_function_body(
         html, "function handleDetailPredictionClick(",
     )

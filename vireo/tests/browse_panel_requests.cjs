@@ -77,7 +77,7 @@ function setup() {
   installBrowseOwners(ctx);
   vm.runInContext(fs.readFileSync('vireo/static/vireo-panel-loader.js', 'utf8'), ctx);
   ctx.VireoPanelLoader = ctx.window.VireoPanelLoader;
-  for (const file of ['panel-requests.js', 'selection-panel-state.js', 'selection-panel.js', 'prediction-panels.js', 'panel-loaders.js']) {
+  for (const file of ['panel-requests.js', 'selection-panel-state.js', 'selection-panel.js', '../species-evidence/predictions.js', 'prediction-panels.js', 'panel-loaders.js']) {
     vm.runInContext(moduleAsScript(fs.readFileSync('vireo/static/browse/' + file, 'utf8')), ctx);
   }
   // Rendering is independent of network ownership; record which responses
