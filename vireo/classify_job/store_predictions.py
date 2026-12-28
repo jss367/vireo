@@ -576,6 +576,31 @@ def _store_grouped_predictions(
         )
 
 
+def _mark_fresh_results_replace_outputs(raw_results: list[RawResult]) -> None:
+    """Flag freshly inferred results so they replace the old recipe's outputs.
+
+    Both standalone and Process jobs reach this storage boundary. Fresh
+    inference replaces the old recipe's outputs while cached rows survive.
+    """
+    for item in raw_results:
+        if not item.get("_existing"):
+            item["_replace_prediction_outputs"] = True
+
+
+def _burst_group_id(
+    job_id: str, model_name: str, labels_fingerprint: str, group_scope: str,
+    group_count: int,
+) -> str:
+    """Return a burst-group id namespaced by job, model, fingerprint and scope."""
+    namespace_parts = [job_id, model_name, labels_fingerprint]
+    if group_scope:
+        namespace_parts.append(group_scope)
+    group_namespace = hashlib.sha256(
+        json.dumps(namespace_parts).encode()
+    ).hexdigest()[:16]
+    return f"g{group_namespace}-{group_count:04d}"
+
+
 def _store_current_predictions(
     raw_results: list[RawResult], job_id: str, model_name: str, grouping_window: int,
     similarity_threshold: float, tax: Taxonomy | None, db: Database,
@@ -607,11 +632,7 @@ def _store_current_predictions(
 
     resolver = SpeciesResolver(taxonomy=tax)
 
-    # Both standalone and Process jobs reach this storage boundary. Fresh
-    # inference replaces the old recipe's outputs while cached rows survive.
-    for item in raw_results:
-        if not item.get("_existing"):
-            item["_replace_prediction_outputs"] = True
+    _mark_fresh_results_replace_outputs(raw_results)
 
     # Before grouping: consensus can replace an item's species with the burst's
     # winner, and the already-labeled check can drop items entirely, but the
@@ -651,13 +672,9 @@ def _store_current_predictions(
                 )
         else:
             group_count += 1
-            namespace_parts = [job_id, model_name, labels_fingerprint]
-            if group_scope:
-                namespace_parts.append(group_scope)
-            group_namespace = hashlib.sha256(
-                json.dumps(namespace_parts).encode()
-            ).hexdigest()[:16]
-            gid = f"g{group_namespace}-{group_count:04d}"
+            gid = _burst_group_id(
+                job_id, model_name, labels_fingerprint, group_scope, group_count,
+            )
             with db.transaction(immediate=any(r.get("_reviewer_box") is not None for r in group)):  # one burst group, consensus + members
                 stored, matched = _store_burst_group(
                     db, group, gid, model_name, labels_fingerprint, tax,
