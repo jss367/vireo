@@ -31,6 +31,7 @@ import logging
 import os
 import re
 import ssl
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -257,10 +258,18 @@ def install(data: bytes, source: str) -> Checklist:
               "downloaded_at": datetime.now(UTC).isoformat(timespec="seconds")}
     target = path()
     os.makedirs(os.path.dirname(target), exist_ok=True)
-    pending = f"{target}.{os.getpid()}.tmp"
-    with open(pending, "w", encoding="utf-8") as handle:
-        json.dump(record, handle, ensure_ascii=False)
-    replace_file(pending, target)
+    # A unique temporary file per call, so overlapping installs never share one.
+    fd, pending = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".aba_checklist.", suffix=".json.tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(record, handle, ensure_ascii=False)
+        replace_file(pending, target)
+    except BaseException:
+        try:
+            os.unlink(pending)
+        except OSError:
+            pass
+        raise
     checklist = installed()
     if checklist is None:
         raise ChecklistError("The checklist was saved but could not be read back.")

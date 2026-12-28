@@ -170,6 +170,36 @@ def test_install_keeps_the_last_readable_checklist(data_root):
     assert saved["version"] == "9.99" and len(saved["species"]) == 8
 
 
+def test_overlapping_installs_each_write_their_own_file(data_root, monkeypatch):
+    import threading
+
+    barrier = threading.Barrier(2, timeout=10)
+    dump = json.dump
+
+    def overlapping_dump(*args, **kwargs):
+        barrier.wait()
+        dump(*args, **kwargs)
+
+    monkeypatch.setattr(aba_checklist.json, "dump", overlapping_dump)
+    errors = []
+
+    def run():
+        try:
+            aba_checklist.install(checklist_csv(), "ABA_Checklist-9.99.csv")
+        except BaseException as exc:  # noqa: BLE001 - reported by the assertion below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    checklist = aba_checklist.installed()
+    assert checklist is not None and len(checklist.entries) == 8
+    assert list(data_root.glob("*.tmp")) == [] and list(data_root.glob(".*.tmp")) == []
+
+
 def test_an_unreadable_saved_file_reads_as_not_installed(data_root):
     (data_root / aba_checklist.FILE_NAME).write_text("{", encoding="utf-8")
     assert aba_checklist.installed() is None
