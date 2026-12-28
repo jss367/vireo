@@ -114,7 +114,10 @@ function highlightReason(decision) {
   return ' (' + parts.map(function(part) {
     if (typeof part === 'string') return escapeAttr(part);
     if (state.rejectedFromGrid.has(part.id)) return escapeAttr(part.filename);
+    // The link is all the page knows of a photo beyond the loaded page, so
+    // it says whether that photo's original is offline.
     return '<button type="button" class="decision-photo" data-photo-id="' + escapeAttr(part.id)
+      + (part.offline ? '" data-offline="1' : '')
       + '">' + escapeAttr(part.filename) + '</button>';
   }).join('') + ')';
 }
@@ -363,7 +366,7 @@ export async function loadMoreSection(target, isOther) {
 }
 
 /** "N species with … · X of Y photos eligible", naming the active filters and
- * how many of the listed photos are in offline folders. @param {number} bucketCount */
+ * how many of the X eligible photos are in offline folders. @param {number} bucketCount */
 export function highlightsMetaText(bucketCount) {
   var search = /** @type {HTMLInputElement} */ (document.getElementById('highlightSearch')).value.trim();
   var speciesSearch = /** @type {HTMLInputElement} */ (document.getElementById('speciesSearch')).value.trim();
@@ -379,10 +382,11 @@ export function highlightsMetaText(bucketCount) {
   if (highlightSelection === 'no') filterLabel += ' without highlights chosen';
   var data = /** @type {HighlightsData} */ (state.currentData);
   var offline = data.meta.offline_photos || 0;
+  var eligible = data.meta.eligible.toLocaleString();
   return bucketCount + filterLabel + ' · '
-    + data.meta.eligible.toLocaleString() + ' of '
+    + eligible + ' of '
     + data.meta.total_in_scope.toLocaleString() + ' photos eligible before search and species filters'
-    + (offline ? ' · ' + offline.toLocaleString() + ' in offline folders' : '');
+    + (offline ? ' · ' + offline.toLocaleString() + ' of the ' + eligible + ' in offline folders' : '');
 }
 
 /** Each row's Show more / Show less button. @param {HTMLElement} content */

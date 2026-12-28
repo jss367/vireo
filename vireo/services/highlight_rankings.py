@@ -73,7 +73,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 12
+RANKING_VERSION = 13
 #: More marked photos than this are ranked as a whole library.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
@@ -260,7 +260,7 @@ def _rebuild(db: Database, params: RankingParams, retry_busy: bool) -> JsonDict:
     with db.transaction(immediate=True, retry_busy=retry_busy):
         stored = repo.finish_rebuild(token, sections)
         if stored:
-            repo.store_summary({**summary, "eligible": repo.photo_count()}, _now())
+            repo.store_summary({**summary, **_ranked_counts(db)}, _now())
     return {"mode": "full" if stored else "superseded", "sections": len(sections)}
 
 
@@ -279,6 +279,13 @@ def _scope_summary(db: Database, query: HighlightsQuery) -> JsonDict:
         "folders": highlight_folders(db.folders.with_quality_data()),
         **query.scope_counts(db, None),
     }
+
+
+def _ranked_counts(db: Database) -> JsonDict:
+    """The summary line's counts of the stored sections: the photos ranked,
+    and how many of those are in folders that are not reachable."""
+    repo = db.highlight_rankings
+    return {"eligible": repo.photo_count(), "offline_photos": repo.offline_photo_count()}
 
 
 def _update_sections(db: Database, params: RankingParams) -> int | None:
@@ -331,7 +338,7 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
         only=affected, others=others,
     )) if affected or others else []
     repo.replace_sections(affected, others, sections)
-    repo.store_summary({**_scope_summary(db, query), "eligible": repo.photo_count()}, _now())
+    repo.store_summary({**_scope_summary(db, query), **_ranked_counts(db)}, _now())
     repo.clear_dirty()
     return len(affected) + int(others)
 

@@ -912,6 +912,82 @@ def test_a_photo_in_a_missing_folder_cannot_become_a_highlight(missing_trip):
     assert response.status_code == 400
 
 
+@pytest.mark.parametrize("view", [None, "cards"])
+def test_the_species_page_counts_offline_photos_among_the_eligible_ones(missing_trip, view):
+    """The summary line says "N of the X eligible in offline folders", so the
+    count follows the identification filter as the listed photos do."""
+    app, db, folders, photos = missing_trip
+    photos["unnamed"] = _photo(db, folders["second"], "u1.jpg", "2025-05-01T10:00:00", 0.6, species=None)
+    db.commit()
+    client = app.test_client()
+
+    def counts(confirmation):
+        params = {"scope": "workspace", "confirmation": confirmation, **({"view": view} if view else {})}
+        meta = client.get("/api/highlights", query_string=params).get_json()["meta"]
+        return meta["eligible"], meta["offline_photos"]
+
+    # Offline: two eagles, the Osprey and the unnamed photo. Reachable: two
+    # eagles and the three unnamed photos every test catalog starts with.
+    assert counts("all") == (9, 4)
+    assert counts("confirmed") == (5, 3)
+    assert counts("unconfirmed") == (4, 1)
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status = 'ok' WHERE id = ?", (folders["second"],))
+    assert counts("unconfirmed") == (4, 0)
+
+
+def test_a_reason_link_to_a_photo_in_a_missing_folder_says_it_is_offline(trips):
+    app, db, folders, photos = trips
+    client = app.test_client()
+    reason = f"Sharper than [photo:{photos['b2']}]."
+    assert _choose(client, species="Bald Eagle", photo_id=photos["a1"], over=[], reason=reason).status_code == 200
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (folders["second"],))
+
+    def link(**params):
+        page = client.get("/api/highlights/bucket", query_string={
+            "species": "Bald Eagle", "limit": 1, "scope": "workspace", **params,
+        }).get_json()
+        # The referenced photo is beyond the one loaded card.
+        assert [p["id"] for p in page["photos"]] == [photos["a1"]]
+        return page["best_decision"]["reason_parts"][1]
+
+    offline = {"id": photos["b2"], "filename": "b2.jpg", "offline": True}
+    assert link(view="cards") == offline
+    assert link() == offline
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status = 'ok' WHERE id = ?", (folders["second"],))
+    assert link(view="cards") == {"id": photos["b2"], "filename": "b2.jpg"}
+
+
+def test_a_visual_collection_on_the_species_page_matches_photos_in_a_missing_folder(missing_trip, monkeypatch):
+    from services.visual_scope import VisualScope
+
+    app, db, _folders, photos = missing_trip
+    asked = []
+
+    def resolve(self, db, rules, visual, **options):
+        """Match every photo the search may look at."""
+        offline = options["include_offline_folders"]
+        asked.append(offline)
+        ids = db.collections.query_photo_ids(
+            rules, collection_id=options["collection_id"], include_offline_folders=offline,
+        )
+        return {"status": "ok"}, ids, {}
+
+    monkeypatch.setattr(VisualScope, "resolve", resolve)
+    with db.transaction():
+        cid = db.collections.add("Raptors", "[]", json.dumps({"prompt": "raptors", "strength": "balanced"}))
+
+    _data, species = _species_page(app.test_client(), collection_id=cid)
+
+    assert asked == [True]
+    assert _offline_by_id(species["Osprey"]) == {photos["osprey"]: True}
+    assert _offline_by_id(species["Bald Eagle"]) == {
+        photos["a2"]: False, photos["b2"]: True, photos["a1"]: False, photos["b1"]: True,
+    }
+
+
 @pytest.fixture
 def burst(app_and_db):
     """One folder: a four-frame eagle burst, a frame a minute later, and a

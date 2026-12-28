@@ -692,8 +692,10 @@ def _link_reason_photos(decision, photos):
     if not matches:
         return
     ids = {int(m[1] or m[2]) for m in matches}
+    # A reference to a photo in an unreachable folder says so: the page opens
+    # the photo from this reference alone when it is beyond the loaded page.
     references = {
-        p["id"]: {"id": p["id"], "filename": p["filename"]}
+        p["id"]: {"id": p["id"], "filename": p["filename"], **({"offline": True} if p.get("offline") else {})}
         for p in photos if p["id"] in ids and p.get("filename")
     }
     parts = []
@@ -1659,11 +1661,10 @@ class HighlightsQuery:
         return sum(folder["photo_count"] for folder in folders)
 
     def scope_counts(self, db, folder_id):
-        """The summary line's counts: ``total_in_scope``, the photos the
-        scope holds, ``offline_photos``, the listed ones whose folder is
-        marked missing, and ``missing_folder_photos``, the ones left out for
-        that reason alone."""
-        offline = self.offline_folder_photos(db, folder_id)
+        """The summary line's counts of the scope: ``total_in_scope``, the
+        photos it holds, and ``missing_folder_photos``, the ones left out
+        only because their folder is marked missing. ``include_offline``
+        lists those photos, so it leaves none out."""
         if self.include_offline or self.collection_id is not None or self.rules is not None:
             total = db.collections.count_photos_for_rules(
                 self.rules or [], collection_id=self.collection_id, folder_id=folder_id,
@@ -1673,8 +1674,7 @@ class HighlightsQuery:
             total = db.photos.count_filtered(folder_id=folder_id)
         return {
             "total_in_scope": total,
-            "offline_photos": offline if self.include_offline else 0,
-            "missing_folder_photos": 0 if self.include_offline else offline,
+            "missing_folder_photos": 0 if self.include_offline else self.offline_folder_photos(db, folder_id),
         }
 
 
@@ -1749,12 +1749,13 @@ def ranked_highlights(db, query, *, include_score_parts=True):
         scope_name = "collection"
     counts = query.scope_counts(db, folder_id)
 
-    buckets, unidentified_photos = _rank_species_view(db, query, query.candidates(db, folder_id), include_score_parts)
+    candidates = query.candidates(db, folder_id)
+    buckets, unidentified_photos = _rank_species_view(db, query, candidates, include_score_parts)
     # Distinct photos: a two-species photo sits in two buckets.
-    eligible_count = len(
-        {p["id"] for b in buckets for p in b["photos"]}
-        | {p["id"] for p in unidentified_photos}
-    )
+    eligible = {p["id"] for b in buckets for p in b["photos"]} | {p["id"] for p in unidentified_photos}
+    # Counted among the eligible photos, so the summary line never reports an
+    # offline photo that the identification filter left out.
+    offline = {r["id"] for r in candidates if _in_offline_folder(r)}
     buckets, unidentified_photos = filter_highlights_by_species(
         buckets, unidentified_photos, (query.species.text or "").strip(), query.species.match_case,
         query.species.whole_word,
@@ -1772,7 +1773,8 @@ def ranked_highlights(db, query, *, include_score_parts=True):
         "folders": highlight_folders(folders),
         "meta": {
             **counts,
-            "eligible": eligible_count,
+            "eligible": len(eligible),
+            "offline_photos": len(eligible & offline),
             "confirmation": confirmation_filter,
             "confidence_threshold": query.confidence_threshold,
             "highlight_selection": highlight_filter,
