@@ -176,7 +176,7 @@ def test_unpinning_active_tab_navigates_to_adjacent(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/cull")
     page.locator(".review-navigation button").click()
-    page.wait_for_selector(".nav-tab[data-nav-id='cull'].active")
+    expect(page.locator(".nav-tab[data-nav-id='cull'].active")).to_contain_text("Cull")
     page.click(".nav-tab[data-nav-id='cull'] .nav-tab-close")
     page.wait_for_load_state("networkidle")
     # Navigated to a sibling — anything that isn't /cull
@@ -359,8 +359,8 @@ def test_review_views_share_tabs_and_can_be_pinned_separately(live_server, page)
     review = page.locator(".nav-tab[data-nav-id='pipeline_review'].active")
     expect(review).to_contain_text("Review")
     expect(nav.locator("[aria-current=page]")).to_have_text("By encounter")
-    nav.get_by_text("By species").click()
-    expect(nav.locator("[aria-current=page]")).to_have_text("By species")
+    nav.get_by_text("Cull").click()
+    expect(nav.locator("[aria-current=page]")).to_have_text("Cull")
     expect(review).to_be_visible()
     nav.get_by_text("Review queues").click()
     expect(nav.locator("[aria-current=page]")).to_have_text("Review queues")
@@ -585,6 +585,8 @@ def test_pages_menu_search_and_keyboard(live_server, page):
     expect(search).to_be_focused()
     search.fill("gps")
     expect(menu.get_by_role("button").first).to_have_accessible_name("Review Photo Locations")
+    search.fill("By species")
+    expect(menu.get_by_role("button").first).to_have_accessible_name("Cull")
     search.press("Escape")
     expect(toggle).to_be_focused()
     toggle.click()
@@ -680,6 +682,7 @@ def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, pag
         "export": "export", "video": "videos", "backup": "backups", "sync": "sync",
         "geotag": "location_review", "folders": "library_tools", "classify": "pipeline",
         "Identify": "review", "Review": "pipeline_review", "Review queues": "pipeline_rapid_review",
+        "Cull": "cull", "By species": "cull", "Review by species": "cull",
         "Best Batch": "rank", "Website": "website", "ID Conflicts": "id_conflicts",
         "Jobs": "jobs", "Logs": "logs",
         "history": "show_history", "edits": "show_history", "undo": "show_history",

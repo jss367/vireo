@@ -16,7 +16,7 @@ def toggle(ui, control):
 def visit(ui, page, control):
     print(f"Check View → {page}")
     ui.menu(page)
-    if page in ("Keywords", "Review by species", "Dashboard"):
+    if page in ("Keywords", "Cull", "Dashboard"):
         ui.wait(page, lambda: ui.find_id(control) or ui.find_id("libraryMaintenance"))
         if not ui.find_id(control):
             if page == "Keywords":
@@ -24,7 +24,7 @@ def visit(ui, page, control):
             elif page == "Dashboard":
                 control = "refreshView"
             else:
-                # Open the disposable catalog's fixed selection in By species.
+                # Open the disposable catalog's fixed selection in Cull.
                 def start_review():
                     return next(
                         (item for item in descendants(ui.find_id("toolSummary"))
@@ -33,7 +33,7 @@ def visit(ui, page, control):
                         None,
                     )
 
-                press(ui.wait("By species review", start_review))
+                press(ui.wait("Cull review", start_review))
     ui.control(control)
 
 
@@ -55,7 +55,7 @@ def audit_buttons(ui):
                 print(f"Check {page} → {control}")
                 toggle(ui, control)
 
-    visit(ui, "Review by species", "cullSettingsBtn")
+    visit(ui, "Cull", "cullSettingsBtn")
     press(ui.control("cullSettingsBtn"))
     ui.control("slRejectCrop")
     press(ui.control("cullSettingsBtn"))

@@ -340,7 +340,7 @@ def test_stale_saved_view_is_closed_until_refresh(live_server, page):
 
 
 @pytest.mark.parametrize(
-    "tool,label,picker", [("cull", "By species", "#cullCollection"), ("review", "Identify", "#collectionFilter")]
+    "tool,label,picker", [("cull", "Cull", "#cullCollection"), ("review", "Identify", "#collectionFilter")]
 )
 def test_open_fixed_selection_in_native_tool(live_server, page, tool, label, picker):
     page.set_default_timeout(5000)
@@ -1085,11 +1085,11 @@ def test_review_tab_offers_a_review_set_when_the_tool_cannot_show_the_whole_libr
     page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
     summary = page.locator("#toolSummary")
-    # By species opened on its own shows the analysis it last stored, which one
+    # Cull opened on its own shows the analysis it last stored, which one
     # folder's Process run can have written. The tab fixes the photos on screen instead.
-    _open_page(page, "By species")
-    expect(summary.get_by_role("button", name="Review these 5 photos in By species")).to_be_visible()
-    expect(summary.get_by_role("button", name="Open By species")).to_have_count(0)
+    _open_page(page, "Cull")
+    expect(summary.get_by_role("button", name="Review these 5 photos in Cull")).to_be_visible()
+    expect(summary.get_by_role("button", name="Open Cull")).to_have_count(0)
     expect(page).to_have_url(url + "/library?tool=cull")
     page.locator(".lv-card input").first.check()
     expect(summary).to_contain_text("Clear the selection to review every photo in this view.")
@@ -1131,7 +1131,7 @@ def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(li
     _return_to_library(page)
     expect(page.locator(".lv-card")).to_have_count(1)
     expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 4 stars")
-    _open_page(page, "By species")
+    _open_page(page, "Cull")
     summary = page.locator("#toolSummary")
     expect(summary).to_contain_text("The fixed set has 1 photo and was made on")
     expect(summary.get_by_role("button", name="Start a new review of this photo")).to_be_visible()
@@ -1146,8 +1146,8 @@ def test_review_tab_offers_the_review_set_beside_checked_photos_and_the_whole_li
     page.set_default_timeout(6000)
     page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
-    _open_page(page, "By species")
-    page.get_by_role("button", name="Review these 5 photos in By species").click()
+    _open_page(page, "Cull")
+    page.get_by_role("button", name="Review these 5 photos in Cull").click()
     page.wait_for_url(re.compile(r"library_review="))
     review, = db.library.reviews(db.catalog_key)
     _return_to_library(page)
@@ -1212,9 +1212,9 @@ def test_review_tab_drops_checked_photos_that_left_the_view(live_server, page):
     # Another window lowers the rating, so the checked photo leaves the view.
     with db.transaction():
         db.photo_review.set_rating(live_server["data"]["photos"][0], 1)
-    _open_page(page, "By species")
+    _open_page(page, "Cull")
     expect(page.locator(".lv-card")).to_have_count(0)
-    expect(summary).to_contain_text("This view has no photos now, so there is nothing to review in By species.")
+    expect(summary).to_contain_text("This view has no photos now, so there is nothing to review in Cull.")
     expect(summary.get_by_role("button")).to_have_count(0)
     assert not db.library.reviews(db.catalog_key)
 
@@ -1262,10 +1262,10 @@ def test_review_start_belongs_to_the_view_it_was_clicked_on(live_server, page, m
     # Meanwhile the user moves on to another view and another tool. The
     # Library sends one request at a time, so the new grid waits for the held one.
     page.get_by_role("button", name="Remove Rating is at least 4 stars", exact=True).click()
-    _open_page(page, "By species")
+    _open_page(page, "Cull")
     with page.expect_response(step):
         held[0].continue_()
-    later = page.get_by_role("button", name="Review these 5 photos in By species")
+    later = page.get_by_role("button", name="Review these 5 photos in Cull")
     expect(later).to_be_visible()
     expect(page.locator(".lv-card")).to_have_count(5)
     # Anything the first click still had to do is done once a later request returns.

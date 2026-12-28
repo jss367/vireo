@@ -18,8 +18,8 @@ WHOLE = {
     "id-conflicts": ("ID Conflicts", "#collectionPicker"),
     "misses": ("Possible misses", None),
 }
-# By species cannot be handed the whole library, so it only ever opens on a set.
-SETS = {**WHOLE, "cull": ("By species", "#cullCollection")}
+# Cull cannot be handed the whole library, so it only ever opens on a set.
+SETS = {**WHOLE, "cull": ("Cull", "#cullCollection")}
 STALE = {
     "root": {"mode": "all", "rules": [{"field": "metadata", "op": "contains", "value": "no-such-photo"}]},
     "muted": False,

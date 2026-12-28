@@ -31,7 +31,7 @@ import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} 
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,review_token?:string,}} Scope */
 const tools = new Map(Object.entries({browse:'Browse', map:'Map',
-  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Highlights', cull:'By species', review:'Identify',
+  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Highlights', cull:'Cull', review:'Identify',
   inaturalist:'iNaturalist', locations:'Review Photo Locations', audit:'Audit', 'id-conflicts':'ID Conflicts',
   misses:'Possible misses', process:'Process', export:'Export'}));
 const reviewTools = new Set(['cull','review','locations','id-conflicts','misses','audit']);
@@ -331,7 +331,7 @@ function hasFilters() {
 /** @param {string} name */
 function wholeLibrary(name) {
   if (!catalog.tools_read_library || scope.saved_id || scope.view.source.id || hasFilters()) return false;
-  // By species with no review set shows the analysis it last stored, and a
+  // Cull with no review set shows the analysis it last stored, and a
   // Process run on one folder can have written that. It always gets a set.
   if (name === 'cull') return false;
   // ID Conflicts reads one collection, so it needs the one that holds every photo.
