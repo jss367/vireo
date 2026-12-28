@@ -10,20 +10,21 @@ import aba_checklist
 import pytest
 
 # A few rows in the layout of the ABA's CSV: a notice with the version, family
-# headings, species rows, and a provisional list whose rows carry no code.
+# headings, species rows (English name, French name, scientific name, banding
+# code, ABA code), and a provisional list whose rows carry no code.
 ROWS = [
     ["", "Version 9.99 - 01/2030 - 8 species - The ABA Checklist is a test fixture here", "", "", "", ""],
     ["", "", "", "", "", ""],
     ["Ducks, Geese, and Swans (Anatidae)", "", "", "", "", ""],
-    ["", "Snow Goose", "Oie des neiges", "Anser caerulescens", "SNGO", "1"],
-    ["", "Graylag Goose", "Oie cendrée", "Anser anser", "GRGO", "5"],
-    ["", "Labrador Duck (extinct, 1858)", "Eider du Labrador", "Camptorhynchus labradorius", "LABD", "6"],
+    ["", "Snow Goose", "Nom français", "Anser caerulescens", "SNGO", "1"],
+    ["", "Graylag Goose", "Nom français", "Anser anser", "GRGO", "5"],
+    ["", "Labrador Duck (extinct, 1858)", "Nom français", "Camptorhynchus labradorius", "LABD", "6"],
     ["Sandpipers (Scolopacidae)", "", "", "", "", ""],
-    ["", "Hudsonian Whimbrel", "Courlis hudsonien", "Numenius hudsonicus (phaeopus)", "WHIM", "1"],
-    ["", "Eurasian Whimbrel (Whimbrel)", "Courlis corlieu", "Numenius phaeopus", "EUWH", "4"],
-    ["", "Purple Gallinule", "Talève violacée", "Porphyrio martinica (martinicus)", "PUGA", "1"],
-    ["", "Winter Wren", "Troglodyte des forêts", "Troglodytes hiemalis", "WIWR", "1"],
-    ["", "Rustic Bunting", "Bruant rustique", "Emberiza rustica", "RUBU", "3"],
+    ["", "Hudsonian Whimbrel", "Nom français", "Numenius hudsonicus (phaeopus)", "WHIM", "1"],
+    ["", "Eurasian Whimbrel (Whimbrel)", "Nom français", "Numenius phaeopus", "EUWH", "4"],
+    ["", "Purple Gallinule", "Nom français", "Porphyrio martinica (martinicus)", "PUGA", "1"],
+    ["", "Winter Wren", "Nom français", "Troglodytes hiemalis", "WIWR", "1"],
+    ["", "Rustic Bunting", "Nom français", "Emberiza rustica", "RUBU", "3"],
     ["Provisional List", "", "", "", "", ""],
     ["", "Hooded Crow", "", "Corvus cornix", "", ""],
     ["", "* Accepted outright by eBird", "", "", "", ""],
@@ -83,6 +84,39 @@ def test_parse_refuses_a_zip_without_a_csv():
         aba_checklist.parse(out.getvalue())
     with pytest.raises(aba_checklist.ChecklistError, match="could not be opened"):
         aba_checklist.parse(b"PK\x03\x04 not a zip")
+
+
+def test_parse_bounds_what_it_reads_from_a_zip(monkeypatch):
+    """A member's declared size is not trusted, and only bounded decompressors run."""
+    monkeypatch.setattr(aba_checklist, "MAX_BYTES", 64)
+    with pytest.raises(aba_checklist.ChecklistError, match="too large"):
+        aba_checklist.parse(checklist_zip())
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_BZIP2) as archive:
+        archive.writestr("ABA_Checklist-9.99.csv", checklist_csv())
+    with pytest.raises(aba_checklist.ChecklistError, match="compression method"):
+        aba_checklist.parse(out.getvalue())
+
+
+def test_fetch_never_leaves_aba_org(monkeypatch):
+    """Neither the first address nor a redirect may name another host or plain http."""
+    import urllib.request
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("a request was built for an address outside aba.org")
+
+    monkeypatch.setattr(urllib.request, "build_opener", refuse)
+    for url in ("https://example.com/ABA_Checklist.csv", "http://www.aba.org/aba-checklist/",
+                "https://aba.org.example.com/", "file:///etc/hosts"):
+        with pytest.raises(aba_checklist.ChecklistUnavailable, match="outside aba.org"):
+            aba_checklist._fetch(url)
+    redirects = aba_checklist._AbaOnlyRedirects()
+    request = urllib.request.Request(aba_checklist.CHECKLIST_PAGE)
+    for target in ("https://example.com/list.csv", "http://www.aba.org/list.csv", "http://169.254.169.254/"):
+        with pytest.raises(aba_checklist.ChecklistUnavailable, match="redirected"):
+            redirects.redirect_request(request, io.BytesIO(), 302, "Found", {}, target)
+    followed = redirects.redirect_request(request, io.BytesIO(), 302, "Found", {}, "https://aba.org/aba-checklist/")
+    assert followed.full_url == "https://aba.org/aba-checklist/"
 
 
 def test_match_by_scientific_name_and_the_alternate_in_parentheses(data_root):

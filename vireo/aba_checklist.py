@@ -38,6 +38,8 @@ import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.client import HTTPMessage
+from typing import IO
 
 import certifi
 import config as cfg
@@ -196,11 +198,18 @@ def _csv_from_zip(data: bytes) -> bytes:
                        if info.filename.lower().endswith(".csv") and not info.filename.startswith("__MACOSX/")]
             if not members:
                 raise ChecklistError("The zip file holds no CSV file.")
-            if members[0].file_size > MAX_BYTES:
-                raise ChecklistError("The CSV in the zip file is too large to be the ABA Checklist.")
-            return archive.read(members[0])
+            # The size a member declares is not trusted: the read itself is
+            # bounded, and only for the two methods whose decompressors
+            # honor the bound.
+            if members[0].compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise ChecklistError("The zip file uses a compression method the ABA's download does not.")
+            with archive.open(members[0]) as member:
+                data = member.read(MAX_BYTES + 1)
     except zipfile.BadZipFile as exc:
         raise ChecklistError("The zip file could not be opened.") from exc
+    if len(data) > MAX_BYTES:
+        raise ChecklistError("The CSV in the zip file is too large to be the ABA Checklist.")
+    return data
 
 
 def parse(data: bytes) -> dict[str, object]:
@@ -293,11 +302,33 @@ def status() -> dict[str, object]:
     return checklist.status() if checklist else {"installed": False}
 
 
+def _on_aba_org(url: str) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    return parts.scheme == "https" and (host == "aba.org" or host.endswith(".aba.org"))
+
+
+class _AbaOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to another https address on aba.org."""
+
+    def redirect_request(
+        self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str,
+        headers: HTTPMessage, newurl: str,
+    ) -> urllib.request.Request | None:
+        if not _on_aba_org(newurl):
+            raise ChecklistUnavailable(f"aba.org redirected to {newurl}, which Vireo will not fetch.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _fetch(url: str) -> bytes:
+    """One request, to aba.org over https at every hop."""
+    if not _on_aba_org(url):
+        raise ChecklistUnavailable(f"{url} is outside aba.org, which Vireo will not fetch.")
     request = urllib.request.Request(url, headers={"User-Agent": "Vireo/1.0"})
     context = ssl.create_default_context(cafile=certifi.where())
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _AbaOnlyRedirects())
     try:
-        with urllib.request.urlopen(request, timeout=20, context=context) as response:
+        with opener.open(request, timeout=20) as response:
             data = response.read(MAX_BYTES + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ChecklistUnavailable(f"aba.org did not answer for {url} ({exc}).") from exc
@@ -314,9 +345,7 @@ def csv_link(page: str) -> str:
             "The checklist page on aba.org links no CSV download. Download the CSV there and choose the file."
         )
     url = urllib.parse.urljoin(CHECKLIST_PAGE, html.unescape(found.group(1)))
-    parts = urllib.parse.urlsplit(url)
-    host = parts.hostname or ""
-    if parts.scheme != "https" or not (host == "aba.org" or host.endswith(".aba.org")):
+    if not _on_aba_org(url):
         raise ChecklistUnavailable(f"The checklist page links a download outside aba.org ({url}), which Vireo will not fetch.")
     return url
 
