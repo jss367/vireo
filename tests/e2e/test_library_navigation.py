@@ -495,7 +495,7 @@ def test_library_sidebar_says_what_each_empty_section_lacks(live_server, page):
     expect(tools.locator("li")).to_have_text([
         "Reopen review…", "Manage smart collections…", "Detailed grid and badges",
         "Detection boxes", "Calendar heatmap", "Import photos", "Storage",
-        "Folders, local copies and history", "Rescan folders…", "Manage videos…",
+        "Folders and history", "Rescan folders…", "Manage videos…",
     ])
     expect(page.locator("#librarySidebar summary", has_text="About library views")).to_have_count(0)
     page.get_by_role("button", name="About library views").click()
