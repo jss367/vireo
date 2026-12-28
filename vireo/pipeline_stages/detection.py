@@ -294,7 +294,8 @@ class _DetectPass:
         self.reused_ids = set()
         batch_options: dict[str, Any] = {"repair": run.params.repair} if run.params.repair else {}
         start_time = time.time()
-        with_animal = 0
+        floor = detection_store.detector_floor(self.thread_db, None)
+        rebuilt_with_animal = 0
 
         for batch_start in range(0, total, self.batch_size):
             if run.control.should_abort(run.abort):
@@ -308,7 +309,7 @@ class _DetectPass:
             # across DB writes and CPU sharpness/quality work, blocking
             # a concurrent pipeline's GPU stages on this pipeline's
             # non-GPU work.
-            det_map, photos_with_box, det_processed = self.detect_batch(
+            det_map, _photos_with_any_box, det_processed = self.detect_batch(
                 batch, self.folders, run.runner, run.job,
                 run.params.reclassify, self.thread_db,
                 already_detected_ids=already_detected,
@@ -327,11 +328,13 @@ class _DetectPass:
             for pid in det_processed:
                 this_run_detections.setdefault(pid, [])
             processed_ids.update(det_processed)
-            with_animal += photos_with_box
+            rebuilt = det_processed - self.reused_ids
+            rebuilt_with_animal += self.thread_db.detections.subject_group_counts(
+                rebuilt, floor)[detection_summary.WITH_ANIMAL]
             run.stages["detect"]["count"] = batch_idx
             # What the time estimate knows later stages must redo.
             run.stages["detect"]["rebuilt"] = len(processed_ids - self.reused_ids)
-            run.stages["detect"][detection_summary.WITH_ANIMAL] = with_animal
+            run.stages["detect"]["rebuilt_with_animal"] = rebuilt_with_animal
             run.stages["detect"]["total"] = total
             run.emit_progress(
                 run.runner, run.job["id"], run.stages, "detect", "Detecting subjects",
@@ -717,7 +720,6 @@ class _DetectPass:
             )
         groups, floor = self._subject_groups()
         self.detect_state["total_detected"] = groups[detection_summary.WITH_ANIMAL]
-        run.stages["detect"][detection_summary.WITH_ANIMAL] = groups[detection_summary.WITH_ANIMAL]
         run.stages["detect"]["status"] = "completed"
         run.runner.update_step(
             run.job["id"], "detect", status="completed",

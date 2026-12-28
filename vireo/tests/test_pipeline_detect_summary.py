@@ -169,6 +169,31 @@ def test_a_stopped_run_says_how_many_photos_it_never_reached():
     assert step["summary"] == "2 photos were not examined before the run stopped"
 
 
+def test_reused_animals_are_not_counted_as_photos_detected_again():
+    """Two reused animal photos beside a new animal and a new empty scene: one new mask is owed."""
+    animals = {1, 2, 3}
+    stages = {"detect": {}}
+    run = SimpleNamespace(
+        job={"id": "job"}, runner=_StepRunner(), stages=stages, abort=None, emit_progress=lambda *_a, **_k: None,
+        params=SimpleNamespace(reclassify=False, repair=None),
+        control=SimpleNamespace(should_abort=lambda _abort: False),
+    )
+    detect = _DetectPass(
+        run, filter_excluded=None, source_offline_reason=None, computation_cache_dir=None,
+        detect_state={"detections": {}, "processed_ids": set()}, effective_vireo_dir="", loaded_models={},
+    )
+    detect.photos, detect.folders, detect.total, detect.batch_size = [{"id": n} for n in (1, 2, 3, 4)], {}, 4, 2
+    detect.already_detected = {1, 2}
+    detect.thread_db = SimpleNamespace(
+        get_effective_config=lambda config: config,
+        detections=SimpleNamespace(
+            subject_group_counts=lambda ids, floor: _groups(with_animal=len(animals & set(ids)))),
+    )
+    detect.detect_batch = lambda batch, *_a, **_k: ({}, 0, {photo["id"] for photo in batch})
+    detect._detect_batches()
+    assert stages["detect"] == {"count": 4, "total": 4, "rebuilt": 2, "rebuilt_with_animal": 1}
+
+
 def test_no_photos_keeps_its_own_summary():
     step, _, _ = _finished([], [])
     assert step["summary"] == "No photos to detect"
