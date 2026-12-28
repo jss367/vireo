@@ -17,7 +17,7 @@ def _open_page(page, label):
 
 
 def _open_species_checklist(page):
-    _open_page(page, "Species")
+    _open_page(page, "Highlights")
     # The buttons work once the page's modules have run, which fills this line.
     expect(page.locator("#meta")).to_contain_text("species")
     page.locator("#speciesChecklist").click()

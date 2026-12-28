@@ -78,13 +78,13 @@ storage coverage, and troubleshooting.
 
 ## Preparing photos for publication
 
-In **Species → Photos**, use **Prepare best photo** on a species row to compare the entire filtered row, including photos beyond the first page. **✓ Ready** means there is a recommendation for that set of photos. Open it to review the choices. Only **Make best** changes your saved Highlight order.
+In **Highlights → Photos**, use **Prepare best photo** on a species row to compare the entire filtered row, including photos beyond the first page. **✓ Ready** means there is a recommendation for that set of photos. Open it to review the choices. Only **Make best** changes your saved Highlight order.
 
-**Species**, **Website**, and **iNaturalist** share local measurements and proposed edits. Vireo shows a separate iNaturalist choice when another finalist scores at least 3 points higher on a 100-point identification scale, which puts more weight on subject detail and size and less on background distractions. These are photographic preferences. You still need to verify the identification.
+**Highlights**, **Website**, and **iNaturalist** share local measurements and proposed edits. Vireo shows a separate iNaturalist choice when another finalist scores at least 3 points higher on a 100-point identification scale, which puts more weight on subject detail and size and less on background distractions. These are photographic preferences. You still need to verify the identification.
 
 When new photos enter a row, Vireo shows how many were added. **Update comparison** means an input changed. **Needs review** means Vireo could not make a reliable choice. Opening a page checks the catalog without decoding originals. Preparing again verifies the source files and reuses measurements where possible. A different trip can have different candidates, and Highlights can include predicted species. Each comparison stays within its own filters. The first comparison after upgrading or clearing the cache may take longer.
 
-To save JPEGs from a trip, open its Library view and choose **Species → Photos → Life List**. Click **Export photos** to review one photo per confirmed species with your usual export preset. Check the destination and metadata before exporting.
+To save JPEGs from a trip, open its Library view and choose **Highlights → Photos → Life List**. Click **Export photos** to review one photo per confirmed species with your usual export preset. Check the destination and metadata before exporting.
 
 In **Website**, choose a photo selection and the number of photos per species. The checklist and gallery share those photos. **Life List** includes confirmed species even when their photos have no quality score. The **Highlights** gallery can also show predictions and unidentified photos. Only confirmed species count toward the checklist. **Automatically edit photos without saved edits** keeps your chosen photos in place. A saved site with **Previous settings** retains its earlier selection rules until you choose a preset.
 

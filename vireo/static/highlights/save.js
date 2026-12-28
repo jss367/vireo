@@ -89,7 +89,7 @@ export async function exportSpeciesPhotos() {
   const params = highlightsScopeParams();
   const scope = params.toString();
   const seq = state.highlightsLoadSeq;
-  const changed = () => showToast('The photo selection changed. Review Species and try again.', 'error');
+  const changed = () => showToast('The photo selection changed. Review Highlights and try again.', 'error');
   if (!data?.catalog || scope !== state.loadedHighlightsScope) return changed();
   const others = otherSections(data);
   const rows = [...(data.buckets || []), ...others];
