@@ -20,7 +20,7 @@ from app_paths import media_root
 from ingest import discover_source_files
 from job_runner.lineage import JobLineage
 from local_processing import estimate_parts, format_bytes, max_source_bytes, total_file_bytes, usable_bytes
-from services.import_parts_run import PARTS_JOB_TYPE, PartsRun, unfinished_part
+from services.import_parts_run import PARTS_JOB_TYPE, PartsRun, incomplete_part, unfinished_part
 from services.import_photos import admit_import_request, validate_import_request
 from services.imports import ImportFailure
 
@@ -120,13 +120,16 @@ def continue_import(service: ImportService, db: Database, job_id: str) -> JsonDi
         return ImportFailure("This import stopped before it listed its photos. Start a new import.", 409)
     if not job["result"]["photos_remaining"]:
         return ImportFailure("This import has no photos left to start.", 409)
-    if db.job_history.followers(job_id, PARTS_JOB_TYPE):
-        return ImportFailure("This import was already continued. Continue from the later run in Jobs.", 409)
+    if owner := db.job_history.parts_continuation(job_id, db.catalog_key):
+        return _already_continued(owner)
     earlier = [*job["config"].get("earlier_job_ids", []), job_id]
-    resumed = unfinished_part(db, earlier)
-    room = usable_bytes(media_root(service.config["THUMB_CACHE_DIR"])) + (resumed.staged_bytes if resumed else 0)
+    if failed := incomplete_part(db, earlier):
+        return ImportFailure(f"Retry the failed part in Jobs ({failed}) before importing the remaining photos.", 409)
+    room = usable_bytes(media_root(service.config["THUMB_CACHE_DIR"]))
     parts, covered = estimate_parts(room, bytes_left)
-    if not parts:
+    # Only the worker can measure reusable staged copies against the selected
+    # card files. Do not credit the whole staging tree or read the card here.
+    if not parts and not unfinished_part(db, earlier):
         return ImportFailure(
             "This computer still has too little free space for another part. Free up space, then try again.", 409)
     config = {
@@ -140,10 +143,17 @@ def continue_import(service: ImportService, db: Database, job_id: str) -> JsonDi
         "bytes_remaining": bytes_left,
     }
     with runner.admission_guard():
-        if any(other["type"] == PARTS_JOB_TYPE and other.get("parent_job_id") == job_id
-               for other in runner.list_jobs()):
-            return ImportFailure("This import is already being continued.", 409)
+        for other in runner.list_jobs():
+            if other["type"] == PARTS_JOB_TYPE and other.get("parent_job_id") == job_id:
+                return _already_continued(other["id"])
+        if owner := db.job_history.parts_continuation(job_id, db.catalog_key):
+            return _already_continued(owner)
         return _start(service, config, follows=job_id)
+
+
+def _already_continued(owner: str) -> ImportFailure:
+    return ImportFailure("This import was already continued. Continue from the later run in Jobs.", 409,
+                         details={"continuation_job_id": owner})
 
 
 def _finished_parts_job(runner: JobRunner, db: Database, job_id: str) -> JobDict | ImportFailure:

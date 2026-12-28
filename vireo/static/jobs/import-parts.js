@@ -12,6 +12,7 @@ const pending = new Set();
 
 /** @param {JobsRow} job */
 function laterRun(job) {
+  if (job.continuation_job_id) return {id: job.continuation_job_id};
   return state.activeJobs.concat(state.historyJobs).find(
     (other) => other.type === 'import-parts' && other.parent_job_id === job.id);
 }
@@ -50,6 +51,7 @@ async function continueParts(button, jobId) {
   } catch (error) {
     button.disabled = false;
     showToast(error instanceof Error ? error.message : String(error), 'error');
+    fetchJobs();
     fetchHistory();
   } finally {
     pending.delete(jobId);

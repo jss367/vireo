@@ -70,6 +70,8 @@ def _sidecar_target(src: str, dest: str, sidecar: str) -> str:
 def remember_twin(state: _ImportRunState, fs: DestFS, src: str, dest: str, digest: str | None = None) -> None:
     """A duplicate may already have identical metadata. Never modify it."""
     remember_verified(state, fs, dest, digest)
+    if digest and state.part_copies is not None:
+        state.part_copies.setdefault(src, {})[dest] = digest
     for sidecar in photo_sidecars(src):
         try:
             key = _sidecar_key(sidecar)
@@ -89,6 +91,8 @@ def protect_landings(
             return
         src, dest = item.source_path, item.dest_path
         remember_verified(state, ctx.fs, dest, item.verified_hash)
+        if state.part_copies is not None:
+            state.part_copies.setdefault(src, {})[dest] = item.verified_hash
         for sidecar in photo_sidecars(src):
             target = _sidecar_target(src, dest, sidecar)
             try:
@@ -115,11 +119,13 @@ def _sidecar_archived(state: _ImportRunState, fs: DestFS, path: Path, stop: Stop
         return False
     for target in targets:
         try:
-            if _version(fs, target) is not None and fs.twin_hash(target, stop) == digest:
-                return True
+            if digest and _version(fs, target) is not None and fs.twin_hash(target, stop) == digest:
+                if state.part_copies is None:
+                    return True
+                state.part_copies.setdefault(str(path), {})[target] = digest
         except (OSError, RemoteToolError):
             continue
-    return False
+    return bool(state.part_copies and str(path) in state.part_copies)
 
 
 def _archive_unchanged(state: _ImportRunState, fs: DestFS, stop: StopCheck) -> bool:
@@ -143,10 +149,19 @@ def _check_part(state: _ImportRunState, plan: _ImportPlan, fs: DestFS, stop: Sto
     """
     if not _archive_unchanged(state, fs, stop):
         return
+    assert state.part_copies is not None
     for file in plan.files:
         if stop():
             state.cancelled = True
             return
+        if str(file) not in state.part_copies:
+            # Identical siblings can share a landing without their own catalog row.
+            digest = compute_file_hash(str(file))
+            matches = {p: h for p, h in state.verified_hashes.items() if h == digest}
+            if matches:
+                state.part_copies[str(file)] = matches
+            else:
+                state.unsafe_files.append({"path": str(file), "reason": "No verified landing for this photo"})
         for sidecar in photo_sidecars(str(file)):
             if not _sidecar_archived(state, fs, Path(sidecar), stop):
                 state.unsafe_files.append({"path": sidecar, "reason": "No verified archive copy of this XMP sidecar"})

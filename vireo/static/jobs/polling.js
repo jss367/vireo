@@ -278,7 +278,13 @@ function historyChanged(data) {
       const changed = state.historyJobs.find(job => job.type === 'prepare-inat' &&
         (state.currentView === 'history' || job.id === state.selectedJobId) &&
         previous.some(row => row.id === job.id) !== !!stillActive[job.id]);
-      if (changed && state.currentView === 'history') renderHistoryOverview();
+      const takeover = state.historyJobs.find(job => job.type === 'import-parts' &&
+        (state.currentView === 'history' || job.id === state.selectedJobId) &&
+        !previous.some(row => row.type === 'import-parts' && row.parent_job_id === job.id) &&
+        state.activeJobs.some(row => row.type === 'import-parts' && row.parent_job_id === job.id));
+      if (takeover && state.currentView === 'history') renderHistoryOverview();
+      else if (takeover) renderHistoryDetail(takeover);
+      else if (changed && state.currentView === 'history') renderHistoryOverview();
       else if (changed) renderHistoryDetail(changed);
     }
     const history = state.jobsPollState.history;
@@ -344,7 +350,10 @@ function historyChanged(data) {
       return;
     }
     if (state.currentView === 'history') renderHistoryOverview();
-    else if (state.selectedSource === 'active') {
+    else if (state.selectedSource === 'history') {
+      const selected = state.historyJobs.find(job => job.id === state.selectedJobId);
+      if (selected?.type === 'import-parts') renderHistoryDetail(selected);
+    } else if (state.selectedSource === 'active') {
       const selected = state.activeJobs.find(job => job.id === state.selectedJobId);
       if (selected && !isLiveStatus(selected.status)) renderDetail(selected);
     }

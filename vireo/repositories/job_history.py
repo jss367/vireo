@@ -192,6 +192,15 @@ class JobHistoryRepository:
             "SELECT * FROM job_history WHERE id = ?", (job_id,)
         ).fetchone()
 
+    def parts_continuation(self, parent_id: str, workspace_id: int | None) -> str | None:
+        """The retained continuation, even outside the current history page."""
+        row = self.conn.execute(
+            "SELECT id FROM job_history WHERE parent_job_id = ? AND type = 'import-parts' "
+            "AND workspace_id IS ? ORDER BY started_at, rowid LIMIT 1",
+            (parent_id, workspace_id),
+        ).fetchone()
+        return row["id"] if row else None
+
     def followers(self, parent_id: str, job_type: str) -> list[sqlite3.Row]:
         """The ``job_type`` jobs ``parent_id`` started, oldest first."""
         return self.conn.execute(

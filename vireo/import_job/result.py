@@ -329,7 +329,8 @@ def _import_result_fields(
         # One part of a split import: every file of the part, and its
         # sidecars, was found in the archive by the final check. The import
         # that started the parts builds its card verdict from these.
-        **({"part_verified": state.part_archived and not state.cancelled} if params.part is not None else {}),
+        **({"part_verified": state.part_archived and not state.cancelled,
+            "part_copies": state.part_copies} if params.part is not None else {}),
         "unsafe_files": state.unsafe_files,
         "folders": state.folder_counts,
         "cancelled": state.cancelled,

@@ -1126,3 +1126,26 @@ def test_recent_jobs_link_limits_active_and_history_by_workspace_time_and_type(l
     page.click("#jobsSince")
     expect(page.locator("#runningBadge")).to_have_text("2")
     expect(page.locator('[data-job-source="history"]')).to_have_count(2)
+
+
+def test_split_import_lost_response_links_to_continuation_outside_window(live_server, page):
+    stopped = dict(_move_folder_job(live_server, {}), id="split", type="import-parts", status="failed",
+                   result={"photos_remaining": 2})
+    later = dict(stopped, id="later", parent_job_id="split", result={"photos_remaining": 0})
+
+    def history(route):
+        route.fulfill(json=[later] if "include_job_id=later" in route.request.url else [stopped])
+
+    def continued(route):
+        stopped["continuation_job_id"] = later["id"]
+        route.abort("failed")
+
+    page.route("**/api/jobs", lambda route: route.fulfill(json={"active": []}))
+    page.route("**/api/jobs/history?*", history)
+    page.route("**/api/jobs/import-parts/split/continue", continued)
+    page.goto(f"{live_server['url']}/jobs?job=split")
+    pane = page.locator("#jobDetailPane")
+    pane.locator('[data-continue-parts="split"]').click()
+    pane.locator('[data-show-job="later"]').click()
+    expect(page.locator('.job-list-item[data-job-id="later"]')).to_have_class(re.compile(r"\bselected\b"))
+    expect(pane.locator("[data-continue-parts]")).to_have_count(0)

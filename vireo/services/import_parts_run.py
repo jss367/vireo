@@ -37,6 +37,7 @@ from import_job.state import ImportParams
 from ingest import _allowed_source_extensions, _source_file_timestamps, discover_source_files
 from job_runner.reservations import WorkspaceBusyError
 from local_processing import MIN_PART_BYTES, directory_bytes, format_bytes, max_source_bytes, usable_bytes
+from services.import_part_archive import archive_checks, verify_archive
 from services.import_photos import PartLaunch, enqueue_import_photos
 from services.imports import ImportFailure, _import_failed_before_start, import_photos_ok
 from sidecar_identity import is_sidecar_name, photo_sidecars
@@ -126,7 +127,6 @@ class UnfinishedPart:
     import_job_id: str
     paths: list[str]
     photo_ids: list[int]
-    staged_bytes: int
 
 
 def earlier_imports(db: Database, parts_job_ids: list[str]) -> list[sqlite3.Row]:
@@ -149,7 +149,7 @@ def unfinished_part(db: Database, parts_job_ids: list[str]) -> UnfinishedPart | 
     if not staged:
         return None
     return UnfinishedPart(
-        imports[-1]["id"], config["include_paths"], sorted(carried_scope(config, result)), staged)
+        imports[-1]["id"], config["include_paths"], sorted(carried_scope(config, result)))
 
 
 def carried_scope(config: JsonDict, result: JsonDict) -> set[int]:
@@ -167,10 +167,21 @@ def _is_unfinished(row: sqlite3.Row) -> bool:
 
 def _completed_retry(db: Database, row: sqlite3.Row) -> JsonDict | None:
     """The result of a later retry that imported every photo of this part."""
+    selected = set(_decoded(row["config"])["include_paths"])
     for retry in db.job_history.terminal_import_lineage(row["workspace_id"], row["id"], row["id"], []):
         result = _decoded(retry["result"])
-        if retry["id"] != row["id"] and not _is_unfinished(retry) and import_photos_ok(result):
+        if (retry["id"] != row["id"] and not _is_unfinished(retry) and import_photos_ok(result)
+                and set(_decoded(retry["config"]).get("include_paths") or []) == selected
+                and result.get("copied", 0) + result.get("skipped_duplicate", 0) == len(selected)):
             return result
+    return None
+
+
+def incomplete_part(db: Database, earlier: list[str]) -> str | None:
+    """A failed copy needs its own full retry before the remaining parts can start."""
+    for row in earlier_imports(db, earlier):
+        if not _is_unfinished(row) and not import_photos_ok(_decoded(row["result"])) and not _completed_retry(db, row):
+            return row["id"]
     return None
 
 
@@ -215,6 +226,8 @@ class PartsRun:
         self.collection: tuple[int, str] | None = None
         self.unfinished: UnfinishedPart | None = None
         self.resumed_units = 0
+        self.earlier_checks: dict[str, str] = {}
+        self.earlier_paths: set[str] = set()
 
     # -- The run -------------------------------------------------------------
 
@@ -233,6 +246,10 @@ class PartsRun:
                 while self.units:
                     self._run_part(db)
                 self._group_all(db)
+                if self.earlier_checks:
+                    self._report("Verifying earlier parts on the NAS")
+                    self._verify(db, self.earlier_checks)
+                    self.done.verified_paths.update(self.earlier_paths)
             except _Cancelled:
                 cancelled = True
             except _FAILURES as failure:
@@ -297,16 +314,23 @@ class PartsRun:
         """Count the parts of the stopped runs this one continues."""
         for row in earlier_imports(db, self.config["earlier_job_ids"]):
             config, result = _decoded(row["config"]), _decoded(row["result"])
-            retried = _completed_retry(db, row)
+            retried = _completed_retry(db, row) if _is_unfinished(row) or not import_photos_ok(result) else None
             paths = set(config["include_paths"])
             if paths <= self.done.started or (retried is None and _is_unfinished(row)):
                 continue
             result = retried or result
+            if not import_photos_ok(result):
+                raise _Stopped(f"Retry the failed part in Jobs ({row['id']}) before continuing.")
             self.done.photo_ids.update(carried_scope(config, result))
             self.done.started |= paths
             self.done.finished_files += len(paths)
             if result.get("part_verified"):
-                self.done.verified_paths |= paths
+                checks = archive_checks(self.config["destination"], config["managed_staging"]["destination"],
+                                        paths, result, just_moved=False)
+                for path, digest in checks.items():
+                    if self.earlier_checks.setdefault(path, digest) != digest:
+                        raise _Stopped(f"Conflicting NAS copies for {path}. Keep the card.")
+                self.earlier_paths.update(paths)
             self.done.parts.append({
                 "number": len(self.done.parts) + 1, "photos": len(paths), "import_job_id": row["id"],
                 "outcome": "Imported by an earlier run", "staging": config["managed_staging"]["destination"],
@@ -363,6 +387,12 @@ class PartsRun:
             self._check_part_source(paths)
             import_job = self._import_part(db, part, paths, count, resume)
             self._follow_to_nas(db, part, import_job)
+            self._verify(db, archive_checks(
+                self.config["destination"], part.get("staging", ""), set(paths), import_job["result"],
+                just_moved=bool(part.get("move_job_ids")),
+            ))
+            if import_job["result"].get("part_verified"):
+                self.done.verified_paths.update(paths)
         except (_Cancelled, *_FAILURES) as end:
             stopped = not isinstance(end, _Cancelled)
             part["outcome"] = str(end) if stopped else (
@@ -380,6 +410,18 @@ class PartsRun:
             self.job["id"], step, status="failed" if warning else "completed",
             summary=part["outcome"], error=warning, error_count=int(bool(warning)))
         self._save()
+
+    def _verify(self, db: Database, checks: dict[str, str]) -> None:
+        if not checks:
+            return
+        self._check_nas()
+        try:
+            verify_archive(db, self.service, self.config, checks,
+                           lambda: self.runner.cancellation_requested(self.job["id"]))
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._checkpoint()
+            raise _Stopped(f"Could not verify the NAS archive. Keep the card. {exc}") from exc
+        self._checkpoint()
 
     def _wait_for_space(self) -> int:
         """How many source bytes fit now; waits for a finished part's space to come back."""
@@ -499,9 +541,7 @@ class PartsRun:
             part["staging"] = staging["destination"]
         self.done.started |= set(paths)
         del self.units[:count]
-        if result.get("part_verified"):
-            self.done.verified_paths |= set(paths)
-        else:
+        if not result.get("part_verified"):
             # The line about other parts is this job's to settle.
             self.done.unsafe_files += [
                 entry for entry in result.get("unsafe_files") or []

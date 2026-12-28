@@ -84,7 +84,12 @@ export async function continuePartsImport() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
     refused = !response.ok && response.status < 500 && response.status !== 408;
-    /** @type {{job_id?: string; error?: string}} */ const data = await response.json();
+    /** @type {{job_id?: string; continuation_job_id?: string; error?: string}} */ const data = await response.json();
+    if (response.status === 409 && data.continuation_job_id) {
+      jobLink('importJobLink', 'import-parts', data.continuation_job_id);
+      hint.textContent = 'This import already continued. Open the later run in Jobs.';
+      return;
+    }
     if (!response.ok) throw new Error(data.error || 'The import could not continue.');
     if (!data.job_id) throw new Error('Missing job id.');
     state.activeJobId = data.job_id;

@@ -870,6 +870,17 @@ class _ImportPhotosRequest:
                     return ImportFailure(str(e), 404)
         return None
 
+    def _same_selection(self, parent: JsonDict) -> bool:
+        paths = parent.get("include_paths")
+        return (
+            self.include_paths == (set(paths) if paths is not None else None)
+            and self.previewed_count == parent.get("previewed_count")
+            and self.checked_count == parent.get("checked_count")
+            and set(self.sources) == set(parent.get("sources") or [])
+            and self.recursive == parent.get("recursive", True)
+            and self.file_types == parent.get("file_types", "both")
+        )
+
     def plan_after_import_transfer(self) -> ImportFailure | None:
         """Plan local processing staging or the chained NAS move.
 
@@ -883,20 +894,14 @@ class _ImportPhotosRequest:
         local_processing = self.local_processing
         self.managed_staging = None
         parent_staging = (parent_config or {}).get("managed_staging")
+        if parent_config and parent_config.get("import_part") and not self._same_selection(parent_config):
+            return ImportFailure("Retry this part with its entire original file selection.")
         if self.retry_direct_to_nas:
             if (parent_config is None or local_processing or self.defer_nas_transfer or self.after_process_move
                     or not parent_staging
                     or not self.parent_takeover_snapshot.get("direct_nas_retry_allowed")):
                 return ImportFailure("Retry directly to NAS is available only before any photos were imported locally")
-            parent_paths = parent_config.get("include_paths")
-            if (
-                self.include_paths != (set(parent_paths) if parent_paths is not None else None)
-                or self.previewed_count != parent_config.get("previewed_count")
-                or self.checked_count != parent_config.get("checked_count")
-                or set(self.sources) != set(parent_config.get("sources") or [])
-                or self.recursive != parent_config.get("recursive", True)
-                or self.file_types != parent_config.get("file_types", "both")
-            ):
+            if not self._same_selection(parent_config):
                 return ImportFailure("Retry directly to NAS must preserve the original file selection")
             from import_staging import check_staged_mount, plan_staged_import
             from pipeline_job import _load_known_mount_roots
@@ -1667,7 +1672,7 @@ class _ImportPhotosJob:
         import_destination = self.destination
         managed_staging = self.managed_staging
         if managed_staging:
-            from local_processing import directory_bytes, selected_source_files, storage_plan, total_file_bytes
+            from local_processing import existing_archive_bytes, selected_source_files, storage_plan, total_file_bytes
             import_destination = managed_staging["destination"]
             files = selected_source_files(self.sources, self.file_types, self.recursive)
             if not self.source_snapshots:
@@ -1678,9 +1683,10 @@ class _ImportPhotosJob:
                 self.source_snapshots = _capture_source_snapshots(files, self.sources)
             if self.include_paths is not None:
                 files = [p for p in files if str(p) in self.include_paths]
+            files = list(dict.fromkeys(files))
             space = storage_plan(
-                self.vireo_dir, total_file_bytes(list(dict.fromkeys(files))),
-                staged_bytes=directory_bytes(import_destination),
+                self.vireo_dir, total_file_bytes(files),
+                staged_bytes=existing_archive_bytes(import_destination, files, self.folder_template),
             )
             if not space["enough"]:
                 raise ValueError("Not enough free space on this computer for temporary processing. Free up space or import fewer photos.")
