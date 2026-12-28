@@ -18,6 +18,7 @@ from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, g, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
+from publication_species import SelectionReview
 from services import ebird, export_history, folder_publication, library_actions, library_sources, site_source
 from services.photo_versions import export_version_options
 from web.app_hooks import claim_search_lane
@@ -56,7 +57,7 @@ def _site_output_cost(db: Database, options: JsonDict) -> float | None:
 
 def _prepare_publication(
     ctx: JobLaunch, job: JobDict, db: Database, media_dir: str, options: JsonDict,
-    life_list: JsonDict, highlights: JsonDict, cache_dir: str,
+    life_list: JsonDict, highlights: JsonDict, cache_dir: str, checked: SelectionReview,
 ) -> Publication:
     from publication import Publication, prepare_site
     from site_selections import SiteSelections
@@ -76,6 +77,7 @@ def _prepare_publication(
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
                       checkpoint=lambda: ctx.checkpoint(job),
                       selections=SiteSelections(cache_dir, ctx.db_path, db.catalog_key), cache_dir=cache_dir)
+    run.changed.extend(checked.changed)
     prepare_site(run, life_list, highlights, options)
     return run
 
@@ -852,13 +854,14 @@ def create_export_blueprint(
         }
 
     def _build_publish_site_payloads(
-        db: Database, options: JsonDict, *, launch: JsonDict | None = None,
+        db: Database, options: JsonDict, checked: SelectionReview, *, launch: JsonDict | None = None,
+        rules: list[JsonDict] | None = None,
     ) -> tuple[JsonDict, JsonDict]:
         from highlights_payload import species_site_payloads
         from publication import preparation_status
 
         if options.get("species_preset"):
-            life_list, gallery = species_site_payloads(db, options)
+            life_list, gallery = species_site_payloads(db, options, settle=checked.settle, rules=rules)
             if launch is not None and launch.get("selection_token") != _selection_token(life_list, gallery):
                 raise ValueError("Species choices changed. Review the website selection again.")
             return life_list, gallery
@@ -964,17 +967,21 @@ def create_export_blueprint(
         db = get_db()
         claim_search_lane(db)
         try:
-            summary, members = site_source.resolve(db, request.get_json())
+            body = request.get_json()
+            summary, members = site_source.resolve(db, body)
+            rules = site_source.view_rules(db, body)
             site_source.bind(db, members)
         except ValueError as exc:
             return json_error(str(exc))
-        life_list, highlights = _build_publish_site_payloads(db, options)
+        checked = SelectionReview(db)
+        life_list, highlights = _build_publish_site_payloads(db, options, checked, rules=rules)
         photo_ids = _publish_site_photo_ids(life_list, highlights)
         available = map_points(db, photo_ids)
         points = available if options["include_map"] else {}
         extra: JsonDict = {}
         if options.get("species_preset"):
             extra["selection_token"] = _selection_token(life_list, highlights)
+            extra["label_checks"] = {"changed": checked.changed, "kept": checked.kept}
             if options["auto_prepare"]:
                 extra["preparation"] = {"without_edits": len(photo_ids) - len(db.edits.get_photo_recipes(photo_ids))}
         elif options["auto_prepare"]:
@@ -1021,6 +1028,7 @@ def create_export_blueprint(
         db = get_db()
         try:
             _, members = site_source.resolve(db, body, launch=True)
+            rules = site_source.view_rules(db, body)
             site_source.protect_destination(db, destination, body.get("library_source"))
             library_sources.reserve_output(db, destination)
         except ValueError as exc:
@@ -1037,11 +1045,12 @@ def create_export_blueprint(
         def publish(job: JobDict, thread_db: Database) -> JsonDict:
             from site_publish import publish_site
 
-            life_list, highlights = _build_publish_site_payloads(thread_db, options, launch=body)
+            checked = SelectionReview(thread_db, lambda: ctx.checkpoint(job))
+            life_list, highlights = _build_publish_site_payloads(thread_db, options, checked, launch=body, rules=rules)
             run = None
             if options["auto_prepare"]:
                 run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
-                                           config["THUMB_CACHE_DIR"])
+                                           config["THUMB_CACHE_DIR"], checked)
             photo_ids = _publish_site_photo_ids(life_list, highlights)
             if members is not None:
                 site_source.validate_publication(thread_db, body["library_source"], options,
@@ -1064,8 +1073,7 @@ def create_export_blueprint(
                 ctx.runner.push_event(job["id"], "progress", {
                     "current": current, "total": total, "current_file": filename,
                     "rate": round(current / max(active_seconds(), .01), 1), "phase": "Publishing website",
-                    "later_seconds": None,
-                    "phase_current": None, "phase_total": None, "phase_label": None,
+                    "later_seconds": None, "phase_current": None, "phase_total": None, "phase_label": None,
                 })
 
             progress_cb(0, len(photo_ids), "")
@@ -1090,13 +1098,14 @@ def create_export_blueprint(
                 cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
                 begin_commit=commit,
             )
-            # A committed site can have skipped photos. Keep their errors in
-            # job history without reporting the entire publish as failed.
+            # A committed site can have skipped photos. Their errors do not fail it.
             if run:
                 if result["data_files"] and not result["errors"]:
                     run.save_preparation()
                 result["preparation"] = run.summary(photo_ids)
                 result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
+            elif options.get("species_preset"):
+                result["label_checks"] = {"changed": checked.changed, "kept": checked.kept}
             result["ok"] = bool(result["data_files"])
             if result["ok"]:
                 site_source.remember(thread_db, body.get("library_source"), options, photo_ids)

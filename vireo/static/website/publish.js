@@ -130,13 +130,20 @@ function renderPublishPrivacy() {
       summary.append(readiness);
     }
     note.textContent = pluralizePublishCount(prep.without_edits, 'photo', 'photos') + ' without saved edits. '
-      + (options.species_preset ? 'Automatic edits keep the selected photos.'
+      + (options.species_preset ? 'Automatic edits keep these photos.'
         : (options.include_life_list && prep.candidates != null && prep.unresolved != null
           ? prep.candidates.toLocaleString() + ' Life List candidates. '
           + prep.unresolved.toLocaleString() + ' species tied or missing a quality score. ' : '')
           + 'Photos and counts can change during preparation.');
     summary.append(note);
   }
+  showLabelChecks(summary, data.label_checks);
+}
+
+/** @param {HTMLElement} parent @param {WebsiteLabelChecks|undefined} checks */
+function showLabelChecks(parent, checks) {
+  listItems(parent, 'Photos replaced because their labels are disputed', checks?.changed || []);
+  listItems(parent, 'Labels to check, published as they are', checks?.kept || []);
 }
 
 export async function refreshPublishPreflight() {
@@ -400,6 +407,21 @@ function showRemainingPublishErrors(errors) {
   document.getElementById('publishStatus')?.append(details);
 }
 
+/** @param {HTMLElement} parent @param {string} label @param {string[]} items */
+function listItems(parent, label, items) {
+  if (!items.length) return;
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = label + ' (' + items.length + ')';
+  details.append(summary);
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.textContent = item;
+    details.append(row);
+  }
+  parent.append(details);
+}
+
 /** @param {WebsitePreparation} prep */
 function showPreparation(prep) {
   const status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
@@ -412,23 +434,9 @@ function showPreparation(prep) {
     + (prep.eyes ? prep.eyes + ' eye focus checks · ' : '')
     + prep.automatic_edits + ' automatic edits, including ' + prep.automatic_crops + ' crops.';
   status.append(line);
-  /** @param {string} label @param {string[]} items */
-  function explain(label, items) {
-    if (!items.length) return;
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = label + ' (' + items.length + ')';
-    details.append(summary);
-    for (const item of items) {
-      const row = document.createElement('div');
-      row.textContent = item;
-      details.append(row);
-    }
-    status.append(details);
-  }
-  explain('Review before republishing', prep.review);
-  explain('Changed selections', prep.changed);
-  explain('Automatic edits', prep.edits);
+  listItems(status, 'Review before republishing', prep.review);
+  listItems(status, 'Changed selections', prep.changed);
+  listItems(status, 'Automatic edits', prep.edits);
 }
 
 /** @param {WebsitePublishProgress} progress */
@@ -464,6 +472,9 @@ function followPublishJob(job) {
       setPublishStatus(outcome.message, outcome.hasSite);
       if (done.status !== 'cancelled') showRemainingPublishErrors(done.result?.errors || []);
       if (done.status !== 'cancelled' && done.result?.preparation) showPreparation(done.result.preparation);
+      if (done.status !== 'cancelled') {
+        showLabelChecks(/** @type {HTMLElement} */ (document.getElementById('publishStatus')), done.result?.label_checks);
+      }
       showToast(outcome.message, outcome.kind);
     },
     quietError: true,
@@ -509,7 +520,7 @@ export function publishOutcome(done) {
   if (errors.length) {
     message += ' ' + pluralizePublishCount(errors.length, 'photo', 'photos') + ' could not be published: ' + errors[0];
   }
-  const review = result.preparation?.review?.length;
+  const review = (result.preparation?.review || result.label_checks?.kept || []).length;
   if (review) message += ' Review ' + pluralizePublishCount(review, 'issue', 'issues') + ' below.';
   return {message: message, kind: errors.length || review ? 'warning' : 'success', hasSite: hasSite};
 }

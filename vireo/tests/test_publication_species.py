@@ -1,9 +1,10 @@
 """Automatic website selections use per-animal evidence without revising the catalog."""
 
 import pytest
-from publication import Publication, ReviewNeeded, Version, prepare_site
+from highlights_payload import species_site_payloads
+from publication import Publication, ReviewNeeded, Version, _prepare_species_selection, prepare_site
 from publication_quality import Appearance
-from publication_species import WebsiteSubjects
+from publication_species import SelectionReview, WebsiteSubjects
 from services import keyword_tagging, photo_ingest, workspace_folders
 
 
@@ -221,6 +222,123 @@ def test_automatic_highlight_still_needs_to_show_the_named_species(db, frame, mo
     assert any("No clear replacement" in note for note in run.review)
 
 
+def _goose_row(*photos):
+    return {"species": "Canada Goose", "photos": list(photos)}
+
+
+def _settle(db, *moments, count=1, **options):
+    review = SelectionReview(db)
+    moments = [m if isinstance(m, list) else [m] for m in moments]
+    [chosen] = review.settle([(_goose_row(*(p for m in moments for p in m)), moments)], count, **options)
+    return [p["filename"] for p in chosen], review
+
+
+def test_disputed_photo_gives_way_to_the_next_one_that_matches(db, frame):
+    ducks, [bird] = frame("ducks.jpg", "Canada Goose")
+    unknown, _ = frame("unknown.jpg", "Canada Goose")
+    goose, [subject] = frame("goose.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .8, "one")
+    db.predictions.add(bird, "Mallard", .7, "two")
+    db.predictions.add(subject, "Canada Goose", .9, "one")
+
+    chosen, review = _settle(db, ducks, unknown, goose)
+    assert chosen == ["goose.jpg"] and not review.kept
+    assert review.changed == ["Canada Goose — ducks.jpg → goose.jpg "
+                              "(multiple models disagree with the label on the main subject)"]
+    # A choice made by hand stands, and so does the rest of a longer row.
+    assert _settle(db, dict(ducks, is_highlighted=True), goose)[0] == ["ducks.jpg"]
+    assert _settle(db, unknown, ducks, goose, count=2)[0] == ["unknown.jpg", "goose.jpg"]
+    # Another frame of the same burst serves before a later moment, and once.
+    assert _settle(db, [ducks, unknown, goose])[0] == ["goose.jpg"]
+    assert _settle(db, [ducks, goose], unknown, count=2)[0] == ["goose.jpg", "unknown.jpg"]
+    # With every photo shown there is nothing to replace, only to report.
+    chosen, review = _settle(db, ducks, goose, count=None)
+    assert chosen == ["ducks.jpg", "goose.jpg"] and not review.changed
+    assert len(review.kept) == 1
+
+
+def test_review_leaves_out_names_the_site_does_not_list(db, frame):
+    db.conn.execute("INSERT INTO taxa (id, inat_id, name, common_name, rank) "
+                    "VALUES (700, 7089, 'Branta canadensis', 'Canada Goose', 'species')")
+    db.commit()
+    for label in ("Canada Goose", "Mystery Goose"):
+        _, [bird] = frame(f"{label}.jpg", label)
+        db.predictions.add(bird, "Mallard", .8, "one")
+        db.predictions.add(bird, "Mallard", .7, "two")
+    db.conn.execute("UPDATE keywords SET taxon_id = 700 WHERE name = 'Canada Goose'")
+    db.commit()
+
+    def reviewed(gallery):
+        review = SelectionReview(db)
+        checklist, highlights = species_site_payloads(db, {
+            "species_preset": "highlights", "photos_per_species": 1,
+            "include_life_list": True, "include_highlights": gallery,
+        }, settle=review.settle)
+        names = {e["species"] for e in checklist["species"]} | {b["species"] for b in highlights["buckets"]}
+        return {line.split(" — ")[0] for line in review.kept}, names
+
+    # "Mystery Goose" is linked to no species, so only the gallery lists it.
+    assert reviewed(gallery=False) == ({"Canada Goose"}, {"Canada Goose"})
+    assert reviewed(gallery=True) == ({"Canada Goose", "Mystery Goose"}, {"Canada Goose", "Mystery Goose"})
+
+
+def test_models_that_spell_one_species_differently_agree(db, frame):
+    parrot, [bird] = frame("parrot.jpg", "Canada Goose")
+    taxon = {"taxon_id": 18976, "scientific_name": "Amazona viridigenalis"}
+    for name, model in (("Red-crowned Amazon", "one"), ("Red-crowned Parrot", "two")):
+        db.predictions.add(bird, name, .6, model, taxonomy=taxon)
+    assert _settle(db, parrot)[1].kept
+
+
+def test_disputed_photo_stays_and_is_listed_when_nothing_better_exists(db, frame):
+    ducks, [bird] = frame("ducks.jpg", "Canada Goose")
+    unknown, _ = frame("unknown.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .96, "one")
+    db.predictions.add(bird, "Northern Shoveler", .6, "two")
+    chosen, review = _settle(db, ducks, unknown)
+    assert chosen == ["ducks.jpg"] and not review.changed
+    assert review.kept == ["Canada Goose — ducks.jpg: multiple models disagree with the label on the main subject"]
+
+
+@pytest.mark.parametrize("names, sure, disputed", [
+    (("Mallard", "Northern Shoveler"), .7, False),  # two guesses that contradict each other
+    (("Mallard", "Northern Shoveler"), .95, True),
+    (("Mallard", "Mallard"), .5, True),
+])
+def test_unsure_models_that_disagree_with_each_other_dispute_nothing(db, frame, names, sure, disputed):
+    photo, [bird] = frame("bird.jpg", "Canada Goose")
+    db.predictions.add(bird, names[0], sure, "one")
+    db.predictions.add(bird, names[1], .5, "two")
+    assert bool(_check(db, photo, "Canada Goose").conflict) is disputed
+
+
+def _publish_selection(db, monkeypatch, photo, automatic=None):
+    run = Publication(db, "/cache", db.effective_config())
+    version = Version(Appearance(.8, 500, 0, 1), automatic, bool(automatic))
+    monkeypatch.setattr(run, "_version", lambda c: run.versions.setdefault(c.pid, version))
+    _prepare_species_selection(run, [_goose_row(photo), _goose_row(photo)], None)
+    return run
+
+
+def test_publishing_lists_a_disputed_label_instead_of_failing(db, frame, monkeypatch):
+    photo, [bird] = frame("ducks.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .96, "one")
+    db.predictions.add(bird, "Mallard", .9, "two")
+    run = _publish_selection(db, monkeypatch, photo)
+    assert run.review == ["Canada Goose — ducks.jpg: multiple models disagree with the label on the main subject"]
+    assert not run.changed and not run._site_checks
+
+
+def test_automatic_edit_that_loses_the_animal_is_dropped(db, frame, monkeypatch):
+    photo, [bird] = frame("goose.jpg", "Canada Goose")
+    db.predictions.add(bird, "Canada Goose", .96, "one")
+    away = {"crop": {"x": .7, "y": .7, "w": .3, "h": .3}}
+    run = _publish_selection(db, monkeypatch, photo, away)
+    assert not run.overrides([photo["id"]]) and not run.review
+    assert len(run.changed) == 1 and "goose.jpg: published without its automatic edit" in run.changed[0]
+    assert len(run._site_checks) == 2
+
+
 def _prepare_chosen(db, monkeypatch, entries, crops=None):
     """Publish an exact species selection; return the run and the files it prepared, in order."""
     run = Publication(db, "/cache", db.effective_config())
@@ -243,7 +361,7 @@ def _prepare_chosen(db, monkeypatch, entries, crops=None):
     return run, prepared, []
 
 
-def test_every_label_conflict_stops_a_site_before_other_photos_are_prepared(db, frame, monkeypatch):
+def test_an_unavailable_photo_stops_a_site_before_other_photos_are_prepared(db, frame, monkeypatch):
     entries, ids = [], {}
     for name, seen in [("Mallard", "Mallard"), ("Canada Goose", "Mallard"), ("Osprey", "Osprey"),
                        ("Verdin", "Bushtit"), ("Killdeer", "Killdeer")]:
@@ -255,12 +373,13 @@ def test_every_label_conflict_stops_a_site_before_other_photos_are_prepared(db, 
     with db.transaction():
         db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (ids["Killdeer"],))
     _, prepared, problems = _prepare_chosen(db, monkeypatch, entries)
-    reason = "multiple models disagree with the label on the main subject. Review the photo in Highlights before publishing."
-    assert problems == [
-        f"Canada Goose — Canada Goose.jpg: {reason}", f"Verdin — Verdin.jpg: {reason}",
-        "Killdeer.jpg is unavailable. Review the species selection.",
-    ]
-    assert prepared == [ids["Canada Goose"], ids["Verdin"]]
+    assert problems == ["Killdeer.jpg is unavailable. Review the species selection."]
+    assert prepared == []
+    # Disputed labels were settled when the photos were chosen; publishing lists them.
+    run, prepared, problems = _prepare_chosen(db, monkeypatch, entries[:-1])
+    reason = "multiple models disagree with the label on the main subject"
+    assert problems == [] and len(prepared) == 4
+    assert run.review == [f"Canada Goose — Canada Goose.jpg: {reason}", f"Verdin — Verdin.jpg: {reason}"]
 
 
 def _goose_beside_a_mallard(db, frame):
@@ -273,19 +392,35 @@ def _goose_beside_a_mallard(db, frame):
 
 def test_an_automatic_crop_can_settle_a_label_conflict(db, frame, monkeypatch):
     photo, entries = _goose_beside_a_mallard(db, frame)
-    _, prepared, problems = _prepare_chosen(db, monkeypatch, entries)
-    assert len(problems) == 1
+    run, prepared, problems = _prepare_chosen(db, monkeypatch, entries)
+    assert problems == [] and len(run.review) == 1
     crop = {"x": .6, "y": .6, "w": .4, "h": .4}
     run, prepared, problems = _prepare_chosen(db, monkeypatch, entries, {photo["id"]: crop})
-    assert problems == [] and prepared == [photo["id"]]
+    assert problems == [] and prepared == [photo["id"]] and not run.review
     assert run.overrides([photo["id"]]) == {photo["id"]: {"crop": crop}}
 
 
-def test_a_crop_that_removes_the_named_animal_still_stops_the_site(db, frame, monkeypatch):
+def test_a_crop_that_removes_the_named_animal_is_not_published(db, frame, monkeypatch):
     photo, [det] = frame("goose.jpg", "Canada Goose")
     db.predictions.add(det, "Canada Goose", .96, "one")
     entries = [{"species": "Canada Goose", "photos": [photo]}]
     assert _prepare_chosen(db, monkeypatch, entries)[2] == []
-    _, _, problems = _prepare_chosen(db, monkeypatch, entries, {photo["id"]: {"x": .7, "y": .7, "w": .3, "h": .3}})
-    assert problems == ["Canada Goose — goose.jpg: the crop excludes the identified subject. "
-                        "Review the photo in Highlights before publishing."]
+    run, _, problems = _prepare_chosen(db, monkeypatch, entries, {photo["id"]: {"x": .7, "y": .7, "w": .3, "h": .3}})
+    assert problems == [] and not run.review and not run.overrides([photo["id"]])
+    assert run.changed == ["Canada Goose — goose.jpg: published without its automatic edit "
+                           "(the crop excludes the identified subject)"]
+
+
+def test_unusable_photos_stop_a_site_together_before_others_are_prepared(db, frame, monkeypatch):
+    photos = [frame(f"{name}.jpg", "Canada Goose")[0] for name in ("good", "rejected", "gone")]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (photos[1]["id"],))
+    photos[2]["id"] += 1000
+    prepared = []
+    run = Publication(db, "/cache", db.effective_config())
+    monkeypatch.setattr(run, "_version", lambda c: prepared.append(c.pid))
+    with pytest.raises(ReviewNeeded) as stopped:
+        _prepare_species_selection(run, [_goose_row(*photos)], None)
+    assert stopped.value.problems == [
+        f"{name}.jpg is unavailable. Review the species selection." for name in ("rejected", "gone")]
+    assert photos[0]["id"] not in prepared

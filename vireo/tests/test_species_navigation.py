@@ -3,6 +3,8 @@
 import json
 
 import pytest
+from highlights_payload import _within_species_groups
+from repositories.species_navigation import required_species_groups, shared_group
 from services import photo_ingest, workspace_folders
 from services.species_choices import PhotoScope
 from services.species_navigation import species_navigation
@@ -218,3 +220,139 @@ def test_library_view_filters_by_taxonomic_group(app_and_db):
     saved = client.post("/api/library/views", json={**source, "action": "create", "name": "Birds"})
     assert saved.status_code == 200, saved.get_json()
     assert json.loads(db.library.saved(saved.get_json()["id"])["definition"])["rules"] == [rule]
+
+
+IN_BIRDS = {"field": "taxon", "op": "in", "value": ["inat:3"]}
+
+
+MAMMALS, REPTILES, FISH, ANIMALS = ({**IN_BIRDS, "value": [f"inat:{n}"]} for n in (4, 5, 6, 1))
+
+
+def _either(*rules):
+    return {"mode": "any", "rules": list(rules)}
+
+
+def _both(*rules):
+    return {"mode": "all", "rules": list(rules)}
+
+
+@pytest.mark.parametrize("rules, ways", [
+    ([], [()]),
+    ([IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}], [({"inat:3"},)]),
+    ([{"field": "species_branch", "op": "under", "value": "taxon:7"}], [({"taxon:7"},)]),
+    ([{**IN_BIRDS, "op": "not_in"}], [()]),
+    (_either(IN_BIRDS, MAMMALS), [({"inat:3", "inat:4"},)]),
+    # The rating can be met by a photo with no bird, so birds are not required.
+    (_either(IN_BIRDS, {"field": "rating", "op": ">=", "value": 3}), [()]),
+    (_either(), [()]),
+    ({"mode": "none", "rules": [IN_BIRDS]}, [()]),
+    ([{"field": "species_branch", "op": "under", "value": "name:Unknown bird"}], [()]),
+    ([IN_BIRDS, _either(_both(MAMMALS, ANIMALS), FISH)],
+     [({"inat:3"}, {"inat:6"}), ({"inat:3"}, {"inat:4"}, {"inat:1"})]),
+])
+def test_groups_a_view_requires(rules, ways):
+    assert required_species_groups(rules) == ways
+
+
+@pytest.mark.parametrize("rules, kept", [
+    ([IN_BIRDS, _either(_both(MAMMALS, ANIMALS), FISH)], {3, 4, 6}),
+    # One way asks for a reptile beside the bird, so the reptile stays.
+    ([IN_BIRDS, _either(_both(IN_BIRDS, REPTILES), MAMMALS)], {3, 5, 4}),
+    ([_either(IN_BIRDS, MAMMALS), _either(IN_BIRDS, REPTILES)], {3}),
+    # More combinations than are worked out: nothing listed is hidden.
+    ([_either(_both(IN_BIRDS, {**FISH, "value": [f"inat:{n}"]}), _both(MAMMALS, REPTILES)) for n in range(100, 112)],
+     {3, 4, 5}),
+])
+def test_alternatives_keep_the_species_each_one_asks_for(db, rules, kept):
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, rank, parent_id) VALUES (?,?,?,?,?)",
+        [(9001, 1, "Animalia", "kingdom", None)] + [
+            (9000 + n, n, f"Class {n}", "class", 9001) for n in (3, 4, 5, 6, 7)],
+    )
+    db.commit()
+    rows = [{"species": str(n), "taxon_id": 9000 + n} for n in (3, 4, 5, 6, 7)]
+    assert {int(row["species"]) for row in _within_species_groups(db, rows, rules)} == kept
+
+
+def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
+    app, db = app_and_db
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)",
+        [(900, 1, "Animalia", "Animals", "kingdom", None),
+         (901, 3, "Aves", "Birds", "class", 900),
+         (902, 9083, "Cardinalis cardinalis", "Northern Cardinal", "species", 901),
+         (903, 40151, "Mammalia", "Mammals", "class", 900),
+         (904, 43327, "Equus caballus", "Domestic Horse", "species", 903),
+         (905, 36204, "Sceloporus occidentalis", "Western Fence Lizard", "species", 900)],
+    )
+    db.conn.execute("UPDATE keywords SET is_species = 1, taxon_id = 902 WHERE name = 'Cardinal'")
+    pid = db.conn.execute("SELECT photo_id FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id "
+                          "WHERE k.name = 'Cardinal'").fetchone()[0]
+    for keyword, name, taxon in ((910, "Domestic horse", 904), (911, "Mystery bird", None)):
+        db.conn.execute("INSERT INTO keywords (id, name, type, is_species, taxon_id) VALUES (?, ?, 'taxonomy', 1, ?)",
+                        (keyword, name, taxon))
+        db.conn.execute("INSERT INTO photo_keywords (photo_id, keyword_id) VALUES (?, ?)", (pid, keyword))
+    db.commit()
+
+    def species(*rules):
+        source = {"catalog": db.library.catalog(),
+                  "view": {"version": 1, "source": {"kind": "library"}, "rules": list(rules)}}
+        page = app.test_client().get("/api/highlights", query_string={
+            "scope": "workspace", "library_view": json.dumps(source), "confirmation": "confirmed"}).get_json()
+        site = app.test_client().post("/api/jobs/publish-site/preflight", json={
+            "library_source": source, "species_preset": "life"}).get_json()
+        return {b["species"] for b in page["buckets"]}, site["life_list_species"]
+
+    # Nothing shows that a name with no known taxon is outside the group. The
+    # life list leaves such names out in any view.
+    assert species() == ({"Cardinal", "Domestic horse", "Mystery bird"}, 2)
+    assert species(IN_BIRDS) == ({"Cardinal", "Mystery bird"}, 1)
+    assert species({**IN_BIRDS, "value": ["inat:40151"]}) == ({"Domestic horse", "Mystery bird"}, 1)
+    # Birds and mammals together ask for the photo holding one of each.
+    assert species(IN_BIRDS, {**IN_BIRDS, "value": ["inat:40151"]})[1] == 2
+    # Nested groups keep the narrower one, even when no bird is left to show.
+    animals = {**IN_BIRDS, "value": ["inat:1"]}
+    assert species(IN_BIRDS, animals)[0] == {"Cardinal", "Mystery bird"}
+    horse = {"species": "Domestic horse", "photos": [], "taxon_id": 904}
+    assert _within_species_groups(db, [horse], [IN_BIRDS, animals]) == []
+    # Nor does a wider group let a third species in beside two narrow ones.
+    db.conn.execute("INSERT INTO keywords (id, name, type, is_species, taxon_id) "
+                    "VALUES (912, 'Western fence lizard', 'taxonomy', 1, 905)")
+    db.conn.execute("INSERT INTO photo_keywords (photo_id, keyword_id) VALUES (?, 912)", (pid,))
+    db.commit()
+    mammals = {**IN_BIRDS, "value": ["inat:40151"]}
+    assert species(IN_BIRDS, mammals, animals)[0] == {"Cardinal", "Domestic horse", "Mystery bird"}
+
+
+@pytest.mark.parametrize("groups, kept", [
+    (["birds mammals", "birds reptiles"], "birds"),
+    # A filter for a second animal does not undo what the first two agree on.
+    (["birds mammals", "birds reptiles", "fish"], "birds fish"),
+    (["fish", "birds mammals", "birds reptiles"], "birds fish"),
+    (["birds mammals", "mammals reptiles", "reptiles fish"], "mammals reptiles"),
+    (["birds mammals", "finches fish"], "finches"),
+    (["birds", "mammals", "animals"], "birds mammals"),
+    (["birds", "birds mammals fish", "fish"], "birds fish"),
+    (["birds", "mammals"], "birds mammals"),
+])
+def test_shared_group_keeps_what_the_filters_agree_on(groups, kept):
+    ancestors = {name: {name, "animals"} for name in ("animals", "birds", "mammals", "reptiles", "fish")}
+    ancestors["finches"] = {"finches", "birds", "animals"}
+    assert shared_group([frozenset(g.split()) for g in groups], ancestors) == set(kept.split())
+
+
+def test_group_overlap_does_not_depend_on_which_species_are_tagged(app_and_db):
+    _, db = app_and_db
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, rank, parent_id) VALUES (?,?,?,?,?)",
+        [(900, 1, "Animalia", "kingdom", None), (901, 3, "Aves", "class", 900),
+         (903, 40151, "Mammalia", "class", 900), (904, 43327, "Equus caballus", "species", 903),
+         (906, 26036, "Reptilia", "class", 900), (907, 36204, "Sceloporus occidentalis", "species", 906)],
+    )
+    db.commit()
+    rows = [{"species": "Horse", "taxon_id": 904}, {"species": "Lizard", "taxon_id": 907}]
+    # Both groups hold birds, so a bird is what they share. No bird is tagged.
+    rules = [{**IN_BIRDS, "value": ["inat:3", "inat:40151"]}, {**IN_BIRDS, "value": ["taxon:901", "inat:26036"]}]
+    assert _within_species_groups(db, rows, rules) == []
+    rules = [{**IN_BIRDS, "value": ["inat:40151"]}, {**IN_BIRDS, "value": ["inat:26036"]}]
+    assert _within_species_groups(db, rows, rules) == rows

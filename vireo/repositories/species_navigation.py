@@ -59,6 +59,7 @@ def species_condition(op, value):
 
 
 _GROUP_RANKS = ("kingdom", "phylum", "class", "order", "family", "genus")
+_MAX_WAYS = 256
 
 
 def taxon_condition(op, value):
@@ -77,6 +78,88 @@ def taxon_condition(op, value):
         WITH RECURSIVE {_TAGS}, {_lineage()}
         SELECT photo_id FROM photo_keywords WHERE photo_id IS NOT NULL AND keyword_id IN (
             SELECT kid FROM lineage WHERE identity IN (SELECT value FROM json_each(?))))""", [json.dumps(value)]
+
+
+def required_species_groups(rules):
+    """The ways a photo can meet a rule tree, as the species groups each asks for.
+
+    Each way is a tuple of identity sets, and a photo that meets the tree that
+    way has a species in at least one identity of every set. An empty tuple
+    means some photo can match without any particular species. An exclusion
+    and a name linked to no taxon ask for nothing.
+    """
+    if isinstance(rules, dict) and "rules" not in rules:
+        field, op, value = rules.get("field"), rules.get("op"), rules.get("value")
+        values = [value] if field == "species_branch" and op in ("under", "exact", "only") else (
+            value if field == "taxon" and op == "in" else [])
+        if not isinstance(values, list) or not values or not all(
+                isinstance(v, str) and v.startswith(("inat:", "taxon:")) for v in values):
+            return [()]
+        return [(frozenset(values),)]
+    mode = rules.get("mode", "all") if isinstance(rules, dict) else "all"
+    children = rules["rules"] if isinstance(rules, dict) else rules
+    if not isinstance(children, list) or mode not in ("all", "any"):
+        return [()]
+    found = [required_species_groups(child) for child in children]
+    return _every_child(found) if mode == "all" else _any_child(found)
+
+
+def _any_child(found):
+    ways = [way for child in found for way in child]
+    if not ways or () in ways:
+        return [()]
+    # "Birds or mammals" is one group, however the choice was written.
+    single = frozenset().union(*(way[0] for way in ways if len(way) == 1))
+    return ([(single,)] if single else []) + [way for way in ways if len(way) > 1]
+
+
+def _every_child(found):
+    ways = [()]
+    for child in found:
+        ways = list(dict.fromkeys(way + more for way in ways for more in child))
+        if len(ways) > _MAX_WAYS:
+            # Too many combinations to work out. Every listed taxon stays.
+            return [(frozenset().union(*(group for c in found for way in c for group in way)),)]
+    return ways
+
+
+def ancestor_identities(conn, identities):
+    """``{identity: every taxon identity it is or sits below}``.
+
+    Each taxon on the way up counts under both its ``inat:<id>`` and its
+    ``taxon:<id>`` spelling. An identity with no local row is only itself.
+    """
+    found = {identity: {identity} for identity in identities}
+    for origin, taxon_id, inat_id in conn.execute("""
+        WITH RECURSIVE wanted(origin) AS (SELECT value FROM json_each(?)),
+        up(origin, id, parent_id, inat_id) AS (
+            SELECT origin, t.id, t.parent_id, t.inat_id FROM wanted
+            JOIN taxa t ON t.inat_id = CAST(substr(origin, 6) AS INTEGER) WHERE origin LIKE 'inat:%'
+            UNION
+            SELECT origin, t.id, t.parent_id, t.inat_id FROM wanted
+            JOIN taxa t ON t.id = CAST(substr(origin, 7) AS INTEGER) WHERE origin LIKE 'taxon:%'
+            UNION
+            SELECT up.origin, t.id, t.parent_id, t.inat_id FROM up JOIN taxa t ON t.id = up.parent_id
+        )
+        SELECT origin, id, inat_id FROM up""", [json.dumps(sorted(found))]):
+        found[origin].add(f"taxon:{taxon_id}")
+        if inat_id is not None:
+            found[origin].add(f"inat:{inat_id}")
+    return found
+
+
+def shared_group(groups, ancestors):
+    """The taxa a species must be at or below to belong to a view of ``groups``.
+
+    A taxon counts toward every group it sits in. It stays unless another
+    listed taxon counts toward all of the same groups and more. Groups that
+    overlap therefore leave only what they have in common, and a group with
+    nothing in common with the rest, which asks for photos holding a second
+    species, adds its own taxa.
+    """
+    met = {taxon: frozenset(i for i, group in enumerate(groups) if not ancestors[taxon].isdisjoint(group))
+           for taxon in frozenset().union(*groups)}
+    return {taxon for taxon, mine in met.items() if not any(mine < other for other in met.values())}
 
 
 def taxon_choices(conn, query, params, q, limit):

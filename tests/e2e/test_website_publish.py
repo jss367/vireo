@@ -22,6 +22,22 @@ def test_website_starts_with_the_browse_refinements(live_server, page):
     expect(page.locator("#siteScope")).to_contain_text("5 source photos")
 
 
+def test_summary_lists_replaced_photos_and_labels_to_check(live_server, page):
+    page.route("**/api/jobs/publish-site/preflight", lambda route: route.fulfill(json={
+        "life_list_species": 3, "highlight_buckets": 3, "gps_count": 0, "image_count": 3,
+        "data_file_count": 3, "page_count": 5,
+        "label_checks": {"changed": ["Redhead — a.jpg → b.jpg (reason)"],
+                         "kept": ["Wren — c.jpg: reason", "Kestrel — d.jpg: reason"]},
+    }))
+    page.goto(f"{live_server['url']}/website")
+    lists = page.locator("#publishPreflight details")
+    expect(lists.locator("summary")).to_have_text([
+        "Photos replaced because their labels are disputed (1)", "Labels to check, published as they are (2)"])
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    lists.nth(1).locator("summary").click()
+    expect(lists.nth(1).get_by_text("Kestrel — d.jpg: reason")).to_be_visible()
+
+
 def test_publish_site_defaults_and_preflight_summary(live_server, page):
     requests = []
 
@@ -260,6 +276,28 @@ def test_publish_reports_skipped_photos_and_keeps_previous_site(live_server, pag
     status.locator("summary").click()
     expect(status).to_contain_text("robin1.jpg: source file missing")
     assert (destination / "index.html").read_bytes() == previous
+
+
+def test_publish_without_automatic_edits_still_lists_labels_to_check(live_server, page, tmp_path):
+    _write_publish_sources(live_server, tmp_path)
+    db = live_server["db"]
+    link_seeded_species(db)
+    hawk = db.conn.execute("SELECT id FROM photos WHERE filename='hawk1.jpg'").fetchone()[0]
+    db.conn.execute("DELETE FROM predictions WHERE detection_id IN (SELECT id FROM detections WHERE photo_id=?)", (hawk,))
+    db.conn.execute("DELETE FROM detections WHERE photo_id=?", (hawk,))
+    [region] = db.detections.save(hawk, [{"box": {"x": .3, "y": .3, "w": .3, "h": .3}, "confidence": .9,
+                                          "category": "animal"}], "megadetector-v6")
+    for model in ("one", "two"):
+        db.predictions.add(region, "Mallard", .95, model)
+    db.commit()
+    page.goto(f"{live_server['url']}/website")
+    page.locator("#publishPrepare").uncheck()
+    page.locator("#publishDest").fill(str(tmp_path / "site"))
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    page.locator("#publishSubmitBtn").click()
+    status = page.locator("#publishStatus")
+    expect(status).to_contain_text("Review 1 issue below.", timeout=20_000)
+    expect(status.locator("summary")).to_have_text("Labels to check, published as they are (1)")
 
 
 def test_publish_website_end_to_end(live_server, page, tmp_path):

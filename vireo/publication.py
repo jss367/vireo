@@ -1027,6 +1027,10 @@ class Publication:
         self.versions.pop(pid, None)
         self.reused_edits[pid] = (recipe, from_copy)
 
+    def drop_edit(self, pid):
+        """Publish the photo as it is saved, without the edit Vireo made for it."""
+        self._restore_override(pid, None, False)
+
     def _override(self, pid):
         version = self.versions.get(pid)
         if version is None:
@@ -1092,44 +1096,58 @@ class ReviewNeeded(ValueError):
         self.problems = problems
 
 
-def _label_conflicts(run, checks, photos, among):
-    """The label problem of each photo in ``among``, judged on its current framing."""
-    subjects = WebsiteSubjects(run.db, run.checkpoint)
-    found = {}
-    for entry, checked in checks:
-        ids = [pid for pid in checked if pid in among]
-        for pid, check in subjects.check(entry, ids, run.overrides(ids)):
-            if check.conflict:
-                found.setdefault(pid, f"{entry['species']} — {photos[pid]['filename']}: {check.conflict}. "
-                                      "Review the photo in Highlights before publishing.")
-    return found
+def _check_prepared(run, subjects, entry, photos, cover, noted):
+    """Check the photos as they will be published, and list what is wrong with them.
+
+    The selection was settled against the saved edits, so a new problem comes
+    from the automatic edit: publish that photo without it. Any other dispute
+    had no better photo to give way to and is left for the photographer.
+    """
+    ids = [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover]
+    agreed = []
+    for pid, check in subjects.check(entry, ids, run.overrides(ids)):
+        problem = check.conflict
+        if problem and run.overrides([pid]):
+            _, saved = next(subjects.check(entry, [pid], {}))
+            if not saved.conflict:
+                run.drop_edit(pid)
+                run.changed.append(f"{entry['species']} — {photos[pid]['filename']}: "
+                                   f"published without its automatic edit ({problem})")
+                problem = ""
+        if not problem:
+            agreed.append(pid)
+        elif pid not in noted:
+            noted.add(pid)
+            run.review.append(f"{entry['species']} — {photos[pid]['filename']}: {problem}")
+    if agreed:
+        run._site_checks.append((entry, agreed, False))
 
 
 def _prepare_species_selection(run, groups, cover):
-    """Prepare each selected file once. A conflict requires review, never a silent swap.
+    """Prepare each selected file once, keeping the selection the preview showed.
 
-    Preparing a photo can take several seconds, so photos that already have a
-    problem go first and stop the run together, before the others are prepared.
-    An automatic crop can settle a conflict or cause one, so only a prepared
-    photo's check counts.
+    Preparing a photo can take several seconds, so photos that are already
+    missing or rejected go first and stop the run together, before the others
+    are prepared. Label disputes were settled when the photos were chosen, so
+    the check after preparation lists what remains instead of failing.
     """
     photos = {p["id"]: p for entry in groups for p in entry["photos"]}
     run.candidate_total = run.placements = len(photos)
-    checks = [(entry, ids) for entry in groups if entry.get("species") and (
-        ids := [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover])]
     rows = run.db.photos.review_rows(list(photos))
-    doubtful = set(_label_conflicts(run, checks, photos, photos))
-    doubtful.update(pid for pid in photos if pid not in rows or rows[pid]["flag"] == "rejected")
+    doubtful = {pid for pid in photos if pid not in rows or rows[pid]["flag"] == "rejected"}
     for batch in ([pid for pid in photos if pid in doubtful], [pid for pid in photos if pid not in doubtful]):
-        problems = {}
+        problems = []
         for pid in batch:
             run.checkpoint()
             if run.explicit(pid) is None:
-                problems[pid] = f"{photos[pid]['filename']} is unavailable. Review the species selection."
-        problems.update(_label_conflicts(run, checks, photos, set(batch) - set(problems)))
+                problems.append(f"{photos[pid]['filename']} is unavailable. Review the species selection.")
         if problems:
-            raise ReviewNeeded([problems[pid] for pid in batch if pid in problems])
-    run._site_checks.extend((entry, ids, False) for entry, ids in checks)
+            raise ReviewNeeded(problems)
+    subjects = WebsiteSubjects(run.db, run.checkpoint)
+    noted = set()
+    for entry in groups:
+        if entry.get("species"):
+            _check_prepared(run, subjects, entry, photos, cover, noted)
     run._report("")
 
 

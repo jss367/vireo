@@ -18,6 +18,7 @@ from operator import itemgetter
 import nearby_species
 from db import text_search_match
 from photo_payload import attach_edit_recipes, attach_location_names
+from repositories.species_navigation import required_species_groups, shared_group
 from scoring import detail_measurement, eye_measurement_reliable, subject_focus_claimable
 from species_memberships import (
     HighlightMembership,
@@ -1637,6 +1638,9 @@ class HighlightsQuery:
     collection_id: int | None = None
     rules: object = None
     """Capture date and visual membership restrictions, when applicable."""
+    group_rules: object = None
+    """The rules to read species groups from when ``rules`` is not set because
+    the connection is already limited to the view's photos."""
     year: str | None = None
     include_offline: bool = False
     """Also rank the photos in folders that are not reachable, as the Highlights
@@ -1748,6 +1752,25 @@ def attach_species_taxonomy(db, buckets):
         bucket["taxonomy"] = [line.get(rank, {}).get("name") or "~" for rank in ("class", "order", "family", "genus")]
 
 
+def _within_species_groups(db, buckets, rules):
+    """Drop the species outside the groups a view is limited to.
+
+    A view of birds holds every photo with a bird in it, including the one
+    with a horse behind the bird. The horse is not a species of that view. A
+    name with no known taxon stays, since nothing says it is outside.
+    """
+    ways = required_species_groups(rules)
+    if () in ways:
+        return buckets
+    taxa = _bucket_taxon_ids(db, buckets)
+    ancestors = db.species_curation.get_ancestor_identities(
+        {f"taxon:{tid}" for tid in taxa if tid is not None}.union(*(group for way in ways for group in way)),
+    )
+    allowed = set().union(*(shared_group(way, ancestors) for way in ways))
+    return [b for b, tid in zip(buckets, taxa, strict=True)
+            if tid is None or not ancestors[f"taxon:{tid}"].isdisjoint(allowed)]
+
+
 def ranked_highlights(db, query, *, include_score_parts=True):
     """Full ranked sections. Pagination and card hydration run after ranking."""
     folders = db.folders.with_quality_data()
@@ -1761,6 +1784,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
 
     candidates = query.candidates(db, folder_id)
     buckets, unidentified_photos = _rank_species_view(db, query, candidates, include_score_parts)
+    buckets = _within_species_groups(db, buckets, query.rules or query.group_rules)
     # Distinct photos: a two-species photo sits in two buckets.
     eligible = {p["id"] for b in buckets for p in b["photos"]} | {p["id"] for p in unidentified_photos}
     # Counted among the eligible photos, so the summary line never reports an
@@ -2370,23 +2394,58 @@ def build_life_list_payload(
     }
 
 
-def selected_species_photos(db, query, count):
+def _burst_moments(photos):
+    """The ranked photos as moments: ``[shown photo, *its burst's other frames]``."""
+    bursts = _row_bursts([p for p in photos if _species_is_subject(p)])
+    moments, by_burst = [], {}
+    for photo in photos:
+        burst = bursts.get(photo["id"])
+        if photo.get("burst_mate") and burst in by_burst:
+            by_burst[burst].append(photo)
+            continue
+        moment = [photo]
+        moments.append(moment)
+        if burst is not None:
+            by_burst.setdefault(burst, moment)
+    return moments
+
+
+def selected_species_photos(db, query, count, *, settle=None):
     """One ordered selection for Highlights export and both website sections.
 
     Take the first N distinct moments per row, as in the collapsed photo
     strips. All includes burst mates and rows beyond the first page.
+    ``settle(rows, count)`` gets each species row with its moments and returns
+    the photos to show (``publication_species.SelectionReview``). With All it
+    can only report a photo, because there is nothing left to choose.
     """
     ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
 
-    def selected(row):
-        photos = row["photos"]
-        if count:
-            photos = [p for p in photos if not p.get("burst_mate")][:count]
+    def selected(row, photos=None):
+        if photos is None:
+            photos = row["photos"]
+            if count:
+                photos = [p for p in photos if not p.get("burst_mate")][:count]
         return {**row, "photos": photos, "loaded_count": len(photos), "has_more": False}
 
-    buckets = [selected(b) for b in ranked["buckets"]]
+    if settle:
+        rows = [(b, _burst_moments(b["photos"]) if count else [[p] for p in b["photos"]])
+                for b in ranked["buckets"]]
+        buckets = [selected(b, photos) for (b, _), photos in zip(rows, settle(rows, count), strict=True)]
+    else:
+        buckets = [selected(b) for b in ranked["buckets"]]
     other = [p for row in [*ranked["undecided"], ranked["unidentified"]] for p in selected(row)["photos"]]
     return buckets, other
+
+
+def _checklist_records(db, photos):
+    """The accepted species-rank names behind ``photos``, by photo and name."""
+    accepted = {p["id"] for p in photos if p["has_accepted_species"]}
+    records = {}
+    for row in db.species_curation.get_life_list_candidates(photo_ids=accepted) if accepted else ():
+        if row["taxon_rank"] == "species":
+            records.setdefault((row["id"], row["species"]), []).append(row)
+    return records
 
 
 def _confirmed_gallery_entries(db, buckets, identities):
@@ -2396,13 +2455,7 @@ def _confirmed_gallery_entries(db, buckets, identities):
     frame, preserving the order in which it appears in its own gallery row.
     """
     selected = [p for b in buckets for p in b["photos"] if p["has_accepted_species"]]
-    if not selected:
-        return []
-    rows = db.species_curation.get_life_list_candidates(photo_ids={p["id"] for p in selected})
-    records = {}
-    for row in rows:
-        if row["taxon_rank"] == "species":
-            records.setdefault((row["id"], row["species"]), []).append(row)
+    records = _checklist_records(db, selected)
     groups = {}
     for photo in selected:
         for row in records.get((photo["id"], photo["species"]), ()):
@@ -2467,15 +2520,30 @@ def _selected_checklist(db, buckets, count, query):
     }}
 
 
-def species_site_payloads(db, options):
-    """The page switches project one selection. Preparing edits cannot change it."""
+def _checklist_only(db, settle):
+    """``settle`` for a site without a gallery, whose pages show only checklist names."""
+    def settle_listed(rows, count):
+        return settle(rows, count, listed=_checklist_records(db, [p for row, _ in rows for p in row["photos"]]))
+
+    return settle_listed
+
+
+def species_site_payloads(db, options, *, settle=None, rules=None):
+    """The page switches project one selection. Preparing edits cannot change it.
+
+    ``rules`` are the source view's, read only for the species groups it is
+    limited to: the caller has already restricted the photos.
+    """
     preset = options["species_preset"]
     query = HighlightsQuery(
         scope="workspace", species_only=preset == "life", chosen_only=preset == "portfolio",
         confirmation_filter={"life": "confirmed", "unknown": "unconfirmed"}.get(preset, "all"),
+        group_rules=rules,
     )
     count = options["photos_per_species"] or None
-    buckets, other = selected_species_photos(db, query, count)
+    if settle and not options["include_highlights"] and preset != "life":
+        settle = _checklist_only(db, settle)
+    buckets, other = selected_species_photos(db, query, count, settle=settle)
     checklist = _selected_checklist(db, buckets if options["include_life_list"] else [], count, query)
     if not options["include_highlights"]:
         buckets, other = [], []

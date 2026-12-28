@@ -2354,6 +2354,50 @@ def test_one_photo_per_confirmed_species_matches_trip_export_and_both_pages(tmp_
     db.close()
 
 
+def test_disputed_label_is_settled_in_the_preview_and_the_site_matches_it(tmp_path, monkeypatch):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    for pid, name in ((2, "Blue Jay"), (1, "Northern Cardinal")):
+        [region] = db.detections.save(pid, [{"box": dict(x=.3, y=.3, w=.3, h=.3), "confidence": .9,
+                                             "category": "animal"}], "megadetector-v6")
+        for model in ("one", "two"):
+            db.predictions.add(region, name, .95, model)
+    db.commit()
+    dest = tmp_path / "settled"
+    body = dict(library_source=source, species_preset="life", photos_per_species=1, include_highlights=True,
+                cover_choices=True, destination=str(dest))
+    pre = client.post("/api/jobs/publish-site/preflight", json=body).json
+    assert [c["id"] for c in pre["covers"]] == [1]
+    [changed] = pre["label_checks"]["changed"]
+    assert "Northern Cardinal" in changed and "disagree with the label" in changed
+    assert pre["label_checks"]["kept"] == []
+    run = client.post("/api/jobs/publish-site", json={
+        **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "completed", job
+    assert json.loads((dest / "data/life-list.json").read_text())["species"][0]["best"]["id"] == 1
+    db.close()
+
+
+def test_label_checks_stay_in_the_job_result_without_automatic_edits(tmp_path, monkeypatch):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    [region] = db.detections.save(2, [{"box": dict(x=.3, y=.3, w=.3, h=.3), "confidence": .9,
+                                       "category": "animal"}], "megadetector-v6")
+    for model in ("one", "two"):
+        db.predictions.add(region, "Blue Jay", .95, model)
+    db.commit()
+    body = dict(library_source=source, species_preset="life", photos_per_species=0, auto_prepare=False,
+                destination=str(tmp_path / "all"))
+    pre = client.post("/api/jobs/publish-site/preflight", json=body).json
+    [kept] = pre["label_checks"]["kept"]
+    assert "Northern Cardinal" in kept
+    run = client.post("/api/jobs/publish-site", json={
+        **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "completed", job
+    assert job["result"]["label_checks"] == {"changed": [], "kept": [kept]}
+    db.close()
+
+
 def test_changed_species_selection_stops_publish_before_writing(tmp_path, monkeypatch):
     from services import species_choices
 
@@ -2400,7 +2444,8 @@ def test_trip_automatic_edits_apply_to_the_selected_file_once(tmp_path, monkeypa
     db.close()
 
 
-def test_publish_reports_a_label_conflict_and_leaves_the_folder_alone(tmp_path, monkeypatch):
+@pytest.mark.parametrize("available", [True, False])
+def test_a_disputed_label_is_listed_but_a_missing_photo_stops_the_site(tmp_path, monkeypatch, available):
     import publication
     import publication_species
 
@@ -2409,16 +2454,22 @@ def test_publish_reports_a_label_conflict_and_leaves_the_folder_alone(tmp_path, 
     monkeypatch.setattr(publication_species.WebsiteSubjects, "_check", lambda *args: conflict)
     monkeypatch.setattr(publication.Publication, "_best_render", lambda *args: publication.Version(
         publication.Appearance(.9, 500, 0, 1), None, False))
+    if not available:
+        monkeypatch.setattr(publication.Publication, "explicit", lambda *args: None)
     dest = tmp_path / "conflict"
     body = dict(library_source=source, species_preset="life", auto_prepare=True, destination=str(dest))
     pre = client.post("/api/jobs/publish-site/preflight", json=body).json
     run = client.post("/api/jobs/publish-site", json={
         **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
     job = wait_for_job_via_client(client, run.json["job_id"])
-    assert job["status"] == "failed", job
-    [problem] = job["result"]["errors"]
-    assert problem in job["errors"] and "another animal is the main subject" in problem
-    assert not (dest / "index.html").exists()
+    assert (dest / "index.html").exists() is available
+    if available:
+        assert job["status"] == "completed", job
+        assert "another animal is the main subject" in str(job["result"])
+    else:
+        assert job["status"] == "failed", job
+        [problem] = job["result"]["errors"]
+        assert problem in job["errors"] and "is unavailable" in problem
     db.close()
 
 
