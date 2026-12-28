@@ -58,7 +58,9 @@ EXPECTED_HOOKS = {
         "getLightboxOpenOptions", "navigateFromPage", "stagesPhotoFlags", "setFlagFor",
     },
     "/cull": _HISTORY | {"getPhotoMenuOptions", "getLightboxBrowseDisabledHint"},
-    "/highlights": {"afterHistoryChange", "loadHighlights", "updateHighlightsLightboxControls"},
+    "/highlights": {
+        "afterHistoryChange", "getLightboxOpenOptions", "loadHighlights", "updateHighlightsLightboxControls",
+    },
     "/pipeline": {"startPipeline"},
     "/duplicates": {"startScan"},
     "/settings": {"verifyAllModels", "openSettingsFind"},
