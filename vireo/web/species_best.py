@@ -44,11 +44,14 @@ def _valid_photo_id(value: object) -> TypeGuard[int]:
 
 def scope_from(
     db: Database, values: Mapping[str, object], *, json_error: JsonError,
-    visual_scope: VisualScope | None = None,
+    visual_scope: VisualScope | None = None, include_offline: bool = False,
 ) -> PhotoScope | ErrorResponse:
     """The scope named by ``folder_id`` / ``collection_id`` / ``rules``, or
     the 400 response saying what is wrong with them. ``rules`` may be a JSON
-    string (a query parameter) or an already-parsed tree (a JSON body)."""
+    string (a query parameter) or an already-parsed tree (a JSON body).
+
+    ``include_offline`` makes the scope hold the photos in folders that are
+    not reachable, including the ones a visual search matches."""
     raw_folder = values.get("folder_id")
     folder_id = None
     if raw_folder not in (None, ""):
@@ -87,6 +90,7 @@ def scope_from(
                 visual = validate_visual_arg(json.loads(row["visual_json"]))
                 rules, info = visual_scope.apply_to_rules(
                     db, rules, visual, collection_id=collection_id, folder_id=folder_id,
+                    include_offline_folders=include_offline,
                 )
             except ValueError as exc:
                 return json_error(str(exc), 400)
@@ -98,6 +102,7 @@ def scope_from(
             visual = validate_visual_arg(json.loads(raw) if isinstance(raw, str) else raw)
             rules, info = visual_scope.apply_to_rules(
                 db, rules, visual, collection_id=collection_id, folder_id=folder_id,
+                include_offline_folders=include_offline,
             )
         except ValueError as exc:
             return json_error(str(exc), 400)
@@ -106,7 +111,7 @@ def scope_from(
     return PhotoScope(
         folder_id=folder_id,
         collection_id=collection_id if isinstance(collection_id, int) else None,
-        rules=rules,
+        rules=rules, include_offline=include_offline,
     )
 
 

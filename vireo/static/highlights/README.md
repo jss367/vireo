@@ -62,8 +62,9 @@ tab's view in the Library and then opens this page.
 
 A photo in a folder Vireo cannot reach (its drive is unplugged) is ranked with
 the rest, and a highlight chosen on it stays chosen. The server sets `offline`
-on its card and counts those photos in `meta.offline_photos`, which the
-summary line shows. Such a photo cannot be newly chosen or changed:
+on its card. `meta.offline_photos` counts the offline photos among the
+eligible ones (`meta.eligible`), and the summary line shows it as "N of the X
+in offline folders". Such a photo cannot be newly chosen or changed:
 
 - its card carries the Offline chip (`offlineChip`);
 - the lightbox opens it read-only (`lightboxOpenOptions` in `shared.js`, also
@@ -223,7 +224,9 @@ bucket refetch copies the page's `best_decision` with the new order
 When a reason names another photo, `reason_parts` provides the text and
 current filenames for that row before pagination. Each filename opens a
 two-photo lightbox with the winner first and the referenced photo selected.
-Arrow keys switch between them without expanding the row.
+Arrow keys switch between them without expanding the row. A reference carries
+`offline`, so a referenced photo beyond the loaded page still opens read-only
+when its folder is not reachable.
 
 ## One card per burst
 

@@ -272,7 +272,9 @@ export function attachCardClicks(container, photoSet) {
       if (card.classList.contains('decision-photo') && first) {
         // Let the arrow keys switch between the two photos even when the
         // comparison is beyond the loaded page. Keep the grid order intact.
-        var target = photo || { id: pid, filename: card.textContent || '' };
+        var target = photo || {
+          id: pid, filename: card.textContent || '', offline: card.hasAttribute('data-offline'),
+        };
         state.activeLightboxPhotoId = pid;
         state.activeLightboxSpecies = first.bucket_species || null;
         openLightbox(pid, target.filename, pid === first.id ? [first] : [first, target]);

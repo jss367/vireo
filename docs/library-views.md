@@ -295,7 +295,7 @@ When the photo uses the saved point, the iNaturalist submission form includes th
 
 Drag **Photos per species** to the right for **All**. Long rows load in pages. Choose **Make best** to put a photo first. Other chosen highlights, Picks of that subject and the remaining ranked photos follow. Rejected frames stay out of Photos.
 
-Photos on a drive that is unplugged keep their place in Photos and are marked **Offline**. Highlights you chose on them stay chosen. An offline photo opens read-only, and it cannot become a highlight until its drive is back. You can still reorder, compare or remove the highlights you already chose on offline photos. The summary line counts the photos in offline folders.
+Photos on a drive that is unplugged keep their place in Photos and are marked **Offline**. Highlights you chose on them stay chosen. An offline photo opens read-only, and it cannot become a highlight until its drive is back. You can still reorder, compare or remove the highlights you already chose on offline photos. The summary line says how many of the eligible photos are in offline folders.
 
 **Export photos** opens Library’s export review for the selected number of photos per species. Expanding a row for comparison leaves that number alone. **All** includes later pages. A photo showing two species is exported once. Choose your saved preset and check the metadata settings before saving the files.
 

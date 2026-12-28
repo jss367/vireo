@@ -838,10 +838,11 @@ def create_highlights_blueprint(
         year = values.get("year")
         if year is not None and not re.fullmatch(r"[1-9][0-9]{3}", str(year)):
             return json_error("year must be a four-digit capture year", 400)
-        scope = scope_from(db, values, json_error=json_error, visual_scope=visual_scope)
+        scope = scope_from(
+            db, values, json_error=json_error, visual_scope=visual_scope, include_offline=True,
+        )
         if not isinstance(scope, PhotoScope):
             return scope
-        scope = replace(scope, include_offline=True)
         if scope.rules is not None and not (
             isinstance(scope.rules, list) or isinstance(scope.rules, dict) and "rules" in scope.rules
         ):

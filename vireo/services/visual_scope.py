@@ -300,6 +300,7 @@ class VisualScope:
         self, db: Database, rules: JsonDict | Sequence[JsonDict] | None, visual: VisualClause | None,
         collection_id: int | None = None, folder_id: int | None = None,
         candidate_photo_ids: Iterable[int] | None = None,
+        include_offline_folders: bool = False,
     ) -> tuple[JsonDict | Sequence[JsonDict] | None, JsonDict | None]:
         """For GET consumers (summary/calendar/values/geo/predictions):
         when the visual clause is healthy, restrict the rules to the
@@ -322,6 +323,9 @@ class VisualScope:
         Map's plottable scope so a workspace with embeddings only on
         non-plottable photos surfaces as ``no_embeddings`` instead of
         returning ``ok`` ids that the endpoint then intersects away.
+
+        ``include_offline_folders`` also matches the photos in folders that
+        are not reachable, for a caller that lists them.
         """
         if visual is None:
             return rules, None
@@ -330,6 +334,7 @@ class VisualScope:
             db, base_rules, visual,
             collection_id=collection_id, folder_id=folder_id,
             candidate_photo_ids=candidate_photo_ids,
+            include_offline_folders=include_offline_folders,
         )
         if ordered_ids is None:
             return rules, info

@@ -90,7 +90,7 @@ interface HighlightsBestDecision {
   kind: 'highlight' | 'tie' | 'in_frame' | 'outside_crop' | 'pick' | 'score' | 'unanalyzed';
   photo_id: number; contender_ids: number[]; tied_photo_ids: number[];
   source: string | null; reason: string | null; chosen_at: string | null;
-  reason_parts?: (string | {id: number; filename: string})[];
+  reason_parts?: (string | {id: number; filename: string; offline?: boolean})[];
 }
 /**
  * A row of photos Vireo could not name: `pair` holds the photos between the

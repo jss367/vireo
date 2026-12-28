@@ -209,6 +209,19 @@ class HighlightRankingRepository:
             (self.workspace_id,),
         ).fetchone()[0]
 
+    def offline_photo_count(self) -> int:
+        """Distinct ranked photos whose folder is not reachable. A folder's
+        status changing marks the ranking stale, so the stored count is of
+        the cards that say offline."""
+        return self.conn.execute(
+            """SELECT COUNT(DISTINCT r.photo_id)
+               FROM folders f
+               JOIN photos p ON p.folder_id = f.id
+               JOIN highlight_ranking_photos r ON r.workspace_id = ? AND r.photo_id = p.id
+               WHERE f.status IS NULL OR f.status NOT IN ('ok', 'partial')""",
+            (self.workspace_id,),
+        ).fetchone()[0]
+
     def summaries(self, *, other: bool = False) -> dict[str, dict[str, Any]]:
         """``{name: summary}`` of the species rows, or with ``other`` of the
         rows under them."""

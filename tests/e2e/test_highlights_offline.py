@@ -3,18 +3,21 @@
 Every folder is marked missing, as it is while the drive that holds the
 library is unplugged. The hawks keep their row, each card says Offline, and
 the open photo cannot be chosen, relabeled or rejected. The highlight chosen
-before keeps its place and its reorder buttons.
+before keeps its place and its reorder buttons. A photo named in the reason
+for the best photo opens read-only too, even beyond the loaded page.
 """
+import re
+
 from playwright.sync_api import expect
+from services.species_choices import choose_best
 
 from e2e.module_pages import expose_page_modules
 
 NAVIGATION_TIMEOUT_MS = 10_000
 
 
-def _seed_offline_hawks(db, data):
-    """Three confirmed hawks, best score first, one of them a highlight, in
-    folders that are then marked missing."""
+def _seed_hawks(db, data):
+    """Three confirmed hawks, best score first."""
     hawk_kid = db.conn.execute(
         "SELECT id FROM keywords WHERE name = ?", ("Red-tailed Hawk",)
     ).fetchone()["id"]
@@ -30,15 +33,28 @@ def _seed_offline_hawks(db, data):
             (pid, hawk_kid),
         )
     db.conn.commit()
-    with db.transaction():
-        db.set_species_representative("Red-tailed Hawk", hawks[1])
-        db.conn.execute("UPDATE folders SET status = 'missing'")
     return hawks
+
+
+def _unplug_every_folder(db):
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status = 'missing'")
+
+
+def _flags(db, photo_ids):
+    return [
+        row["flag"] for row in db.conn.execute(
+            "SELECT COALESCE(flag, 'none') AS flag FROM photos WHERE id IN (?, ?, ?)", photo_ids,
+        )
+    ]
 
 
 def test_species_shows_offline_photos_read_only(live_server, page):
     db = live_server["db"]
-    best, highlight, third = _seed_offline_hawks(db, live_server["data"])
+    best, highlight, third = _seed_hawks(db, live_server["data"])
+    with db.transaction():
+        db.set_species_representative("Red-tailed Hawk", highlight)
+    _unplug_every_folder(db)
 
     page.goto(f"{live_server['url']}/highlights", timeout=NAVIGATION_TIMEOUT_MS)
     expose_page_modules(page, "highlights", "highlightsState")
@@ -67,10 +83,37 @@ def test_species_shows_offline_photos_read_only(live_server, page):
     expect(panel).to_contain_text("Original offline")
     expect(panel.locator("button")).to_have_text(["Highlighted", "Move Up", "Move Down", "Best of all time"])
     page.keyboard.press("Escape")
-    flags = [
-        row["flag"] for row in db.conn.execute(
-            "SELECT COALESCE(flag, 'none') AS flag FROM photos WHERE id IN (?, ?, ?)",
-            (best, highlight, third),
-        )
-    ]
-    assert flags == ["none", "none", "none"]
+    assert _flags(db, (best, highlight, third)) == ["none", "none", "none"]
+
+
+def test_a_reason_link_opens_an_offline_photo_beyond_the_loaded_page_read_only(live_server, page):
+    db = live_server["db"]
+    best, second, other = _seed_hawks(db, live_server["data"])
+    with db.transaction():
+        choose_best(db, "Red-tailed Hawk", best, over=[], reason=f"Sharper than [photo:{other}].")
+    _unplug_every_folder(db)
+    page.route("**/api/highlights?*", lambda route: route.continue_(
+        url=re.sub(r"limit_per_bucket=\d+", "limit_per_bucket=1", route.request.url),
+    ))
+
+    page.goto(f"{live_server['url']}/highlights", timeout=NAVIGATION_TIMEOUT_MS)
+    expose_page_modules(page, "highlights", "highlightsState")
+
+    row = page.locator("section.bucket").filter(has_text="Red-tailed Hawk")
+    expect(row.locator(".highlights-card")).to_have_count(1, timeout=5000)
+    link = row.locator(".bucket-decision").get_by_role("button", name="hawk3.jpg")
+    link.click()
+    filename = page.locator("#lightboxFilename")
+    expect(filename).to_contain_text("hawk3.jpg")
+    # The reject key does nothing to the linked photo, also after arrowing
+    # to the best photo and back.
+    page.keyboard.press("x")
+    page.keyboard.press("ArrowLeft")
+    expect(filename).to_contain_text("hawk1.jpg")
+    page.keyboard.press("ArrowRight")
+    expect(filename).to_contain_text("hawk3.jpg")
+    page.keyboard.press("x")
+    page.keyboard.press("Escape")
+    expect(page.locator("#lightboxOverlay")).not_to_have_class("active")
+    expect(link).to_be_visible()
+    assert _flags(db, (best, second, other)) == ["none", "none", "none"]
