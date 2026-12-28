@@ -3,6 +3,7 @@
 ``replace_file`` retries transient locks on Windows, where a virus scanner or
 another viewer can briefly hold the destination open. GitHub's Windows runners
 can lock a fresh file for several seconds, hence the six-second retry budget.
+``read_replaceable`` reads a file that another thread may be replacing.
 ``rename_no_replace`` uses the platform's atomic no-overwrite operation.
 """
 
@@ -11,9 +12,13 @@ import errno
 import os
 import sys
 import time
+from collections.abc import Callable
 from functools import cache
 
 _WINDOWS_RETRY_DELAYS = (0.0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2)
+# Shorter for a read: a page may be waiting, and a file whose permissions deny
+# access is refused with the same error as one being replaced.
+_WINDOWS_READ_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4)
 
 
 def replace_file(src, dst, *, before_attempt=None):
@@ -39,6 +44,20 @@ def replace_file(src, dst, *, before_attempt=None):
         except PermissionError as exc:
             last_exc = exc
     raise last_exc
+
+
+def read_replaceable[T](read: Callable[[], T]) -> T:
+    """``read()``, retrying while Windows refuses access to a file being replaced.
+
+    Opening a file at the moment ``replace_file`` publishes over it raises
+    ``PermissionError`` on Windows. Other systems never retry.
+    """
+    for delay in _WINDOWS_READ_RETRY_DELAYS if sys.platform == "win32" else ():
+        try:
+            return read()
+        except PermissionError:
+            time.sleep(delay)
+    return read()
 
 
 class NoReplaceRenameUnsupported(OSError):

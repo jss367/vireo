@@ -5,8 +5,10 @@ import io
 import json
 import os
 import zipfile
+from types import SimpleNamespace
 
 import aba_checklist
+import file_replace
 import pytest
 
 # A few rows in the layout of the ABA's CSV: a notice with the version, family
@@ -200,10 +202,40 @@ def test_overlapping_installs_each_write_their_own_file(data_root, monkeypatch):
     assert list(data_root.glob("*.tmp")) == [] and list(data_root.glob(".*.tmp")) == []
 
 
-def test_an_unreadable_saved_file_reads_as_not_installed(data_root):
-    (data_root / aba_checklist.FILE_NAME).write_text("{", encoding="utf-8")
+@pytest.mark.parametrize("content", [b"{", b"\xff\xfe", b"{}"])
+def test_an_unreadable_saved_file_reads_as_not_installed(data_root, content):
+    (data_root / aba_checklist.FILE_NAME).write_bytes(content)
     assert aba_checklist.installed() is None
     assert aba_checklist.status() == {"installed": False}
+
+
+def _refuse_opens(monkeypatch, count):
+    """Refuse the next ``count`` opens the way Windows does while a file is replaced."""
+    refusals = iter(range(count))
+
+    def guarded_open(*args, **kwargs):
+        if next(refusals, None) is not None:
+            raise PermissionError(13, "Permission denied")
+        return open(*args, **kwargs)
+
+    monkeypatch.setattr(aba_checklist, "open", guarded_open, raising=False)
+
+
+def test_a_file_that_opens_later_is_not_remembered_as_missing(data_root, monkeypatch, caplog):
+    aba_checklist.install(checklist_csv(), "ABA_Checklist-9.99.csv")
+    aba_checklist._load.cache_clear()
+    monkeypatch.setattr(file_replace, "sys", SimpleNamespace(platform="linux"))
+    _refuse_opens(monkeypatch, 1)
+    assert aba_checklist.installed() is None
+    assert "could not be opened" in caplog.text
+    assert len(aba_checklist.installed().entries) == 8
+
+
+def test_windows_waits_for_a_file_being_replaced(data_root, monkeypatch):
+    monkeypatch.setattr(file_replace, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(file_replace.time, "sleep", lambda _delay: None)
+    _refuse_opens(monkeypatch, 2)
+    assert len(aba_checklist.install(checklist_csv(), "ABA_Checklist-9.99.csv").entries) == 8
 
 
 def test_csv_link_finds_the_download_and_stays_on_aba_org():
