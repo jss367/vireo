@@ -46,7 +46,7 @@ export function renderSpeciesProvenance(/** @type {EvidencePhoto} */ photo, /** 
     });
     (assignment.supporting_photo_ids || []).forEach(id => {
       const link = document.createElement('a');
-      link.href = '/browse?photo_id=' + id;
+      link.href = '/library?photo_id=' + id;
       link.textContent = 'Supporting frame ' + id;
       link.style.marginRight = '8px';
       evidence.appendChild(link);

@@ -1392,7 +1392,7 @@ def test_lightbox_browse_uses_state_preserving_navigation_helper(live_server, pa
         }""",
         photo_id,
     )
-    assert page.evaluate("window.__lightboxBrowseUrl") == f"/browse?photo_id={photo_id}"
+    assert page.evaluate("window.__lightboxBrowseUrl") == f"/library?photo_id={photo_id}"
     expect(page.locator("#grmOverlay")).to_have_class(re.compile(r"\bopen\b"))
     assert page.evaluate("pageModules.groupSession.grmState.rejects.has(pageModules.groupSession.grmState.selected)") is True
 

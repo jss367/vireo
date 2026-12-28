@@ -1,6 +1,6 @@
 ---
 name: vireo-adjudicate-bursts
-description: Use when the user asks to pick the best photos of a burst, cull a folder in Vireo, "adjudicate bursts", "review the bursts in <folder>", "which of these frames should I keep", or invokes /vireo-adjudicate-bursts. Walks a Vireo folder's bursts, compares their frames at 1:1 pixels, and records picks and rejects as flags with a source and reason, so they show in Vireo's Undo panel and photo detail.
+description: Use when the user asks to pick the best photos of a burst, cull a folder in Vireo, "adjudicate bursts", "review the bursts in this folder", "which of these frames should I keep", or invokes /vireo-adjudicate-bursts. Walks a Vireo folder's bursts, compares their frames at 1:1 pixels, and records picks and rejects as flags with a source and reason, so they show in Vireo's Undo panel and photo detail.
 ---
 
 # Adjudicate bursts in Vireo
@@ -48,11 +48,15 @@ detector found the right animal. You look at those and decide.
    matches it and read `review_reasons` again, because `unanalyzed_frames` can
    appear only now. Follow `next_offset` through this larger ranking too.
    If the count differs, leave the burst undecided and report the discrepancy.
-6. **Compare the frames at 1:1.** Call `focus_crop(photo_id=...)` on every
-   frame that is not labeled `REJECT`. Read `notes` before the image. To see
-   how pose and framing differ across a long burst first, call
-   `contact_sheet(photo_ids=[...])` with up to 12 frames; its cells are
-   downsized, so it never replaces the 1:1 crops.
+6. **Compare poses, then inspect focus at 1:1.** Compare the unedited
+   frames in capture order with
+   `contact_sheet(photo_ids=[...], view="source")` in groups of up to 12.
+   Check status and pixels for each cell. On older versions use
+   `view_photo(photo_id=..., view="source")`. Follow head turns and wing
+   strokes across sheet boundaries. Check both wingtips, feet and tail
+   against the whole scene even when the box and mask agree.
+   Then call `focus_crop(photo_id=...)` on every frame that is not labeled
+   `REJECT`. Read `notes` before the image.
    - When the crop misses the head, call
      `view_photo(photo_id=..., view="source")`, estimate the eye's position as
      fractions of that frame's width and height, and call
@@ -66,14 +70,17 @@ detector found the right animal. You look at those and decide.
      which animal was scored. Call
      `focus_crop(photo_id=..., detection_id=...)` to inspect another; the ids
      are in `get_photo(photo_id=...)`.
-   - `subject_touches_edge`: call `view_photo(photo_id=..., view="preview")`
-     and look for the cut.
+   - `subject_touches_edge`: call `view_photo(photo_id=..., view="source")`
+     and check which parts are outside the original frame.
    - `no_eye_located`: the sharpness is the whole subject's, so check the eye
      yourself.
    - `all_rejected`: confirm the failure before rejecting anything.
 8. **Decide.** Keep the ranked leader, prefer another frame, reject a frame
    with a clear fault, or leave the burst undecided and note what you would
-   need to see. Keep more than one frame when each shows something different.
+   need to see. For portraits, favor visible eyes and a clear face over a
+   sharper obscured head. Judge action on timing, gesture and composition.
+   A rear view can capture the strongest behavior. Keep distinct worthwhile
+   moments, including a portrait and an action frame when both succeed.
    A frame that lost the comparison is not a reject for that alone.
 9. **Write the flags.** Call
    `set_flag(photo_ids=[...], flag="flagged", source="...", reason="...")` for

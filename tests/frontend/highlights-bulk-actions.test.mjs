@@ -465,7 +465,7 @@ test('a row of undecided photos loads its pages under its own key', async () => 
   assert.deepEqual(toasts, []);
 });
 
-test('Species presets set eligibility independently of the Library scope and photo count', () => {
+test('Highlights presets set eligibility independently of the Library scope and photo count', () => {
   const fields = new Map();
   const listeners = {};
   function element(id) {
@@ -537,7 +537,7 @@ function speciesExportHarness(limit, fetch) {
   return {context, assigned, messages, reviews, saved, slider};
 }
 
-test('Species export sends one unique photo even after expanding a row and opens a single Library review', async () => {
+test('Highlights export sends one unique photo even after expanding a row and opens a single Library review', async () => {
   const {context,assigned,reviews} = speciesExportHarness(1, async url => {
     const query = new URL(url,'http://localhost').searchParams;
     assert.equal(query.get('species_only'),'1');

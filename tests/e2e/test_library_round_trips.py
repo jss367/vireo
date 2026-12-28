@@ -63,7 +63,7 @@ def _assert_targets(page, ids, label="Export…"):
 
 
 @pytest.mark.parametrize("destination,path", [
-    ("Species", "/highlights"),
+    ("Highlights", "/highlights"),
     ("Website", "/website"),
     ("Card cleanup", "/card-cleanup"),
     ("Duplicates", "/duplicates"),
@@ -278,14 +278,18 @@ def test_evidence_and_collection_tools_are_reachable_with_a_return_path(live_ser
     page.get_by_role("menuitem", name="Species evidence and predictions…").click()
     evidence = page.locator(".species-provenance").filter(has_text="Mallard")
     expect(evidence.get_by_label("Reason or explanation")).to_have_value("Same bird")
-    expect(evidence.get_by_role("link", name=f"Supporting frame {support}")).to_be_visible()
+    supporting_frame = evidence.get_by_role("link", name=f"Supporting frame {support}")
+    expect(supporting_frame).to_have_attribute("href", f"/library?photo_id={support}")
     expect(page.locator("#viewDialog")).to_be_visible()
     evidence.get_by_label("Reason or explanation").fill("Checked the wing markings")
     evidence.get_by_role("button", name="Save species evidence").click()
     expect(evidence.get_by_text("Reason: Checked the wing markings", exact=True)).to_be_visible()
     expect(page.locator("#viewDialog .prediction-row").first).to_contain_text("Red-tailed Hawk")
     assert urlsplit(page.url).path == "/library"
+    supporting_frame.click()
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(support))
     page.locator("#closeViewDialog").click()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
     expect(cards).to_have_count(3)
     expect(cards.last.locator("input").first).to_be_checked()
     page.locator("#clearSelection").click()

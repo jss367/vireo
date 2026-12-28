@@ -268,7 +268,7 @@ Current stable set:
 | POST | `/api/v1/photos/burst-evidence` | The same pack for an explicit `{"photo_ids": [...]}` selection. Supply at least two distinct visible photos, or one for selected-subject evidence. |
 | POST | `/api/v1/photos/species-evidence` | Read-only identification evidence for 1–100 exact unique `photo_ids`: subjects, model candidates, score meanings, uncertainty, list provenance and bound crop URLs. No automatic continuity or assignment claim. |
 | GET  | `/api/v1/photos/<id>/focus-crop` | Unresampled JPEG inspection window. Unmasked crops default to head inspection for the active subject or a pinned subject generation. `size` (128–1024, default 512); `basis` (`auto`, `head`, `eye`, `subject`, `frame`); `basis=head` inspects current head landmarks or the measured eye for `detection_id` (defaults to the active subject) on the matching original rendition, falling back to the photo's own eye keypoint when it lies on that subject's current mask (`photo_eye`, only without `detection_id`) and then to the subject center. Add `anchor=eye` to prefer a measured eye before head landmarks. An eye-centered response includes the stored `X-Vireo-Focus-Eye-Detail` when available. New subject analyses also supply `X-Vireo-Focus-Eye-Box` as normalized x, y, width and height in the upright source frame. Pass `analysis_key` to pin the generation. `X-Vireo-Focus-Source-Edges` lists the source boundaries reached by the window. `center=x,y` uses normalized coordinates in the unedited upright source raster, before any crop/rotation recipe; `source` (`auto` default, `working`, `original`): working requires a usable working copy and returns 404 without decoding an original when absent; auto prefers the aligned original for RAW photos, selected subjects, and masks. For other crops it prefers the working copy unless it is downsized; `mask=1` shades pixels outside the SAM mask at the default or manual center. An unavailable, stale, or geometry-incompatible mask returns a JSON error (404). An empty valid mask shades the entire window. Headers: `X-Vireo-Focus-Basis` (`head`, `eye`, `photo_eye`, `subject`, `frame`, `point`), `X-Vireo-Focus-Eye-Status` (`located`, `photo_level`, `unbound`, `disabled`, `model_unavailable`, `identity_unavailable`, `not_located`), `X-Vireo-Focus-Center`, `X-Vireo-Focus-Window`, `X-Vireo-Focus-Source` (`working_copy`, `original`), `X-Vireo-Focus-Raster-Size`, `X-Vireo-Focus-Original-Scale` (decoded pixels per original pixel, `unknown` without catalog dimensions), `X-Vireo-Focus-Mask`. |
-| GET  | `/api/v1/photos/contact-sheet` | One JPEG holding up to 12 photos, each in a numbered, labeled cell, with per-cell status in the `X-Vireo-Contact-Sheet` header. `photo_ids` (comma-separated), `view` (`subject` or `frame`), `columns`, `labels`. See [contact sheets](#contact-sheets). |
+| GET  | `/api/v1/photos/contact-sheet` | One JPEG holding up to 12 photos, each in a numbered, labeled cell, with per-cell status in the `X-Vireo-Contact-Sheet` header. `photo_ids` (comma-separated), `view` (`subject`, `frame` or `source`), `columns`, `labels`. See [contact sheets](#contact-sheets). |
 | GET  | `/api/v1/species-best` | The best photos of each species within a scope, each with the decision behind its first photo. See [the best photo of each species](#the-best-photo-of-each-species). |
 | POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str}`. |
 | GET  | `/api/v1/folders/<id>/bursts` | List a folder’s bursts with coverage, provisional rankings and review reasons. Use `limit` and `offset` to page through bursts. `margin` sets the relative sharpness gap for a close call (default 0.10). |
@@ -619,7 +619,7 @@ labels=True)`, which returns the facts below and then the image.
 | Parameter | Meaning |
 | --- | --- |
 | `photo_ids` | 1 to 12 comma-separated photo ids, each visible in the library. A repeated id is one cell. |
-| `view` | `subject` (default): the primary animal, padded by 0.35 of its box at 3:2, with the whole frame inset in the cell's corner and the crop outlined on it. `frame`: the whole preview. |
+| `view` | `subject` (default): the primary animal, padded by 0.35 of its box at 3:2, with the whole frame inset in the cell's corner and the crop outlined on it. `frame` shows the display preview with saved edits. `source` shows the entire upright frame without edits. |
 | `columns` | 1 to 6. The default is up to 3 across, and 4 for 7, 8 or 10 to 12 photos. |
 | `labels` | `0` leaves out the two lines under each cell (position, id and filename; then flag, rating and any note). The position number on each cell is always drawn. |
 
@@ -645,16 +645,22 @@ is JSON describing the sheet, so a caller knows which cells are photos:
    "note": "Could not load image; the original may be offline and no preview is cached"}]}
 ```
 
-`status` is `ok` or `unavailable`. `shown` is `subject` or `frame`: a `subject`
-request shows the whole frame, with a `note`, when no animal was detected or
-its box is unusable. `pixels` is `preview` (the 1920-pixel display preview,
-with the photo's saved edit) or `unedited_frame`: when a saved edit crops,
-rotates, flips or straightens the photo, the animal's box no longer matches
-the preview, so the crop is cut from the upright unedited frame and shows no
-edits. If that frame is unavailable, the cell shows the edited preview whole
-and says so. `detection_id` is the animal a subject cell shows.
+`status` is `ok` or `unavailable`. For an unavailable cell, `shown` and
+`pixels` are null. For an image, `shown` is `subject` or `frame`, and
+`pixels` identifies the display preview with saved edits (`preview`) or
+the unedited upright frame (`unedited_frame`).
 
-Cells are downsized, so a sheet is for comparing pose, framing and light.
+- In `subject` view, `detection_id` identifies the animal. If a saved edit
+  changes the geometry, Vireo cuts the subject from the unedited frame
+  to keep the box aligned. If that frame is unavailable, the box is unusable
+  or there is no animal, Vireo shows the whole preview with a `note`.
+- In `frame` view, each image shows the display preview, including saved crops.
+- In `source` view, each image shows the entire upright frame without edits,
+  even when there is no detection. An unavailable source gets a failure cell
+  even if an edited preview exists.
+
+Pass photo IDs in capture order with `view=source` to compare head turns,
+wing positions and behavior before choosing a crop. Sheets are downsized.
 Judge focus with `/api/v1/photos/<id>/focus-crop`.
 
 ### Edits and export previews for scripts
@@ -666,7 +672,9 @@ and gives its tightest edge more room. If both cut the subject it keeps the
 whole frame. An explicit `W:H` always keeps the requested shape.
 
 Check the returned `subject_box` against the source before using `crop`.
-The response includes `review_reasons`. Inspect `subject_cut` and
+Even an empty `review_reasons` list can accompany a box around just the
+torso. Check the source for both wingtips, the tail and context such as
+spray or prey. Check alternatives the same way. Inspect `subject_cut` and
 `margin_reduced` for lost detail or breathing room. With `multiple_subjects`,
 decide which animals belong in the photograph. With `nested_focus_box`,
 inspect `focus_candidate.box` too. Both boxes contain the camera focus
@@ -810,7 +818,7 @@ species held only by an unconfirmed prediction (left out otherwise and counted
 in `meta.unconfirmed_species_omitted`). Rejected photos are never listed.
 
 Photos in a folder marked missing (its drive is unmounted) are never listed
-either, because their originals cannot be read. The Species page lists them,
+either, because their originals cannot be read. The Highlights page lists them,
 marked Offline. `meta.missing_folders` says
 what that left out of the scope, so a list with part of a trip offline is not
 taken for the whole trip:

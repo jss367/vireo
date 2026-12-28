@@ -151,7 +151,7 @@ export function renderPhotoCell(photo) {
     '<div><div class="photo-name">' + escapeHtml(photo.filename) + '</div>' +
     '<div class="photo-meta">' + escapeHtml(meta.join(' · ')) + '</div>' +
     subjectSummary +
-    '<div class="pred-actions"><a class="inline-btn" href="/browse?photo_id=' +
+    '<div class="pred-actions"><a class="inline-btn" href="/library?photo_id=' +
     encodeURIComponent(photo.photo_id) + '">Browse</a></div></div></div>';
 }
 

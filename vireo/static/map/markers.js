@@ -45,7 +45,7 @@ function makePhotoMarker(p) {
     + '<div class="popup-title">' + escapeHtml(p.filename) + '</div>'
     + '<div class="popup-meta">' + escapeHtml(formatDate(p.timestamp)) + ' ' + buildStars(p.rating) + '</div>'
     + speciesLine
-    + '<a class="popup-link" href="/browse?photo_id=' + p.id + '">View in Browse &rarr;</a>'
+    + '<a class="popup-link" href="/library?photo_id=' + p.id + '">View in Browse &rarr;</a>'
     + provenanceLine
     + '</div>';
 

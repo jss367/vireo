@@ -45,7 +45,7 @@ from typing import IO
 
 import certifi
 import config as cfg
-from file_replace import replace_file
+from file_replace import read_replaceable, replace_file
 from taxonomy import load_scientific_synonyms
 
 log = logging.getLogger(__name__)
@@ -280,6 +280,11 @@ def install(data: bytes, source: str) -> Checklist:
 
 @functools.lru_cache(maxsize=2)
 def _load(target: str, _stamp: int) -> Checklist | None:
+    """The checklist in ``target``, or None when its contents are not one.
+
+    A file that cannot be opened raises, because the cache would keep a None
+    after the file became readable again.
+    """
     try:
         with open(target, encoding="utf-8") as handle:
             record = json.load(handle)
@@ -291,7 +296,7 @@ def _load(target: str, _stamp: int) -> Checklist | None:
             entries, version=record.get("version"), published=record.get("published"),
             downloaded_at=record.get("downloaded_at"), source=record.get("source"),
         )
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         log.warning("The saved ABA Checklist at %s could not be read (%s). Download it again from the Life List.",
                     target, exc)
         return None
@@ -301,10 +306,12 @@ def installed() -> Checklist | None:
     """The saved checklist, or None when the user has not downloaded one."""
     target = path()
     try:
-        stamp = os.stat(target).st_mtime_ns
-    except OSError:
+        return read_replaceable(lambda: _load(target, os.stat(target).st_mtime_ns))
+    except FileNotFoundError:
         return None
-    return _load(target, stamp)
+    except OSError as exc:
+        log.warning("The saved ABA Checklist at %s could not be opened: %s", target, exc)
+        return None
 
 
 def status() -> dict[str, object]:

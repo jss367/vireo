@@ -387,6 +387,25 @@ class KeywordTaxonRepository:
         )
 
 
+    def relink_corrected_name(self, name: str, inat_id: int) -> int | None:
+        """Point species keywords called ``name`` at the taxon that name means.
+
+        For a common name an older taxonomy file gave to another species.
+        A keyword whose own source names its taxon is left alone. Returns the
+        number of keywords changed, or None when the catalog has no such
+        taxon to link to. The caller commits.
+        """
+        taxon = self.conn.execute("SELECT id FROM taxa WHERE inat_id = ?", (inat_id,)).fetchone()
+        if taxon is None:
+            return None
+        return self.conn.execute(
+            "UPDATE keywords SET taxon_id = ? WHERE name = ? COLLATE NOCASE "
+            "AND (is_species = 1 OR type = 'taxonomy') AND source_taxon_id IS NULL "
+            "AND taxon_id IS NOT NULL AND taxon_id != ?",
+            (taxon["id"], name, taxon["id"]),
+        ).rowcount
+
+
     def resolve_species_by_lineage(
         self, species_name: str, expected_ancestors: Iterable[str],
     ) -> sqlite3.Row | None:

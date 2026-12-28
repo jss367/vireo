@@ -303,7 +303,7 @@ def _top_candidates(siblings: list[JsonDict]) -> dict[int, dict[str, JsonDict]]:
 
 def _region_conflicts(db: Database, tops: dict[int, dict[str, JsonDict]],
                       contexts: dict[int, JsonDict]) -> dict[int, JsonDict]:
-    """Use the Species page's decision, even on a filtered Review card."""
+    """Use the Highlights page's decision, even on a filtered Review card."""
     counts = Counter(next(iter(models.values()))['photo_id'] for models in tops.values())
     ids = {r['photo_id'] for models in tops.values() for r in models.values()
            if counts[r['photo_id']] > 1 and weak_match(contexts.get(r['id'], {}))}

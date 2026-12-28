@@ -151,9 +151,8 @@ def test_process_note_links_to_the_photos_in_browse(live_server, page, tmp_path)
     link = page.locator("#pipelineNotePersonVehicleLink")
     expect(link).to_have_text("Show photos with only a person or vehicle region in Browse →")
     link.click()
-    page.wait_for_url("**/browse?filters=*")
-    # Browse reports the workspace's total before the filter from the link is
-    # applied, so the count is read once it has settled.
+    page.wait_for_url("**/library")
     expect(page.locator(".vf-total strong")).to_have_text("1")
     expect(page.locator(".vf-chips")).to_contain_text("Only a person or vehicle region")
-    expect(page.locator(f'.grid-card[data-id="{photo}"]')).to_be_visible()
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator(f'.lv-card[data-photo="{photo}"]')).to_be_visible()

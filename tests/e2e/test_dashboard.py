@@ -1,6 +1,5 @@
 import json
 import re
-from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect
 
@@ -39,14 +38,11 @@ def test_dashboard_scope_and_chart_drill_down(live_server, page):
     expect(species_row).to_have_attribute("role", "link")
     species_row.focus()
     page.keyboard.press("Enter")
-    expect(page).to_have_url(re.compile(r"/browse\?"))
-    query = parse_qs(urlparse(page.url).query)
-    assert query["folder_id"] == [str(yard_id)]
-    assert query["keyword_label"] == ["American Robin"]
-    assert query["keyword_identity"][0].startswith(("keyword:", "taxon:", "inat:"))
-    assert query["dashboard_scope"] == ["1"]
-    expect(page.locator(".grid-card")).to_have_count(1)
-    expect(page.locator(".grid-card-name")).to_have_text("robin1.jpg")
+    expect(page).to_have_url(re.compile(r"/library$"))
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator(".lv-card")).to_contain_text("robin1.jpg")
+    expect(page.locator("#filterChips")).to_contain_text("Folder")
+    expect(page.locator(".vf-chips")).to_contain_text("American Robin")
     assert page_errors == []
 
 
@@ -63,8 +59,8 @@ def test_dashboard_preview_action_opens_narrow_process_setup(live_server, page):
     expect(page.locator("#btnStartPipeline")).to_be_visible()
 
 
-def test_dashboard_collection_drill_down_is_explicitly_composable(live_server, page):
-    """Dashboard marks combined collection links without changing plain deep links."""
+def test_dashboard_collection_drill_down_combines_with_its_filters(live_server, page):
+    """A chart row inside a collection opens the photos that match both."""
     db = live_server["db"]
     photo_ids = live_server["data"]["photos"]
     collection_id = db.collections.add(
@@ -77,21 +73,10 @@ def test_dashboard_collection_drill_down_is_explicitly_composable(live_server, p
     page.locator("#scopeCollection").select_option(str(collection_id))
     page.locator("#scopePanel").get_by_role("button", name="Apply").click()
     expect(page.locator("#photoCount")).to_have_text("2")
-    with page.expect_response(re.compile(r"/api/browse/init\?")) as initial_response:
-        page.locator("#monthChart .month-bar", has_text="2024-06").click()
-
-    query = parse_qs(urlparse(page.url).query)
-    assert query["dashboard_scope"] == ["1"]
-    assert query["collection_id"] == [str(collection_id)]
-    assert query["date_from"] == ["2024-06-01"]
-    assert query["date_to"] == ["2024-06-30"]
-    initial_query = parse_qs(urlparse(initial_response.value.url).query)
-    assert initial_query["collection_id"] == [str(collection_id)]
-    # /api/browse/init is scope-only since Phase 5 — the date bounds compile
-    # into the filter bar client-side and apply via /api/photos/query.
-    assert "date_from" not in initial_query
-    expect(page.locator(".grid-card")).to_have_count(1)
-    expect(page.locator(".grid-card-name")).to_have_text("robin1.jpg")
+    page.locator("#monthChart .month-bar", has_text="2024-06").click()
+    expect(page).to_have_url(re.compile(r"/library$"))
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator(".lv-card")).to_contain_text("robin1.jpg")
 
     page.goto(f"{live_server['url']}/browse?collection_id={collection_id}")
     expect(page.locator(".grid-card")).to_have_count(2)

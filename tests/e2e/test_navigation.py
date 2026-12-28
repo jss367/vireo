@@ -52,12 +52,12 @@ def test_editor_browse_nav_focuses_current_photo(live_server, page):
 
     browse_link = page.locator("[data-testid='nav-browse']")
     expect(browse_link).to_have_attribute(
-        "href", f"/browse?photo_id={next_photo_id}"
+        "href", f"/library?tool=browse&focus={next_photo_id}"
     )
     browse_link.click()
 
-    expect(page).to_have_url(f"{url}/browse?photo_id={next_photo_id}")
-    expect(page.locator(f'.grid-card[data-id="{next_photo_id}"]')).to_be_visible()
+    expect(page).to_have_url(f"{url}/library")
+    expect(page.locator(f'.lv-card[data-photo="{next_photo_id}"] > button').first).to_be_focused()
 
 
 def test_editor_numbered_browse_shortcut_focuses_current_photo(live_server, page):
@@ -74,8 +74,8 @@ def test_editor_numbered_browse_shortcut_focuses_current_photo(live_server, page
 
     page.keyboard.press(f"ControlOrMeta+{browse_number}")
 
-    expect(page).to_have_url(f"{url}/browse?photo_id={photo_id}")
-    expect(page.locator(f'.grid-card[data-id="{photo_id}"]')).to_be_visible()
+    expect(page).to_have_url(f"{url}/library")
+    expect(page.locator(f'.lv-card[data-photo="{photo_id}"] > button').first).to_be_focused()
 
 
 def test_closing_ephemeral_editor_into_browse_focuses_current_photo(
@@ -102,8 +102,8 @@ def test_closing_ephemeral_editor_into_browse_focuses_current_photo(
 
     page.locator(".nav-tab[data-nav-id='edit'] .nav-tab-close").click()
 
-    expect(page).to_have_url(f"{url}/browse?photo_id={photo_id}")
-    expect(page.locator(f'.grid-card[data-id="{photo_id}"]')).to_be_visible()
+    expect(page).to_have_url(f"{url}/library")
+    expect(page.locator(f'.lv-card[data-photo="{photo_id}"] > button').first).to_be_focused()
 
 
 def test_numbered_navigation_mode_can_switch_in_settings(live_server, page):

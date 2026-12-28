@@ -1,6 +1,6 @@
 # Privacy Policy
 
-*Effective date: December 26, 2026*
+*Effective date: December 28, 2026*
 
 Vireo analyzes wildlife photos on your computer. This policy explains what the app stores there and when it contacts other services.
 
@@ -27,6 +27,7 @@ Vireo contacts external services in the following ways:
 
 - **iNaturalist Open Data / AWS** — Vireo downloads public taxonomy and species list data. No personal data is sent.
 
+- **[eBird](ebird.md)** — When you compare a checklist, Vireo sends your personal eBird API key and the identifiers for the checklist, location and species to Cornell. Comparison happens locally. Vireo does not save the key or send photos to Cornell. If you mark a photo uploaded, Vireo records the checklist, species, photo and time in your catalog.
 - **Google Photos** — If you connect an account, Vireo requests your Google account identifier and email to identify the destination and renews access when needed. When you confirm an upload or enable an automatic rule, Vireo sends Google the JPEGs, filenames, selected metadata including any requested GPS coordinates, and the album name or identifier when applicable. If you enable album access, Vireo requests read permission for content created by the app. To compare species, it sends the album identifier to Google, requests the media identifiers in that album, and matches them to this catalog locally. Anyone with access to an album may see new photos. See [Google’s privacy policy](https://policies.google.com/privacy).
 
 - **Google Maps Platform** — Only if you configure a Google Maps API key, Vireo uses Google's Geocoding, Maps JavaScript, and Places APIs. It can turn photo coordinates into place names, provide location autocomplete, and show nearby parks, landmarks, and administrative areas while you review photo locations. These features send the relevant photo coordinates, search text, and selected place details to Google. If you do not provide a key, these Google-powered features are inactive.

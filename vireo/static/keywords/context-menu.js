@@ -43,17 +43,20 @@ export function buildKeywordContextMenu(kwIds, showPhotos) {
       disabled: !one, disabledHint: hint,
       onClick: function() {
         if (!singleKw) return;
-        if (showPhotos) {
-          const group = state.identityGroups.find(g => g.members.some(k => k.id === singleKw.id));
-          if (group) showPhotos(group.identity, group.name);
-          return;
-        }
-        window.location.href = '/browse?keyword=' + encodeURIComponent(singleKw.name);
+        const group = state.identityGroups.find(g => g.members.some(k => k.id === singleKw.id));
+        if (group) (showPhotos || openKeywordPhotos)(group.identity, group.name);
       } },
     { separator: true },
     { label: 'Delete',
       onClick: function() { deleteSelectedKeywords(); } },
   ];
+}
+
+// A text search for the name would add photos that only mention it, such as
+// one with that species predicted.
+/** @type {ShowKeywordPhotos} */
+function openKeywordPhotos(identity, name) {
+  window.location.href = '/library?' + new URLSearchParams({keyword_identity: identity, keyword_label: name});
 }
 
 /** @param {ShowKeywordPhotos} [showPhotos] */
@@ -70,9 +73,7 @@ export function bindKeywordContextMenu(showPhotos) {
     if (group && group.members.length > 1) {
       openContextMenu(e, [
         {label: showPhotos ? 'Show matching photos in this view' : 'Show photos', onClick: function() {
-          if (showPhotos) return showPhotos(group.identity, group.name);
-          window.location.href = '/browse?keyword_identity=' + encodeURIComponent(group.identity) +
-            '&keyword_label=' + encodeURIComponent(group.name);
+          (showPhotos || openKeywordPhotos)(group.identity, group.name);
         }},
         {label: 'Edit individual records', onClick: function() {
           /** @type {HTMLInputElement} */ (document.getElementById('kwShowRecords')).checked = true;
