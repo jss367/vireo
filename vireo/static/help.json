@@ -48,7 +48,7 @@
       "reject",
       "triage"
     ],
-    "answer": "Open Review to compare photos by encounter and inspect classifications and quality recommendations. Choose By species to compare photos of the same species across encounters."
+    "answer": "Open Review to compare photos by encounter and inspect classifications and quality recommendations. Choose Cull to compare photos of the same species across encounters and decide which to keep."
   },
   {
     "question": "How do I save my decisions to my photo files?",
@@ -151,7 +151,7 @@
       "review",
       "quality"
     ],
-    "answer": "In By species, compare similar shots and mark each one Keep, Review, or Reject. Vireo bases its suggestions on sharpness, exposure, composition, and noise. A Reject suggestion leaves the file in place."
+    "answer": "In Cull, compare similar shots and mark each one Keep, Review, or Reject. Vireo bases its suggestions on sharpness, exposure, composition, and noise. A Reject suggestion leaves the file in place."
   },
   {
     "question": "How do I add keywords to photos?",

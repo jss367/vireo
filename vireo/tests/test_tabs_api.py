@@ -173,6 +173,22 @@ def test_only_unchanged_legacy_tabs_adopt_grouped_review_navigation(app_and_db):
         assert body["tabs"] == expected
 
 
+def test_cull_keeps_its_pin_and_is_searchable_by_its_previous_name(app_and_db):
+    app, _ = app_and_db
+    client = app.test_client()
+    client.post("/api/catalog/tabs/pin", json={"nav_id": "cull"})
+    state = client.get("/api/catalog/tabs").get_json()
+    assert "cull" in state["tabs"]
+    cull = next(p for p in state["all_pages"] if p["id"] == "cull")
+    assert cull["label"] == "Cull"
+    assert cull["href"] == "/cull"
+    assert "by species" in cull["keywords"]
+    page = client.get(cull["href"]).text
+    assert "<title>Vireo - Cull</title>" in page
+    assert "<h2>Cull</h2>" in page
+    assert '<a href="/cull">Cull</a>' in page
+
+
 def test_highlights_combines_both_pins_and_keeps_classic_links(app_and_db):
     app, db = app_and_db
     with db.transaction():

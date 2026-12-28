@@ -15,7 +15,7 @@ const pageTasks = {
   review: {description: 'Confirm or correct suggested species', aliases: ['review species', 'species predictions', 'correct species']},
   pipeline_review: {description: 'Organize encounters and bursts', aliases: ['encounters', 'bursts', 'classic review']},
   pipeline_rapid_review: {description: 'Stage picks and rejects one burst at a time', aliases: ['quick review', 'burst picks']},
-  cull: {description: 'Choose keepers from similar photos', aliases: ['keepers', 'culling', 'review keepers', 'review by species']},
+  cull: {description: 'Choose which photos to keep for each species', aliases: ['keepers', 'culling', 'review keepers', 'by species', 'review by species']},
   move: {description: 'Organize photos and folders', aliases: ['move']},
   id_conflicts: {description: 'Compare species predictions with keywords', aliases: ['compare species predictions', 'compare species', 'review disagreements']},
 };
