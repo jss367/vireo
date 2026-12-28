@@ -20,6 +20,8 @@ Use **Keywords** to search keyword names only. Open **Filters** to choose a quic
 
 **Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Species** continues to show confirmed tags.
 
+To see one part of the tree of life, open **Browse by → Species** and choose a group such as **Birds** or **Kingfishers**. The count includes every species in the group. To combine groups, open **Filters → Add filter → Taxonomic group** and check each one, from kingdom to genus. Search by common or scientific name. Choose **is not one of** to leave groups out. Photos without an identification stay in that result, so add **Has species** if you want only identified photos.
+
 If a view from a previous release has an **Exact text** chip, choose **Search as separate words** to retry the phrase in the search box. The saved definition stays unchanged until you update it.
 
 ## Open a photo
@@ -147,7 +149,7 @@ Uncheck **Include coordinates** to withhold the location. **Obscured** and **Pri
 
 ## Publish a view
 
-Open **Website** from Browse. The photo view picker carries the current view and its temporary filters. Use the Library sidebar on Website to change the source for publishing or export. Your Browse view stays intact. Checking thumbnails in Browse does not change the source. The first count shows the size of the source. The publication summary shows which photos qualify for the chosen content. **Export view photos and metadata** uses the entire selected view.
+Open **Website** from Browse. The photo view picker carries the current view and its temporary filters. Use the Library sidebar on Website to change the source for publishing or export. Your Browse view stays intact. For a site about one group, such as birds or kingfishers, choose the group under **Browse by → Species**. For several groups, or everything except one, set **Filters → Taxonomic group** in Browse before you open Website. A photo with two species tagged is published under each of them, so a birds-only source can still show another animal that shares a photo with a bird. Checking thumbnails in Browse does not change the source. The first count shows the size of the source. The publication summary shows which photos qualify for the chosen content. **Export view photos and metadata** uses the entire selected view.
 
 A successful publish saves the destination, source, cover, content and location choices together. Choose a destination from **Published sites** to reload it. Check the source and summary before publishing. Sites created from an unmodified saved view follow its current rules. If you added temporary filters before publishing and later changed the saved rules, reopen the view in Browse and check the filters again. If a photo in a saved site was deleted or merged, choose a new source and destination. Use a fresh destination when switching sources or removing published photos. Older files at the previous destination could still be accessible by direct link. Adding photos never republishes a site.
 

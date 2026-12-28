@@ -531,3 +531,11 @@ def test_settings_import_normalizes_quick_filters(app_and_db):
     stored = cfg.load()["filter_shortcuts"]
     assert [entry["label"] for entry in stored] == ["Keepers"]
     assert stored[0]["id"]
+
+
+def test_taxonomic_group_button_keeps_the_group_names():
+    entry = {"id": "birds", "label": "Birds", "rules": {
+        "field": "taxon", "op": "in", "value": ["inat:3"],
+        "value_labels": {"inat:3": "Birds", "inat:9": "Removed", "inat:4": 7}}}
+    [button] = fs.normalize([entry])
+    assert button["rules"] == {"field": "taxon", "op": "in", "value": ["inat:3"], "value_labels": {"inat:3": "Birds"}}

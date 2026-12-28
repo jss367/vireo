@@ -306,3 +306,37 @@ def test_saved_multi_value_rules_survive_collection_editor(live_server, page):
     page.evaluate('cid => pageModules.collectionEditor.editCollection(cid)', cid)
     expect(page.locator('.collection-preserved-rule')).to_contain_text('Red-tailed Hawk, American Robin')
     assert page.evaluate('pageModules.collectionEditor.serializeCollectionRules()') == rules
+
+
+def test_taxonomic_group_picker_names_combines_and_excludes(live_server, page):
+    db = live_server['db']
+    db.conn.executemany(
+        'INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)',
+        [(901, 3, 'Aves', 'Birds', 'class', None),
+         (902, 5067, 'Accipitridae', 'Hawks, Eagles, and Kites', 'family', 901),
+         (903, 5212, 'Buteo jamaicensis', 'Red-tailed Hawk', 'species', 902),
+         (904, 15977, 'Turdidae', 'Thrushes', 'family', 901),
+         (905, 12727, 'Turdus migratorius', 'American Robin', 'species', 904)])
+    for taxon, name in [(903, 'Red-tailed Hawk'), (905, 'American Robin')]:
+        db.conn.execute('UPDATE keywords SET taxon_id = ?, is_species = 1 WHERE name = ?', (taxon, name))
+    db.conn.commit()
+    _open_browse(page, live_server)
+    picker = _add_picker(page, 'taxon')
+    picker.get_by_role('searchbox').fill('accip')
+    expect(picker.locator('.vf-choice')).to_have_count(1)
+    picker.get_by_role('checkbox', name='Hawks, Eagles, and Kites Accipitridae, family', exact=True).check()
+    _wait_total(page, 1)
+    picker.get_by_role('searchbox').fill('thrush')
+    picker.get_by_role('checkbox', name='Thrushes Turdidae, family', exact=True).check()
+    _wait_total(page, 2)
+    # The chip and the selected values show names, including after a reload.
+    chip = page.locator('.vf-chip', has_text='Taxonomic group')
+    expect(chip).to_contain_text('Taxonomic group is one of Hawks, Eagles, and Kites, Thrushes')
+    page.locator('[data-action="op"]').select_option('not_in')
+    _wait_total(page, 3)
+    expect(picker).to_contain_text('Photos without an identification stay in.')
+    picker.get_by_role('button', name='Remove Thrushes', exact=True).click()
+    _wait_total(page, 4)
+    assert page.evaluate('VireoFilter.getUserRules().rules[0]') == {
+        'field': 'taxon', 'op': 'not_in', 'value': ['inat:5067'],
+        'value_labels': {'inat:5067': 'Hawks, Eagles, and Kites'}}

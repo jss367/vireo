@@ -1,7 +1,7 @@
 // Universal filter expression and page integration contracts.
 type FilterScalar = string | number | boolean;
 type FilterValue = FilterScalar | FilterScalar[] | {n: number; unit: string} | null;
-interface FilterNodeFields {field?: string; op?: string; value?: FilterValue; value_label?: string; label?: string; mode?: string; rules?: FilterRule[]; _qs?: boolean; _qs_scope?: string; _qs_text?: string; _qs_version?: number; case?: boolean}
+interface FilterNodeFields {field?: string; op?: string; value?: FilterValue; value_label?: string; value_labels?: Record<string, string>; label?: string; mode?: string; rules?: FilterRule[]; _qs?: boolean; _qs_scope?: string; _qs_text?: string; _qs_version?: number; case?: boolean}
 type FilterRule = FilterGroup | FilterLeaf;
 interface FilterGroup extends FilterNodeFields {mode: string; rules: FilterRule[]}
 interface FilterLeaf extends FilterNodeFields {field: string; op: string; value: FilterValue}
@@ -25,7 +25,7 @@ interface Window {VireoFilter: FilterApi}
 declare function escapeHtml(value: unknown): string;
 declare function preferredScrollBehavior(): ScrollBehavior;
 
-interface FilterFacet {value: string; count: number}
+interface FilterFacet {value: string; count: number; label?: string; detail?: string}
 interface FilterFolder {id: number; parent_id: number | null; path: string; name?: string}
 type FilterPickerEntry = FilterFacet | FilterFolder;
 interface FilterPicker {field: string; query: string; open: boolean; values: (FilterFacet | FilterFolder)[] | null; scopedPaths: Set<string> | null; scopeKey: string | null; error: boolean; request: number; pending: boolean; timer?: ReturnType<typeof setTimeout>; collapsed: Set<number>}

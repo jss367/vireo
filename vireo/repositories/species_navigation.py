@@ -4,6 +4,7 @@ UNION deduplicates (keyword, taxon) pairs, including in a cyclic reference
 taxonomy. A source ID takes precedence even when its local row is missing.
 """
 
+import json
 import re
 
 from repositories.keyword_identity_sql import identity_sql
@@ -55,6 +56,39 @@ def species_condition(op, value):
                        WHERE l.identity = ? AND k.identity != l.identity)"""
         params.append(value)
     return f"p.id IN ({sql})", params
+
+
+_GROUP_RANKS = ("kingdom", "phylum", "class", "order", "family", "genus")
+
+
+def taxon_condition(op, value):
+    """Match photos with a tag in any of the listed groups, or with none of them.
+
+    ``not_in`` keeps photos without an identification, as the Species and
+    Keyword filters do.
+    """
+    if (op not in ("in", "not_in") or not isinstance(value, list)
+            or not all(isinstance(v, str) and re.fullmatch(r"(?:inat|taxon):[1-9][0-9]*", v) for v in value)):
+        raise ValueError("Choose taxonomic groups from the list")
+    if not value:
+        return ("0" if op == "in" else "1"), []
+    # One walk up the taxonomy serves every listed group.
+    return f"""p.id {"NOT IN" if op == "not_in" else "IN"} (
+        WITH RECURSIVE {_TAGS}, {_lineage()}
+        SELECT photo_id FROM photo_keywords WHERE photo_id IS NOT NULL AND keyword_id IN (
+            SELECT kid FROM lineage WHERE identity IN (SELECT value FROM json_each(?))))""", [json.dumps(value)]
+
+
+def taxon_choices(conn, query, params, q, limit):
+    """The groups above species rank that the queried photos belong to, largest first."""
+    groups = [row for row in species_counts(conn, query, params) if row["rank"] in _GROUP_RANKS]
+    choices = []
+    for row in groups:
+        label = row["common_name"] or row["name"]
+        detail = row["rank"] if label == row["name"] else f"{row['name']}, {row['rank']}"
+        if not q or conn.execute("SELECT vireo_keyword_text_match(?, ?, 0, 0)", (f"{label} {detail}", q)).fetchone()[0]:
+            choices.append({"value": row["identity"], "label": label, "detail": detail, "count": row["total"]})
+    return sorted(choices, key=lambda c: (-c["count"], c["label"].casefold(), c["value"]))[:limit]
 
 
 def species_counts(conn, query, params):

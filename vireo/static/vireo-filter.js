@@ -558,7 +558,7 @@
 
   /** @returns {string | number | boolean | null} */
   function valueLabel(/** @type {FilterField} */ spec, /** @type {FilterLeaf} */ rule) {
-    const labels = spec.labels || {};
+    const labels = rule.value_labels || spec.labels || {};
     if (rule.op === 'in' || rule.op === 'not_in') {
       const values = Array.isArray(rule.value) ? rule.value : [rule.value];
       return values.map((v) => labels[String(v)] || v).join(', ') || '(none)';
@@ -1861,10 +1861,10 @@
       ? String(value).toLowerCase() : String(value);
   }
 
-  function pickerChoice(/** @type {FilterLeaf} */ node, /** @type {string} */ path, /** @type {string} */ value, /** @type {string | undefined} */ label = undefined) {
+  function pickerChoice(/** @type {FilterLeaf} */ node, /** @type {string} */ path, /** @type {string} */ value, /** @type {string | undefined} */ label = undefined, detail = '') {
     const multiple = node.op === 'in' || node.op === 'not_in';
     const selected = extensionValues(node).some((v) => pickerValueKey(node, v) === pickerValueKey(node, value));
-    return `<label class="vf-choice" title="${escapeHtml(value)}"><input type="${multiple ? 'checkbox' : 'radio'}" name="choice-${path}" data-action="choice-pick" data-path="${path}" data-value="${escapeHtml(value)}" ${selected ? 'checked' : ''}><span>${escapeHtml(label || value)}</span></label>`;
+    return `<label class="vf-choice" title="${escapeHtml(detail ? `${label} (${detail})` : value)}"><input type="${multiple ? 'checkbox' : 'radio'}" name="choice-${path}" data-action="choice-pick" data-path="${path}" data-value="${escapeHtml(value)}" ${selected ? 'checked' : ''}><span>${escapeHtml(label || value)}${detail ? ` <small>${escapeHtml(detail)}</small>` : ''}</span></label>`;
   }
 
   /** @returns {string} */
@@ -1919,12 +1919,25 @@
 
   function renderPickerChoices(/** @type {FilterLeaf} */ node, /** @type {string} */ path, /** @type {FilterPicker} */ picker) {
     if (node.field === 'folder') return renderFolderChoices(node, path, picker);
+    const facets = /** @type {FilterFacet[]} */ (picker.values || []);
     const values = new Map(extensionValues(node).map((v) => [pickerValueKey(node, v), v]));
-    (/** @type {FilterFacet[]} */ (picker.values || [])).forEach((entry) => {
+    facets.forEach((entry) => {
       const key = pickerValueKey(node, entry.value);
       if (entry.value != null && entry.value !== '' && !values.has(key)) values.set(key, entry.value);
     });
-    return Array.from(values.values()).map((v) => pickerChoice(node, path, v)).join('');
+    const named = new Map(facets.filter((entry) => entry.label).map((entry) => [entry.value, entry]));
+    return Array.from(values.values()).map((v) =>
+      pickerChoice(node, path, v, named.get(v)?.label || node.value_labels?.[v], named.get(v)?.detail)).join('');
+  }
+
+  // A value stored as an identity keeps its name in the rule, so chips and
+  // saved views can show it without asking the server.
+  function rememberValueLabel(/** @type {FilterLeaf} */ node, /** @type {string} */ value) {
+    const entry = (/** @type {FilterFacet[]} */ (valuePickerState(node).values || [])).find((v) => v.value === value);
+    const labels = {...node.value_labels, ...(entry?.label ? {[value]: entry.label} : {})};
+    const kept = Object.entries(labels).filter(([key]) => extensionValues(node).includes(key));
+    if (kept.length) node.value_labels = Object.fromEntries(kept);
+    else delete node.value_labels;
   }
 
   function pickerStatus(/** @type {FilterLeaf} */ node, /** @type {FilterPicker} */ picker) {
@@ -1941,6 +1954,8 @@
       if (q && !inScope.some((f) => window.VireoTextSearch.matchesFields(f.path, q))) return 'No matching folders.';
       return 'Includes the selected folder and its subfolders.';
     }
+    if (node.field === 'taxon' && picker.values.length < 50) return 'Includes everything in the group.' +
+      (node.op === 'not_in' ? ' Photos without an identification stay in.' : '');
     return picker.values.length >= 50 ? 'Showing up to 50 choices. Search to narrow the list.' : '';
   }
 
@@ -1948,7 +1963,10 @@
     const picker = valuePickerState(node);
     const selected = extensionValues(node);
     return `<div class="vf-value-picker" data-path="${path}">
-      <div class="vf-enum-multi">${selected.map((v) => `<button type="button" class="vf-enum-pill active" data-action="choice-remove" data-path="${path}" data-value="${escapeHtml(v)}" aria-label="Remove ${escapeHtml(v)}">${escapeHtml(v)} ×</button>`).join('')}</div>
+      <div class="vf-enum-multi">${selected.map((v) => {
+        const name = escapeHtml(node.value_labels?.[v] || v);
+        return `<button type="button" class="vf-enum-pill active" data-action="choice-remove" data-path="${path}" data-value="${escapeHtml(v)}" aria-label="Remove ${name}">${name} ×</button>`;
+      }).join('')}</div>
       <details ${picker.open ? 'open' : ''}><summary data-action="choice-open" data-path="${path}">Choose ${escapeHtml(spec.label.toLowerCase())}…</summary>
         <input type="search" data-action="choice-search" data-path="${path}" value="${escapeHtml(picker.query)}" placeholder="Search choices…" aria-label="Search ${escapeHtml(spec.label.toLowerCase())} choices" autocomplete="off">
         <div class="vf-choice-options" role="group" aria-label="${escapeHtml(spec.label)} choices">${renderPickerChoices(node, path, picker)}</div>
@@ -2306,6 +2324,7 @@
         node.value = defaultValue(next, node.op);
         delete node.case;
         delete node.value_label;
+        delete node.value_labels;
       } else if (action === 'op') {
         node.op = target.value;
         node.value = coerceValue(spec, node.op, node.value);
@@ -2588,6 +2607,7 @@
           const values = extensionValues(node).filter((v) => pickerValueKey(node, v) !== pickerValueKey(node, value));
           node.value = checked ? values.concat(value) : values;
         } else node.value = value;
+        rememberValueLabel(node, value);
       }, { reason: checked ? undefined : 'filterRemoved' });
       return;
     }
@@ -2669,6 +2689,7 @@
       mutate(() => {
         if (node.op === 'in' || node.op === 'not_in') node.value = extensionValues(node).filter((v) => v !== target.dataset.value);
         else removeByReference(state.root, node);
+        rememberValueLabel(node, '');
       }, { reason: 'filterRemoved' });
       return;
     }

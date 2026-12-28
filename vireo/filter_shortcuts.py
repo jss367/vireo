@@ -128,6 +128,23 @@ def _clean_scalar(value):
     return None
 
 
+def _display_names(node, field, value):
+    """The names a rule carries for values it stores by identity.
+
+    ``keyword_identity`` has one label. A taxonomic group rule names each
+    chosen group, without which the button's chip would read "inat:3".
+    """
+    kept = {}
+    names = node.get("value_labels")
+    if field == "taxon" and isinstance(names, dict):
+        kept["value_labels"] = {item: names[item].strip()[:128] for item in value
+                                if isinstance(names.get(item), str) and names[item].strip()}
+    label = node.get("label")
+    if isinstance(label, str) and label.strip():
+        kept["label"] = label.strip()[:MAX_LABEL_LEN]
+    return kept
+
+
 def _clean_leaf(node):
     """Validate one ``{field, op, value}`` rule against the field registry."""
     field = node.get("field")
@@ -223,10 +240,7 @@ def _clean_leaf(node):
         model = node.get("model")
         if isinstance(model, str) and model.strip():
             cleaned["model"] = model.strip()[:128]
-    # ``keyword_identity`` carries its own display label through the rule.
-    label = node.get("label")
-    if isinstance(label, str) and label.strip():
-        cleaned["label"] = label.strip()[:MAX_LABEL_LEN]
+    cleaned.update(_display_names(node, field, value))
     return cleaned
 
 

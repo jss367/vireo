@@ -111,6 +111,11 @@ FILTER_FIELDS = {
     "species": _field("Species", "Organization", "text",
                       ["contains", "not_contains", "is", "is not", "in", "not_in"],
                       suggest=True, picker=True, default_op="in", changed_by=_KEYWORD_DERIVED),
+    # Every photo identified to a group or to anything below it, at any rank
+    # from kingdom to genus. Values are taxon identities (``inat:3``); the rule
+    # keeps their names in ``value_labels`` for display only.
+    "taxon": _field("Taxonomic group", "Organization", "text", ["in", "not_in"],
+                    suggest=True, picker=True, default_op="in", changed_by=_KEYWORD_DERIVED),
     "keyword_count": _field("Keyword count", "Organization", "number",
                             NUMBER_OPS, changed_by=_KEYWORD_DERIVED),
     # Distinct species on the photo, counted the way the rest of the app
