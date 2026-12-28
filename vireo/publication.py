@@ -455,7 +455,8 @@ class Publication:
             if eye and (recipe or {}).get("crop"):
                 crop = recipe["crop"]
                 eye = ((eye[0] - crop["x"]) / crop["w"], (eye[1] - crop["y"]) / crop["h"])
-            appearance = measure(image, region, identification=self.identification, foreground=foreground)
+            appearance = measure(image, region, identification=self.identification, foreground=foreground,
+                                 source_localized=localized(box, recipe))
             if not appearance.visible:
                 return appearance, None
             return appearance, measure_edit(image, region, foreground, eye)

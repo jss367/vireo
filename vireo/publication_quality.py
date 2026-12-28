@@ -23,9 +23,13 @@ class Pose(IntEnum):
     CLEAR_HEAD = 2
 
 
-def localized(box):
-    """A frame-spanning detection cannot establish the animal's size."""
-    return bool(box) and 0 < min(box["w"], box["h"]) < FRAME_SPANNING_EXTENT
+def _has_geometry(recipe):
+    return any((recipe or {}).get(key) for key in ("rotation", "flip", "straighten"))
+
+
+def localized(box, recipe=None):
+    """Can the source detection locate the animal in this rendering?"""
+    return bool(box) and 0 < min(box["w"], box["h"]) < FRAME_SPANNING_EXTENT and not _has_geometry(recipe)
 
 
 @dataclass(frozen=True)
@@ -47,7 +51,7 @@ class Appearance:
 def projected(box, recipe):
     """Map the original subject into a crop. Do not guess through geometry edits."""
     recipe = recipe or {}
-    if not box or any(recipe.get(key) for key in ("rotation", "flip", "straighten")):
+    if not box or _has_geometry(recipe):
         return FULL
     crop = recipe.get("crop") or FULL
     return {axis: (box[axis] - crop[axis]) / crop[span] if axis != span else box[span] / crop[span]
@@ -64,9 +68,9 @@ def framed_subject(box, recipe):
     planned from that same uninformative box.
     """
     crop = (recipe or {}).get("crop")
-    if (box and crop and not localized(box)
-            and not any(recipe.get(key) for key in ("rotation", "flip", "straighten"))):
-        return {key: crop[key] for key in "xywh"}
+    if box and crop and not localized(box) and not _has_geometry(recipe):
+        # Meter the full crop without treating its bounds as a detection.
+        return None
     return box
 
 
@@ -75,7 +79,7 @@ def projected_mask(mask, recipe, size):
     if mask is None:
         return None
     recipe = recipe or {}
-    if any(recipe.get(k) for k in ("rotation", "flip", "straighten")):
+    if _has_geometry(recipe):
         return None
     crop = recipe.get("crop") or FULL
     x, y, w, h = (crop[k] for k in "xywh")
@@ -85,7 +89,7 @@ def projected_mask(mask, recipe, size):
     return region if region.any() else None
 
 
-def measure(image, box, *, identification=False, foreground=None):
+def measure(image, box, *, identification=False, foreground=None, source_localized=None):
     """Compare detail at a common subject scale, clipped tones, size and surroundings."""
     width, height = image.size
     x, y, w, h = (box[k] for k in "xywh")
@@ -111,11 +115,13 @@ def measure(image, box, *, identification=False, foreground=None):
     edges = np.abs(np.diff(pixels, axis=1))
     background = edges[~region[:, 1:]]
     separation = 1 / (1 + float(background.mean()) / 7) if background.size else .5
-    # A full-frame fallback still permits an exposure and usability check.
-    # Never award it a large subject or reward the texture of the scene.
-    size = min(1., math.sqrt(w * h) / .43) if localized(box) else .5
+    # A cropped subject can fill the render. Only an unlocalized source
+    # needs neutral size and protection against rewarding background texture.
+    if source_localized is None:
+        source_localized = localized(box)
+    size = min(1., math.sqrt(w * h) / .43) if source_localized else .5
     focus = detail / (detail + 9000)
-    if not localized(box) and foreground is None:
+    if not source_localized and foreground is None:
         focus = min(.5, focus)
     identification_score = .46 * focus + .26 * size + .25 * light + .03 * separation
     score = identification_score if identification else .36 * focus + .22 * size + .24 * light + .18 * separation

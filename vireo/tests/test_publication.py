@@ -213,17 +213,37 @@ def test_saved_crop_frames_the_subject_when_the_box_spans_the_frame():
     assert framed_subject(whole, {**recipe, "rotation": 90}) == whole
 
 
-def test_saved_edit_measures_its_crop_when_the_box_spans_the_frame(monkeypatch):
+@pytest.mark.parametrize("virtual_copy", [False, True])
+def test_tight_crop_keeps_source_detection_evidence(monkeypatch, virtual_copy):
+    import numpy as np
+
     run = _fake_run(monkeypatch)
-    whole = {"x": 0., "y": 0., "w": 1., "h": 1.}
-    saved = {"version": 1, "crop": {"x": .4, "y": 0., "w": .5, "h": .5}}
-    measured = Mock(return_value=(Appearance(.8, 500, 0, 1), None))
-    monkeypatch.setattr(run, "_measure", measured)
-    monkeypatch.setattr(publication, "trusted_eye", lambda *args: None)
-    candidate = Candidate({"id": 1}, .5, whole)
-    version = run._best_render(candidate, {"id": 1}, {}, saved, None)
-    assert measured.call_args.args[2] == saved["crop"]
-    assert version.recipe == saved and not version.automatic
+    pixels = np.tile(np.array([55, 55, 180, 180], dtype=np.uint8), (200, 50))
+    monkeypatch.setattr(publication, "load_export_image", lambda *a, **kw: Image.fromarray(pixels).convert("RGB"))
+    photo = {"id": 1, "exif_data": "{}"}
+    folder = {"id": 1, "path": "/photos"}
+    crop = dict(x=.2, y=.2, w=.6, h=.6)
+
+    def render(box, **geometry):
+        saved = {"version": 1, "crop": crop, **geometry}
+        candidate = Candidate(photo, .5, box, copies=(saved,) if virtual_copy else ())
+        if virtual_copy:
+            version = run._compare_copies(candidate, photo, folder, None, _render(.1))
+        else:
+            version = run._best_render(candidate, photo, folder, saved, None)
+        assert version.recipe == saved and version.from_copy == virtual_copy
+        assert version.appearance.visible == 1
+        return version.appearance
+
+    # All fill the crop. Only the mappable detection earns full size and
+    # uncapped detail credit. Neither change alone accounts for the gain.
+    located = render(crop)
+    missing = render(None)
+    assert render(FULL) == missing
+    assert render(dict(x=.01, y=.01, w=.98, h=.98)) == missing
+    assert render(crop, rotation=90) == missing
+    assert located.score > missing.score + .18
+    assert located.identification_score > missing.identification_score + .23
 
 
 def _unprocessed(monkeypatch):

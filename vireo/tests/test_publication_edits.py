@@ -383,13 +383,17 @@ def test_shared_site_source_keeps_the_pinned_render_after_both_comparisons(backl
         run.save_preparation()
 
 
-def test_copy_uses_its_saved_mask_and_brush_across_preview_and_site_reuse(backlit, monkeypatch):
+@pytest.mark.parametrize("corrected", [False, True])
+def test_copy_uses_its_saved_mask_and_brush_across_preview_and_site_reuse(backlit, monkeypatch, corrected):
     from publication import Version
 
     _, db, pid, directory, path = backlit
     entry = {"species": "Blue Jay", "photos": [{"id": pid, "filename": "test.jpg", "quality_score": .8}]}
     owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
     mask = local_masks.create_snapshot(photo_id=pid, mask_row=owner, vireo_dir=directory)
+    if corrected:
+        mask = local_masks.correct_snapshot(vireo_dir=directory, photo_id=pid, mask=mask,
+                                            mode="subtract", radius=.05, points=[[.5, .5]])
     with Image.new("L", (800, 600), 255) as brush, io.BytesIO() as buffer:
         brush.save(buffer, format="PNG")
         ref = local_masks._publish_snapshot(directory, pid, buffer.getvalue())
@@ -397,10 +401,11 @@ def test_copy_uses_its_saved_mask_and_brush_across_preview_and_site_reuse(backli
                                        "adjustments": {"exposure": -.1}}]}
     with db.transaction():
         recipe = db.photo_versions.create(pid, {"local": local})["recipe"]
-    # Process regenerates the active mask. The saved version still owns the original pixels.
-    with Image.open(path) as current:
-        current.putpixel((0, 0), 255)
-        current.save(path)
+    if not corrected:
+        # Process regenerates the active mask. The saved version still owns the original pixels.
+        with Image.open(path) as current:
+            current.putpixel((0, 0), 255)
+            current.save(path)
 
     def prepare(**kwargs):
         return Publication(db, str(directory), db.effective_config(), cache_dir=directory, **kwargs)

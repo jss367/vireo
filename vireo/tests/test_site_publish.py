@@ -1995,7 +1995,7 @@ def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
     assert not _saved_crop_change(None, None)
 
 
-@pytest.mark.parametrize("version", [5, 6, 7, 8])
+@pytest.mark.parametrize("version", [5, 6, 7, 8, 9])
 def test_ranking_change_invalidates_older_publication_results(tmp_path, monkeypatch, version):
     import site_selections
 
