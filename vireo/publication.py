@@ -561,7 +561,7 @@ class Publication:
         return Version(original, saved, False)
 
     def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye, *, recovery=None):
-        """Compare tones, then check the crop alone, with the leading tone and with highlight recovery.
+        """Compare tones, then recheck framing, noise reduction and highlight recovery at the final crop.
 
         A crop leaves the animal's own tones alone, so scoring those cannot
         show what it adds. It is used when the photo looks clearly better with
@@ -581,6 +581,13 @@ class Publication:
                 # Cropping changes detail scale and the fraction of white sky.
                 # Keep the original subject's brightness, color and contrast.
                 reference = replace(rendered, middle=evidence.middle, span=evidence.span, color=evidence.color)
+            if recipe.get("adjustments", {}).get("dehaze") and (
+                rendered.noise > reference.noise + .5
+                or rendered.texture < .85 * reference.texture
+                or rendered.sky_rim > reference.sky_rim + 5
+                or rendered.blue_fringe > reference.blue_fringe + 5
+            ):
+                return None
             if (appearance.usable and appearance.visible >= .995
                     and appearance.clipping <= min(original.clipping, baseline.clipping) + .01
                     and appearance.frame_clipping <= min(original.frame_clipping, baseline.frame_clipping) + .02
@@ -614,9 +621,19 @@ class Publication:
             if closer:
                 best = plain
                 minimum = threshold = score_edit(reference, rendered).total + _MIN_EDIT_GAIN
-            for extra in (tone, recovery if recovery != tone else None):
-                if extra:
-                    consider({**extra, "crop": crop}, reference, framed)
+            if tone:
+                consider({**tone, "crop": crop}, reference, framed)
+                # A small backlit subject can hide color noise at full-frame
+                # preview scale. Check the other denoiser at the final crop.
+                if tone.get("adjustments", {}).get("dehaze"):
+                    mode = tone["adjustments"].get("denoise_mode")
+                    for alternate in options:
+                        controls = alternate.get("adjustments", {})
+                        if controls.get("dehaze") and controls.get("denoise_mode") != mode:
+                            consider({**alternate, "crop": crop}, reference, framed)
+                            break
+            if recovery and recovery != tone:
+                consider({**recovery, "crop": crop}, reference, framed)
             if best is plain and toned and toned.score > framed.score:
                 return tone
         return best

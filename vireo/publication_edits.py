@@ -167,6 +167,35 @@ def highlight_recovery(plan, original):
     return normalize_recipe({"adjustments": recovery})
 
 
+def _backlit_options(plan, original):
+    """Offer restrained alternatives for a textured subject against bright sky."""
+    if not (plan.linear and plan.use_mask and original.has_mask and plan.subject is not None
+            and .005 < original.area < .65 and original.glare >= .15
+            and 40 <= original.middle <= 135 and 32 <= original.span <= 125
+            and original.texture >= 2 and original.highlights < .01):
+        return
+    fit = plan.balanced.get("adjustments", {})
+    tone = {
+        "exposure": min(.35, max(0., (110 - original.middle) / 100)),
+        "shadows": min(45, round((150 - original.middle) / 2)),
+        "highlights": min(-40, fit.get("highlights", 0)),
+        "contrast": min(24, max(12, fit.get("contrast", 0))),
+        "blacks": min(-20, max(-45, fit.get("blacks", 0))),
+        # Restore shaded midtones without pushing the near-white sky up
+        # with them. Keep the endpoints close to the source rendition.
+        "point_curves": {"rgb": [[0, 0], [14, 10], [40, 48], [65, 69], [100, 96]]},
+        "vibrance": 6,
+    }
+    if original.blue_fringe > 14:
+        tone.update(defringe_purple=55, hsl={"blue": {"saturation": -45}})
+    detail = {k: fit[k] for k in ("noise_reduction", "denoise_mode") if k in fit}
+    for amount in (10, 19):
+        yield {"adjustments": {**tone, **detail, "dehaze": amount}}
+    if original.noise > 1 and detail.get("denoise_mode") == "camera":
+        # Camera profiles can leave color speckles in deeply shaded feathers.
+        yield {"adjustments": {**tone, "dehaze": 19, "noise_reduction": 60}}
+
+
 def tone_options(plan, original, photo, directory, owner):
     """Try each tone once at the same framing. Evaluate cropping separately."""
     adjustments = plan.balanced.get("adjustments", {})
@@ -211,6 +240,7 @@ def tone_options(plan, original, photo, directory, owner):
             log.warning("Local publication edit unavailable for photo %d", photo["id"], exc_info=True)
     elif original.middle < 48 and plan.subject is not None:
         options.append({"adjustments": {**detail, "exposure": 0.35, "shadows": 55, "highlights": -25}})
+    options.extend(_backlit_options(plan, original))
     unique = []
     for option in options:
         recipe = normalize_recipe(option)

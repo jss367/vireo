@@ -2031,7 +2031,7 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
 
 
 @pytest.mark.parametrize(("version", "current", "reason"), [
-    (4, 6, "exposure"), (5, 6, "background noise"), (10, 11, "exposure"),
+    (4, 6, "exposure"), (5, 6, "background noise"), (10, 11, "exposure"), (11, 12, "exposure"),
 ])
 def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, current, reason):
     import publication

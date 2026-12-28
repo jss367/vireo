@@ -627,3 +627,91 @@ def test_deeper_exposure_bracket_requires_a_bright_subject_and_linear_raw():
     ):
         assert -0.6 not in exposures(other, scene)
         assert -1.2 not in exposures(other, scene)
+
+
+def test_backlit_trials_are_limited_to_textured_single_subjects_against_glare():
+    source = _bird_on_grass(94, 247, 0)
+    fit = {"contrast": 30, "noise_reduction": 30, "denoise_mode": "camera"}
+    plan = PublicationPlan({"adjustments": fit.copy()}, {}, True, linear=True)
+
+    def trials(evidence=source, proposal=plan):
+        return [r["adjustments"] for r in tone_options(proposal, evidence, {}, "", None)
+                if r["adjustments"].get("dehaze")]
+
+    choices = trials(replace(source, noise=2, blue_fringe=25))
+    assert [a["dehaze"] for a in choices] == [10, 19, 19]
+    assert choices[1]["denoise_mode"] == "camera"
+    assert choices[2]["noise_reduction"] > choices[1]["noise_reduction"]
+    assert "denoise_mode" not in choices[2]
+    assert all(a["defringe_purple"] and a["hsl"]["blue"]["saturation"] < 0 for a in choices)
+    clean = trials(replace(source, noise=.3))
+    assert len(clean) == 2
+    assert all("hsl" not in a and "defringe_purple" not in a for a in clean)
+    assert plan.balanced["adjustments"] == fit
+    for change in ({"linear": False}, {"subject": None}, {"use_mask": False}):
+        assert not trials(proposal=replace(plan, **change))
+    for change in ({"middle": 28}, {"middle": 215}, {"span": 15}, {"texture": .3},
+                   {"glare": 0}, {"area": .002}, {"highlights": .05}, {"has_mask": False}):
+        assert not trials(replace(source, **change))
+
+
+def test_blue_outline_is_distinct_from_blue_plumage_and_sky():
+    pixels = np.full((120, 180, 3), 220, dtype=np.uint8)
+    bird = np.zeros(pixels.shape[:2], dtype=bool)
+    bird[30:90, 45:135] = True
+    pixels[bird] = (90, 80, 75)
+    pixels[28:30, 45:135] = (90, 105, 215)
+
+    def measure_pixels():
+        with Image.fromarray(pixels) as img:
+            return measure_edit(img, BOX, bird)
+
+    assert measure_pixels().blue_fringe > 14
+    pixels[bird] = (50, 70, 155)
+    assert measure_pixels().blue_fringe == 0
+    pixels[bird] = (90, 80, 75)
+    pixels[~bird] = (105, 132, 215)
+    assert measure_pixels().blue_fringe == 0
+    pixels[~bird] = 220
+    assert measure_pixels().sky_rim == 0
+    pixels[28:30, 45:135] = 250
+    assert measure_pixels().sky_rim == 30
+
+
+def test_dehaze_must_win_and_preserve_feather_detail_and_edges(monkeypatch):
+    run = Publication(None, "", {})
+    source = _bird_on_grass(80, 250, 0)
+    appearance = Appearance(.6, 500, 0, 1)
+    option = {"adjustments": {"dehaze": 10}}
+
+    def choose(render):
+        monkeypatch.setattr(run, "_measure", lambda *args: (appearance, render))
+        return run._compare_edits({}, {}, BOX, appearance, source, [option], None, None, None)
+
+    better = replace(source, glare=.03)
+    assert choose(better) == option
+    assert choose(source) is None
+    for change in ({"noise": source.noise + 1}, {"texture": source.texture * .75},
+                   {"sky_rim": 8}, {"blue_fringe": 10}):
+        assert choose(replace(better, **change)) is None
+
+
+def test_backlit_noise_comparison_rechecks_small_subject_at_final_crop(monkeypatch):
+    source = _bird_on_grass(80, 250, 0)
+    appearance = Appearance(.6, 500, 0, 1)
+    run = Publication(None, "", {})
+    crop = dict(x=.25, y=.25, w=.5, h=.5)
+    camera = {"adjustments": {"dehaze": 10, "denoise_mode": "camera", "noise_reduction": 30}}
+    standard = {"adjustments": {"dehaze": 19, "noise_reduction": 60}}
+
+    def render(photo, folder, box, recipe, mask, eye):
+        if "adjustments" not in recipe:
+            return appearance, source
+        if "crop" in recipe:
+            noise = 1 if recipe["adjustments"].get("denoise_mode") else 0
+            return appearance, replace(source, noise=source.noise + noise, glare=.01)
+        return appearance, replace(source, glare=.2 if recipe == camera else .3)
+
+    monkeypatch.setattr(run, "_measure", render)
+    result = run._compare_edits({}, {}, BOX, appearance, source, [camera, standard], crop, None, None)
+    assert result == {**standard, "crop": crop}

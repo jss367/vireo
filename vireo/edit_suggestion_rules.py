@@ -323,6 +323,7 @@ _LABELS = (
     ("exposure", "Exposure"), ("highlights", "highlights"), ("shadows", "shadows"),
     ("contrast", "contrast"), ("whites", "whites"), ("blacks", "blacks"),
     ("vibrance", "vibrance"), ("saturation", "saturation"),
+    ("dehaze", "dehaze"), ("defringe_purple", "purple defringe"),
     ("noise_reduction", "noise reduction"),
 )
 
