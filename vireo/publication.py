@@ -268,6 +268,7 @@ def _tiers(photos, decision, cover, copies=()):
         ready, unscored = [], []
         for p in remaining:
             known = (p.get("is_highlighted") or p.get("quality_score") is not None
+                     or p.get("subject_tenengrad") is not None
                      or p.get("edit_recipe") or p["id"] in copies or p.get("flag") == "flagged")
             (ready if known else unscored).append(p)
         if unscored and all(p.get("is_highlighted") for p in ready):

@@ -168,7 +168,7 @@ def test_detail_without_contrast_counts_ties_and_respects_size_and_unscored_tier
     low = _photo(1, 40)
     high = _photo(2, 80, subject_tenengrad=1)
     tiny = _photo(3, 80, focus_claimable=False)
-    unscored = _photo(4, 60, quality_score=None)
+    unscored = _photo(4, 60, quality_score=None, subject_tenengrad=None)
     photos = [low, high, tiny, unscored]
     _highlight_score_bucket(photos, picked_first=True)
     assert photos[-1] is unscored
@@ -234,3 +234,32 @@ def test_species_best_reads_the_stored_detail(app_and_db):
     photos = data["species"][0]["photos"]
     assert [p["filename"] for p in photos] == ["clear.jpg", "clear2.jpg", "hazy.jpg"]
     assert LOW_DETAIL_REASON in photos[2]["reasons"]
+
+
+def test_a_measured_subject_ranks_before_its_quality_score_is_written():
+    """The first frame of the day has no located animal and no measurements.
+    The later ones were measured but have no quality score yet."""
+    unmeasured = _photo(1, None, quality_score=None, subject_tenengrad=None)
+    soft = _photo(2, 40, quality_score=None, subject_tenengrad=50)
+    sharp = _photo(3, 80, quality_score=None, subject_tenengrad=50)
+    photos = [unmeasured, soft, sharp]
+    _highlight_score_bucket(photos, picked_first=True)
+    assert photos == [sharp, soft, unmeasured]
+
+
+def test_a_missing_quality_score_is_not_scored_as_the_worst():
+    known = _photo(1, 60, quality_score=0.0, subject_tenengrad=50)
+    unknown = _photo(2, 60, quality_score=None, subject_tenengrad=50)
+    _highlight_score_bucket([known, unknown], picked_first=True)
+    assert unknown["highlight_score"] > known["highlight_score"]
+
+
+def test_unmeasured_photos_with_a_located_animal_come_first():
+    blank = _photo(1, None, quality_score=None, subject_tenengrad=None, timestamp="2026-01-01T08:00")
+    located = _photo(
+        2, None, quality_score=None, subject_tenengrad=None, timestamp="2026-01-01T09:00",
+        animal_located=True,
+    )
+    photos = [blank, located]
+    _highlight_score_bucket(photos, picked_first=True)
+    assert photos == [located, blank]

@@ -113,6 +113,30 @@ def test_frame_scored_on_a_leaf_does_not_lead_the_tagged_frames(app_and_db):
     assert bucket["best_score"] == 0.0
 
 
+def test_measured_frame_leads_before_its_quality_score_is_written(app_and_db):
+    app, db = app_and_db
+    _, ids = _burst(db, "Papilionidae", "Papilionidae", detector=0.9)
+    db.conn.execute("UPDATE photos SET quality_score = NULL")
+    db.commit()
+
+    entry = _best(app)
+    assert [p["id"] for p in entry["photos"]] == [ids["boxed"], ids["a"], ids["b"], ids["c"]]
+    assert entry["decision"]["kind"] == "score"
+    assert entry["photos"][0]["is_analyzed"] is True
+    assert entry["photos"][1]["is_analyzed"] is False
+
+
+def test_frame_with_a_located_animal_leads_the_unmeasured_ones(app_and_db):
+    app, db = app_and_db
+    _, ids = _burst(db, "Papilionidae", "Papilionidae", detector=0.9)
+    db.conn.execute("UPDATE photos SET quality_score = NULL, subject_tenengrad = NULL")
+    db.commit()
+
+    entry = _best(app)
+    assert [p["id"] for p in entry["photos"]] == [ids["boxed"], ids["a"], ids["b"], ids["c"]]
+    assert entry["decision"]["kind"] == "unanalyzed"
+
+
 def test_region_the_classifier_named_as_the_tagged_species_keeps_its_score(app_and_db):
     """The same weak region, named as the species the user tagged, is
     supported by the classifier and ranks on its score."""

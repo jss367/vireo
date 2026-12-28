@@ -716,7 +716,8 @@ class SpeciesCurationRepository:
                       p.subject_y_median, p.noise_estimate,
                       p.eye_tenengrad, p.eye_x, p.eye_y, p.eye_conf,
                       p.subject_detail, p.subject_detail_px,
-                      CASE WHEN pm.prompt_x IS NOT NULL AND p.quality_score IS NOT NULL
+                      CASE WHEN pm.prompt_x IS NOT NULL
+                                AND COALESCE(p.quality_score, p.subject_tenengrad) IS NOT NULL
                            THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(md.id) END
                                  FROM detections md
                                  WHERE md.photo_id = p.id AND md.category = 'animal'
