@@ -1,4 +1,4 @@
-// Library tools (vireo/static/workspace/) uses the catalog and job-history
+// Folders and history (vireo/static/workspace/) uses the catalog and job-history
 // payloads and the globals read in shared.js. The Work
 // Locally types and `window.vireoLocalFolders` come from work-locally.d.ts.
 interface LibraryFolder {id: number; path: string; workspace_photo_count?: number}

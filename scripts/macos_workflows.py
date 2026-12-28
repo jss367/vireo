@@ -138,7 +138,7 @@ def website_and_local(ui, root):
     ui.pick(ui.named("Browse", within=modal), root, "Website export")
     ui.selected_path(field, root)
     ui.click("Cancel", within=modal)
-    ui.menu("Library tools")
+    ui.menu("Folders and history")
     ui.click("Work on all folders locally")
     ui.control("cancelStageLocalFolders")
     ui.pick(ui.named("Browse...", within=None), root, "Work Locally")

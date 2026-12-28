@@ -390,7 +390,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_LIBRARY_TOOLS, "Library tools")
+            &MenuItemBuilder::with_id(ids::NAV_LIBRARY_TOOLS, "Folders and history")
                 .accelerator("CmdOrCtrl+Shift+W")
                 .build(app)?,
         )
