@@ -31,6 +31,10 @@ function getVisibleSyncChangeIds() {
   return ids;
 }
 
+function _syncReviewGuard() {
+  return _syncPreviewData?.scope ? {scope: _syncPreviewData.scope, revision: _syncPreviewData.revision} : {};
+}
+
 function runVisibleSync() {
   if (!_syncPreviewComplete) return;
   var changeIds = getVisibleSyncChangeIds();
@@ -40,8 +44,9 @@ function runVisibleSync() {
     status.style.color = 'var(--text-dim)';
     return;
   }
+  var guard = _syncReviewGuard();
   closeSyncPreview();
-  return runSync(changeIds);
+  return runSync(changeIds, guard);
 }
 
 // Reload the progressive preview after a discard so derived flags (creates_xmp_sidecar,
@@ -64,7 +69,7 @@ async function discardSyncChanges(changeIds) {
     await safeFetch('/api/sync/discard', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({change_ids: changeIds}),
+      body: JSON.stringify({change_ids: changeIds, ..._syncReviewGuard()}),
     });
     await _syncRefreshPreviewAfterDiscard();
   } catch(e) { /* safeFetch shows the error. */ }
@@ -77,13 +82,17 @@ function discardChange(changeId) {
 
 async function discardAllChanges() {
   if (!_syncPreviewComplete || !_syncPreviewData) return;
+  var review = _syncPreviewData;
   if (!(await Vireo.confirm({
-    title: 'Discard all pending changes?',
+    title: review.scope ? 'Discard all pending changes in this selection?' : 'Discard all pending changes?',
     message: 'Nothing will be written to XMP.',
     confirmLabel: 'Discard changes',
     danger: true,
   }))) return;
-  if (!_syncPreviewComplete || !_syncPreviewData) return;
+  if (!_syncPreviewComplete || _syncPreviewData !== review) return;
+  if (review.scope) {
+    return discardSyncChanges(review.photos.flatMap(function(p) { return p.changes.map(function(c) { return c.id; }); }));
+  }
   try {
     await safeFetch('/api/sync/discard', {
       method: 'POST',

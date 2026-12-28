@@ -878,6 +878,45 @@ def detect_animals(image_path, *, focus=None):
         return None
 
 
+def detect_near_neighbors(image_path, predicted):
+    """Return at most one fresh detection, or None for an unreadable frame."""
+    from focus_point import FocusArea
+    from neighbor_search import agrees
+
+    try:
+        img = _load_frame(image_path, TILED_SOURCE_MAX_SIZE)
+        if img is None:
+            return None
+        with img:
+            if is_blank_frame(img):
+                return []
+            frame_id = img.info.get("vireo_subject_frame_id")
+            image = np.array(img.convert("RGB"))
+        height, width = image.shape[:2]
+        span = max(predicted.width * width, predicted.height * height)
+        session = _get_session()
+        for scale, shadows in ((3, False), (2.4, True)):
+            fraction = min(.85, max(.18, scale * span / min(width, height)))
+            proposals = _focus_crop(session, session.get_inputs()[0].name, image, predicted, fraction,
+                                    lift_shadows=shadows)
+            matches = []
+            for detection in proposals:
+                if detection["category"] != "animal" or detection["confidence"] < TILED_FALLBACK_TRIGGER_CONFIDENCE:
+                    continue
+                b = detection["box"]
+                actual = FocusArea(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2, b["w"], b["h"])
+                if agrees(predicted, actual):
+                    matches.append({**detection, "frame_id": frame_id})
+            if matches:
+                return matches if len(matches) == 1 else []
+        return []
+    except ResourceWaitCancelled:
+        raise
+    except (OSError, ValueError, RuntimeError):
+        log.warning("Could not search a neighboring frame: %s", image_path, exc_info=True)
+        return None
+
+
 def get_primary_detection(detections):
     """Get the highest-confidence animal detection from a list.
 

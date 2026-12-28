@@ -161,7 +161,7 @@ const classicScriptGlobals = {
   [SYNC + 'boot.js']: {
     [SYNC + 'state.js']: ['_syncActiveFilters', '_syncModalOpen', '_syncPreviewData'],
     [SYNC + 'run.js']: ['runSync'],
-    [SYNC + 'preview-load.js']: ['openSyncPreview', 'updateSyncThumbSize'],
+    [SYNC + 'preview-load.js']: ['openSyncPreview', 'updateSyncThumbSize', '_syncStartPreviewLoad'],
     [SYNC + 'preview-actions.js']: ['closeSyncPreview', 'discardAllChanges', 'runVisibleSync'],
     [SYNC + 'lightbox-panel.js']: ['_syncDestroyLightboxPanel', '_syncRenderLightboxPanel'],
     'vireo-page-hooks.js': ['Vireo'],
@@ -170,7 +170,7 @@ const classicScriptGlobals = {
   [SYNC + 'lightbox-panel.js']: {
     [SYNC + 'state.js']: ['_syncActiveFilters', '_syncModalOpen', '_syncPreviewComplete', '_syncPreviewData'],
     [SYNC + 'preview-render.js']: ['_syncChangePresentation', '_syncChangeStyle', 'renderSyncPreview'],
-    [SYNC + 'preview-actions.js']: ['_syncRefreshPreviewAfterDiscard'],
+    [SYNC + 'preview-actions.js']: ['_syncRefreshPreviewAfterDiscard', '_syncReviewGuard'],
     'vireo-utils.js': ['escapeHtml'],
     'navbar-globals.js': ['closeLightbox', 'openLightbox', 'vireoLightboxSession'],
     'vireo-api.js': ['safeFetch'],

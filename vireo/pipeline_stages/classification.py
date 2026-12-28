@@ -470,6 +470,11 @@ class _ClassifyPass:
         self.rebuilt: set[int] = set()
         self.total_full_image_fallbacks = 0
         self.total_candidates_kept = 0
+        self.late_regions: dict[int, set[int]] = {}
+        self.late_photos: set[int] = set()
+        self.finished_counts: dict[int, tuple[set[int], set[int], str]] = {}
+        self.late_predictions = 0
+        self.reload_failures: list[str] = []
         self.faint: CandidateOutcome | None = None
         # Each classifier that reached its candidate check, by name: whether
         # it can examine a person/vehicle region (a timm model cannot).
@@ -542,6 +547,13 @@ class _ClassifyPass:
             max_gap=config_value(self.pipeline_cfg, "burst_time_gap", section="pipeline"),
         )
         if contextual_weak_ids:
+            from neighbor_search import MODEL
+
+            # A targeted search may have found an ordinary, stronger box.
+            contextual_weak_ids.difference_update(detection_store.get_detections_for_photos(
+                self.thread_db, contextual_weak_ids, min_conf=self.detector_confidence, detector_model=MODEL,
+            ))
+        if contextual_weak_ids:
             log.info(
                 "Classification: rescuing %d contextual "
                 "weak-detection photo(s)",
@@ -595,6 +607,9 @@ class _ClassifyPass:
         self._check_with_stand_in()
         for spec_idx, active_spec in enumerate(self.specs):
             self._classify_with_spec(spec_idx, active_spec)
+        for index in self.late_regions:
+            if index in self.finished_counts and not self._should_stop():
+                self._classify_with_spec(index, self.specs[index], revisit=True)
         self._finalize()
 
     def _note_missing_common_names(
@@ -615,7 +630,7 @@ class _ClassifyPass:
             self.run.runner.update_step(self.run.job["id"], step_id, error=notice)
         return notice
 
-    def _classify_with_spec(self, spec_idx: int, active_spec: ModelSpec) -> None:
+    def _classify_with_spec(self, spec_idx: int, active_spec: ModelSpec, *, revisit: bool = False) -> None:
         run = self.run
         step_id = f"classify:{active_spec['id']}"
         if run.control.should_abort(run.abort):
@@ -637,7 +652,9 @@ class _ClassifyPass:
             return
 
         run.runner.update_step(run.job["id"], step_id, status="running")
-        model = self._activate_model(spec_idx, active_spec, step_id)
+        if revisit:
+            self.completed_step_ids.discard(step_id)
+        model = self._activate_model(spec_idx, active_spec, step_id, reload=revisit)
         if model is None:
             return
         clf, model_type, model_name = model
@@ -671,9 +688,14 @@ class _ClassifyPass:
         if self.raw_session is None:
             spec.sources = PhotoSources(getattr(clf, "_input_size", None))
         try:
-            self._run_spec(spec)
+            if revisit:
+                self._finish_late_regions(spec)
+            else:
+                self._run_spec(spec)
         finally:
-            self.model_timings[active_spec["id"]] = self._timing_breakdown(spec)
+            totals = self.model_timings.setdefault(active_spec["id"], {})
+            for key, seconds in self._timing_breakdown(spec).items():
+                totals[key] = totals.get(key, 0.0) + seconds
             if spec.sources is not None:
                 spec.sources.close()
 
@@ -723,6 +745,54 @@ class _ClassifyPass:
 
         self._finish_spec_step(spec, preds, spec_failed)
 
+    def _finish_late_regions(self, spec: _SpecPass) -> None:
+        """Classify only regions promoted after this model's ordinary pass.
+
+        Reuse photo counters, never clear a photo's other predictions and
+        never check candidates recursively. Read current verdicts again.
+        """
+        from classify_job.candidate_subjects import kept_regions
+
+        spec.photos_inferred, spec.photos_cached, summary = self.finished_counts[spec.index]
+        self.previous_raw_results = spec.raw_results
+        regions = kept_regions(self.thread_db, self.late_photos)
+        wanted = self.late_regions[spec.index]
+        self.run.emit_progress(
+            self.run.runner, self.run.job["id"], self.run.stages, "classify",
+            f"Checking newly found subjects with {spec.spec['name']}", step_id=spec.step_id,
+        )
+        for photo in self.photos:
+            if self._should_stop():
+                break
+            targets = [d for d in regions.get(photo["id"], []) if d["id"] in wanted]
+            if targets:
+                self._classify_regions(spec, photo, targets, False)
+        self._drain_pending_inference(spec)
+        if self.run.control.should_abort(self.run.abort):
+            self._finish_cancelled_spec(spec)
+            return
+
+        with measure_seconds(spec.timings, "storage"):
+            repair = self.run.params.repair
+            if repair:
+                allowed = set(repair.allowed(self.thread_db, list(regions)))
+                spec.raw_results[:] = [r for r in spec.raw_results if r["photo"]["id"] in allowed]
+            touched = list({r["photo"]["id"] for r in spec.raw_results})
+            preds = self._publish_predictions(spec, touched) if touched else 0
+        self.late_predictions += preds
+        self.total_predictions_stored += preds
+        self.rebuilt.update(spec.photos_inferred)
+        self.reused.update(spec.photos_cached)
+        self.total_failed += spec.failed
+        self.total_skipped_existing += spec.skipped_existing
+        failed = bool(spec.failed or spec.source_skipped or self.offline_reason)
+        (self.failed_step_ids if failed else self.completed_step_ids).add(spec.step_id)
+        self.run.runner.update_step(
+            self.run.job["id"], spec.step_id, status="failed" if failed else "completed",
+            summary=f"{summary}, {preds} additional predictions for newly found subjects",
+            error="Could not finish checking newly found subjects" if failed else spec.common_names_notice,
+        )
+
     def _tally_stored_spec(self, spec: _SpecPass, preds: int) -> bool:
         """Add a finished spec to the stage totals; ``True`` if its row failed."""
         self.total_predictions_stored += preds
@@ -751,12 +821,12 @@ class _ClassifyPass:
         return spec_failed
 
     def _activate_model(
-        self, spec_idx: int, active_spec: ModelSpec, step_id: str,
+        self, spec_idx: int, active_spec: ModelSpec, step_id: str, *, reload: bool = False,
     ) -> tuple[Classifier | TimmClassifier, str, str] | None:
         """Load this spec's classifier; ``None`` when the spec is skipped."""
         run = self.run
         loaded_models = self.loaded_models
-        if spec_idx == 0 and "clf" in loaded_models:
+        if not reload and spec_idx == 0 and "clf" in loaded_models:
             # First model preloaded by model_loader_stage.
             return (
                 loaded_models["clf"],
@@ -795,7 +865,10 @@ class _ClassifyPass:
         bundle, load_error = self._load_bundle(active_spec, step_id)
         if bundle is None:
             if load_error is not None:
-                self.skipped_model_names.append(active_spec["name"])
+                if reload:
+                    self.reload_failures.append(active_spec["name"])
+                else:
+                    self.skipped_model_names.append(active_spec["name"])
             return None
         loaded_models.update(bundle)
         return bundle["clf"], bundle["model_type"], bundle["model_name"]
@@ -1006,22 +1079,10 @@ class _ClassifyPass:
         self.total_candidates_kept += spec.candidates_kept
         self.candidate_check_models[spec.spec["name"]] = spec.model_type != "timm"
         mark_kept_regions(self.thread_db, self.cached_detections)
-        if outcome.kept_photo_ids and spec.index:
-            # The models before this one picked their targets while these
-            # regions still read person/vehicle, so they did not classify
-            # them. Their passes are not reopened; the plan lists the
-            # regions as pending for those models, and this note says so on
-            # the run. Tagged with no stage's name: nothing was skipped.
-            earlier = ", ".join(s["name"] for s in self.specs[:spec.index])
-            count = len(outcome.kept_photo_ids)
-            kind = "faint" if faint else "person/vehicle"
-            regions = f"{count} {kind} region{'s' if count != 1 else ''}"
-            self.run.note(
-                f"[kept_regions] {spec.spec['name']} kept {regions} as "
-                f"subjects after {earlier} had run. Run Process again to "
-                f"classify {'it' if count == 1 else 'them'} "
-                f"with {earlier}."
-            )
+        for index in range(spec.index):
+            if outcome.kept_detection_ids:
+                self.late_regions.setdefault(index, set()).update(outcome.kept_detection_ids)
+                self.late_photos.update(outcome.kept_photo_ids)
         return outcome
 
     # -- preflight ---------------------------------------------------
@@ -1183,8 +1244,11 @@ class _ClassifyPass:
         targets = self._detections_to_classify(spec, photo)
         if targets is None:
             return
-        detections, full_image_fallback = targets
+        self._classify_regions(spec, photo, *targets)
 
+    def _classify_regions(
+        self, spec: _SpecPass, photo: sqlite3.Row, detections: list[DetectionDict], full_image_fallback: bool,
+    ) -> None:
         for detection in detections:
             if self._uses_cache() and self._use_cached_result(
                 spec, photo, detection, len(detections),
@@ -2001,7 +2065,7 @@ class _ClassifyPass:
             clear_run_keys=False, exclude_detector_model="reviewer-selected",
         )
 
-    def _publish_predictions(self, spec: _SpecPass) -> int:
+    def _publish_predictions(self, spec: _SpecPass, photo_ids: list[int] | None = None) -> int:
         thread_db = self.thread_db
         group_result = self.classify_job._store_grouped_predictions(
             spec.raw_results, self.run.job["id"], spec.model_name,
@@ -2035,7 +2099,7 @@ class _ClassifyPass:
         )
         from subjects import resync_after_classification
         resync_after_classification(
-            thread_db, [p["id"] for p in self.photos], self.detector_confidence,
+            thread_db, photo_ids if photo_ids is not None else [p["id"] for p in self.photos], self.detector_confidence,
         )
         return group_result["predictions_stored"]
 
@@ -2090,6 +2154,17 @@ class _ClassifyPass:
         # re-detected with the same boxes has its ids in the fresh set,
         # so they survive.
         fresh_by_photo = self.detect_state["detections"]
+        # A fresh single-frame pass cannot reproduce an independent burst
+        # crop. A missing neighbor must never erase a manual decision.
+        from neighbor_search import MODEL
+
+        protected = detection_store.get_detections_for_photos(
+            self.thread_db, purge_ids, 0, MODEL, include_rejected=True,
+        )
+        for pid, rows in protected.items():
+            if (self.thread_db.subjects.choice(pid) or self.thread_db.subjects.rejected_regions(pid)
+                    or self.thread_db.model_runs.detector_run_is_pinned(pid, MODEL)):
+                pre_ids.get(pid, set()).difference_update(row["id"] for row in rows)
         stale_ids = [
             det_id
             for photo_id, id_set in pre_ids.items()
@@ -2159,6 +2234,8 @@ class _ClassifyPass:
         # page shows a human-readable reason next to the collapsed step,
         # matching the shape of the model-load-failure row in
         # ``_activate_model``.
+        if not spec_failed and spec.index + 1 < len(self.specs):
+            self.finished_counts[spec.index] = (spec.photos_inferred, spec.photos_cached, ", ".join(parts))
         step_error = spec.common_names_notice
         if spec_failed:
             if self.offline_reason:
@@ -2226,11 +2303,14 @@ class _ClassifyPass:
             "failed"
             if (
                 self.total_failed > 0
+                or self.reload_failures
                 or self.offline_reason
                 or n_source_skipped_photos > 0
             )
             else "completed"
         )
+        if self.reload_failures:
+            run.errors.append("[classify] Could not reload models for newly found subjects: " + ", ".join(self.reload_failures))
         if self.total_failed > 0:
             run.errors.append(
                 f"[classify] {n_failed_photos} of {total} photos "
@@ -2257,6 +2337,8 @@ class _ClassifyPass:
             "models_skipped": len(self.skipped_model_names),
             "skipped_model_names": self.skipped_model_names,
         }
+        if self.late_predictions:
+            run.result["stages"]["classify"]["additional_predictions"] = self.late_predictions
         if self.models_succeeded > 1 and not run.control.should_abort(run.abort):
             from services import species_consensus
 

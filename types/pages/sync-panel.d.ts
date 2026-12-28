@@ -7,6 +7,7 @@ interface SyncProgress extends VireoEtaProgress {
 }
 interface SyncJob {id: string; progress: SyncProgress | null}
 interface SyncStatusSummary {
+  scopes?: {value: string; label: string}[];
   pending_count: number; pending_photo_count: number;
   change_type_counts?: Record<string, number>; active_job?: SyncJob | null;
 }
@@ -17,6 +18,7 @@ interface SyncChange {
 }
 interface SyncPhoto {photo_id: number; filename: string; changes: SyncChange[]}
 interface SyncPreviewData {
+  scope?: string;
   photos: SyncPhoto[]; total_changes: number; total_photos: number;
   change_type_counts: Record<string, number>; location_sync_enabled?: boolean;
   location_keyword_sync_enabled?: boolean; revision?: string;

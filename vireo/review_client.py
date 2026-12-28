@@ -370,6 +370,7 @@ class Review:
         self.baseline = self.folder / "baseline.json"
         self.events = self.folder / "decisions.jsonl"
         self.expected = {}
+        self.flag_metadata = {}
         self.pending, self.reviewed, self.dependencies = {}, set(), {}
         if self.baseline.exists():
             self.expected = {int(k): v for k, v in json.loads(self.baseline.read_text(encoding="utf-8")).items()}
@@ -410,6 +411,9 @@ class Review:
                 self.dependencies[key] = event.get("groups", [])
                 if event["kind"] == "flag":
                     self.reviewed.add(pid)
+                    self.flag_metadata[pid] = {
+                        k: row[k] for k in ("location", "location_state", "species_assignments") if k in row
+                    }
             else:
                 self.pending[key] = event
 
@@ -501,6 +505,38 @@ class Review:
             self.verified_jobs[job_id] = job
         return job
 
+    def _metadata_changes(self, pid, previous, row, diff):
+        """Report first assignments from other routes without verifying them.
+
+        A flag receipt also records what the reviewer saw. Later changes to
+        that observation, GPS reviews and explicit decisions still conflict.
+        """
+        snapshot = self.flag_metadata.get(pid, {})
+        additions = set()
+        for kind, fields in (("species", {"species_assignments"}), ("location", {"location", "location_state"})):
+            if (kind, pid) in self.dependencies or (kind, pid) in self.pending:
+                continue
+            # A deletion can restore the empty baseline while disagreeing
+            # with a previously observed assignment in the flag receipt.
+            revised = {k for k in fields & snapshot.keys() if k not in row or row[k] != snapshot[k]}
+            if revised:
+                diff.update(revised)
+                continue
+            changed = fields & diff
+            if not changed or not changed <= row.keys():
+                continue
+            if kind == "species":
+                if previous.get("species_assignments") == [] and row.get("species_assignments"):
+                    additions.update(changed)
+            elif previous.get("location") is None and row.get("location"):
+                before = dict(previous.get("location_state") or {})
+                after = dict(row.get("location_state") or {})
+                first_link = not before.pop("links", []) and after.pop("links", []) and before == after
+                legacy = "location_state" not in previous and "location_state" not in row
+                if first_link or legacy:
+                    additions.update(changed)
+        return diff - additions, additions
+
     def reconcile(self, moves=()):
         """Moves are separately verified (photo ID, previous path, new path) triples."""
         check(self.baseline.exists(), "Missing baseline")
@@ -510,13 +546,16 @@ class Review:
         rows, missing, _ = self.api.photos(self.ids, include)
         scope = set(self.api.scope(self.collection))
         moves = set(moves)
-        changes, transferred = {}, []
+        changes, transferred, additions = {}, [], {}
         for pid, row in rows.items():
             previous = self.expected.get(pid)
             if previous is None:
                 changes[pid] = ["missing baseline"]
                 continue
             diff = {k for k in previous if k not in row or previous[k] != row[k]}
+            diff, external = self._metadata_changes(pid, previous, row, diff)
+            if external:
+                additions[pid] = sorted(external)
             if (
                 diff
                 and diff <= {"folder_id", "path"}
@@ -546,6 +585,7 @@ class Review:
             "remaining": sorted(set(self.ids) - completed),
             "unavailable": missing,
             "changed": changes,
+            "unverified_metadata_additions": additions,
             "transferred": transferred,
             "added": sorted(scope.difference(self.ids)),
             "removed": sorted(removed),

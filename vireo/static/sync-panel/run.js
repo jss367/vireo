@@ -89,8 +89,10 @@ function _syncShowSyncResult(status, event) {
   }
 }
 
-/** @param {number[]=} changeIds Sync only these changes (the dialog's checked types); omit for all. */
-async function runSync(changeIds) {
+/** @param {number[]=} changeIds Sync only these changes (the dialog's checked types); omit for all.
+ * @param {{scope?: string, revision?: string}=} guard
+ */
+async function runSync(changeIds, guard) {
   var status = /** @type {HTMLElement} */ (document.getElementById('syncStatus'));
   status.textContent = 'Syncing...';
   status.style.color = 'var(--text-dim)';
@@ -106,7 +108,7 @@ async function runSync(changeIds) {
         return;
       }
       requestOptions.headers = {'Content-Type': 'application/json'};
-      requestOptions.body = JSON.stringify({change_ids: changeIds});
+      requestOptions.body = JSON.stringify({change_ids: changeIds, ...guard});
     }
     var data = /** @type {{job_id: string}} */ (await safeFetch('/api/jobs/sync', requestOptions, { toast: false }));
     void checkPendingSync();

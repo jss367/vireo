@@ -10,7 +10,6 @@ itself is a background job and lives with the other job routes.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -23,7 +22,7 @@ from typing import TYPE_CHECKING, cast
 from flask import Blueprint, jsonify, request
 from keyword_normalization import keyword_match_key
 from photo_payload import render_key_for_recipe
-from services import pending_changes, photo_locations
+from services import pending_changes, photo_locations, sync_scope
 from services.edit_history import run_atomic_edit
 from web.location_edits import walk_parent_chain
 from xmp import location_keyword_entries, read_sync_preview_metadata
@@ -672,7 +671,7 @@ def _sync_preview_pending_fingerprint(db: Database, ws_id: int) -> int:
     return int(value) if value is not None else 0
 
 
-def _sync_preview_build_snapshot(db: Database, ws_id: int) -> JsonDict:
+def _sync_preview_build_snapshot(db: Database, ws_id: int, scope: str | None = None) -> JsonDict:
     """Load pending changes, group by photo, and compute the revision hash."""
     # Read the version counter BEFORE the row scan. If a concurrent write
     # commits between the two reads, the stored fingerprint is one behind
@@ -681,19 +680,10 @@ def _sync_preview_build_snapshot(db: Database, ws_id: int) -> JsonDict:
     # the rows would risk stamping stale rows with a post-write version
     # and serving them from cache.
     fingerprint = _sync_preview_pending_fingerprint(db, ws_id)
-    changes = db.pending_changes.list_for_review(ws_id)
-
-    revision_hash = hashlib.sha256()
+    changes = sync_scope.review_rows(db, ws_id, scope)
     change_type_counts = {}
     by_photo = {}
     for change in changes:
-        revision_hash.update(
-            (
-                f"{change['id']}\0{change['change_token'] or ''}\0"
-                f"{change['photo_id']}\0{change['change_type']}\0"
-                f"{change['value'] or ''}\n"
-            ).encode()
-        )
         change_type = change["change_type"]
         change_type_counts[change_type] = (
             change_type_counts.get(change_type, 0) + 1
@@ -722,7 +712,8 @@ def _sync_preview_build_snapshot(db: Database, ws_id: int) -> JsonDict:
         })
 
     return {
-        "revision": revision_hash.hexdigest()[:24],
+        "revision": sync_scope.revision(changes, scope),
+        "scope": scope,
         "all_photos": list(by_photo.values()),
         "total_changes": len(changes),
         "change_type_counts": change_type_counts,
@@ -730,7 +721,9 @@ def _sync_preview_build_snapshot(db: Database, ws_id: int) -> JsonDict:
     }
 
 
-def _sync_preview_get_snapshot(db: Database, ws_id: int, requested_revision: str | None) -> JsonDict:
+def _sync_preview_get_snapshot(
+    db: Database, ws_id: int, requested_revision: str | None, scope: str | None = None,
+) -> JsonDict:
     """Return a cached or freshly computed snapshot of pending changes.
 
     Progressive page loads normally arrive back-to-back with the same
@@ -746,13 +739,13 @@ def _sync_preview_get_snapshot(db: Database, ws_id: int, requested_revision: str
             snapshot = _SYNC_PREVIEW_SNAPSHOTS.get(key)
             if snapshot is not None:
                 _SYNC_PREVIEW_SNAPSHOTS.move_to_end(key)
-        if snapshot is not None:
+        if snapshot is not None and snapshot["scope"] == scope:
             if _sync_preview_pending_fingerprint(db, ws_id) == snapshot["fingerprint"]:
                 return snapshot
             with _SYNC_PREVIEW_SNAPSHOTS_LOCK:
                 _SYNC_PREVIEW_SNAPSHOTS.pop(key, None)
 
-    snapshot = _sync_preview_build_snapshot(db, ws_id)
+    snapshot = _sync_preview_build_snapshot(db, ws_id, scope)
     key = (database_key, ws_id, snapshot["revision"])
     with _SYNC_PREVIEW_SNAPSHOTS_LOCK:
         obsolete_keys = [
@@ -1145,6 +1138,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
             "pending_photo_count": counts[0]["photos"],
             "change_type_counts": {row["change_type"]: row["changes"] for row in counts[1:]},
             "active_job": _active_workspace_sync(db),
+            **({"scopes": sync_scope.choices(db)} if request.args.get("include_scopes") == "1" else {}),
         })
 
     @blueprint.route("/api/sync/location-writes")
@@ -1207,9 +1201,10 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
             return json_error(error)
 
         requested_revision = request.args.get("revision")
-        snapshot = _sync_preview_get_snapshot(
-            db, db.catalog_key, requested_revision,
-        )
+        try:
+            snapshot = _sync_preview_get_snapshot(db, db.catalog_key, requested_revision, request.args.get("scope"))
+        except sync_scope.InvalidScope as exc:
+            return json_error(str(exc))
         revision = snapshot["revision"]
         if requested_revision and requested_revision != revision:
             return json_error(
@@ -1279,6 +1274,8 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
         db = get_db()
         body = request.get_json(silent=True) or {}
         if body.get("discard_all") is True:
+            if "scope" in body:
+                return json_error("Select individual changes to discard in this scope.")
             revision = body.get("revision")
             if not isinstance(revision, str) or not revision:
                 return json_error("revision required for discard_all")
@@ -1331,6 +1328,13 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
         # history lookup through deletion so an id cannot change owners
         # between those steps, including across chunks and workspaces.
         with db.transaction(immediate=True):
+            if "scope" in body:
+                try:
+                    sync_scope.checked_rows(db, body["scope"], body.get("revision"), change_ids)
+                except sync_scope.InvalidScope as exc:
+                    return json_error(str(exc))
+                except sync_scope.StaleReview as exc:
+                    return json_error(str(exc), 409, code="sync_preview_changed")
             changes = db.pending_changes.get_by_ids(change_ids)
             pending_changes.clear_pending(
                 db, change_ids, clear_equivalent_flat_removals=True,

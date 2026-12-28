@@ -118,6 +118,7 @@ class _DetectPass:
         self.loaded_models = loaded_models
         self.verification = {"reads": 0, "bytes": 0}
         self.reused_ids: set[int] = set()
+        self.neighbor_hits: set[int] = set()
 
     # -- the run -----------------------------------------------------
 
@@ -133,6 +134,7 @@ class _DetectPass:
         self._ensure_detector_weights()
         with self.run.verification.stage(self.verification):
             self._detect_batches()
+            self._search_neighbors()
 
         # The stale-detection purge is DEFERRED to classify_stage and
         # only fires after the first model successfully classifies.
@@ -347,6 +349,25 @@ class _DetectPass:
                 run.job["id"], "detect",
                 progress={"current": batch_idx, "total": total},
             )
+
+    def _search_neighbors(self) -> None:
+        import config as cfg
+        from pipeline_stages.neighbor_search import search_neighbors
+
+        run = self.run
+        if run.params.repair or len(self.processed_ids) < 3 or run.control.should_abort(run.abort):
+            return
+        config = self.thread_db.get_effective_config(cfg.load())
+        pipeline = config.get("pipeline", {})
+        if not pipeline.get("weak_detection_rescue_enabled", True):
+            return
+        self.neighbor_hits = search_neighbors(
+            self.thread_db, self.photos, self.folders, self.detect_state["detections"],
+            config_value(config, "detector_confidence"),
+            config_value(pipeline, "burst_time_gap", section="pipeline"),
+            lambda: run.control.should_abort(run.abort),
+        )
+        self.reused_ids.difference_update(self.neighbor_hits)
 
     # -- post-detect cache reapply -----------------------------------
 
@@ -706,6 +727,8 @@ class _DetectPass:
                 f"{detection_summary.photos_phrase(left)} {'was' if left == 1 else 'were'} "
                 "not examined before the run stopped"
             )
+        if self.neighbor_hits:
+            sentences.append(f"A search guided by nearby frames found subjects in {len(self.neighbor_hits)} photos")
         summary = ". ".join(sentences)
         return f"{summary}. {missing_note}" if missing_note else summary
 
@@ -735,6 +758,8 @@ class _DetectPass:
             "rebuilt": len(self.processed_ids - self.reused_ids),
             "failed": unexamined,
         }
+        if self.neighbor_hits:
+            run.result["stages"]["detect"]["neighbor_recoveries"] = len(self.neighbor_hits)
         if unexamined:
             run.result["stages"]["detect"]["unexamined"] = unexamined
             run.result["stages"]["detect"]["unexamined_reason"] = reason

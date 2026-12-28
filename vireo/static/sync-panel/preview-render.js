@@ -151,7 +151,7 @@ function _syncSummaryRowHtml(data, filters, actionsDisabled) {
   var reviewedSuffix = _syncPreviewLoading ? ' reviewed so far' : '';
   return '<div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;">' +
     '<span style="font-size:12px;color:var(--text-dim);flex:1;">' + visibleCount.toLocaleString() + ' ' + changeWord + ' across ' + visiblePhotos.toLocaleString() + ' ' + photoWord + reviewedSuffix + '</span>' +
-    '<button class="sync-preview-action" onclick="discardAllChanges()"' + actionsDisabled + ' style="background:none;color:var(--danger);border:1px solid var(--danger);border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Discard All</button>' +
+    '<button class="sync-preview-action" onclick="discardAllChanges()"' + actionsDisabled + ' style="background:none;color:var(--danger);border:1px solid var(--danger);border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">' + (data.scope ? 'Discard in selection' : 'Discard All') + '</button>' +
     '<button class="sync-preview-action" onclick="runVisibleSync()"' + actionsDisabled + ' style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:500;">Sync to XMP</button>' +
   '</div>';
 }

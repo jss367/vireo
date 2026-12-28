@@ -20,6 +20,9 @@ _syncOnClick('syncBannerSyncButton', function() { return runSync(); });
 _syncOnClick('syncPreviewCloseButton', closeSyncPreview);
 _syncOnClick('syncPreviewDiscardAllButton', discardAllChanges);
 _syncOnClick('syncPreviewSyncButton', runVisibleSync);
+/** @type {HTMLSelectElement} */ (document.getElementById('syncPreviewScope')).addEventListener('change', function() {
+  void _syncStartPreviewLoad();
+});
 /** @type {HTMLInputElement} */ (document.getElementById('syncThumbSize')).addEventListener('input', function(event) {
   updateSyncThumbSize(/** @type {HTMLInputElement} */ (event.currentTarget).value);
 });

@@ -25,6 +25,19 @@ Browser tests read and set the panel's globals (`_syncModalOpen`,
 Markup rendered by `preview-render.js` still carries inline handlers that
 call these globals.
 
+## Choosing photos to sync
+
+In Review Changes, choose a saved import or a single folder to limit the
+preview. A saved import uses the current members of its saved photo list.
+The folder selection includes only photos directly in that folder. Checking
+change types further narrows the writes. Discard in selection removes all
+pending changes within that selection, including unchecked types.
+
+Every page uses the same scope. The job checks the selected change IDs and
+revision at submission and again when it claims the changes. A moved photo,
+a changed selection, or a replaced change blocks a stale request. Empty
+selections stay empty. Closing and reopening starts a library-wide review.
+
 ## Guards
 
 - A sync that ends without counts is reported as a failure or a cancellation,

@@ -175,6 +175,28 @@ async function _syncPreviewLoadFailed(caught, loadToken, restartCount) {
   _syncUpdatePreviewProgress('error', e ? e.message : undefined);
 }
 
+/** @param {HTMLSelectElement} picker @param {SyncStatusSummary} summary */
+function _syncPopulateScopes(picker, summary) {
+  var selected = picker.value;
+  var label = picker.selectedOptions[0]?.textContent;
+  picker.replaceChildren(new Option('All pending changes', ''));
+  var imports = document.createElement('optgroup');
+  imports.label = 'Saved imports';
+  var folders = document.createElement('optgroup');
+  folders.label = 'Folders';
+  (summary.scopes || []).forEach(function(choice) {
+    var group = choice.value.startsWith('import:') ? imports : folders;
+    group.append(new Option(choice.label, choice.value));
+  });
+  if (imports.children.length) picker.append(imports);
+  if (folders.children.length) picker.append(folders);
+  // A last discard can empty the folder. Never silently widen the review.
+  if (selected && !Array.from(picker.options).some(function(option) { return option.value === selected; })) {
+    picker.add(new Option(label || selected, selected));
+  }
+  picker.value = selected;
+}
+
 /** @param {number=} restartCount @returns {Promise<void>} */
 async function _syncStartPreviewLoad(restartCount) {
   restartCount = restartCount || 0;
@@ -183,12 +205,14 @@ async function _syncStartPreviewLoad(restartCount) {
   _syncBeginPreviewLoad(loadToken);
   var signal = /** @type {AbortController} */ (_syncPreviewAbortController).signal;
 
+  var picker = /** @type {HTMLSelectElement} */ (document.getElementById('syncPreviewScope'));
+  var scope = picker.value;
   var offset = 0;
   /** @type {string | null} */
   var revision = null;
   var firstPage = true;
   try {
-    var summary = /** @type {SyncStatusSummary} */ (await safeFetch('/api/sync/status', {
+    var summary = /** @type {SyncStatusSummary} */ (await safeFetch('/api/sync/status?include_scopes=1', {
       signal: signal,
     }, { toast: false }));
     if (loadToken !== _syncPreviewLoadToken || !_syncModalOpen) return;
@@ -196,11 +220,14 @@ async function _syncStartPreviewLoad(restartCount) {
       _syncShowActiveJob(summary.active_job);
       return;
     }
+    _syncPopulateScopes(picker, summary);
+    (/** @type {HTMLElement} */ (document.getElementById('syncPreviewDiscardAllButton'))).textContent = scope ? 'Discard in selection' : 'Discard All';
     _syncPreviewData = {
+      scope: scope,
       photos: [],
-      total_changes: summary.pending_count || 0,
-      total_photos: summary.pending_photo_count || 0,
-      change_type_counts: summary.change_type_counts || {},
+      total_changes: scope ? 0 : summary.pending_count || 0,
+      total_photos: scope ? 0 : summary.pending_photo_count || 0,
+      change_type_counts: scope ? {} : summary.change_type_counts || {},
     };
     _syncActiveFilters = new Set(Object.keys(_syncPreviewData.change_type_counts));
     renderSyncPreview();
@@ -209,6 +236,7 @@ async function _syncStartPreviewLoad(restartCount) {
     while (_syncModalOpen) {
       var pageSize = firstPage ? 25 : 100;
       var url = '/api/sync/preview?limit=' + pageSize + '&offset=' + offset;
+      if (scope) url += '&scope=' + encodeURIComponent(scope);
       if (revision) url += '&revision=' + encodeURIComponent(revision);
       var page = /** @type {SyncPreviewPage} */ (await safeFetch(url, {
         signal: signal,
@@ -218,6 +246,7 @@ async function _syncStartPreviewLoad(restartCount) {
       if (firstPage) {
         revision = page.revision;
         _syncPreviewData = _syncPreviewFromFirstPage(page);
+        _syncPreviewData.scope = scope;
         _syncActiveFilters = new Set(Object.keys(_syncPreviewData.change_type_counts));
       }
       var data = /** @type {SyncPreviewData} */ (_syncPreviewData);
@@ -249,7 +278,10 @@ async function openSyncPreview() {
   var alreadyOpen = _syncModalOpen;
   if (_syncEscToken !== null) Keymap.popEsc(_syncEscToken);
   _syncEscToken = Keymap.pushEsc(function() { closeSyncPreview(); });
-  if (!alreadyOpen) Keymap.lockBodyScroll();
+  if (!alreadyOpen) {
+    Keymap.lockBodyScroll();
+    /** @type {HTMLSelectElement} */ (document.getElementById('syncPreviewScope')).value = '';
+  }
   _syncActiveFilters = null;
   _syncModalOpen = true;
   var overlay = /** @type {HTMLElement} */ (document.getElementById('syncPreviewOverlay'));

@@ -1324,6 +1324,20 @@ def create_job_launchers_blueprint(
                     seen.add(cid)
                     change_ids.append(cid)
 
+        review = {}
+        if "scope" in body:
+            from services import sync_scope
+
+            if not change_ids:
+                return json_error("Scoped sync requires reviewed changes.", 400)
+            try:
+                sync_scope.checked_rows(get_db(), body["scope"], body.get("revision"), change_ids)
+            except sync_scope.InvalidScope as exc:
+                return json_error(str(exc), 400)
+            except sync_scope.StaleReview as exc:
+                return json_error(str(exc), 409, code="sync_preview_changed")
+            review = {"scope": body["scope"], "revision": body["revision"]}
+
         def work(job: JobDict) -> JsonDict:
             from sync import sync_to_xmp
 
@@ -1372,11 +1386,12 @@ def create_job_launchers_blueprint(
                     thread_db,
                     status_callback=status_cb,
                     change_ids=change_ids,
+                    **review,
                 )
             finally:
                 sync_job_lock.release()
 
-        config = {"change_ids": change_ids} if change_ids is not None else {}
+        config = {"change_ids": change_ids, **review} if change_ids is not None else {}
         return ctx.start("sync", work, config=config)
 
     @blueprint.route("/api/jobs/classify", methods=["POST"])

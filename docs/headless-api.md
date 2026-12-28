@@ -438,6 +438,13 @@ compares the catalog with the original baseline and verified decisions in
 `$run/catalog-review`. Keep one writer per folder. Use `groups` for a saved
 group snapshot or `job --job-id ID --wait 30` for a linked job receipt.
 
+`reviewed` counts verified flag decisions that still match the catalog.
+First-time location links and species assignments saved outside the journal
+appear in `unverified_metadata_additions`. They do not verify a decision or
+erase a flag review. A changed assignment, a GPS edit, or a difference from
+the metadata seen when the flag was verified still requires review. The
+client continues to check the live values before it saves anything.
+
 For edits, reuse one Python session. After starting the review, load the
 same run and inspect the photos before deciding what to save.
 

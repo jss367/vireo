@@ -97,7 +97,7 @@ async function _syncDiscardFromLightbox(changeIds, photoId) {
     await safeFetch('/api/sync/discard', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ change_ids: changeIds }),
+      body: JSON.stringify({ change_ids: changeIds, ..._syncReviewGuard() }),
     });
   } catch(e) { return; }
 

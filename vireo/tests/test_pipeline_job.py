@@ -21048,3 +21048,104 @@ def test_classification_regions_keep_warmup_and_finish_states():
     fields = _classification_eta_progress(**inputs)
     assert fields["eta_state"] == "finishing"
     assert fields["estimated_remaining_regions"] == fields["eta_seconds"] == 0
+
+
+@pytest.mark.parametrize("reclassify", [False, True])
+def test_process_finishes_newly_promoted_regions_in_earlier_models(tmp_path, monkeypatch, reclassify):
+    """A later classifier keeps a region. Model one must return without erasing its prior work."""
+    import classifier
+    import classify_job
+    from classify_job.detection import _stored_detection_list
+
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder = workspace_folders.add_folder(db, str(tmp_path))
+    ids, regions = [], []
+    for kind in ("animal", "person"):
+        filename = f"{kind}.jpg"
+        _drop_jpeg(str(tmp_path), filename)
+        pid = photo_ingest.add_photo(db, folder, filename, ".jpg", 100, 1.0)
+        ids.append(pid)
+        regions.extend(detection_store.write_detection_batch(
+            db, pid, "megadetector-v6",
+            [{"box": {"x": .2, "y": .2, "w": .4, "h": .5}, "confidence": .8, "category": kind}],
+        ))
+    collection = db.collections.add_import("Birds", ids)
+    db.commit()
+    models = _setup_two_fake_downloaded_models(tmp_path, monkeypatch)
+
+    def detect(batch, folders, runner, job, reclassify, db_, **options):
+        return {pid: _stored_detection_list(db_, pid, 0) for pid in ids}, 2, set(ids)
+
+    class Recognizer(_RobinClassifier):
+        instances = 0
+
+        def __init__(self, *args, **kwargs):
+            type(self).instances += 1
+            self.match = .55 if self.instances == 2 else .32
+
+        def classify_batch_with_embedding(self, images, threshold=0):
+            results = super().classify_batch_with_embedding(images, threshold)
+            for guesses, _ in results:
+                guesses[0].update(raw_score=self.match, background_score=.2, background_prompt="water")
+            return results
+
+    monkeypatch.setattr(classify_job, "_detect_batch", detect)
+    monkeypatch.setattr(classifier, "Classifier", Recognizer)
+    result = run_pipeline_job(
+        _make_job(), FakeRunner(), db_path, ws_id,
+        PipelineParams(collection_id=collection, model_ids=models, reclassify=reclassify,
+                       skip_extract_masks=True, skip_regroup=True),
+    )
+    stage = result["stages"]["classify"]
+    assert stage["models_succeeded"] == 2
+    assert stage["candidate_subjects_kept"] == 1
+    assert stage["additional_predictions"] == 1
+    assert stage["predictions_stored"] == 4
+    for rid in regions:
+        assert db.conn.execute("SELECT count(DISTINCT classifier_model) FROM predictions WHERE detection_id=?",
+                               (rid,)).fetchone()[0] == 2
+
+
+def test_process_classifies_a_new_burst_crop_instead_of_a_weak_box(tmp_path, monkeypatch):
+    import classifier
+    import classify_job
+    import detector
+    from classify_job.detection import _stored_detection_list
+    from neighbor_search import MODEL
+
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder = workspace_folders.add_folder(db, str(tmp_path))
+    box = {"x": .22, "y": .3, "w": .12, "h": .17}
+    ids = []
+    for n, score in enumerate((.9, .19, .9)):
+        filename = f"flight-{n}.jpg"
+        _drop_jpeg(str(tmp_path), filename)
+        pid = photo_ingest.add_photo(db, folder, filename, ".jpg", 100, 1.0,
+                                     timestamp=f"2026-01-01T06:00:00.{n}")
+        ids.append(pid)
+        detection_store.write_detection_batch(
+            db, pid, "megadetector-v6", [{"box": box, "confidence": score, "category": "animal"}],
+        )
+    collection = db.collections.add_import("Flight", ids)
+    db.commit()
+    model = _setup_fake_downloaded_model(tmp_path, monkeypatch)
+
+    def detect(batch, folders, runner, job, reclassify, db_, **options):
+        return {pid: _stored_detection_list(db_, pid, 0) for pid in ids}, 3, set(ids)
+
+    def focused(path, predicted):
+        assert path.endswith("flight-1.jpg")
+        return [{"box": dict(box, x=.23), "category": "animal", "confidence": .87}]
+
+    monkeypatch.setattr(classify_job, "_detect_batch", detect)
+    monkeypatch.setattr(detector, "detect_near_neighbors", focused)
+    monkeypatch.setattr(classifier, "Classifier", _RobinClassifier)
+    result = run_pipeline_job(
+        _make_job(), FakeRunner(), db_path, ws_id,
+        PipelineParams(collection_id=collection, model_ids=[model], skip_extract_masks=True, skip_regroup=True),
+    )
+    assert result["stages"]["detect"]["neighbor_recoveries"] == 1
+    (region,) = db.detections.get(ids[1], .2, MODEL)
+    assert region["box_x"] == .23
+    assert db.subjects.primary_state(ids[1])["detection_id"] == region["id"]
+    assert {r["detection_id"] for r in db.predictions.get_rows(photo_ids=[ids[1]])} == {region["id"]}

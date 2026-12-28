@@ -79,6 +79,30 @@ class ReviewTests(unittest.TestCase):
     def run_for(self, api):
         return Review(api, self.folder, "import", 2, api.rows)
 
+    def test_separate_new_metadata_from_conflicts_across_sessions(self):
+        api = Catalog(6)
+        for row in api.rows.values():
+            row["location_state"] = dict(gps_review=None, links=[])
+        api.rows[3]["species_assignments"] = [{"id": 5}]
+        run = self.run_for(api)
+        run.start()
+        for row in api.rows.values():
+            row.update(location="Lagoon", location_state=dict(gps_review=None, links=[{"keyword_id": 8}]),
+                       species_assignments=[{"id": 10}])
+        run.record("flag", [1, 2], "checked crops", "verified", after=api.rows)
+        run.record("species", [4], "checked ID", "verified", after=api.rows)
+        api.rows[2]["species_assignments"] = [{"id": 11}]
+        api.rows[4]["species_assignments"] = []
+        api.rows[5]["location_state"]["gps_review"] = {"latitude": 1}
+        report = self.run_for(api).reconcile()
+        self.assertEqual(report["reviewed"], 1)
+        self.assertEqual(set(report["conflicts"]), {2, 3, 4, 5})
+        self.assertEqual(report["changed"][2], ["species_assignments"])
+        self.assertEqual(report["unverified_metadata_additions"][1], ["location", "location_state", "species_assignments"])
+        self.assertIn(6, report["remaining"])
+        api.rows[1]["species_assignments"] = []
+        self.assertEqual(self.run_for(api).reconcile()["changed"][1], ["species_assignments"])
+
     def test_whole_card_and_verified_move(self):
         api = Catalog(2257)
         run = self.run_for(api)
