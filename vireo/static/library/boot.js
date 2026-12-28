@@ -13,7 +13,8 @@ import {lifeControls,lifeOrdering,lifeMode} from './life-list.js';
 import {jobSettings} from './job-settings.js';
 import {applyExportPreset, markExportCustom, selectedExportMetadataFields, updateExportFormatControls} from './export-settings.js';
 import {mapView} from './map.js';
-import {el,input,node,button,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
+import {el,input,node,button,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration,
+  reopenOnHistoryChange,reopenPanel} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoFacts,photoFlagNote,photoHeading} from './photo-actions.js';
@@ -603,7 +604,6 @@ function media(id, kind='thumbnail') {
   return '/api/library/media/' + catalog.catalog + '/' + id + '/' + kind;
 }
 /** @type {Element|null} */ let returnCard = null;
-/** @type {(()=>Promise<void>)|undefined} */ let reopen;
 let dirty = false;
 /** @type {ReturnType<typeof bindGrid> | undefined} */
 let gridActions;
@@ -641,7 +641,7 @@ dialog.addEventListener('close', async () => {
 function afterHistoryChange() {
   if (!ready) return;
   dirty = true;
-  if (dialog.open) return reopen?.();
+  if (dialog.open) return reopenPanel?.();
   return reconcile();
 }
 
@@ -821,8 +821,8 @@ async function detail(id, row={}, full=false) {
   const current = photos.includes(focus) ? focus : photos.find(/** @param {Data} p */ p =>
     p.id === id && (!focus.identity || p.identity === focus.identity));
   const targetCard = current ? results.getElementsByClassName('lv-card').item(photos.indexOf(current)) : null;
-  reopen = () => detail(id, current || focus);
-  signal.addEventListener('abort', () => { reopen = undefined; }, {once:true});
+  let reopen = () => detail(id, current || focus);
+  reopenOnHistoryChange(signal, () => reopen());
   if (current && grid) {
     for (const [label, step, edge] of /** @type {const} */ ([
       ['Previous', -1, grid.previous], ['Next', 1, grid.next],

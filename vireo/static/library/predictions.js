@@ -1,4 +1,4 @@
-import {dialog,failure,modal,node,panel,panelSignal} from './controls.js';
+import {dialog,failure,modal,node,panel,panelSignal,reopenOnHistoryChange} from './controls.js';
 import {formatPredictionConfidence,openPredictionInReview,photoPredictions,request,selectionPredictionRowHtml} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
@@ -84,6 +84,7 @@ async function showFrames(ids,signal) {
 export async function selectionPredictions(scope,ids) {
   panel('Predictions for ' + ids.length + ' selected photos');
   const signal = panelSignal();
+  reopenOnHistoryChange(signal, () => selectionPredictions(scope,ids).catch(failure));
   const list = node('div','Loading predictions…','prediction-list');
   modal.append(list);
   const owner = {scope,ids,signal,list,refresh:draw};

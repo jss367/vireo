@@ -1,4 +1,4 @@
-import {el,input,node,failure,panel,panelSignal,modal} from './controls.js';
+import {el,input,node,failure,panel,panelSignal,modal,reopenOnHistoryChange} from './controls.js';
 import {showPhotoPredictions} from './predictions.js';
 import {saveViewHistory} from './scroll.js';
 import {browseForFolder,editNavigation,request,renderSpeciesProvenance} from './shared.js';
@@ -97,6 +97,7 @@ export function detailedGrid(scope,action,ids) {
 export async function evidence(scope,id) {
   panel('Species evidence and predictions');
   const signal = panelSignal();
+  reopenOnHistoryChange(signal, () => evidence(scope,id));
   const body = node('div','Loading species evidence…');
   modal.append(body);
   async function draw() {

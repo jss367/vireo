@@ -594,6 +594,21 @@ def test_visual_collection_keeps_search_on_update(live_server, page, surface, vi
     assert urlsplit(page.url).path == "/" + surface
 
 
+def _change_history(page, operation):
+    shortcut = {"undo": "ControlOrMeta+z", "redo": "ControlOrMeta+Shift+z"}[operation]
+    with page.expect_response("**/api/" + operation) as change:
+        page.keyboard.press(shortcut)
+    assert change.value.json()["ok"]
+    page.wait_for_function("!window.vireoHistoryBusy()")
+
+
+def _undo_prediction(page, restored_button):
+    _change_history(page, "undo")
+    expect(restored_button).to_be_visible()
+    expect(restored_button).to_be_enabled()
+    expect(page.locator("#viewDialog [data-decision]")).to_have_count(0)
+
+
 @pytest.mark.parametrize("action", ["accept", "reject"])
 def test_decide_prediction_in_library(live_server, page, action):
     cards = _home(live_server, page)
@@ -601,13 +616,21 @@ def test_decide_prediction_in_library(live_server, page, action):
     cards.first.click(button="right")
     page.get_by_role("menuitem", name="Species evidence and predictions…").click()
     row = page.locator("#viewDialog .prediction-row").filter(has_text="Red-tailed Hawk")
+    decide = row.get_by_role("button", name=action.title(), exact=True)
     with page.expect_response("**/api/predictions/batch-" + action) as saved:
-        row.get_by_role("button", name=action.title(), exact=True).click()
+        decide.click()
     assert saved.value.ok
     assert saved.value.json()[action + "ed"] == 1
     if action == "accept":
         assert saved.value.request.post_data_json["expected_species"] == "Red-tailed Hawk"
     expect(row.locator(".prediction-status-tag")).to_have_text(action + "ed")
+    evidence = page.locator("#viewDialog .species-provenance").filter(has_text="Red-tailed Hawk")
+    _undo_prediction(page, decide)
+    expect(evidence).to_have_count(0)
+    _change_history(page, "redo")
+    expect(row.locator(".prediction-status-tag")).to_have_text(action + "ed")
+    if action == "accept":
+        expect(evidence).to_be_visible()
     page.locator("#closeViewDialog").click()
     _assert_targets(page, [photo])
 
@@ -621,15 +644,27 @@ def test_prediction_group_targets_checked_frames(live_server, page):
     assert loaded.value.post_data_json["photo_ids"] == ids
     row = page.locator("#viewDialog .prediction-row").filter(has_text="Red-tailed Hawk")
     expect(row.get_by_role("button", name="Show 2 photos")).to_be_visible()
+    accept = row.get_by_role("button", name="Accept on all 2")
     with page.expect_response("**/api/predictions/batch-accept") as saved:
-        row.get_by_role("button", name="Accept on all 2").click()
+        accept.click()
     assert saved.value.ok
     body = saved.value.request.post_data_json
     assert body["photo_ids"] == ids
     assert body["expected_species"] == "Red-tailed Hawk"
     expect(page.locator("#viewDialog .prediction-list")).to_contain_text("No pending predictions")
+    _undo_prediction(page, accept)
+    _change_history(page, "redo")
+    expect(page.locator("#viewDialog .prediction-list")).to_contain_text("No pending predictions")
     page.locator("#closeViewDialog").click()
     _assert_targets(page, ids)
+
+    # Undo in another dialog must not bring back the closed prediction panel.
+    _action(page, "Fixed collection…")
+    create = page.get_by_role("button", name="Create collection", exact=True)
+    expect(create).to_be_visible()
+    page.locator("#closeViewDialog").focus()
+    _change_history(page, "undo")
+    expect(create).to_be_visible()
 
 
 def test_manage_smart_collection_without_leaving_library(live_server, page):
