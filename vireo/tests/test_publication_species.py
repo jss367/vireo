@@ -1,7 +1,7 @@
 """Automatic website selections use per-animal evidence without revising the catalog."""
 
 import pytest
-from publication import Publication, Version, prepare_site
+from publication import Publication, ReviewNeeded, Version, prepare_site
 from publication_quality import Appearance
 from publication_species import WebsiteSubjects
 from services import keyword_tagging, photo_ingest, workspace_folders
@@ -219,3 +219,73 @@ def test_automatic_highlight_still_needs_to_show_the_named_species(db, frame, mo
     run, published = _prepare(db, monkeypatch, [entry])
     assert not published
     assert any("No clear replacement" in note for note in run.review)
+
+
+def _prepare_chosen(db, monkeypatch, entries, crops=None):
+    """Publish an exact species selection; return the run and the files it prepared, in order."""
+    run = Publication(db, "/cache", db.effective_config())
+    prepared = []
+
+    def version(candidate):
+        prepared.append(candidate.pid)
+        crop = (crops or {}).get(candidate.pid)
+        result = Version(Appearance(.8, 500, 0, 1), {"crop": crop} if crop else None, bool(crop))
+        run.versions[candidate.pid] = result
+        return result
+
+    monkeypatch.setattr(run, "_version", version)
+    options = {"species_preset": "life", "photos_per_species": 1, "limit_per_bucket": 1}
+    gallery = {"buckets": entries, "unidentified": {"photos": []}}
+    try:
+        prepare_site(run, {"species": entries}, gallery, options)
+    except ReviewNeeded as error:
+        return run, prepared, error.problems
+    return run, prepared, []
+
+
+def test_every_label_conflict_stops_a_site_before_other_photos_are_prepared(db, frame, monkeypatch):
+    entries, ids = [], {}
+    for name, seen in [("Mallard", "Mallard"), ("Canada Goose", "Mallard"), ("Osprey", "Osprey"),
+                       ("Verdin", "Bushtit"), ("Killdeer", "Killdeer")]:
+        photo, [det] = frame(f"{name}.jpg", name)
+        db.predictions.add(det, seen, .96, "one")
+        db.predictions.add(det, seen, .91, "two")
+        entries.append({"species": name, "photos": [photo]})
+        ids[name] = photo["id"]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (ids["Killdeer"],))
+    _, prepared, problems = _prepare_chosen(db, monkeypatch, entries)
+    reason = "multiple models disagree with the label on the main subject. Review the photo in Highlights before publishing."
+    assert problems == [
+        f"Canada Goose — Canada Goose.jpg: {reason}", f"Verdin — Verdin.jpg: {reason}",
+        "Killdeer.jpg is unavailable. Review the species selection.",
+    ]
+    assert prepared == [ids["Canada Goose"], ids["Verdin"]]
+
+
+def _goose_beside_a_mallard(db, frame):
+    photo, (large, small) = frame("pond.jpg", "Canada Goose", boxes=((.1, .1, .4, .6), (.75, .75, .1, .1)))
+    for region, name in ((large, "Mallard"), (small, "Canada Goose")):
+        db.predictions.add(region, name, .96, "one")
+        db.predictions.add(region, name, .91, "two")
+    return photo, [{"species": "Canada Goose", "photos": [photo]}]
+
+
+def test_an_automatic_crop_can_settle_a_label_conflict(db, frame, monkeypatch):
+    photo, entries = _goose_beside_a_mallard(db, frame)
+    _, prepared, problems = _prepare_chosen(db, monkeypatch, entries)
+    assert len(problems) == 1
+    crop = {"x": .6, "y": .6, "w": .4, "h": .4}
+    run, prepared, problems = _prepare_chosen(db, monkeypatch, entries, {photo["id"]: crop})
+    assert problems == [] and prepared == [photo["id"]]
+    assert run.overrides([photo["id"]]) == {photo["id"]: {"crop": crop}}
+
+
+def test_a_crop_that_removes_the_named_animal_still_stops_the_site(db, frame, monkeypatch):
+    photo, [det] = frame("goose.jpg", "Canada Goose")
+    db.predictions.add(det, "Canada Goose", .96, "one")
+    entries = [{"species": "Canada Goose", "photos": [photo]}]
+    assert _prepare_chosen(db, monkeypatch, entries)[2] == []
+    _, _, problems = _prepare_chosen(db, monkeypatch, entries, {photo["id"]: {"x": .7, "y": .7, "w": .3, "h": .3}})
+    assert problems == ["Canada Goose — goose.jpg: the crop excludes the identified subject. "
+                        "Review the photo in Highlights before publishing."]
