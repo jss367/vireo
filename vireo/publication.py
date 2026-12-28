@@ -1025,6 +1025,10 @@ class Publication:
             for region in recipe.get("local", {}).get("regions", []):
                 changes = describe_adjustments(region["adjustments"])
                 steps.append(f"{region['region'].capitalize()} adjustments ({changes})")
+            for selection in recipe.get("local", {}).get("ranges", []):
+                changes = describe_adjustments(selection["adjustments"])
+                if changes:
+                    steps.append(f"{selection['name']} ({changes})")
             details.append(f"{self.filenames[pid]} — {' · '.join(steps)}")
         return {"edits": details, "measurements_reused": len(self.prepared.hits) if self.prepared else 0,
                 "reused": self.reused, "compared": self.checked, "inspected": self.probed,

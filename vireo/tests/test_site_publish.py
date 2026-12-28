@@ -2030,8 +2030,10 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
     db.close()
 
 
-@pytest.mark.parametrize(("version", "reason"), [(4, "exposure"), (5, "background noise")])
-def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, reason):
+@pytest.mark.parametrize(("version", "current", "reason"), [
+    (4, 6, "exposure"), (5, 6, "background noise"), (10, 11, "exposure"),
+])
+def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, current, reason):
     import publication
     import site_selections
 
@@ -2041,9 +2043,8 @@ def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_
     with monkeypatch.context() as old:
         old.setattr(site_selections, "_SELECTION_VERSION", version)
         assert _automatic_publish(client, tmp_path / "before")["status"] == "completed"
-    # Exercise the two render-only upgrades. Later ranking changes also
-    # invalidate comparisons with saved edits.
-    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 6)
+    # Isolate render-only upgrades from ranking changes between versions.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", current)
     assert reason in _cardinal_status(client)["reason"]
     rendered = []
     original = publication.Publication._best_render

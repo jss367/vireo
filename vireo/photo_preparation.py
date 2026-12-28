@@ -85,7 +85,7 @@ def _background_change(render, recipe):
 # Only list changes confined to the render step. Each check must cover
 # every challenger, including photos that lost or failed the quality check.
 # A gap (ranking, sampling or any unclassified change) stops reuse entirely.
-_RENDER_CHANGES = {4: _saved_crop_change, 5: _exposure_change, 6: _background_change}
+_RENDER_CHANGES = {4: _saved_crop_change, 5: _exposure_change, 6: _background_change, 11: _exposure_change}
 
 
 def _compatible_settings(settings):

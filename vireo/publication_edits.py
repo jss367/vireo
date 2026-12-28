@@ -116,10 +116,21 @@ def _local_recipe(photo, directory, owner, original, tone, reduction):
     short = min(size[0] * owner["box_w"], size[1] * owner["box_h"])
     feather = round(max(1.0, min(80.0, short * 0.02, max(size) * 0.01)), 2)
     global_tone: dict = {"blacks": max(-20, tone.get("blacks", 0))}
-    subject = {"contrast": 10.0, "highlights": -10.0}
+    subject_tone = {"contrast": 10.0, "highlights": -10.0}
+    subject = {}
     target = 75 if original.shadows < 0.01 else 85
+    ranges = []
     if original.middle < target:
-        subject.update(exposure=min(0.7, (target - original.middle) / 80), shadows=30)
+        # A silhouette mask can bridge bright gaps between mandibles or feathers.
+        # Fade the lift out from 40% to 58% source brightness. Keep denoising
+        # independent of brightness so it still covers the entire animal.
+        subject_tone.update(exposure=min(0.7, (target - original.middle) / 80), shadows=30)
+        ranges.append({
+            "name": "Shaded subject", "region": "subject", "mode": "intersect",
+            "low": 0, "high": 40, "softness": 18, "adjustments": subject_tone,
+        })
+    else:
+        subject.update(subject_tone)
     background = {}
     if original.glare > 0.03:
         # A display-rendered JPEG often has no highlight headroom. Follow
@@ -137,6 +148,7 @@ def _local_recipe(photo, directory, owner, original, tone, reduction):
         "adjustments": global_tone,
         "local": {
             "mask": {**snapshot, "feather": feather},
+            "ranges": ranges,
             "regions": [
                 {"region": "subject", "adjustments": subject},
                 {"region": "background", "adjustments": background},
