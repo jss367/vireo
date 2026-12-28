@@ -11,7 +11,10 @@ the photos left out because their folder is marked missing.
 species among others (``services.species_choices.choose_best``): over the
 photos named in ``over``, or over every other chosen photo of the species
 within the scope sent. ``source`` and ``reason`` say who decided and why,
-with the bounds a flag write has.
+with the bounds a flag write has. A highlight leads the species everywhere,
+so a reviewer sends ``check_library`` to be refused (409, code
+``compare_library_first``) while the library holds strong photos of the
+species the choice was not compared with (``services.library_rivals``).
 
 Both are aliased under ``/api/v1`` for headless reviewers.
 """
@@ -23,7 +26,8 @@ from typing import TYPE_CHECKING, TypeGuard
 
 from flask import Blueprint, jsonify, request
 from services import decision_history
-from services.species_choices import MAX_CHOICE_OVER, PhotoScope, choose_best
+from services.library_rivals import uncompared
+from services.species_choices import MAX_CHOICE_OVER, PhotoScope, choose_best, contenders_in_scope
 from services.visual_scope import VisualScope, coerce_collection_id, inject_active_visual_model, validate_visual_arg
 from species_best import SpeciesBestQuery, build_species_best_payload
 from web.photo_review import flag_provenance
@@ -144,6 +148,27 @@ def _photos_error(db: Database, photo_ids: list[int]) -> tuple[str, int] | None:
     return None
 
 
+def _library_refusal(
+    db: Database, species: str, photo_id: int, over: list[int] | None, scope: PhotoScope,
+) -> ResponseReturnValue | None:
+    """The 409 naming the library's photos the choice was not compared with."""
+    beaten = over if over is not None else contenders_in_scope(db, species, scope)
+    rivals = uncompared(db, species, photo_id, beaten)
+    if not rivals:
+        return None
+    ids = ", ".join(str(rival["id"]) for rival in rivals)
+    return jsonify({
+        "error": (
+            f"Nothing was saved. A highlight leads {species} across the whole library, and photo {photo_id} "
+            f"was not compared with these strong photos from other days: {ids}. View them. If {photo_id} is "
+            "still the best, send the choice again with these ids and the ones you already compared in "
+            "over. If one of these is better, choose it instead, or leave the species as it is."
+        ),
+        "code": "compare_library_first",
+        "compare_with": rivals,
+    }), 409
+
+
 def create_species_best_blueprint(
     get_db: GetDb, json_error: JsonError, *, suggest_edits: SuggestEdits | None = None,
 ) -> Blueprint:
@@ -213,6 +238,12 @@ def create_species_best_blueprint(
             )
         source, reason = provenance
         try:
+            refusal = (
+                _library_refusal(db, species, photo_id, over, scope)
+                if body.get("check_library") is True else None
+            )
+            if refusal is not None:
+                return refusal
             with decision_history.highlight(db, species, "Chose best photo", source=source, reason=reason):
                 choice = choose_best(
                     db, species, photo_id, over=over, scope=scope,

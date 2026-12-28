@@ -157,8 +157,10 @@ guess, list more of that species (species=..., per_species=N, with
 distinct_bursts=true so the N are different moments), compare the
 candidates with view_photo(view="subject") and view_photo(view="preview"),
 then call choose_best_photo with the photos it beat in over and a reason. That
-makes the photo a highlight ahead of them. A choice claims only what it names:
-the photos in over, or the other highlights in the scope you pass. Leave a
+makes the photo a highlight ahead of them. A highlight leads the species in
+the whole library, so Vireo refuses a choice that was not compared with the
+library's strongest photos from other days, and names them. To mark a trip's
+best frames without that comparison, use set_flag. Leave a
 decision whose source is the user's alone unless asked to revisit it.
 When no highlight leads and no photo here has the species as its subject,
 the decision is in_frame or outside_crop. Each photo's species_presence names
@@ -1547,7 +1549,18 @@ def _register_best_tools(server, client):
         named. ``over`` lists the photo ids it beat. Without ``over``, it
         goes ahead of every other highlight of the species in the scope given
         (folder, collection, dates; none means the whole library). Send
-        ``over`` or a scope, not both. The photo must already carry the
+        ``over`` or a scope, not both.
+
+        A highlight leads its species across the whole library and on
+        published websites, so comparing one trip's frames is not enough.
+        Vireo refuses the choice and saves nothing while the library holds
+        strong photos from other days that it was not compared with, and
+        names their ids. View those (contact_sheet, then focus_crop), then
+        send the choice again with them in ``over``, choose the better one
+        instead, or record nothing. For the best frames of a trip alone, use
+        set_flag.
+
+        The photo must already carry the
         species as a confirmed identification. ``reason`` (required, up to
         300 characters) says what made it the best and ``source`` (up to 60)
         who decided. Both are shown with the photo wherever it leads.
@@ -1558,7 +1571,9 @@ def _register_best_tools(server, client):
         """
         if not isinstance(reason, str) or not reason.strip():
             raise VireoError("reason must say what makes this photo the best")
-        body: dict[str, object] = {"species": species, "photo_id": photo_id, "reason": reason}
+        body: dict[str, object] = {
+            "species": species, "photo_id": photo_id, "reason": reason, "check_library": True,
+        }
         if over is not None:
             body["over"] = over
         if folder_id is not None:

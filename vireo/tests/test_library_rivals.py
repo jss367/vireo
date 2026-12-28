@@ -1,0 +1,112 @@
+"""A best photo is not recorded until the library's strongest rivals were compared."""
+
+import pytest
+from services import keyword_tagging
+from services.library_rivals import CLOSE_DAYS, RANKED_DAYS, uncompared
+from services.species_choices import choose_best
+
+
+@pytest.fixture
+def finches(app_and_db):
+    """``add(day, score)`` makes one House Finch photo and returns its id."""
+    app, db = app_and_db
+    folder = db.conn.execute("INSERT INTO folders (path, name, status) VALUES ('/f', 'f', 'ok')").lastrowid
+    db.conn.execute("INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)", (db._ws_id(), folder))
+    keyword = db.keywords.add("House Finch", is_species=True)
+
+    def add(timestamp, score=0.5, *, flag="none", size=None):
+        pid = db.conn.execute(
+            "INSERT INTO photos (folder_id, filename, timestamp, quality_score, flag, subject_size, width, height) "
+            "VALUES (?, ?, ?, ?, ?, ?, 6000, 4000)",
+            (folder, f"{timestamp}.jpg", timestamp, score, flag, size),
+        ).lastrowid
+        keyword_tagging.tag_photo(db, pid, keyword)
+        db.commit()
+        return pid
+
+    return app.test_client(), db, add
+
+
+def _choose(client, **body):
+    return client.post("/api/species-best/choose", json={"species": "House Finch", "check_library": True, **body})
+
+
+def test_a_trip_winner_is_refused_until_the_library_was_compared(finches):
+    client, db, add = finches
+    beautiful = add("2025-04-01T08:00:00", 0.9, flag="flagged")
+    boring, frame = add("2026-12-27T08:00:00", 0.3), add("2026-12-27T08:05:00", 0.2)
+
+    refused = _choose(client, photo_id=boring, over=[frame], reason="best of the trip")
+
+    assert refused.status_code == 409
+    data = refused.get_json()
+    assert data["code"] == "compare_library_first"
+    assert [(p["id"], p["why"]) for p in data["compare_with"]] == [(beautiful, "pick")]
+    assert "Nothing was saved" in data["error"] and str(beautiful) in data["error"]
+    assert db.species_curation.get_highlights("House Finch") == {}
+    assert db.species_choices.notes() == {}
+
+    saved = _choose(client, photo_id=beautiful, over=[boring, frame], reason="red male, clean perch")
+    assert saved.status_code == 200
+    assert db.species_curation.get_highlights("House Finch")["House Finch"] == [beautiful]
+
+
+def test_a_trip_scope_does_not_excuse_the_comparison(finches):
+    client, _db, add = finches
+    other = add("2025-04-01T08:00:00", 0.9)
+    trip = add("2026-12-27T08:00:00", 0.3)
+    rules = [{"field": "timestamp", "op": "between", "value": ["2026-12-01", "2026-12-31"]}]
+
+    refused = _choose(client, photo_id=trip, rules=rules)
+
+    assert refused.status_code == 409
+    assert [p["id"] for p in refused.get_json()["compare_with"]] == [other]
+
+
+def test_earlier_choices_count_as_compared_and_a_lone_photo_is_free(finches):
+    client, db, add = finches
+    first = add("2025-04-01T08:00:00")
+    assert _choose(client, photo_id=first).status_code == 200
+
+    second = add("2026-04-01T08:00:00")
+    with db.transaction():
+        choose_best(db, "House Finch", second, over=[first])
+    assert uncompared(db, "House Finch", second, []) == []
+    assert [p["id"] for p in uncompared(db, "House Finch", first, [])] == [second]
+
+
+def test_the_shortlist_is_one_photo_per_day_and_adds_the_closest(finches):
+    _client, db, add = finches
+    ranked = []
+    for day in range(1, RANKED_DAYS + 3):
+        ranked.append(add(f"2025-04-{day:02}T08:00:00", 0.95 - day / 50))
+        add(f"2025-04-{day:02}T09:00:00", 0.5)
+    close = [add(f"2025-06-{day:02}T08:00:00", 0.1, size=0.3 + day / 100) for day in range(1, CLOSE_DAYS + 2)]
+    proposed = add("2026-12-27T08:00:00", 0.05)
+
+    rivals = uncompared(db, "House Finch", proposed, [])
+
+    assert [p["id"] for p in rivals] == [*ranked[:RANKED_DAYS], *reversed(close[1:])]
+    assert {p["why"] for p in rivals[-CLOSE_DAYS:]} == {"large in the frame"}
+    # Whichever photo is proposed, the others are the same comparison.
+    again = uncompared(db, "House Finch", ranked[0], [])
+    assert {p["id"] for p in again} == {p["id"] for p in rivals} - {ranked[0]}
+
+
+def test_a_photo_where_the_species_is_not_the_subject_is_no_rival(finches, monkeypatch):
+    _client, db, add = finches
+    add("2025-04-01T08:00:00", 0.9)
+    proposed = add("2026-12-27T08:00:00")
+    import services.library_rivals as module
+
+    real = module.ranked_confirmed_species
+
+    def in_frame(*args):
+        buckets = real(*args)
+        for bucket in buckets.values():
+            for photo in bucket["photos"]:
+                photo["species_presence"] = "in_frame"
+        return buckets
+
+    monkeypatch.setattr(module, "ranked_confirmed_species", in_frame)
+    assert uncompared(db, "House Finch", proposed, []) == []
