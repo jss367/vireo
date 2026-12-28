@@ -50,9 +50,8 @@ never authorizes cancellation of a different job. This page writes no
 
 The other files only declare functions and initialize passive state. Boot
 calls `bindJobListClicks()` (`list.js`), `bindSourceCleanupConfirm()`
-(`source-cleanup.js`) and
-`bindDetailPaneActions()` (`actions.js`) and `bindPartsRecovery()`
-(`import-parts.js`), binds the polling Retry button and
+(`source-cleanup.js`), `bindDetailPaneActions()` (`actions.js`) and
+`bindPartsRecovery()` (`import-parts.js`), binds the polling Retry button and
 the type, status and origin filters (the first two used to carry `onchange="applyFilters()"`),
 then loads both lists when visible. Active jobs refresh every two seconds
 while busy and every ten when idle. The ten recent history rows trigger a
