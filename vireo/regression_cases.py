@@ -12,6 +12,7 @@ from vireo.regression_check import (
     read_catalog,
     require,
     score_photo,
+    snapshot,
     static_ids,
     validate_suite,
     validate_target,
@@ -148,7 +149,7 @@ def _prepare(run, record, current, saved, pending):
     tid, members = _collection(api, rows, original["name"])
     require(tid == original["collection_id"] and run.collection not in (cid, tid), "Unexpected collection identity")
     photos = _reviewed_photos(run, record["cases"])
-    with data.snapshot(Path(api.catalog)) as db:
+    with snapshot(Path(api.catalog)) as db:
         candidates, cases, duplicates = _plan(db, run, record["cases"], original, existing, photos)
         promote = {c["photo_id"] for c in cases}
         old = {c["photo_id"] for c in original["cases"]}
@@ -187,7 +188,7 @@ def _prepare(run, record, current, saved, pending):
 def _verify(api, spec, baseline):
     api.active()
     validate_suite(spec, baseline)
-    with data.snapshot(Path(api.catalog)) as db:
+    with snapshot(Path(api.catalog)) as db:
         scores = read_catalog(db, spec)
     return compare({"catalog": baseline["catalog"]}, {"catalog": scores})
 

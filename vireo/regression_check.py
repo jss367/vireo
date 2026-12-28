@@ -5,6 +5,8 @@ import json
 import math
 import sqlite3
 import sys
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -13,6 +15,17 @@ from vireo.clipped_subjects import iou
 from vireo.repositories import regression_data as data
 from vireo.retained_regions import clears_floor
 from vireo.review_client import private_json
+
+
+@contextmanager
+def snapshot(path: Path) -> Iterator[sqlite3.Connection]:
+    """Own one read-only transaction so every catalog read sees the same state."""
+    uri = path.expanduser().resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        yield db
 
 
 def read(path):
@@ -180,7 +193,7 @@ def check(folder, database, *, checkout=None):
     require(not (folder / ".pending-promotion.json").exists(), "Resume the pending promotion before checking")
     spec, baseline = read(folder / "cases.json"), read(folder / "baseline.json")
     validate_suite(spec, baseline)
-    with data.snapshot(Path(database)) as db:
+    with snapshot(Path(database)) as db:
         catalog = read_catalog(db, spec)
     result = dict(
         recorded=datetime.now().astimezone().isoformat(),

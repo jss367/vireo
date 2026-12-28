@@ -2,21 +2,8 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
-from pathlib import Path
 
 from vireo.repositories.photo_visibility import photo_visible_in_workspace_sql
-
-
-@contextmanager
-def snapshot(path: Path) -> Iterator[sqlite3.Connection]:
-    uri = path.expanduser().resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA query_only=ON")
-        db.execute("BEGIN")
-        yield db
 
 
 def collection(db: sqlite3.Connection, workspace: int, cid: int) -> sqlite3.Row:
@@ -79,17 +66,21 @@ def load_frozen(db: sqlite3.Connection, tables: dict, *, context: bool) -> dict[
     """Restore the original guesses without the observer's later dismissals."""
     if any(row[2] for row in db.execute("PRAGMA database_list")):
         raise ValueError("Replays require a separate in-memory database")
-    for name, table in tables.items():
+    # Scratch tables in this throwaway connection, not catalog schema. Photos
+    # load last so the isolated replay can leave out every non-target photo.
+    for name, table in sorted(tables.items(), key=lambda item: item[0] == "photos"):
         columns = [_identifier(c) for c in table["columns"]]
-        db.execute(f"CREATE TABLE {_identifier(name)} ({','.join(columns)})")
+        db.execute(f"CREATE TEMP TABLE {_identifier(name)} ({','.join(columns)})")
+        rows = table["rows"]
+        if name == "photos" and not context:
+            ids = {pid for (pid,) in db.execute(
+                "SELECT photo_id FROM detections WHERE subject_verdict='not_animal'")}
+            rows = [row for row in rows if row[table["columns"].index("id")] in ids]
         params = ",".join("?" for _ in columns)
-        db.executemany(f"INSERT INTO {_identifier(name)} VALUES ({params})", table["rows"])
+        db.executemany(f"INSERT INTO {_identifier(name)} VALUES ({params})", rows)
     targets = db.execute("SELECT photo_id,id FROM detections WHERE subject_verdict='not_animal'").fetchall()
     if not targets or len(dict(targets)) != len(targets):
         raise ValueError("Expected one frozen background target per test photo")
-    if not context:
-        db.execute("""DELETE FROM photos WHERE id NOT IN
-                      (SELECT photo_id FROM detections WHERE subject_verdict='not_animal')""")
     db.execute("UPDATE detections SET subject_verdict=NULL")
     return dict(targets)
 
