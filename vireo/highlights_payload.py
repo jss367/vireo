@@ -2209,6 +2209,17 @@ def ranked_confirmed_species(
     return buckets
 
 
+def confirmed_species_choices(db, buckets):
+    """What ``ranked_confirmed_species`` ordered the highlights of ``buckets`` by.
+
+    ``{identity: (Preferences, photo ids)}``: the choices recorded under any
+    name of the species, and the photos a comparison may chain through.
+    """
+    members = {key: {"seen_ids": {p["id"] for p in entry["photos"]}} for key, entry in buckets.items()}
+    comparisons, through = _life_list_orders(db, _LifeListIdentities(db), members)
+    return {key: (Preferences(comparisons.get(key, ())), through.get(key, set())) for key in buckets}
+
+
 def _life_list_species_entry(entry, locations, photo_offset, photo_limit):
     """Project an already ranked species into the checklist and download format."""
     from video_sightings import observed_at, video_encounters

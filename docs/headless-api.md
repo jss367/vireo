@@ -270,7 +270,7 @@ Current stable set:
 | GET  | `/api/v1/photos/<id>/focus-crop` | Unresampled JPEG inspection window. Unmasked crops default to head inspection for the active subject or a pinned subject generation. `size` (128–1024, default 512); `basis` (`auto`, `head`, `eye`, `subject`, `frame`); `basis=head` inspects current head landmarks or the measured eye for `detection_id` (defaults to the active subject) on the matching original rendition, falling back to the photo's own eye keypoint when it lies on that subject's current mask (`photo_eye`, only without `detection_id`) and then to the subject center. Add `anchor=eye` to prefer a measured eye before head landmarks. An eye-centered response includes the stored `X-Vireo-Focus-Eye-Detail` when available. New subject analyses also supply `X-Vireo-Focus-Eye-Box` as normalized x, y, width and height in the upright source frame. Pass `analysis_key` to pin the generation. `X-Vireo-Focus-Source-Edges` lists the source boundaries reached by the window. `center=x,y` uses normalized coordinates in the unedited upright source raster, before any crop/rotation recipe; `source` (`auto` default, `working`, `original`): working requires a usable working copy and returns 404 without decoding an original when absent; auto prefers the aligned original for RAW photos, selected subjects, and masks. For other crops it prefers the working copy unless it is downsized; `mask=1` shades pixels outside the SAM mask at the default or manual center. An unavailable, stale, or geometry-incompatible mask returns a JSON error (404). An empty valid mask shades the entire window. Headers: `X-Vireo-Focus-Basis` (`head`, `eye`, `photo_eye`, `subject`, `frame`, `point`), `X-Vireo-Focus-Eye-Status` (`located`, `photo_level`, `unbound`, `disabled`, `model_unavailable`, `identity_unavailable`, `not_located`), `X-Vireo-Focus-Center`, `X-Vireo-Focus-Window`, `X-Vireo-Focus-Source` (`working_copy`, `original`), `X-Vireo-Focus-Raster-Size`, `X-Vireo-Focus-Original-Scale` (decoded pixels per original pixel, `unknown` without catalog dimensions), `X-Vireo-Focus-Mask`. |
 | GET  | `/api/v1/photos/contact-sheet` | One JPEG holding up to 12 photos, each in a numbered, labeled cell, with per-cell status in the `X-Vireo-Contact-Sheet` header. `photo_ids` (comma-separated), `view` (`subject`, `frame` or `source`), `columns`, `labels`. See [contact sheets](#contact-sheets). |
 | GET  | `/api/v1/species-best` | The best photos of each species within a scope, each with the decision behind its first photo. See [the best photo of each species](#the-best-photo-of-each-species). |
-| POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str}`. |
+| POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str, "check_library"?: bool}`. |
 | GET  | `/api/v1/folders/<id>/bursts` | List a folder’s bursts with coverage, provisional rankings and review reasons. Use `limit` and `offset` to page through bursts. `margin` sets the relative sharpness gap for a close call (default 0.10). |
 
 ### Review effort by import
@@ -934,6 +934,24 @@ The newest decision wins a contradiction and the older comparison is removed.
 Choosing A over B and B over C puts A over C only when both choices are for
 the same species. Removing B preserves that order and leaves every other
 species' choices intact.
+
+A highlight leads every photo of the species that is not one, across the whole
+library and on published websites. The best frame of one trip can therefore
+displace years of better photos nobody compared it with. Send
+`"check_library": true` to guard against that (the MCP server's
+`choose_best_photo` always does). While the library holds strong photos of the
+species that this choice does not put behind, and no earlier choice did, the
+route saves nothing and answers 409 with code `compare_library_first`. Its
+`compare_with` lists up to eight photos, each from a different day: the leading
+photo of the five best-ranked days, then three where the animal fills the most
+pixels. `why` says which (`highlight`, `pick`, `score`, `large in the frame`).
+View them, then send the choice again with their ids in `over`, choose a better
+one instead, or record nothing. `over` replaces a scope, so leave out
+`folder_id`, `collection_id` and `rules` on that retry; only the photos in
+`over` are then recorded as beaten, and the error names the highlights the
+scope covered. `over` holds at most 500 ids. When they do not all fit, the
+error names the ones the first choice needs; send the rest in a second choice. The list does not depend on the photo proposed,
+so one comparison is enough.
 
 In a choice's `reason`, use a photo ID in brackets, as in
 `Sharper eye than [photo:123]`. Highlights shows the current filename as

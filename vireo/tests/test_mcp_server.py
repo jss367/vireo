@@ -1870,7 +1870,7 @@ def test_best_tools_list_choose_and_scope_by_date(mcp):
     assert chosen["superseded"] == []
     assert transport.calls[-1][3] == {
         "species": "Bald Eagle", "photo_id": old, "reason": "sharper eye",
-        "over": [new], "source": "claude",
+        "over": [new], "source": "claude", "check_library": True,
     }
     listed = call(server, "best_of_each_species", species="Bald Eagle")
     decision = listed["species"][0]["decision"]
@@ -1919,6 +1919,19 @@ def test_choose_best_photo_requires_a_reason_and_reports_the_apps_refusal(mcp):
     assert "confirm the species" in call_error(
         server, "choose_best_photo", species="Osprey", photo_id=old, reason="best",
     )
+
+
+def test_choose_best_photo_names_the_library_photos_it_was_not_compared_with(mcp):
+    server, db, _ = mcp
+    old, new = _eagles(db)
+
+    error = call_error(
+        server, "choose_best_photo", species="Bald Eagle", photo_id=old, reason="best of the trip",
+    )
+
+    assert "Nothing was saved" in error
+    assert str(new) in error
+    assert db.species_curation.get_highlights("Bald Eagle") == {}
 
 
 def test_best_tools_advertise_side_effects_to_clients(mcp):
