@@ -343,9 +343,12 @@ and given at least three different names across two or more taxonomic
 orders in nearby frames. A species with a majority of the matching frames
 keeps its place. Repeated **Not an animal** decisions count against a
 majority, but the remaining guesses must still disagree on their own.
-The check uses box positions within 30 seconds of the photo.
-It cannot establish that two boxes contain the same object. The original
-predictions, saved identifications, and subject choices are preserved.
+The check uses box positions within 30 seconds of the photo. A region at
+the frame edge can shrink as the camera moves. When two other photos
+closely repeat that box, Vireo also checks the typical position and size
+across those frames. A more distant box still needs to overlap the original.
+Position alone cannot establish that two boxes contain the same object.
+Vireo preserves the predictions, saved identifications, and subject choices.
 
 The Processing steps panel (**Show processing steps**) draws every retained
 region numbered, marks the subject, labels each prediction with its region,

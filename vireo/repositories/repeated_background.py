@@ -12,6 +12,7 @@ import sqlite3
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from operator import itemgetter
+from statistics import median
 from typing import Any
 
 from clipped_subjects import coverage, iou
@@ -19,12 +20,14 @@ from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 from species_memberships import SECONDARY_SUBJECT_FLOOR, bucket_opening_subjects, primary_subject
+from species_presence import cut_off_by_frame
 
 # Weak scenery matches can fall just outside the single-frame background
 # margin. Require independent evidence across photos before setting one aside.
 MAX_LABEL_LEAD = 0.18
 WINDOW_SECONDS = 30
 MIN_RELATIVE_SCORE = .5
+CLOSE_REPEAT_IOU = .75
 
 
 def neighbor_sql(anchor: str) -> str:
@@ -73,7 +76,7 @@ def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[i
 
     A run's best label must still be current and unreviewed. A runner-up
     exposed by a rejection is not an independent vote for a new species.
-    A dismissed box can only contribute the observer's background verdict.
+    A dismissed box supplies its position and the observer's verdict only.
     """
     return conn.execute(f"""
         WITH nearby AS MATERIALIZED (
@@ -110,24 +113,58 @@ def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[i
         """, (json.dumps(ids), workspace, max(floor, SECONDARY_SUBJECT_FLOOR), MAX_LABEL_LEAD, workspace, workspace, workspace))
 
 
-def _conflict(target: sqlite3.Row, nearby: list[sqlite3.Row]) -> tuple[list[str], int] | None:
-    """One vote per frame, from the closest box. Never chain overlapping boxes."""
+def _shared_area(a: dict[str, float], b: dict[str, float]) -> float:
+    """The share of the larger box covered by the intersection."""
+    return min(coverage(a, b), coverage(b, a))
+
+
+def _votes(target: sqlite3.Row, nearby: list[sqlite3.Row]) -> dict[int, tuple[float, sqlite3.Row]]:
+    """One vote per photo, always measured against the target itself.
+
+    The detector clips boxes at the frame edge. A small shift can shrink
+    the visible part enough to lose the other guesses. For a borderline
+    overlap, also check the typical extent of close repeats of the box.
+    Only direct matches can establish that extent, never the extra votes.
+    """
     box = _box(target)
+    clipped = cut_off_by_frame(dict(target))
     votes = {target['photo_id']: (1., target)}
-    for other in nearby:
-        pid = other['photo_id']
-        if pid == target['photo_id']:
-            continue
-        candidate = _box(other)
-        if min(coverage(box, candidate), coverage(candidate, box)) < .5:
-            continue
+    borderline = []
+
+    def consider(row: sqlite3.Row, candidate: dict[str, float]) -> None:
+        pid = row['photo_id']
         overlap = iou(box, candidate)
         if pid not in votes or overlap > votes[pid][0]:
-            votes[pid] = overlap, other
+            votes[pid] = overlap, row
+
+    for other in nearby:
+        if other['photo_id'] == target['photo_id']:
+            continue
+        candidate = _box(other)
+        shared = _shared_area(box, candidate)
+        if shared >= .5:
+            consider(other, candidate)
+        elif clipped and shared >= .4:
+            borderline.append((other, candidate))
+    if not borderline:
+        return votes
+
+    # The target plus at least two other frames must locate the same area.
+    repeats = [_box(r) for score, r in votes.values() if score >= CLOSE_REPEAT_IOU]
+    if len(repeats) >= 3:
+        typical = {k: median(b[k] for b in repeats) for k in box}
+        for other, candidate in borderline:
+            if _shared_area(typical, candidate) >= .5:
+                consider(other, candidate)
+    return votes
+
+
+def _conflict(target: sqlite3.Row, nearby: list[sqlite3.Row]) -> tuple[list[str], int] | None:
+    votes = _votes(target, nearby)
     # Require the pending guesses alone to show a close repeat and
     # disagreement across unrelated animals. A dismissal never adds a name.
     pending = [(score, r) for score, r in votes.values() if r['species']]
-    if sum(score >= .75 for score, _ in pending) < 2:
+    if sum(score >= CLOSE_REPEAT_IOU for score, _ in pending) < 2:
         return None
     labels = {r['species'] for _, r in pending}
     orders = {r['taxonomy_order'] for _, r in pending if r['taxonomy_order']}

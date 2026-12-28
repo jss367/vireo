@@ -8,9 +8,10 @@ BIRD = "Least Sandpiper"
 BOAR = "Wild Boar"
 DOLPHIN = "Northern Right Whale Dolphin"
 CAT = "Serval"
+SHREW = "Western Water Shrew"
 ROCKS = (.60, .74, .38, .18)
 REFRAMED = (.56, .80, .37, .20)
-ORDERS = {BIRD: "Charadriiformes", DOLPHIN: "Artiodactyla", CAT: "Carnivora"}
+ORDERS = {BIRD: "Charadriiformes", DOLPHIN: "Artiodactyla", CAT: "Carnivora", SHREW: "Eulipotyphla"}
 
 
 def _frame(db, folder, second, guess, box=ROCKS, *, camera="Z 8", model="BioCLIP", fingerprint="list",
@@ -110,6 +111,60 @@ def test_conflict_needs_a_close_repeat_and_separate_frames(shore):
     assert _names(db, pid) == {BIRD, BOAR}
     _frame(db, folder, 23, CAT)
     assert _names(db, pid) == {BIRD}
+
+
+# A slight shift leaves a smaller part of the rocks visible in the corner.
+# The early boxes cover 43% of the larger box in the pair, and over 50%
+# when compared with the typical extent of the three close repeats.
+CLIPPED = (.65, .825, .35, .175)
+REPEAT = (.61, .80, .39, .20)
+EARLY = (.60, .735, .38, .18)
+
+
+def test_edge_clipping_uses_close_repeats_even_before_any_dismissals(shore):
+    client, db, folder = shore
+    for second, species in enumerate([BOAR, DOLPHIN, CAT], 20):
+        _frame(db, folder, second, species, EARLY)
+    _frame(db, folder, 43, SHREW, REPEAT)
+    pid, region = _frame(db, folder, 45, SHREW, CLIPPED)
+    assert _names(db, pid) == {BIRD, SHREW}
+    highlight_rankings.refresh(db)
+    assert pid in db.highlight_rankings.photo_ids_in([SHREW])
+    other, second_repeat = _frame(db, folder, 46, SHREW, REPEAT)
+    assert _names(db, pid) == {BIRD}
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    assert pid not in db.highlight_rankings.photo_ids_in([SHREW])
+    inspector = client.get(f"/api/photos/{pid}/pipeline").get_json()
+    rock = next(r for r in inspector["regions"] if r["detection_id"] == region)
+    assert set(rock["conflicting_labels"]) == {BOAR, DOLPHIN, CAT, SHREW}
+    assert rock["nearby_dismissals"] == 0
+    # An earlier dismissal still locates the area without adding a label.
+    db.detections.set_subject_verdict(second_repeat, "not_animal")
+    db.commit()
+    assert _names(db, pid) == {BIRD}
+    catalog_deletion.delete_photos(db, [other])
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    assert pid in db.highlight_rankings.photo_ids_in([SHREW])
+
+
+@pytest.mark.parametrize("offset, repeat, early", [
+    (.06, REPEAT, EARLY),  # Same relative positions away from any edge.
+    (0, CLIPPED, EARLY),  # Repeats do not support a larger visible area.
+    (0, REPEAT, (.61, .725, .38, .18)),  # Too far from the target itself.
+])
+def test_nearby_animals_stay_separate_without_evidence_of_edge_clipping(shore, offset, repeat, early):
+    _, db, folder = shore
+
+    def shift(box):
+        x, y, width, height = box
+        return x - offset, y - offset, width, height
+
+    for second, species in enumerate([BOAR, DOLPHIN, CAT], 20):
+        _frame(db, folder, second, species, shift(early))
+    _frame(db, folder, 43, SHREW, shift(repeat))
+    _frame(db, folder, 44, SHREW, shift(repeat))
+    pid, _ = _frame(db, folder, 45, SHREW, shift(CLIPPED))
+    assert _names(db, pid) == {BIRD, SHREW}
 
 
 def test_overlapping_boxes_in_one_photo_do_not_make_a_third_vote(shore):
