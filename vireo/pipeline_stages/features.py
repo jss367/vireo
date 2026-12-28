@@ -984,6 +984,8 @@ class _MaskPass:
         self.processed = i + 1
         run.stages["extract_masks"]["count"] = self.processed
         run.stages["extract_masks"]["total"] = self.total
+        # What the time estimate knows the eye stage must redo.
+        run.stages["extract_masks"]["rebuilt"] = self.outcomes.counts.get("completed", 0)
         needs_confirmation = self.outcomes.counts.get("reviewer_box_needs_confirmation", 0)
         summary = {"summary": f"{needs_confirmation} reviewer boxes to confirm in Audit → Subject Evidence"} if needs_confirmation else {}
         run.runner.update_step(run.job["id"], "extract_masks", **summary,
