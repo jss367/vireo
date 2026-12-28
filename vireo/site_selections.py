@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump for ranking, sampling or publication changes. A bump expires all
 # comparisons unless photo_preparation can prove a render change irrelevant.
-_SELECTION_VERSION = 7
+_SELECTION_VERSION = 10
 
 
 def _digest(value):
@@ -44,39 +44,43 @@ def _settings(run):
             [run.pipeline.get(k) for k in eyes], models)
 
 
-def _files(media_dir, row, recipe):
+def _files(media_dir, row, recipe, copies):
     folder, filename = row["folder_path"], row["filename"]
     sources = _source_identities(row, folder, os.path.join(folder, filename))
     if row["working_copy_path"]:
         sources.append(_file_identity(os.path.join(media_dir, row["working_copy_path"])))
     if row["mask_path"]:
         sources.append(_file_identity(row["mask_path"]))
-    local = (recipe or {}).get("local")
-    if local:
-        refs = range_brush_refs(local) | {local["mask"]["ref"]}
-        sources.extend(_file_identity(snapshot_path(media_dir, row["id"], ref)) for ref in sorted(refs))
+    for version in (recipe, *copies):
+        local = (version or {}).get("local")
+        if local:
+            refs = range_brush_refs(local) | {local["mask"]["ref"]}
+            sources.extend(_file_identity(snapshot_path(media_dir, row["id"], ref)) for ref in sorted(refs))
     return sources
 
 
-def catalog_inputs(db, ids, rows=None):
+def catalog_inputs(db, ids, rows=None, copies=None):
     if rows is None:
         rows = db.photos.publication_inputs(ids)
     evidence = edit_suggestions.fingerprints(db, ids, publication=True)
     if any(pid not in rows or rows[pid]["flag"] == "rejected" or pid not in evidence for pid in ids):
         return None
-    return {pid: _digest((rows[pid], evidence[pid])) for pid in ids}
+    if copies is None:
+        copies = db.photo_versions.publication_copies(ids)
+    return {pid: _digest((rows[pid], evidence[pid], copies.get(pid))) for pid in ids}
 
 
 def _candidate_inputs(run, ids):
     rows = run.db.photos.publication_inputs(ids)
-    catalog = catalog_inputs(run.db, ids, rows)
+    copies = run.db.photo_versions.publication_copies(ids)
+    catalog = catalog_inputs(run.db, ids, rows, copies)
     if not catalog:
         return None
     recipes = run.db.edits.get_photo_recipes(ids)
     media_dir = run.media_dir
 
     def files(pid):
-        return _files(media_dir, rows[pid], recipes.get(pid))
+        return _files(media_dir, rows[pid], recipes.get(pid), copies.get(pid, ()))
 
     # Overlap network file stats, keeping SQLite on the job thread.
     # Limit outstanding work on cancellation.
@@ -143,15 +147,17 @@ class SiteSelections:
             if record["checksum"] != _digest((key, choices)):
                 return None
             remaining = {p["id"] for p in candidates}
-            for pid, revision, recipe in choices:
+            for pid, revision, recipe, from_copy in choices:
                 if type(pid) is not int or not isinstance(revision, str):
+                    return None
+                if not isinstance(from_copy, bool) or (from_copy and recipe is None):
                     return None
                 remaining.remove(pid)
                 if recipe is not None:
-                    if not isinstance(recipe, dict) or recipe.keys() - {"version", "crop", "adjustments", "local"}:
+                    if not isinstance(recipe, dict):
                         return None
                     normalized = normalize_recipe(recipe)
-                    if "local" in recipe and (not normalized or normalized != recipe or not normalized.get("local")):
+                    if not normalized or normalized != recipe:
                         return None
             return choices
         except (KeyError, TypeError, ValueError, OverflowError, RecursionError):

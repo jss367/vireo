@@ -8,12 +8,28 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from enum import IntEnum
 
 import numpy as np
 from quality import compute_exposure_stats, compute_subject_detail
 from species_memberships import FRAME_SPANNING_EXTENT
 
 FULL = dict(x=0., y=0., w=1., h=1.)
+
+
+class Pose(IntEnum):
+    UNKNOWN = 0
+    EYE = 1
+    CLEAR_HEAD = 2
+
+
+def _has_geometry(recipe):
+    return any((recipe or {}).get(key) for key in ("rotation", "flip", "straighten"))
+
+
+def localized(box, recipe=None):
+    """Can the source detection locate the animal in this rendering?"""
+    return bool(box) and 0 < min(box["w"], box["h"]) < FRAME_SPANNING_EXTENT and not _has_geometry(recipe)
 
 
 @dataclass(frozen=True)
@@ -35,7 +51,7 @@ class Appearance:
 def projected(box, recipe):
     """Map the original subject into a crop. Do not guess through geometry edits."""
     recipe = recipe or {}
-    if not box or any(recipe.get(key) for key in ("rotation", "flip", "straighten")):
+    if not box or _has_geometry(recipe):
         return FULL
     crop = recipe.get("crop") or FULL
     return {axis: (box[axis] - crop[axis]) / crop[span] if axis != span else box[span] / crop[span]
@@ -52,9 +68,9 @@ def framed_subject(box, recipe):
     planned from that same uninformative box.
     """
     crop = (recipe or {}).get("crop")
-    if (box and crop and box["w"] >= FRAME_SPANNING_EXTENT and box["h"] >= FRAME_SPANNING_EXTENT
-            and not any(recipe.get(key) for key in ("rotation", "flip", "straighten"))):
-        return {key: crop[key] for key in "xywh"}
+    if box and crop and not localized(box) and not _has_geometry(recipe):
+        # Meter the full crop without treating its bounds as a detection.
+        return None
     return box
 
 
@@ -63,7 +79,7 @@ def projected_mask(mask, recipe, size):
     if mask is None:
         return None
     recipe = recipe or {}
-    if any(recipe.get(k) for k in ("rotation", "flip", "straighten")):
+    if _has_geometry(recipe):
         return None
     crop = recipe.get("crop") or FULL
     x, y, w, h = (crop[k] for k in "xywh")
@@ -73,7 +89,7 @@ def projected_mask(mask, recipe, size):
     return region if region.any() else None
 
 
-def measure(image, box, *, identification=False, foreground=None):
+def measure(image, box, *, identification=False, foreground=None, source_localized=None):
     """Compare detail at a common subject scale, clipped tones, size and surroundings."""
     width, height = image.size
     x, y, w, h = (box[k] for k in "xywh")
@@ -99,8 +115,14 @@ def measure(image, box, *, identification=False, foreground=None):
     edges = np.abs(np.diff(pixels, axis=1))
     background = edges[~region[:, 1:]]
     separation = 1 / (1 + float(background.mean()) / 7) if background.size else .5
-    size = min(1., math.sqrt(w * h) / .43)
+    # A cropped subject can fill the render. Only an unlocalized source
+    # needs neutral size and protection against rewarding background texture.
+    if source_localized is None:
+        source_localized = localized(box)
+    size = min(1., math.sqrt(w * h) / .43) if source_localized else .5
     focus = detail / (detail + 9000)
+    if not source_localized and foreground is None:
+        focus = min(.5, focus)
     identification_score = .46 * focus + .26 * size + .25 * light + .03 * separation
     score = identification_score if identification else .36 * focus + .22 * size + .24 * light + .18 * separation
     # Hitting a frame edge often means a clipped wing or tail.
@@ -112,8 +134,33 @@ def measure(image, box, *, identification=False, foreground=None):
                       exposure["subject_y_median"], frame_clipping, float(identification_score * min(1., visible)))
 
 
-def native_focus(image, box, taxon_class, settings):
-    """Revisit fine detail on the original. Trust eyes only when detection is enabled."""
+def _inside_mask(mask, image, x, y):
+    if mask is None:
+        return True
+    mx, my = int(x * mask.width / image.width), int(y * mask.height / image.height)
+    return 0 <= mx < mask.width and 0 <= my < mask.height and mask.getpixel((mx, my)) > 127
+
+
+def _bird_pose(eyes, bill, image, mask):
+    """Prefer a readable profile or a face-on bird to a steeply lowered bill.
+
+    Test the path from eye to bill against the animal mask when available.
+    Missing landmarks give no extra credit and never disqualify a pose.
+    """
+    if not bill:
+        return Pose.EYE
+    for eye in eyes:
+        dx, dy = bill["x"] - eye["x"], bill["y"] - eye["y"]
+        if dy > abs(dx) and len(eyes) < 2:
+            continue
+        if (dx or dy) and all(_inside_mask(mask, image, eye["x"] + t * dx, eye["y"] + t * dy)
+                              for t in (.25, .5, .75)):
+            return Pose.CLEAR_HEAD
+    return Pose.EYE
+
+
+def native_focus(image, box, taxon_class, settings, *, mask=None):
+    """Measure focus and visible landmarks in one pass over the original."""
     import keypoints
     from config import config_value
     from quality import compute_eye_tenengrad
@@ -122,19 +169,22 @@ def native_focus(image, box, taxon_class, settings):
     iw, ih = image.size
     bbox = round(x * iw), round(y * ih), round((x + w) * iw), round((y + h) * ih)
     if min(bbox[2] - bbox[0], bbox[3] - bbox[1]) < 32:
-        return 0., False
+        return 0., Pose.UNKNOWN
     model = {"Aves": "superanimal-bird", "Mammalia": "superanimal-quadruped"}.get(taxon_class)
     if model and settings.get("eye_detect_enabled") and keypoints.weights_status(model) == "ready":
         gate = config_value(settings, "eye_detection_conf_gate", section="pipeline")
         fraction = config_value(settings, "eye_window_k", section="pipeline")
-        eyes = [compute_eye_tenengrad(image, (p["x"], p["y"]), bbox, k=fraction)
-                for p in keypoints.detect_keypoints(image, bbox, model)
-                if p["name"] in ("left_eye", "right_eye") and math.isfinite(p["conf"]) and p["conf"] >= gate
-                and bbox[0] <= p["x"] < bbox[2] and bbox[1] <= p["y"] < bbox[3]]
+        points = {p["name"]: p for p in keypoints.detect_keypoints(image, bbox, model)
+                  if p["name"] in ("left_eye", "right_eye", "bill") and math.isfinite(p["conf"]) and p["conf"] >= gate
+                  and bbox[0] <= p["x"] < bbox[2] and bbox[1] <= p["y"] < bbox[3]
+                  and _inside_mask(mask, image, p["x"], p["y"])}
+        eyes = [points[k] for k in ("left_eye", "right_eye") if k in points]
         if eyes:
-            return max(eyes), True
+            detail = max(compute_eye_tenengrad(image, (p["x"], p["y"]), bbox, k=fraction) for p in eyes)
+            pose = _bird_pose(eyes, points.get("bill"), image, mask) if taxon_class == "Aves" else Pose.EYE
+            return detail, pose
     # Ignore edges just outside the animal, where sharp foliage can win.
-    mask = np.zeros((100, 100), dtype=bool)
-    mask[12:88, 12:88] = True
+    center = np.zeros((100, 100), dtype=bool)
+    center[12:88, 12:88] = True
     with image.crop(bbox) as subject:
-        return compute_subject_detail(subject, mask)["subject_detail"], False
+        return compute_subject_detail(subject, center)["subject_detail"], Pose.UNKNOWN

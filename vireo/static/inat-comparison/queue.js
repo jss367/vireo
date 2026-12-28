@@ -282,7 +282,8 @@ function appendChoices(panel, rec, selected, selectPhoto) {
     image.src = thumbnail(photo);
     image.alt = '';
     image.loading = 'lazy';
-    const name = rec.primary === rec.inat ? '' : photo.id === rec.inat ? 'iNaturalist · ' : 'Website · ';
+    const name = rec.alternative ? (photo.id === rec.alternative ? 'Alternative · ' : 'Recommended · ')
+      : rec.primary === rec.inat ? '' : photo.id === rec.inat ? 'iNaturalist · ' : 'Website · ';
     choice.append(image, name + caption(photo));
     panel.append(choice);
   }
@@ -333,7 +334,8 @@ function prepareBest(entry, login, scope, send) {
     const state = document.createElement('span');
     state.className = ready ? 'ready' : 'details';
     if (ready) {
-      state.textContent = rec.primary === rec.inat ? '✓ Ready · Same photo for both' : '✓ Ready · Choose a photo';
+      state.textContent = rec.alternative ? '✓ Ready · Compare photos'
+        : rec.primary === rec.inat ? '✓ Ready · Same photo for both' : '✓ Ready · Choose a photo';
       panel.append(state);
       appendChoices(panel, rec, requested, id => { requested = id; });
     } else if (review) {
@@ -387,7 +389,8 @@ function prepareBest(entry, login, scope, send) {
             return;
           }
           const chosen = rec?.photos?.find(p => p.id === selected);
-          if (rec && (rec.state === 'review' || (selected && !chosen) || (!selected && rec.primary !== rec.inat))) {
+          if (rec && (rec.state === 'review' || (selected && !chosen)
+              || (!selected && (rec.alternative || rec.primary !== rec.inat)))) {
             report(rec.state === 'review' ? rec.problem || 'This species needs review.'
               : 'Review the recommendations and choose the photo for this observation.');
             return;

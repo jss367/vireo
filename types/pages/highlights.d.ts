@@ -72,7 +72,7 @@ interface HighlightsSection {
 }
 interface HighlightPreparation {
   state: 'ready' | 'review' | 'new' | 'changed'; count?: number; reason?: string;
-  primary?: number; inat?: number; photos?: HighlightsPhoto[];
+  primary?: number; inat?: number; alternative?: number; photos?: HighlightsPhoto[];
   /** Why a review row needs the photographer; `retry` is false when a rerun would give the same answer. */
   problem?: string; retry?: boolean;
 }

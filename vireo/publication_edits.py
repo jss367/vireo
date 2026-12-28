@@ -38,28 +38,37 @@ def trusted_eye(owner, mask, pipeline):
     return (x, y) if mask.getpixel((int(x * mask.width), int(y * mask.height))) > 127 else None
 
 
+def _verify_snapshot(path, ref):
+    # An existing content-addressed file may be corrupt even if it decodes.
+    with open(path, "rb") as stored:
+        if hashlib.file_digest(stored, "sha1").hexdigest()[:12] != ref:
+            raise ValueError("Unexpected edit mask content")
+
+
 def _snapshot(directory, pid, owner, size=None):
     info = local_masks.create_snapshot(photo_id=pid, mask_row=owner, vireo_dir=directory, native_size=size)
-    # An existing content-addressed file may be corrupt even if it decodes.
-    with open(local_masks.snapshot_path(directory, pid, info["ref"]), "rb") as stored:
-        if hashlib.file_digest(stored, "sha1").hexdigest()[:12] != info["ref"]:
-            raise ValueError("Unexpected edit mask content")
+    _verify_snapshot(local_masks.snapshot_path(directory, pid, info["ref"]), info["ref"])
     return info
 
 
-def snapshot_current(db, pid, recipe, directory):
-    """An automatic override must never silently render without its mask.
+def snapshot_current(db, pid, recipe, directory, *, from_copy=False):
+    """Check the mask and brushes that the selected rendering depends on.
 
-    An output-only snapshot can age out between preparations. Refresh its
-    lifetime only if the active prompt and exact content still match.
+    A saved copy owns its snapshots independently of the current detection.
+    An automatic edit can refresh an expired snapshot only from the same
+    active prompt and exact content.
     """
     local = (recipe or {}).get("local")
     if not local:
         return True
-    owner = db.masks_features.active_prompt_detection(pid, include_eye_source=True)
-    if not owner or owner["subject_verdict"]:
-        return False
     try:
+        if from_copy:
+            for ref in local_masks.range_brush_refs(local) | {local["mask"]["ref"]}:
+                _verify_snapshot(local_masks.ensure_snapshot_for_photo(directory, pid, ref), ref)
+            return True
+        owner = db.masks_features.active_prompt_detection(pid, include_eye_source=True)
+        if not owner or owner["subject_verdict"]:
+            return False
         expected = local["mask"]
         actual = _snapshot(directory, pid, dict(owner))
         return all(expected[k] == v for k, v in actual.items())

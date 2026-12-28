@@ -39,6 +39,11 @@ def _scope(entry, photos):
     return _digest((entry.get("taxon_id"), sorted(p["id"] for p in photos)))
 
 
+def recommendation_ids(result):
+    """Include an optional comparison without changing either destination's default."""
+    return {result[key] for key in ("primary", "inat", "alternative") if result.get(key)}
+
+
 def _ranking(entry, photos):
     decision = entry.get("best_decision") or {}
     # Compact cards omit false flags. Life List and Highlights can order
@@ -158,9 +163,9 @@ class PreparationCache:
         if reason := self._change_reason(record, data, entry, photos):
             return {"state": "changed", "reason": reason}
         result = record["result"]
-        if any(pid not in record["ids"] for pid in (result.get("primary"), result.get("inat")) if pid):
+        ids = recommendation_ids(result)
+        if not ids.issubset(record["ids"]):
             return None
-        ids = {result.get("primary"), result.get("inat")}
         return {**result, "photos": [
             {k: p.get(k) for k in ("id", "filename", "timestamp", "location_name", "offline")} for p in photos if p["id"] in ids
         ]}
