@@ -22,6 +22,7 @@ differently). A name on neither side of those gets no code.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import functools
 import html
@@ -260,16 +261,16 @@ def install(data: bytes, source: str) -> Checklist:
     os.makedirs(os.path.dirname(target), exist_ok=True)
     # A unique temporary file per call, so overlapping installs never share one.
     fd, pending = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".aba_checklist.", suffix=".json.tmp")
+    replaced = False
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(record, handle, ensure_ascii=False)
         replace_file(pending, target)
-    except BaseException:
-        try:
-            os.unlink(pending)
-        except OSError:
-            pass
-        raise
+        replaced = True
+    finally:
+        if not replaced:
+            with contextlib.suppress(OSError):
+                os.unlink(pending)
     checklist = installed()
     if checklist is None:
         raise ChecklistError("The checklist was saved but could not be read back.")
