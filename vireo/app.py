@@ -58,6 +58,7 @@ from web.catalog_settings import create_catalog_blueprint
 from web.collections import create_collections_blueprint
 from web.dashboard import create_dashboard_blueprint
 from web.duplicates import create_duplicates_blueprint
+from web.ebird import create_ebird_blueprint
 from web.edit_suggestions import create_edit_suggestions_blueprint
 from web.editing import create_editing_blueprint
 from web.encounters import create_encounters_blueprint
@@ -1360,6 +1361,7 @@ def _register_job_blueprints(app, w):
     media = media_root(app.config["THUMB_CACHE_DIR"])
     schedule = PublishingSchedule(google, db_path, media, w.visual_scope, lambda: app._job_runner)
     app.extensions["publishing_schedule"] = schedule
+    app.register_blueprint(create_ebird_blueprint(_get_db, w.visual_scope))
     app.register_blueprint(create_google_blueprint(
         _get_db, lambda: app._job_runner, db_path, media, google, w.visual_scope,
     ))

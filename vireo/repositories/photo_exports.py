@@ -6,6 +6,8 @@ import json
 import sqlite3
 from typing import Any
 
+from repositories.photo_sql import LIBRARY_VISIBLE
+
 
 class PhotoExportsRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -121,6 +123,18 @@ class PhotoExportsRepository:
         for pid, status, raw in rows:
             result.setdefault(pid, []).append({"status": status, **json.loads(raw)})
         return result
+
+    def ebird_marks(self, checklist: str) -> dict[str, dict[str, Any]]:
+        rows = self.conn.execute(
+            f"""SELECT operation, photo_id, p.filename, json_extract(details,'$.code') AS code
+               FROM publications JOIN photos p ON p.id=photo_id
+               WHERE {LIBRARY_VISIBLE} AND destination='eBird' AND json_extract(details,'$.checklist')=?""",
+            (checklist,),
+        )
+        return {row["code"]: dict(row) for row in rows}
+
+    def clear_ebird_mark(self, operation: str) -> None:
+        self.conn.execute("DELETE FROM publications WHERE destination='eBird' AND operation=?", (operation,))
 
     def album_receipts(self, profile: str, album_id: str, media_ids: set[str] | None) -> list[dict[str, Any]]:
         """Live membership follows media IDs, including photos moved from another album."""

@@ -1,5 +1,6 @@
 // The destination changes how we read the checklist. It never changes the Library view.
 import {button, dialog, dialogGeneration, failure, modal, node, panel, panelSignal, results, select} from './controls.js';
+import {ebirdChecklist} from './ebird.js';
 import {jobSettings} from './job-settings.js';
 import {request, showComparison} from './shared.js';
 
@@ -13,7 +14,7 @@ let lastAlbum = '';
  * @param {Browse} browse @param {()=>void} refresh */
 export function compareSpecies(tools, source, ordering, signal, browse, refresh) {
   const picker = select('Compare species with', [
-    ...(!destination ? [['','Compare species with…']] : []), ['inaturalist','iNaturalist'], ['google','Google Photos'],
+    ...(!destination ? [['','Compare species with…']] : []), ['inaturalist','iNaturalist'], ['google','Google Photos'], ['ebird','eBird'],
   ]);
   picker.value = destination;
   picker.addEventListener('change', () => { destination = picker.value; refresh(); });
@@ -23,6 +24,7 @@ export function compareSpecies(tools, source, ordering, signal, browse, refresh)
   }
   tools.replaceChildren(button('Back to Species', () => { destination = ''; refresh(); }),node('span','Compare with'),picker);
   if (destination === 'inaturalist') showComparison(results,source,signal,'photos in this view');
+  else if (destination === 'ebird') ebirdChecklist(structuredClone(source),signal,browse);
   else void albums(structuredClone(source),ordering,signal,browse).catch(failure);
   return true;
 }
