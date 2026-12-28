@@ -1,8 +1,17 @@
-import { state } from './state.js';
-import { clipDuration, setGridVideos, videoLibraryUnavailable } from './media-grid.js';
-import { estimateSuffix, safeFetch, VireoTextSearch } from './shared.js';
+// The Manage videos dialog (_videos.html), shared by the Library and Browse.
+// A page loads it when it is needed and passes connectVideos() what differs
+// there: its folders, and what to do with the clips once they are read.
+import { clipDuration } from './clips.js';
 
-/** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], sightings?: Sighting[], warning?: string}} Clip */
+/** @typedef {import('./clips.js').Clip} Clip */
+/**
+ * @typedef {object} VideoPage
+ * @property {() => Promise<{paths: string[], current: string}>} folders paths to suggest, and the one the page is showing or ''
+ * @property {URLSearchParams} link the address the page opened with; video_id, version and seconds name one moment
+ * @property {(clips: Clip[], play: (clip: Clip, ordered: Clip[]) => void) => void} [changed]
+ * @property {() => void} [unavailable]
+ */
+const { safeFetch, VireoTextSearch } = window;
 const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('videoLibrary'));
 /** @param {string} id */
 function element(id) {
@@ -23,9 +32,11 @@ let visible = [];
 /** @type {Clip | null} */
 let current = null;
 let session = 0;
+/** @type {VideoPage} */
+let host;
+let linkedVideo = 0;
 // Position to restore whenever the current clip's source (re)loads, e.g. after a proxy fallback.
 let startAt = 0;
-/** @typedef {{id: number, species: string, seconds: number}} Sighting */
 const speciesInput = field('sightingSpecies');
 const offerSpecies = VireoTextSearch.bindSpeciesSuggestions(speciesInput);
 const sightingPanel = element('videoSightings');
@@ -125,7 +136,7 @@ async function refresh() {
   const result = await safeFetch('/api/videos');
   if (token !== session) return;
   clips = result.clips;
-  setGridVideos(clips, playFromBrowse);
+  host.changed?.(clips, play);
   if (dialog.open) renderGrid();
 }
 
@@ -144,7 +155,7 @@ async function waitForJob(id, token) {
     status.textContent = ['paused', 'pausing'].includes(job.status)
       ? 'Job is ' + job.status + '. Resume in Jobs.'
       : [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ')
-        + (job.progress ? estimateSuffix(job.progress) : '');
+        + (job.progress ? window.VireoEta.estimateSuffix(job.progress) : '');
     await new Promise(resolve => setTimeout(resolve, 700));
   }
 }
@@ -196,7 +207,7 @@ async function saveReview() {
       keywords: field('videoKeywords').value.split(',').map(k => k.trim()).filter(Boolean),
     });
     Object.assign(clip, review);
-    setGridVideos(clips, playFromBrowse);
+    host.changed?.(clips, play);
     if (token !== session) return;
     details(clip);
     status.textContent = 'Saved to ' + clip.name + '.xmp';
@@ -208,30 +219,40 @@ async function saveReview() {
 }
 
 function showLibrary() {
-  const folders = state.browseFolderRows;
-  element('videoFolders').replaceChildren(...folders.map(f => new Option(f.path, f.path)));
-  field('videoSource').value = folders.find(f => f.id === state.activeFolderId)?.path || '';
+  field('videoSource').value = '';
+  void suggestFolders();
   dialog.showModal();
   grid.replaceChildren();
 }
 
+async function suggestFolders() {
+  try {
+    const {paths, current} = await host.folders();
+    element('videoFolders').replaceChildren(...paths.map(path => new Option(path, path)));
+    if (!field('videoSource').value) field('videoSource').value = current;
+  } catch { /* A path can still be typed. */ }
+}
+
 /** @param {Clip} clip @param {Clip[]} ordered */
-function playFromBrowse(clip, ordered) {
+function play(clip, ordered) {
   showLibrary();
   visible = ordered;
   openClip(clip);
 }
 
-export function loadBrowseVideos() {
+/** Open the moment the address names, or read the clips for a page that shows them. @param {VideoPage} page */
+export function connectVideos(page) {
+  host = page;
+  linkedVideo = Number(host.link.get('video_id'));
   if (linkedVideo) manageVideos();
-  else refresh().catch(() => videoLibraryUnavailable());
+  else if (host.changed) refresh().catch(() => host.unavailable?.());
 }
 
 export function manageVideos(scan = false) {
   showLibrary();
   if (scan) field('videoSource').focus();
   refresh().catch(error => {
-    videoLibraryUnavailable();
+    host.unavailable?.();
     status.textContent = String(error);
   });
 }
@@ -390,7 +411,7 @@ async function saveSighting(clip, data) {
   try {
     const result = await post(url(clip, 'sightings'), data);
     clip.sightings = result.sightings;
-    setGridVideos(clips, playFromBrowse);
+    host.changed?.(clips, play);
     document.dispatchEvent(new CustomEvent('vireo:video-sightings-changed', {detail: clip}));
     if (token !== session) return;
     renderSightings(clip);
@@ -410,13 +431,10 @@ element('confirmSighting').addEventListener('submit', event => {
   saveSighting(current, {species: speciesInput.value.trim(), seconds: player.currentTime});
 });
 
-const params = new URLSearchParams(location.search);
-let linkedVideo = Number(params.get('video_id'));
-
 function openLinkedVideo() {
-  const clip = clips.find(c => c.id === linkedVideo && c.version === params.get('version'));
+  const clip = clips.find(c => c.id === linkedVideo && c.version === host.link.get('version'));
   linkedVideo = 0;
-  const seconds = Number(params.get('seconds'));
+  const seconds = Number(host.link.get('seconds'));
   if (!clip || !Number.isFinite(seconds) || seconds < 0 || seconds >= (clip.duration || 0)) {
     status.textContent = 'This moment is unavailable in the library.';
     return;

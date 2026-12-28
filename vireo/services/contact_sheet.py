@@ -105,6 +105,26 @@ def fit_for_sheet(frame: Image.Image) -> Image.Image:
     return image
 
 
+def autofocus_pair(frame: Image.Image, center: tuple[float, float]) -> Image.Image:
+    """An overview and an enlarged camera focus window, without inferring a subject."""
+    width, height = frame.size
+    # A fifth of the shorter side keeps context around a small, off-center bird.
+    edge = max(1, round(min(width, height) / 5))
+    x = min(width - edge, max(0, round(center[0] * width - edge / 2)))
+    y = min(height - edge, max(0, round(center[1] * height - edge / 2)))
+    side = (MAX_CELL_WIDTH - _GAP) // 2
+    overview = frame.convert("RGB")
+    overview.thumbnail((side, side), Image.Resampling.LANCZOS)
+    sx, sy = overview.width / width, overview.height / height
+    ImageDraw.Draw(overview).rectangle((x * sx, y * sy, (x + edge) * sx, (y + edge) * sy),
+                                       outline=_BADGE, width=2)
+    detail = frame.crop((x, y, x + edge, y + edge)).resize((side, side), Image.Resampling.LANCZOS)
+    pair = Image.new("RGB", (overview.width + _GAP + side, side), _IMAGE_BACKGROUND)
+    pair.paste(overview, (0, (side - overview.height) // 2))
+    pair.paste(detail, (overview.width + _GAP, 0))
+    return pair
+
+
 def subject_views(frame: Image.Image, crop: Mapping[str, float]) -> tuple[Image.Image, Image.Image]:
     """``(subject, inset)``: ``crop`` cut from ``frame``, and the small whole frame.
 

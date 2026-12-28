@@ -194,7 +194,7 @@ export function render() {
 
 /** @param {LifeEncounter} encounter */
 function encounterUrl(encounter) {
-  return '/browse?' + new URLSearchParams({
+  return '/library?' + new URLSearchParams({
     video_id: String(encounter.video_id), version: encounter.version, seconds: String(encounter.seconds),
   });
 }

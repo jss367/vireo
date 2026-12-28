@@ -491,8 +491,10 @@ source or region evidence changes. A crop comparison identifies the selected
 region and checks overlap against the previous burst frame's local selection
 or catalog primary. A photo opened by ID can be inspected with zero predictions
 in the unfiltered library view. The crop uses the chosen box's center or a manual
-center in the upright, unedited source frame. It does not run or imply new RAW
-analysis. A native crop is not enlarged or fitted; a narrow panel scrolls.
+center in the upright, unedited source frame. With no subject boxes, the
+queue shows a detail at the camera autofocus point alongside the full frame
+when the photo has that metadata. It labels this as a hint and leaves the
+subject and manual center unset. No new RAW analysis runs. A native crop is not enlarged or fitted; a narrow panel scrolls.
 Source, decoded raster dimensions and decoded-to-original scale come from the
 existing focus-crop response headers; cached box analysis is described as cached,
 without claiming current analysis availability. Missing subjects/crop pixels

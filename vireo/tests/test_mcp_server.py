@@ -938,6 +938,19 @@ def test_focus_crop_returns_the_pixels_and_what_they_are(mcp, app_and_db):
     assert params["center"] == "0.75,0.25" and params["basis"] is None
 
 
+def test_focus_crop_reports_camera_hint_without_claiming_a_subject(mcp, app_and_db):
+    from test_one_primary_subject import _af_metadata
+
+    server, db, _ = mcp
+    pid = _focus_photo(app_and_db[0], db)
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (_af_metadata(750, 250), pid))
+    db.commit()
+    facts, size = _crop(server, photo_id=pid, size=256)
+    assert size == (256, 256) and facts["basis"] == "autofocus"
+    assert facts["center"] == [.75, .25] and facts["detection_id"] is None
+    assert any("camera focus point" in note for note in facts["notes"])
+
+
 def test_focus_crop_inspects_the_chosen_animal(mcp, app_and_db):
     server, db, _ = mcp
     pid = _focus_photo(app_and_db[0], db)

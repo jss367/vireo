@@ -1297,3 +1297,113 @@ def test_distant_subject_requires_a_second_strong_view_in_the_same_place(monkeyp
         assert found[0]["box"] == pytest.approx(dict(x=304/2560, y=304/1707, w=32/2560, h=32/1707))
     else:
         assert not found
+
+
+@pytest.mark.parametrize("with_focus", [True, False])
+def test_scene_box_cannot_end_the_search_or_block_shadow_retry(monkeypatch, with_focus):
+    from unittest.mock import MagicMock
+
+    import detector
+    from focus_point import FocusArea
+    from PIL import Image
+
+    scene = {"category": "animal", "confidence": .9, "box": dict(x=0, y=0, w=.99, h=.98)}
+    bird = {"category": "animal", "confidence": .74, "box": dict(x=.4, y=.4, w=.2, h=.2)}
+    views = [[], [], [bird]] if with_focus else []
+    tiles = [[]] * 9 if with_focus else [[bird]] + [[]] * 8
+    infer = MagicMock(side_effect=[[scene], [scene], *tiles, *views])
+    monkeypatch.setattr(detector, "_infer_array", infer)
+    monkeypatch.setattr(detector, "_get_session", MagicMock())
+    monkeypatch.setattr(detector, "_load_frame", lambda *_: Image.new("RGB", (640, 640), (24, 24, 24)))
+    focus = FocusArea(.5, .5, .02, .02) if with_focus else None
+    found = detector.detect_animals("gull.nef", focus=focus)
+    assert len(found) == 2 and found[0]["box"] == scene["box"]
+    assert found[1]["box"]["w"] < .15
+    if with_focus:
+        assert infer.call_args.args[2].mean() > 24
+
+
+def test_focus_barely_inside_confident_box_gets_another_look(monkeypatch):
+    from unittest.mock import MagicMock
+
+    import detector
+    from focus_point import FocusArea
+    from PIL import Image
+
+    reeds = {"category": "animal", "confidence": .6, "box": dict(x=.23, y=.48, w=.31, h=.16)}
+    duck = {"category": "animal", "confidence": .88, "box": dict(x=.4, y=.4, w=.2, h=.2)}
+    infer = MagicMock(side_effect=[[reeds], [reeds], [duck], []])
+    monkeypatch.setattr(detector, "_infer_array", infer)
+    monkeypatch.setattr(detector, "_get_session", MagicMock())
+    monkeypatch.setattr(detector, "_load_frame", lambda *_: Image.new("RGB", (640, 640)))
+    found = detector.detect_animals("duck.nef", focus=FocusArea(.5, .5, .02, .02))
+    assert [d["confidence"] for d in found] == [.88, .6]
+
+
+@pytest.mark.parametrize("second", ["same", "centered", "absent", "different", "seam", "person"])
+def test_fine_search_needs_two_independent_uncut_views(monkeypatch, second):
+    from unittest.mock import MagicMock
+
+    import detector
+    from PIL import Image
+
+    # On a 1600 x 960 frame the first two 640px squares overlap by 320px.
+    # A duplicate in the first square can't corroborate its own detection.
+    first = {"category": "animal", "confidence": .56, "box": dict(x=.4, y=.7, w=.1, h=.1)}
+    other = {"category": "person" if second == "person" else "animal", "confidence": .72,
+             "box": dict(x=.7 if second == "different" else .4, y=.2, w=.1, h=.1)}
+    if second == "seam":
+        first["box"]["y"] = .5
+        other["box"]["y"] = 0
+    calls = []
+
+    def infer(session, name, pixels, threshold):
+        calls.append(pixels.shape[:2])
+        if pixels.shape[:2] == (640, 640):
+            assert threshold == detector.TILED_FALLBACK_TRIGGER_CONFIDENCE
+            index = calls.count((640, 640))
+            if index == 1:
+                return [first, first]
+            if index == 2 and second not in ("absent", "centered"):
+                return [other]
+        if pixels.shape[:2] == (320, 320) and second == "centered":
+            return [{**other, "box": dict(x=.4, y=.4, w=.2, h=.2)}]
+        return []
+
+    monkeypatch.setattr(detector, "_get_session", MagicMock())
+    monkeypatch.setattr(detector, "_infer_array", infer)
+    monkeypatch.setattr(detector, "_load_frame", lambda *_: Image.new("RGB", (1600, 960)))
+    found = detector.detect_animals("twig.nef")
+    assert calls.count((640, 640)) == 6
+    if second in ("same", "centered"):
+        assert len(found) == 1
+        assert found[0]["confidence"] == (.72 if second == "same" else .56)
+        assert found[0]["box"]["y"] == pytest.approx(448 / 960)
+    else:
+        assert found == []
+
+
+def test_extra_scene_search_keeps_weak_focus_hits_without_promoting_distant_reeds(monkeypatch):
+    from unittest.mock import MagicMock
+
+    import detector
+    from focus_point import FocusArea
+    from PIL import Image
+
+    def animal(x, y, size, score):
+        return {"category": "animal", "confidence": score, "box": dict(x=x, y=y, w=size, h=size)}
+
+    scene = animal(0, 0, 1, .9)
+    original = animal(.85, .8, .05, .08)
+    # The reeds end 11% above the AF point, within the general focus
+    # search radius but clear of the camera's actual focus area.
+    reeds = animal(.21, .1, .29, .25)
+    near = animal(.47, .47, .06, .26)
+    distant = animal(.8, .1, .08, .67)
+    monkeypatch.setattr(detector, "_get_session", MagicMock())
+    monkeypatch.setattr(detector, "_load_frame", lambda *_: Image.new("RGB", (640, 640)))
+    monkeypatch.setattr(detector, "_infer_array", lambda *_: [scene, original])
+    monkeypatch.setattr(detector, "_tiled_fallback", lambda *_: [reeds, near, distant])
+    monkeypatch.setattr(detector, "_focus_crop", lambda *args, **kwargs: [])
+    found = detector.detect_animals("reeds.nef", focus=FocusArea(.5, .5, .02, .02))
+    assert [d["confidence"] for d in found] == [.9, .67, .26, .08]

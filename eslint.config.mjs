@@ -330,6 +330,7 @@ export default [
   ...modulePageConfig('export-history', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('photo-pins', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('life-export', {pageHooks: [], sharedWrites: []}),
+  ...modulePageConfig('videos', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('process-settings', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('collection-rules', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('species-evidence', {pageHooks: [], sharedWrites: []}),

@@ -1067,25 +1067,52 @@ def preparation_status(db, cache_dir):
     return Publication(db, media_root(cache_dir), db.effective_config(), cache_dir=cache_dir).prepared
 
 
-def _prepare_species_selection(run, groups, cover):
-    """Prepare each selected file once. A conflict requires review, never a silent swap."""
-    photos = {p["id"]: p for entry in groups for p in entry["photos"]}
-    run.candidate_total = run.placements = len(photos)
-    for pid, photo in photos.items():
-        run.checkpoint()
-        if run.explicit(pid) is None:
-            raise ValueError(f"{photo['filename']} is unavailable. Review the species selection.")
+class ReviewNeeded(ValueError):
+    """Chosen photos the user must look at before the site can be published."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__(problems[0])
+        self.problems = problems
+
+
+def _label_conflicts(run, checks, photos, among):
+    """The label problem of each photo in ``among``, judged on its current framing."""
     subjects = WebsiteSubjects(run.db, run.checkpoint)
-    for entry in groups:
-        if not entry.get("species"):
-            continue
-        ids = [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover]
+    found = {}
+    for entry, checked in checks:
+        ids = [pid for pid in checked if pid in among]
         for pid, check in subjects.check(entry, ids, run.overrides(ids)):
             if check.conflict:
-                raise ValueError(f"{entry['species']} — {photos[pid]['filename']}: {check.conflict}. "
-                                 "Review the photo in Highlights before publishing.")
-        if ids:
-            run._site_checks.append((entry, ids, False))
+                found.setdefault(pid, f"{entry['species']} — {photos[pid]['filename']}: {check.conflict}. "
+                                      "Review the photo in Highlights before publishing.")
+    return found
+
+
+def _prepare_species_selection(run, groups, cover):
+    """Prepare each selected file once. A conflict requires review, never a silent swap.
+
+    Preparing a photo can take several seconds, so photos that already have a
+    problem go first and stop the run together, before the others are prepared.
+    An automatic crop can settle a conflict or cause one, so only a prepared
+    photo's check counts.
+    """
+    photos = {p["id"]: p for entry in groups for p in entry["photos"]}
+    run.candidate_total = run.placements = len(photos)
+    checks = [(entry, ids) for entry in groups if entry.get("species") and (
+        ids := [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover])]
+    rows = run.db.photos.review_rows(list(photos))
+    doubtful = set(_label_conflicts(run, checks, photos, photos))
+    doubtful.update(pid for pid in photos if pid not in rows or rows[pid]["flag"] == "rejected")
+    for batch in ([pid for pid in photos if pid in doubtful], [pid for pid in photos if pid not in doubtful]):
+        problems = {}
+        for pid in batch:
+            run.checkpoint()
+            if run.explicit(pid) is None:
+                problems[pid] = f"{photos[pid]['filename']} is unavailable. Review the species selection."
+        problems.update(_label_conflicts(run, checks, photos, set(batch) - set(problems)))
+        if problems:
+            raise ReviewNeeded([problems[pid] for pid in batch if pid in problems])
+    run._site_checks.extend((entry, ids, False) for entry, ids in checks)
     run._report("")
 
 

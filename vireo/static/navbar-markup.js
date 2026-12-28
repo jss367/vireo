@@ -42,7 +42,7 @@ import {
   refreshMissingPhotosNow, removeAllMissingFolders, removeSelectedMissingPhotos,
   reviewNewImagesImport, runRescan, toggleAllMissingPhotos, updateMissingPhotosThumbSize,
 } from './navbar-folder-banners.js';
-import { manageVideos, openCommandPalette, renderCommandPalette } from './navbar-command-palette.js';
+import { openCommandPalette, renderCommandPalette } from './navbar-command-palette.js';
 import { restartToUpdate } from './navbar-update-notice.js';
 
 /** @typedef {(this: HTMLElement, event: Event) => unknown} NavbarHandler */
@@ -63,9 +63,6 @@ const HANDLERS = {
   // Navbar strip and Pages menu.
   openPhotoLibrary: function() { navigateToPage('/library'); },
   openRescanModal: function() { openRescanModal(); },
-  manageVideos: function() {
-    manageVideos();
-  },
   openCommandPalette: function() { openCommandPalette(); },
   toggleOverflowMenu: function(event) { toggleOverflowMenu(event); },
   openReportModal: function() { openReportModal(); },

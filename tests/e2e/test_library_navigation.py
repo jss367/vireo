@@ -281,10 +281,73 @@ def test_website_keeps_browse_only_section_when_reordering(live_server, page):
 
 
 def _library_section(page, title):
-    section = page.locator("#viewAxes details:not(.lv-range)", has=page.locator("summary", has_text=title))
+    summary = page.locator("summary", has_text=re.compile(f"^{re.escape(title)}$"))
+    section = page.locator("#viewAxes details:not(.lv-range)", has=summary)
     if section.get_attribute("open") is None:
         section.locator("summary").click()
     return section
+
+
+def test_library_species_tree_aligns_siblings_and_indents_children(live_server, page):
+    nodes = [
+        {"id": key, "label": label, "parent": parent, "tree_parent": parent,
+         "visible": True, "op": "under", "count": 1}
+        for key, label, parent in [
+            ("birds", "Birds", None),
+            ("cormorant", "Double-crested Cormorant", "birds"),
+            ("ducks", "Ducks, Geese, and Swans", "birds"),
+            ("mallard", "Mallard", "ducks"),
+        ]
+    ]
+    page.route("**/api/library/navigation", lambda route: route.fulfill(json={"nodes": nodes}))
+    page.goto(live_server["url"] + "/library?source=library")
+    section = _library_section(page, "Species")
+    section.get_by_role("button", name="Expand Birds").click()
+    section.get_by_role("button", name="Expand Ducks").click()
+
+    def left(key):
+        return section.locator(f'[data-row="{key}"]').bounding_box()["x"]
+
+    assert left("birds") < left("cormorant") == left("ducks") < left("mallard")
+    section.get_by_label("Species display").select_option("list")
+    assert left("mallard") == left("cormorant")
+    expect(section.locator("[aria-expanded]")).to_have_count(0)
+    section.get_by_label("Species display").select_option("tree")
+    section.get_by_role("searchbox").fill("Ducks")
+    assert left("ducks") == section.locator(".lv-list").bounding_box()["x"]
+
+
+def test_library_list_dividers_resize_independently_and_reset(live_server, page):
+    nodes = [{"id": str(i), "label": f"Bird {i}", "visible": True, "count": 1} for i in range(30)]
+    page.route("**/api/library/navigation", lambda route: route.fulfill(json={"nodes": nodes}))
+    page.set_viewport_size({"width": 1200, "height": 800})
+    page.goto(live_server["url"] + "/library?source=library")
+    section = _library_section(page, "Species")
+    rows = section.locator(".lv-list")
+    expect(rows.locator(".lv-grow")).to_have_count(30)
+    divider = section.get_by_role("separator", name="Species list height")
+    expect(divider).to_have_attribute("aria-orientation", "horizontal")
+    initial = rows.bounding_box()["height"]
+    divider.evaluate("el => el.scrollIntoView({block:'center'})")
+    divider.hover()
+    box = divider.bounding_box()
+    page.mouse.down()
+    page.mouse.move(box["x"] + 20, box["y"] + box["height"] / 2 + 80, steps=5)
+    page.mouse.up()
+    taller = rows.bounding_box()["height"]
+    assert taller > initial + 70
+    page.reload()
+    _library_section(page, "Species")
+    expect(rows.locator(".lv-grow")).to_have_count(30)
+    expect(divider).to_have_attribute("aria-valuenow", str(int(taller)))
+    assert rows.bounding_box()["height"] == taller
+    divider.press("ArrowUp")
+    assert rows.bounding_box()["height"] == taller - 10
+    other = _library_section(page, "Places")
+    expect(other.locator(".lv-grow")).to_have_count(30)
+    assert other.locator(".lv-list").bounding_box()["height"] == initial
+    divider.dblclick()
+    assert rows.bounding_box()["height"] == initial
 
 
 def test_library_dates_shift_click_a_run_and_command_click_single_days(live_server, page):

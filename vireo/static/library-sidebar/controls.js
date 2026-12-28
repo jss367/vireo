@@ -62,3 +62,66 @@ dialog.addEventListener('close', () => {
   dialogGeneration++;
 });
 el('closeViewDialog').addEventListener('click', () => dialog.close());
+
+/** @param {HTMLElement} handle @param {HTMLElement} pane
+ * @param {{storage:string, max:()=>number, apply:(value:string)=>void, direction?:number}} options */
+export function bindDivider(handle, pane, {storage, max, apply, direction = 1}) {
+  const horizontal = handle.getAttribute('aria-orientation') === 'horizontal';
+  const decrease = horizontal ? 'ArrowUp' : 'ArrowLeft';
+  const increase = horizontal ? 'ArrowDown' : 'ArrowRight';
+  const size = () => horizontal ? pane.offsetHeight : pane.offsetWidth;
+  const min = Number(handle.getAttribute('aria-valuemin'));
+  /** @param {number} value */
+  const clamp = value => Math.min(max(), Math.max(min, value));
+  let preferred = Number(localStorage.getItem(storage));
+  let applied = '';
+
+  function layout() {
+    if (handle.offsetParent === null) return;
+    const value = preferred ? clamp(preferred) + 'px' : '';
+    if (applied !== value) {
+      applied = value;
+      apply(value);
+    }
+    handle.setAttribute('aria-valuemax',String(max()));
+    handle.setAttribute('aria-valuenow',String(size()));
+  }
+
+  /** @param {number} next */
+  function resize(next) {
+    preferred = clamp(next);
+    layout();
+  }
+  function persist() { localStorage.setItem(storage, String(preferred)); }
+
+  /** @param {PointerEvent} event */
+  const position = event => direction * (horizontal ? event.clientY : event.clientX);
+  let start = 0;
+  handle.addEventListener('pointerdown', event => {
+    if (event.button || !event.isPrimary) return;
+    handle.setPointerCapture(event.pointerId);
+    start = size() - position(event);
+  });
+  handle.addEventListener('pointermove', event => {
+    if (handle.hasPointerCapture(event.pointerId)) resize(start + position(event));
+  });
+  handle.addEventListener('lostpointercapture',persist);
+  handle.addEventListener('dblclick', () => {
+    preferred = 0;
+    layout();
+    localStorage.removeItem(storage);
+  });
+  handle.addEventListener('keydown', event => {
+    const step = event.shiftKey ? 50 : 10;
+    if (event.key === decrease) resize(size() - step * direction);
+    else if (event.key === increase) resize(size() + step * direction);
+    else if (event.key === 'Home') resize(min);
+    else if (event.key === 'End') resize(max());
+    else return;
+    event.preventDefault();
+    persist();
+  });
+
+  layout();
+  return layout;
+}

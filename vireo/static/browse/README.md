@@ -135,8 +135,9 @@ The shared `vireo-utils.js` script shows the startup notice at
 The marker covers script loading and synchronous setup only. Pending catalog
 requests can take longer, and their own error handlers show the same notice.
 
-`boot.js` imports `videos.js` dynamically so the photo grid can start even
-when the video dialog is unavailable. `media-grid.js` owns the mixed grid and
+The Manage videos dialog is `../videos/dialog.js`, shared with the Library.
+`boot.js` loads it through `videoDialog()` in `shared.js`, dynamically, so the
+photo grid can start even when the dialog is unavailable. `media-grid.js` owns the mixed grid and
 the video-only empty state. Commands to open the dialog wait for its module.
 
 Module scripts are deferred: `boot.js` runs after the document is parsed,

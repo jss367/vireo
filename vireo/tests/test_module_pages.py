@@ -40,6 +40,7 @@ SHARED_TOOLS = {
     "species-evidence": ({"library", "browse"}, {"forms.js", "predictions.js"}),
     "life-export": ({"library", "life-list"}, {"columns.js"}),
     "photo-pins": ({"library", "browse"}, {"editor.js"}),
+    "videos": ({"library", "browse"}, {"clips.js", "dialog.js"}),
     "process-settings": ({"library", "pipeline"}, {"fields.js"}),
     "google-photos": ({"library", "browse", "photo-editor"}, {"upload.js"}),
     "export-history": ({"library", "browse", "photo-editor"}, {"panel.js"}),
@@ -114,8 +115,13 @@ def test_every_page_module_is_reached_from_boot(page, contract):
         if page in pages:
             on_disk = sorted([*on_disk, *(STATIC / tool).glob("*.js")])
     reached = module_graph(directory / "boot.js")
-    assert sorted(reached) == on_disk, (
-        "unreached: " + str(sorted(p.name for p in set(on_disk) - set(reached)))
+    # shared.js loads some shared tools only when the user opens them.
+    lazy = re.findall(r"return import\('\.\./([\w-]+)/([\w.-]+)'\)",
+                      (directory / "shared.js").read_text(encoding="utf-8"))
+    on_demand = {path for tool, entry in lazy if page in SHARED_TOOLS.get(tool, ((), ()))[0]
+                 for path in module_graph(STATIC / tool / entry)}
+    assert sorted({*reached, *on_demand}) == on_disk, (
+        "unreached: " + str(sorted(p.name for p in set(on_disk) - set(reached) - on_demand))
     )
     assert reached[-1] == directory / "boot.js"
 

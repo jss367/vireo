@@ -266,3 +266,8 @@ export {bindPhotoExport} from '../google-photos/upload.js';
 export {renderSpeciesProvenance, speciesDisplayLabel} from '../species-evidence/forms.js';
 export {openRuleEditor, hideCollectionModal, collectionEditingId, _previewTimer, serializeCollectionRules} from '../collection-rules/editor.js';
 export {formatPredictionConfidence, openPredictionInReview, photoPredictions, selectionPredictionRowHtml} from '../species-evidence/predictions.js';
+
+// ---- vireo/static/videos ----
+export { clipDuration } from '../videos/clips.js';
+/** The Manage videos dialog, loaded on its own so the photo grid can start without it. */
+export async function videoDialog() { return import('../videos/dialog.js'); }

@@ -369,3 +369,57 @@ def test_hidden_head_requires_corroborating_evidence_without_an_eye():
     assert head_focus_point(features, box, (900, 600), 512) == (None, "subject")
     features["head_landmarks"]["nape"] = [.27, .32]
     assert head_focus_point(features, box, (900, 600), 512)[1] == "head"
+
+
+@pytest.mark.parametrize(("confidence", "width", "expected"), [
+    (None, None, "autofocus"), (.31, .25, "autofocus"), (.92, .95, "autofocus"), (.92, .25, "subject"),
+])
+def test_camera_focus_for_uncertain_boxes_only(app_and_db, confidence, width, expected):
+    from test_one_primary_subject import _af_metadata
+
+    app, db = app_and_db
+    pid = db.photos.list_page()[0]["id"]
+    _working_copy(app, db, pid)
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (_af_metadata(750, 250), pid))
+    if confidence is not None:
+        (did,) = db.detections.save(
+            pid, [{"box": dict(x=.02, y=.02, w=width, h=width), "confidence": confidence, "category": "animal"}],
+            detector_model="megadetector-v6",
+        )
+    db.commit()
+    client = app.test_client()
+    url = f"/photos/{pid}/focus-crop?size=128&source=working"
+    for suffix in ("", "&basis=auto"):
+        response = client.get(url + suffix)
+        assert response.status_code == 200
+        assert response.headers["X-Vireo-Focus-Basis"] == expected
+        if expected == "autofocus":
+            assert response.data == client.get(url + "&center=.75,.25").data
+            assert "X-Vireo-Focus-Detection-Id" not in response.headers
+            assert response.headers["X-Vireo-Focus-Eye-Status"] == "unbound"
+    default = client.get(f"/photos/{pid}/focus-crop?source=working")
+    side = 1024 if expected == "autofocus" else 512
+    assert Image.open(io.BytesIO(default.data)).size == (side, side)
+    assert client.get(url + "&basis=frame").headers["X-Vireo-Focus-Basis"] == "frame"
+    assert client.get(url + "&basis=autofocus").headers["X-Vireo-Focus-Basis"] == "autofocus"
+    assert client.get(url + "&basis=autofocus&mask=1").status_code == 400
+    if confidence is not None:
+        assert client.get(url + "&basis=subject").headers["X-Vireo-Focus-Basis"] == "subject"
+        assert client.get(url + f"&basis=head&detection_id={did}").headers["X-Vireo-Focus-Basis"] == "subject"
+        db.subjects.set_choice(pid, did)
+        db.commit()
+        assert client.get(url).headers["X-Vireo-Focus-Basis"] == "subject"
+
+
+def test_camera_focus_needs_metadata_and_matching_raster(app_and_db):
+    from test_one_primary_subject import _af_metadata
+
+    app, db = app_and_db
+    pid = db.photos.list_page()[0]["id"]
+    _working_copy(app, db, pid)
+    client = app.test_client()
+    url = f"/photos/{pid}/focus-crop?source=working&basis=autofocus"
+    assert client.get(url).status_code == 404
+    db.conn.execute("UPDATE photos SET exif_data=?, width=900, height=300 WHERE id=?", (_af_metadata(750, 250), pid))
+    db.commit()
+    assert "geometry" in client.get(url).get_json()["error"]
