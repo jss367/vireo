@@ -82,12 +82,13 @@ export function drawRows(tree,limit=250) {
     group.push(r);
     visible.set(parent, group);
   }
+  list.classList.toggle('lv-tree', visible.size > 1);
   let remaining = 0;
   /** @param {Data} r @param {number} depth */
   function draw(r, depth) {
     if (list.childElementCount >= limit) {remaining++; return;}
     const row = node('div', '', 'lv-row');
-    row.style.paddingLeft = Math.min(5,depth) * 11 + 'px';
+    row.style.setProperty('--depth', String(Math.min(5,depth)));
     const key = String(r.id);
     const children = visible.get(r.id);
     const open = opened.has(key);

@@ -45,9 +45,24 @@
 #viewSource, #findViews { width:100%; }
 #savedViews { padding-block:5px; }
 #savedViews > small { display:block; padding:0 0 5px; }
-#library .lv-list { max-height:38vh; overflow:auto; margin:5px 0; }
+#library .lv-list { min-height:44px; height:var(--lv-list-height,auto); max-height:var(--lv-list-height,38vh); overflow:auto; margin:5px 0; }
+#library #browseSections > details[open] { border-bottom:0; padding-bottom:0; }
+.lv-list-divider { height:12px; cursor:row-resize; touch-action:none; -webkit-user-select:none; user-select:none; display:grid; place-items:center; }
+.lv-list-divider::before, .lv-list-divider::after { content:""; grid-area:1/1; background:var(--border-secondary); }
+.lv-list-divider::before { width:100%; height:1px; }
+.lv-list-divider::after { width:32px; height:4px; border-radius:2px; }
+.lv-list-divider:is(:hover,:focus-visible,:active)::before,
+.lv-list-divider:is(:hover,:focus-visible,:active)::after { background:var(--accent); }
+#library:has(.lv-list-divider:active) { -webkit-user-select:none; user-select:none; }
 #library .lv-row { flex-wrap:nowrap; gap:3px; }
 #library .lv-row button { border-color:transparent; text-align:left; background:transparent; padding:4px; overflow-wrap:anywhere; }
+/* Reserve the disclosure column on leaves too. Only the depth indents a name. */
+#library .lv-tree .lv-row { padding-inline-start:calc(var(--depth) * min(16px, 6%)); }
+#library .lv-tree .lv-row:not(:has(> [aria-expanded]))::before { content:""; }
+#library .lv-tree .lv-row::before, #library .lv-tree button[aria-expanded] { flex:0 0 17px; }
+#library .lv-tree button[aria-expanded] { text-align:center; padding-inline:0; align-self:flex-start; font-size:18px; line-height:1.05; }
+#library .lv-tree [aria-expanded] + .lv-grow { font-weight:600; }
+#library .lv-tree .lv-grow small { font-weight:400; }
 #library .lv-grow small { display:block; }
 #library .lv-grow { flex:1; }
 /* Shift-click on a row chooses a run of rows and must not select their text. */
