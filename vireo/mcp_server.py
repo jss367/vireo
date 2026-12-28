@@ -735,6 +735,7 @@ def build_server(client: VireoClient):
     _register_import_review_tools(server, client)
     _register_region_tools(server, client)
     _register_best_tools(server, client)
+    _register_best_choice_tools(server, client)
     _register_edit_tools(server, client)
     _register_save_tools(server, client)
     _register_export_tools(server, client)
@@ -1477,7 +1478,7 @@ def _date_rules(date_from, date_to):
 
 
 def _register_best_tools(server, client):
-    """The best photo of each species in a scope, and the choice behind it."""
+    """Listing the best photos of each species in a scope."""
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
     def best_of_each_species(
@@ -1529,6 +1530,10 @@ def _register_best_tools(server, client):
             "include_unconfirmed": "1" if include_unconfirmed else None,
             "distinct_bursts": "1" if distinct_bursts else None,
         })
+
+
+def _register_best_choice_tools(server, client):
+    """Recording which photo of a species is the best."""
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
     def choose_best_photo(
