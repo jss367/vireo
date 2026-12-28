@@ -195,11 +195,7 @@ export async function startImport() {
     applyCopyOptions(body, fileTypes);
     applyPreviewSelection(body);
   }
-  return launchImport(body, copyMode);
-}
 
-/** @param {ImportRequest} body @param {boolean} copyMode */
-async function launchImport(body, copyMode) {
   if (state.afterImportResolved) {
     body.after_import = selectedAfterImport();
   }
@@ -211,6 +207,12 @@ async function launchImport(body, copyMode) {
   body.defer_nas_transfer = deferNasTransferRequest();
   // Photos that do not fit on this computer are imported in parts.
   if (body.local_processing) body.split_to_fit = true;
+  // Freeze the submitted choices, including arrays shared with the form.
+  return launchImport(structuredClone(body), copyMode);
+}
+
+/** @param {ImportRequest} body @param {boolean} copyMode */
+async function launchImport(body, copyMode) {
   state.importStartPending = true;
   updateStartGate();
   const started = Date.now();
@@ -226,7 +228,9 @@ async function launchImport(body, copyMode) {
     refused = !resp.ok && resp.status < 500 && resp.status !== 408;
     /** @type {{job_id: string; error?: string; split_needs_transfer?: boolean; parts?: ImportParts}} */
     const data = await resp.json();
-    if (data.split_needs_transfer && data.parts && await agreeToParts(data.parts)) return launchImport(body, copyMode);
+    if (body.defer_nas_transfer && data.split_needs_transfer && data.parts && await agreeToParts(data.parts)) {
+      return launchImport({...body, defer_nas_transfer: false}, copyMode);
+    }
     if (!resp.ok) throw new Error(data.error || 'import failed to start');
     if (!data?.job_id) throw new Error('Missing job id.');
     state.activeJobId = data.job_id;

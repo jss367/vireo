@@ -6524,11 +6524,13 @@ def test_import_that_does_not_fit_asks_before_it_drops_the_local_review(live_ser
     dialog = page.locator("#vireoConfirmDialog")
     expect(dialog).to_contain_text("Import in parts?")
     expect(dialog).to_contain_text("cannot stay on this computer for review")
+    page.evaluate("importState.sources.push('/card-added-after-start')")
     (accept_dialog if agree else dismiss_dialog)(page)
     if agree:
         expect(page.locator("#progressCard")).to_be_visible()
         assert [body["defer_nas_transfer"] for body in posted] == [True, False]
         assert all(body["split_to_fit"] for body in posted)
+        assert posted[1] == {**posted[0], "defer_nas_transfer": False}
         expect(page.locator("#chkDeferNasTransfer")).not_to_be_checked()
     else:
         expect(page.locator("#btnStart")).to_be_enabled()

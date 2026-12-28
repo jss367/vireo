@@ -243,7 +243,12 @@ def test_running_out_of_space_stops_and_continue_imports_the_rest(rig):
     # The verdict and the collection cover the part the first run imported.
     assert result["safe_to_format"] is True, result["unsafe_files"]
     assert rig.db.collections.count_photos(result["collection_id"]) == 6
-    assert rig.client.post(route).status_code == 409
+    refused = rig.client.post(route)
+    assert refused.status_code == 409
+    assert refused.get_json()["continuation_job_id"] == job["id"]
+    rows = rig.client.get(f"/api/jobs/history?limit=1&include_job_id={stopped['id']}").get_json()
+    pinned = next(row for row in rows if row["id"] == stopped["id"])
+    assert pinned["continuation_job_id"] == job["id"]
 
 
 def test_continue_refuses_a_source_that_changed(rig):
@@ -488,3 +493,108 @@ def test_a_restart_leaves_a_run_that_can_be_continued(rig):
     assert row["status"] == "failed" and result["interrupted"]
     assert result["photos_remaining"] == 4
     assert result["source_snapshots"]
+
+
+def _stop_after_first_part(rig):
+    room = rig.free
+    rig.on_process = lambda _: setattr(rig, "free", 0) or {"ok": True}
+    stopped = rig.run()
+    rig.free, rig.on_process = room, None
+    assert stopped["result"]["photos_remaining"] == 4
+    return f"/api/jobs/import-parts/{stopped['id']}/continue"
+
+
+@pytest.mark.parametrize("damage", ["missing", "rewritten", "sidecar"])
+def test_continue_rechecks_earlier_archive_bytes(rig, damage):
+    rig.photos[0].with_suffix(".xmp").write_text("<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
+    route = _stop_after_first_part(rig)
+    target = next(rig.nas.rglob(rig.photos[0].name))
+    if damage == "missing":
+        target.unlink()
+    elif damage == "sidecar":
+        target.with_suffix(".xmp").unlink()
+    else:
+        old = target.stat()
+        target.write_bytes(b"x" * old.st_size)
+        os.utime(target, ns=(old.st_atime_ns, old.st_mtime_ns))
+    job = rig.finish(rig.client.post(route).get_json()["job_id"])
+    assert job["status"] == "failed"
+    assert not job["result"]["safe_to_format"]
+    assert "NAS" in str(job["result"]["errors"])
+    assert any(item["path"] == "Unverified files" for item in job["result"]["unsafe_files"])
+
+
+def test_duplicate_only_in_another_staging_folder_cannot_clear_card(rig):
+    free = rig.free
+    rig.free *= 10
+    job = rig.run(defer_nas_transfer=True)
+    rig.finish(job["result"]["process_job_id"])
+    assert len(rig.staged()) == 6 and not rig.archived()
+    rig.free = free + sum(p.stat().st_size for p in rig.staged())
+    result = rig.run()["result"]
+    assert result["skipped_duplicate"]
+    assert not result["safe_to_format"]
+    assert "NAS" in str(result["errors"])
+    assert "On the NAS" not in result["parts"][0]["outcome"]
+
+
+def test_cannot_skip_a_failed_part_or_retry_a_subset(rig, monkeypatch):
+    def fail(name):
+        if name == "DSC_0002.jpg":
+            raise OSError("read failed")
+
+    _hook_copies(monkeypatch, fail)
+    stopped = rig.run()
+    route = f"/api/jobs/import-parts/{stopped['id']}/continue"
+    response = rig.client.post(route)
+    assert response.status_code == 409
+    assert "retry" in response.get_json()["error"].lower()
+    part = rig.finish(stopped["result"]["parts"][0]["import_job_id"])
+    config = part["config"]
+    request = {
+        **import_parts_run.request_body(config), "parent_import_job_id": part["id"],
+        "carry_photo_ids": part["result"]["photo_ids"], "previewed_count": config["previewed_count"],
+        "include_paths": config["include_paths"][:1], "checked_count": 1,
+    }
+    response = rig.client.post(ROUTE, json=request)
+    assert response.status_code == 400
+    assert "selection" in response.get_json()["error"]
+
+
+def test_retry_space_only_credits_selected_matching_originals(rig, monkeypatch):
+    from types import SimpleNamespace
+
+    from services.import_photos import _ImportPhotosJob
+
+    root = rig.tmp_path / "partial"
+    root.mkdir()
+    a, b = rig.photos[:2]
+    shutil.copy2(a, root / a.name)
+    (root / ".vireo-import-incomplete.tmp").write_bytes(b.read_bytes())
+    attempt = SimpleNamespace(
+        destination=str(rig.nas), managed_staging={"destination": str(root)}, folder_template="",
+        sources=[str(rig.card)], file_types="both", recursive=True, source_snapshots={"existing": True},
+        include_paths={str(b)}, vireo_dir=str(rig.tmp_path), pending_archive_id=None)
+    credits = []
+
+    def plan(_root, size, *, staged_bytes):
+        assert size == b.stat().st_size
+        credits.append(staged_bytes)
+        return {"enough": True}
+
+    monkeypatch.setattr(local_processing, "storage_plan", plan)
+    _ImportPhotosJob._prepare_import_destination(attempt)
+    shutil.copy2(b, root / b.name)
+    _ImportPhotosJob._prepare_import_destination(attempt)
+    assert credits == [0, b.stat().st_size]
+
+
+def test_old_partial_retry_cannot_stand_for_a_whole_part():
+    from unittest.mock import Mock
+
+    db = Mock()
+    parent = {"workspace_id": 1, "id": "part", "config": json.dumps({"include_paths": ["a", "b"]})}
+    retry = {"status": "completed", "id": "retry", "config": json.dumps({"include_paths": ["a"]}),
+             "result": json.dumps({"ok": True, "copied": 1, "part_verified": True})}
+    db.job_history.terminal_import_lineage.return_value = [retry]
+    assert import_parts_run._completed_retry(db, parent) is None

@@ -642,6 +642,10 @@ class JobHistory:
                             d[field] = json.loads(d[field])
                         except (json.JSONDecodeError, TypeError):
                             pass
+                if d.get("type") == "import-parts":
+                    d["continuation_job_id"] = db.job_history.parts_continuation(d["id"], d["workspace_id"])
+                if job_id is None and isinstance(d.get("result"), dict):
+                    d["result"].pop("part_copies", None)
                 # The Jobs page reads ``tree.length`` and iterates with
                 # ``forEach``; a stored ``tree`` that decoded to anything
                 # other than a list (``{"length": 1}``, a bare int) would

@@ -283,6 +283,9 @@ test('a split import offers its remaining photos until a later run takes them', 
   assert.match(context.renderJobCard(job), /took over the remaining 1,200 photos.*data-show-job="later"/);
   assert.doesNotMatch(context.renderJobCard(job), /data-continue-parts/);
   state.activeJobs = [];
+  const pinned = context.renderJobCard({...job, continuation_job_id: 'outside-page'});
+  assert.match(pinned, /data-show-job="outside-page"/);
+  assert.doesNotMatch(pinned, /data-continue-parts/);
   for (const other of [{status: 'running'}, {result: {photos_remaining: 0}}, {type: 'import'}]) {
     assert.doesNotMatch(context.renderJobCard({...job, ...other}), /data-continue-parts/);
   }

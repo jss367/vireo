@@ -20,6 +20,11 @@ import { fetchHistory, fetchJobs } from './polling.js';
   } else {
     job = state.historyJobs.find(function(j) { return j.id === jobId; });
     if (job) renderHistoryDetail(job);
+    else {
+      // A continuation can be older than the current history page.
+      state.pendingLinkedJobId = jobId;
+      fetchHistory();
+    }
   }
   updateList();
 }

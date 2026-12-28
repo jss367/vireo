@@ -172,6 +172,8 @@ class _ImportRunState:
     # The final check of one part of a split import found every file of the
     # part, and its sidecars, in the archive (``check_format_safety``).
     part_archived: bool = False
+    # Source -> byte-verified destinations, including catalog twins and XMP.
+    part_copies: dict[str, dict[str, str]] | None = None
     linked_dup_dirs: set[str] = field(default_factory=set)
     run_dest_folders: dict[DupToken, str] = field(default_factory=dict)
     run_verified_hashes: dict[DupToken, str | None] = field(default_factory=dict)

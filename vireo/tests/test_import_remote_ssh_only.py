@@ -328,3 +328,39 @@ def test_remote_import_preserves_card_metadata_without_a_mount(tmp_path, target,
     assert touched == []
     assert result["safe_to_format"], result["unsafe_files"]
     assert (Path(target["ssh_base"]) / "2026" / "2026-12-06" / "bird.xmp").read_bytes() == sidecar.read_bytes()
+
+
+def test_resumed_part_checks_original_and_sidecar_over_ssh(tmp_path, target, monkeypatch):
+    import hashlib
+    from unittest.mock import Mock
+
+    from pipeline_job import resolve_remote_archive
+    from services import import_part_archive
+    from services.imports import ImportService
+
+    archive = resolve_remote_archive(target["target"], "Trip")
+    nas = Path(archive["ssh_final"])
+    nas.mkdir()
+    expected = {}
+    for name, data in (("a.NEF", b"photo"), ("a.xmp", b"metadata")):
+        (nas / name).write_bytes(data)
+        expected[os.path.join(archive["mount_final"], name)] = hashlib.sha256(data).hexdigest()
+    service = ImportService(Mock(), str(tmp_path / "catalog.db"), {}, invalidate_missing_originals=Mock(),
+                            enqueue_process_job=Mock(), chain_after_move=Mock())
+    config = {"remote_target_id": "nas1", "remote_subpath": "Trip",
+              "remote_target_snapshot": service._remote_target_snapshot(archive)}
+    monkeypatch.setattr(import_part_archive, "resolve_remote_archive_target",
+                        lambda *a, **kw: (archive, target["rsync_bin"], None))
+    touched = _trap_mount(monkeypatch, target["mount_base"])
+
+    def check():
+        import_part_archive.verify_archive(Mock(), service, config, expected, lambda: False)
+
+    check()
+    (nas / "a.xmp").unlink()
+    with pytest.raises(ValueError, match="a.xmp"):
+        check()
+    archive["target"]["host"] = "different"
+    with pytest.raises(ValueError, match="NAS changed"):
+        check()
+    assert not touched
