@@ -1753,9 +1753,11 @@ def _within_species_groups(db, buckets, rules):
     if not groups:
         return buckets
     members = [db.species_curation.get_taxa_in_groups(group) for group in groups]
-    # Two groups with no species in common ask for photos holding both. Which
-    # it is depends on the groups alone, never on the rows left after filters.
-    allowed = set.intersection(*members) or set.union(*members)
+    # Groups with no species in common ask for photos holding one of each, so
+    # each adds its species. A group that only widens another adds nothing.
+    # This depends on the groups alone, never on the rows left after filters.
+    narrowest = [m for m in members if not any(other < m for other in members)]
+    allowed = set.intersection(*members) or set.union(*narrowest)
     taxa = _bucket_taxon_ids(db, buckets)
     return [b for b, tid in zip(buckets, taxa, strict=True) if tid is None or tid in allowed]
 

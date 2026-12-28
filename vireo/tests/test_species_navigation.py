@@ -248,7 +248,8 @@ def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
          (901, 3, "Aves", "Birds", "class", 900),
          (902, 9083, "Cardinalis cardinalis", "Northern Cardinal", "species", 901),
          (903, 40151, "Mammalia", "Mammals", "class", 900),
-         (904, 43327, "Equus caballus", "Domestic Horse", "species", 903)],
+         (904, 43327, "Equus caballus", "Domestic Horse", "species", 903),
+         (905, 36204, "Sceloporus occidentalis", "Western Fence Lizard", "species", 900)],
     )
     db.conn.execute("UPDATE keywords SET is_species = 1, taxon_id = 902 WHERE name = 'Cardinal'")
     pid = db.conn.execute("SELECT photo_id FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id "
@@ -280,3 +281,10 @@ def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
     assert species(IN_BIRDS, animals)[0] == {"Cardinal", "Mystery bird"}
     horse = {"species": "Domestic horse", "photos": [], "taxon_id": 904}
     assert _within_species_groups(db, [horse], [IN_BIRDS, animals]) == []
+    # Nor does a wider group let a third species in beside two narrow ones.
+    db.conn.execute("INSERT INTO keywords (id, name, type, is_species, taxon_id) "
+                    "VALUES (912, 'Western fence lizard', 'taxonomy', 1, 905)")
+    db.conn.execute("INSERT INTO photo_keywords (photo_id, keyword_id) VALUES (?, 912)", (pid,))
+    db.commit()
+    mammals = {**IN_BIRDS, "value": ["inat:40151"]}
+    assert species(IN_BIRDS, mammals, animals)[0] == {"Cardinal", "Domestic horse", "Mystery bird"}
