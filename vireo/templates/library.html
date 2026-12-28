@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/static/vireo-keywords.css">
 <link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/vireo-inaturalist.css">
+<link rel="stylesheet" href="/static/vireo-videos.css">
 </head>
 <body>
 {% include '_navbar.html' %}
@@ -43,7 +44,7 @@
         <li><a href="/storage">Storage</a></li>
         <li><a href="/library-tools">Folders, local copies and history</a></li>
         <li><button type="button" data-navbar-on="click:openRescanModal">Rescan folders…</button></li>
-        <li><button type="button" data-navbar-on="click:manageVideos">Manage videos…</button></li>
+        <li><button type="button" id="openVideos">Manage videos…</button></li>
       </ul>
     </details>
   </aside>
@@ -113,6 +114,8 @@
 </template>
 {% include '_panorama_dialog.html' %}
 {% include '_photo_compare.html' %}
+{% include '_videos.html' %}
+{% include '_sync_panel.html' %}
 <link rel="stylesheet" href="/static/vireo-browse-compare.css">
 <link rel="stylesheet" href="/static/vireo-batch-edits.css">
 <script defer src="/static/vireo-dialog.js"></script>

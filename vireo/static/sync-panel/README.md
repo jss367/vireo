@@ -1,8 +1,8 @@
 # Sync panel JavaScript
 
 `vireo/templates/_sync_panel.html` is a partial: the pending-XMP-changes
-notice and the Review Changes dialog, included by Browse, Review, Location
-Review and Pipeline Review. The notice is declared in the partial and moved
+notice and the Review Changes dialog, included by the Library, Browse, Review,
+Location Review, Pipeline Review and System Health. The notice is declared in the partial and moved
 into the navbar's notifications panel (`navbar-standing-notices.js`), where
 the bell counts it. It loads classic scripts from
 `vireo/static/sync-panel/` by responsibility, deferred, with `boot.js` last.

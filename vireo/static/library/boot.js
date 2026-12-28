@@ -12,13 +12,14 @@ import {applyExportPreset, markExportCustom, selectedExportMetadataFields, updat
 import {mapView} from './map.js';
 import {el,input,node,button,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
-import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
+import {checkPendingSync,exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoFacts,photoFlagNote,photoHeading} from './photo-actions.js';
 import {describe,chipLabel,initBar,restoreBar,pausedBar,barIndex,showFilters,missingTagNote} from './filters.js';
 import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {linkedScope} from './links.js';
+import {bindVideos} from './videos.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
@@ -627,6 +628,7 @@ dialog.addEventListener('close', async () => {
 });
 
 function afterHistoryChange() {
+  void checkPendingSync();
   if (!ready) return;
   dirty = true;
   if (dialog.open) return reopen?.();
@@ -724,6 +726,7 @@ function review(ids, edit, {toggle = true} = {}) {
   // user moved to another view while this edit waited in the write queue.
   const view = JSON.stringify(scope);
   saveReview(scope, ids, edit, () => {
+    void checkPendingSync();
     if (JSON.stringify(scope) !== view) return;
     const targets = new Set(ids);
     // A reload started by an earlier queued edit replaces these cards. Skip the
@@ -1358,7 +1361,7 @@ function confirmEdit(seq,data,{action,value}) {
     submit.disabled = true;
     try {
       await request('batch/' + action,{library_manifest:data.token,[action]:value === '' ? null : value});
-      if (seq === dialogGeneration && dialog.open) { selected.clear(); await load(); }
+      if (seq === dialogGeneration && dialog.open) { void checkPendingSync(); selected.clear(); await load(); }
       else metadataChanged();
     } finally { submit.disabled = false; }
   },'lv-primary');
@@ -1607,11 +1610,12 @@ document.addEventListener('vireo:edit-history-changed', () => {
 // order and selection may change, so reload the grid.
 // A load in flight may have read before this write; it reconciles when done.
 const metadataChanged = () => {
+  void checkPendingSync();
   dirty = true;
   if (ready && !dialog.open && el('keywordManager').hidden) void reconcile();
 };
 document.addEventListener('photo:metadatachanged', metadataChanged);
-for (const event of ['lightbox:flagchanged','lightbox:photodeleted','lightbox:renderchanged',
+for (const event of ['vireo:video-sightings-changed','lightbox:flagchanged','lightbox:photodeleted','lightbox:renderchanged',
     'lightbox:keywordadded','lightbox:specieschanged','vireo:folder-health-changed']) {
   document.addEventListener(event, metadataChanged);
 }
@@ -1656,6 +1660,11 @@ window.Vireo.registerPageHooks({
   getPhotoMenuOptions: (_id,target) => target.closest('#browseCompareOverlay')
     ? {closePreview:() => el('browseCompareOverlay').click()} : undefined,
 });
+bindVideos(query, () => Number(scope?.view.choices.folders?.id) || 0);
+void checkPendingSync();
+// Links from other pages open one of these on arrival. Neither needs the grid.
+const arrival = {videos:'openVideos', sync:'syncBannerReviewButton'}[query.get('panel') || ''];
+if (arrival) el(arrival).click();
 start().catch(error => {
   showView(undefined, 'View unavailable');
   failure(error);

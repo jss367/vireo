@@ -20,9 +20,9 @@ const destinations = new Map([
   ['card-cleanup-scan', ['/card-cleanup', 'Review card files']],
   ['card-cleanup-verify', ['/card-cleanup', 'Review card files']],
   ['browsing-cache-review', ['/storage', 'Open Storage']],
-  ['video-scan', ['/browse?panel=videos', 'Browse videos']],
-  ['video-analysis', ['/browse?panel=videos', 'Review videos']],
-  ['video-proxy', ['/browse?panel=videos', 'Browse videos']],
+  ['video-scan', ['/library?panel=videos', 'Browse videos']],
+  ['video-analysis', ['/library?panel=videos', 'Review videos']],
+  ['video-proxy', ['/library?panel=videos', 'Browse videos']],
 ]);
 
 /** @param {JobsRow} job */

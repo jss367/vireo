@@ -36,3 +36,8 @@ export {exportHistory} from '../export-history/panel.js';
 export function confirmInPage(options) { return window.Vireo.confirm(options); }
 
 export {bindGoogleUpload} from '../google-photos/upload.js';
+
+/** The Manage videos dialog, loaded only when the user opens it. */
+export async function videoDialog() { return import('../videos/dialog.js'); }
+/** Recount the metadata changes not yet written to XMP files. */
+export function checkPendingSync() { return window.checkPendingSync(); }
