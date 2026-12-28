@@ -1911,11 +1911,11 @@ def main():
     # thread for its whole lifetime, so the pool must be sized well above
     # the plausible number of concurrent streams or page loads queue
     # behind them and the app appears frozen.
-    from waitress import serve as waitress_serve
+    from web.client_connection import serve
     from web.request_watch import REQUEST_WATCH
 
     REQUEST_WATCH.start()
-    waitress_serve(app, host="127.0.0.1", port=port, threads=16)
+    serve(app, host="127.0.0.1", port=port, threads=16)
 
 
 if __name__ == "__main__":

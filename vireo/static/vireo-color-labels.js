@@ -204,6 +204,6 @@
       });
     }
     refreshControls();
-    ensureLoaded().catch(function () {});
+    ensureLoaded().catch(function () { /* The editor asks again when it opens and shows a failure. */ });
   });
 })();

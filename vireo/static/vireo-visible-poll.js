@@ -53,7 +53,7 @@
       try {
         var result = fn();
         if (result && (typeof result === 'object' || typeof result === 'function') &&
-            'catch' in result && typeof result.catch === 'function') result.catch(function() {});
+            'catch' in result && typeof result.catch === 'function') result.catch(function() { /* The next tick retries. */ });
       } catch { /* the next tick retries */ }
     }
 

@@ -14,7 +14,7 @@ var enqueueReviewPhotoAction = (function() {
   return /** @param {string} key @param {string|number} value @param {()=>Promise<boolean>} run */ function(key, value, run) {
     var previous = pending.get(key);
     if (previous && previous.value === value) return previous.promise;
-    var promise = (previous ? previous.promise.catch(function() {}) : Promise.resolve())
+    var promise = (previous ? previous.promise.catch(function() { /* The earlier action reported its own failure. */ }) : Promise.resolve())
       .then(run).finally(function() {
         if (pending.get(key) === task) pending.delete(key);
       });

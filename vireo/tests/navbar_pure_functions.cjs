@@ -391,6 +391,26 @@ test('safeEventSource toasts a dropped stream unless the caller shows its own me
   }
 });
 
+test('safeEventSource logs an error thrown while handling an event', () => {
+  const listeners = {};
+  const logged = [];
+  const ctx = load([fn(helpers, 'safeEventSource')], {
+    EventSource: function() {
+      this.addEventListener = (name, handler) => { listeners[name] = handler; };
+      this.close = () => {};
+    },
+    console: {error: (message, error) => logged.push([message, error.message])},
+  });
+  const fail = () => { throw new Error('no such element'); };
+  ctx.safeEventSource('/s', {onProgress: fail, onComplete: fail});
+  listeners.progress({data: '{}'});
+  listeners.complete({data: '{}'});
+  assert.deepEqual(logged, [
+    ['Could not handle a progress event from /s', 'no such element'],
+    ['Could not handle the complete event from /s', 'no such element'],
+  ]);
+});
+
 test('formatMatchScore renders logits and probabilities at their own precision', () => {
   const ctx = load([fn(inspector, 'formatMatchScore')]);
   assert.equal(ctx.formatMatchScore(null, 'logit'), '—');

@@ -173,7 +173,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
       try {
         var end = target instanceof HTMLInputElement ? String(target.value || '').length : 0;
         if (target instanceof HTMLInputElement) target.setSelectionRange(end, end);
-      } catch (e) {}  // number / checkbox inputs have no selection range
+      } catch (e) { /* Number and checkbox inputs have no selection range. */ }
     }
   }
 }

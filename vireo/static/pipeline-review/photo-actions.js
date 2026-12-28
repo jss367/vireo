@@ -127,7 +127,7 @@ export async function setWildlifeExcludedFor(photoId, excluded) {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({excluded: !!excluded}),
-    }, {toast: false});
+    });
   } catch (e) { return false; }
   var photo = findPhotoInResults(photoId);
   if (photo) photo.wildlife_excluded = excluded ? 1 : 0;

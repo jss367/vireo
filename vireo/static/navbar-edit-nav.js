@@ -54,7 +54,7 @@ export var vireoEditNav = (function() {
     try {
       if (value == null) localStorage.removeItem(key);
       else localStorage.setItem(key, JSON.stringify(value));
-    } catch (_) {}
+    } catch (_) { /* Storage can be disabled; nothing is remembered for the next page. */ }
   }
   /** @template T @param {() => T | Promise<T>} callback @returns {Promise<T>} */
   function withClipboardLock(callback) {

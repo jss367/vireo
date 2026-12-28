@@ -1611,8 +1611,8 @@ async function followImports() {
   const anchor = document.activeElement?.closest('[data-photo]') || (page > 1 ? firstVisibleCard() : null);
   await load(anchor instanceof HTMLElement ? Number(anchor.dataset.photo) : 0);
 }
-window.setInterval(()=>followImports().catch(()=>{}),20000);
-document.addEventListener('visibilitychange',()=>followImports().catch(()=>{}));
+window.setInterval(()=>followImports().catch(()=>{ /* The next check retries. */ }),20000);
+document.addEventListener('visibilitychange',()=>followImports().catch(()=>{ /* The next check retries. */ }));
 window.addEventListener('popstate',event=>{
   if (!event.state?.scope) return location.reload();
   try {

@@ -56,13 +56,12 @@ export async function loadInatStatus(/** @type {number[]} */ photoIds) {
       var chunk = photoIds.slice(offset, offset + 500);
       var data = await safeFetch(
         '/api/inat/submissions?photo_ids=' + chunk.join(','),
-        {}, { toast: false },
       );
       if (data && !data.error) {
         for (var k in data) state.inatSubmitted[k] = true;
       }
     }
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 export function batchSubmitInat() {
@@ -719,7 +718,7 @@ export function reviewLocationsForCollection(/** @type {number} */ collectionId,
     return;
   }
   // Collection membership is resolved from the URL even if storage is full.
-  try { sessionStorage.setItem('vireoLocationReviewReturn', window.location.href); } catch {}
+  try { sessionStorage.setItem('vireoLocationReviewReturn', window.location.href); } catch { /* The return link then goes to Browse. */ }
   window.location.href = '/locations/review?collection_id=' + encodeURIComponent(collectionId) + (mode === 'time' ? '&mode=time' : '');
 }
 
@@ -745,7 +744,7 @@ export function reviewLocationsForSelection(/** @type {string} */ mode, /** @typ
       if (expired.startsWith(prefix)) sessionStorage.removeItem(expired);
     }
   } catch {
-    try { sessionStorage.removeItem(key); } catch {}
+    try { sessionStorage.removeItem(key); } catch { /* The message below covers both failures. */ }
     showToast('Could not store this selection for location review. Save it as a collection, then choose it in Review Photo Locations under Photos.', 'error');
     return;
   }

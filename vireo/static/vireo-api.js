@@ -55,9 +55,9 @@
       if (!recoveryId || recoveryId === lastRecoveryId) return response;
       lastRecoveryId = recoveryId;
       var key = 'vireo.configRecoveryId';
-      try { if (global.localStorage.getItem(key) === recoveryId) return response; } catch (_) {}
+      try { if (global.localStorage.getItem(key) === recoveryId) return response; } catch (_) { /* Storage can be disabled; the notice may then show again. */ }
       global.showToast(recovery.message, 'warning');
-      try { global.localStorage.setItem(key, recoveryId); } catch (_) {}
+      try { global.localStorage.setItem(key, recoveryId); } catch (_) { /* Storage can be disabled; the notice may then show again. */ }
     } catch (_) { /* A notice must never interrupt the request. */ }
     return response;
   }
@@ -115,7 +115,7 @@
       const headers = new Headers({'X-Vireo-Client':'browser'});
       headers.set('X-Vireo-Search-Lane', request.get('X-Vireo-Search-Lane') || '');
       headers.set('X-Vireo-Search-Seq', String(Number(request.get('X-Vireo-Search-Seq')) + 1));
-      void nativeFetch('/api/search/cancel', {method:'POST', headers, keepalive:true}).catch(() => {});
+      void nativeFetch('/api/search/cancel', {method:'POST', headers, keepalive:true}).catch(() => { /* The page is closing. */ });
     }
     pendingReads.clear();
     dropHeldUnreachableNotice();
@@ -168,7 +168,7 @@
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           body = /** @type {Record<string, unknown>} */ (parsed);
         }
-      } catch (e) {}
+      } catch (e) { /* The message below then names the HTTP status. */ }
       // APIs may provide a stable machine-readable error code alongside a
       // sentence intended for people. Never put the code in the toast when a
       // friendly message is available.

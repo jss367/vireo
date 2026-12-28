@@ -59,7 +59,7 @@ def test_newer_claim_interrupts_a_running_statement():
     lanes = SearchLanes()
     conn = sqlite3.connect(":memory:", check_same_thread=False)
     superseded = lanes.claim("page:grid", 1)
-    search_lanes.cancel_when_superseded(conn, superseded)
+    search_lanes.cancel_when(conn, superseded)
     outcome = {}
 
     def slow_query():
@@ -79,16 +79,16 @@ def test_newer_claim_interrupts_a_running_statement():
     lanes.claim("page:grid", 2)
     worker.join(timeout=synchronization_timeout(10))
     assert not worker.is_alive()
-    assert search_lanes.is_superseded_interrupt(outcome["error"], superseded)
+    assert search_lanes.is_interrupt_for(outcome["error"], superseded)
     assert outcome["seconds"] < 5
     conn.close()
 
 
 def test_interrupt_without_supersession_is_not_mistaken_for_one():
     exc = sqlite3.OperationalError("interrupted")
-    assert not search_lanes.is_superseded_interrupt(exc, None)
-    assert not search_lanes.is_superseded_interrupt(exc, lambda: False)
-    assert not search_lanes.is_superseded_interrupt(
+    assert not search_lanes.is_interrupt_for(exc, None)
+    assert not search_lanes.is_interrupt_for(exc, lambda: False)
+    assert not search_lanes.is_interrupt_for(
         sqlite3.OperationalError("database is locked"), lambda: True)
 
 

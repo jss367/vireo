@@ -223,7 +223,7 @@ async function setSpeciesHighlightFromMenu(/** @type {string} */ species, /** @t
     if (fresh && typeof _lbPhotoDataByPhoto !== 'undefined') {
       _lbPhotoDataByPhoto[String(photoId)] = fresh;
     }
-  } catch (e) {}
+  } catch (e) { /* The highlight is saved; the panel shows it after the next load. */ }
   document.dispatchEvent(new CustomEvent('highlights:changed', {
     detail: { species: species, photoId: photoId },
   }));

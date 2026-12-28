@@ -129,7 +129,7 @@ export async function loadPipelineModels() {
     });
     showModelCacheCleanupWarning(result);
     loadPipelineModels();
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 /* ---------- Models ---------- */
@@ -269,7 +269,7 @@ export async function loadModels() {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({model_id: modelId}),
-    }, { toast: false });
+    });
 
     // Show inline progress
     var progressDiv = /** @type {HTMLElement} */ (document.getElementById('modelProgress-' + modelId));
@@ -306,7 +306,7 @@ export async function loadModels() {
         }
       }
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 export async function verifyAllModels() {
@@ -372,7 +372,7 @@ export async function verifyAllModels() {
     if (!showModelCacheCleanupWarning(result) && result && result.kept_path) {
       showToast('Model removed from Vireo. Its weights were left in place at ' + result.kept_path, 'success');
     }
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   loadModels();
 }
 
@@ -395,7 +395,7 @@ function showModelCacheCleanupWarning(result) {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({model_id: modelId}),
-      }, { toast: false });
+      });
 
       var progressDiv = /** @type {HTMLElement} */ (document.getElementById('modelProgress-' + modelId));
       var progressFill = /** @type {HTMLElement} */ (document.getElementById('modelProgressFill-' + modelId));
@@ -421,7 +421,7 @@ function showModelCacheCleanupWarning(result) {
               method: 'POST',
               headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({model_id: modelId}),
-            }).catch(function(){});
+            }).catch(function(){ /* safeFetch shows the error. */ });
             setTimeout(loadModels, 1000);
           } else {
             if (progressText) {
@@ -438,7 +438,7 @@ function showModelCacheCleanupWarning(result) {
           }
         }
       });
-    } catch(e) {}
+    } catch(e) { /* safeFetch shows the error. */ }
     return;
   }
   try {
@@ -447,7 +447,7 @@ function showModelCacheCleanupWarning(result) {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({model_id: modelId}),
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   loadModels();
 }
 
@@ -509,6 +509,6 @@ export async function addCustomModel() {
     });
     /** @type {HTMLInputElement} */ (document.getElementById('customModelName')).value = String('');
     /** @type {HTMLInputElement} */ (document.getElementById('customModelPath')).value = String('');
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   loadModels();
 }

@@ -17,7 +17,7 @@ import { loadExplorer } from './explorer.js';
     var url = new URL(window.location.href);
     url.searchParams.set('view', name);
     history.replaceState(null, '', url.toString());
-  } catch (e) {}
+  } catch (e) { /* The tab still switches; only the address is stale. */ }
   if (name === 'explorer' && !state.explorerLoaded) {
     state.explorerLoaded = true;
     loadExplorer();

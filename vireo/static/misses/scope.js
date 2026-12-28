@@ -35,6 +35,42 @@ export function clearLegacyScopeError() {
   }
 }
 
+/**
+ * Add a deep-linked collection's rules to the page's scope, or report why
+ * they cannot be used, which shows no misses at all.
+ * @param {MissRuleRoot} target @param {number} collectionId
+ * @param {{name?: string; count_error?: string; rules?: string; visual_json?: string} | undefined} collection
+ * @returns {any} the collection's visual search, if it has one
+ */
+function addCollectionScope(target, collection, collectionId) {
+  if (!collection) {
+    noteLegacyScopeError(
+      'Collection #' + collectionId + ' is missing or was deleted. ' +
+      'Showing no misses so bulk actions do not touch the whole library.'
+    );
+    return null;
+  }
+  var name = collection.name || ('#' + collectionId);
+  if (collection.count_error) {
+    noteLegacyScopeError(
+      'Collection "' + name + '" is degraded (' + collection.count_error + '). ' +
+      'Showing no misses so bulk actions do not touch the whole library.'
+    );
+    return null;
+  }
+  try {
+    var visual = collection.visual_json ? JSON.parse(collection.visual_json) : null;
+    appendRuleRoot(target, JSON.parse(collection.rules || '[]'));
+    return visual;
+  } catch (e) {
+    noteLegacyScopeError(
+      'The rules of collection "' + name + '" could not be read. ' +
+      'Showing no misses so bulk actions do not touch the whole library.'
+    );
+    return null;
+  }
+}
+
 /** @param {string} message */ export function noteLegacyScopeError(message) {
   // Append when multiple deep-link params fail (e.g. a link with both a
   // missing collection and a missing folder) so the banner surfaces both.
@@ -156,23 +192,7 @@ export async function applyLegacyMissScopes() {
       );
     } else {
       var collection = (results[0] || []).find(function(c) { return c.id === collectionId; });
-      if (!collection) {
-        noteLegacyScopeError(
-          'Collection #' + collectionId + ' is missing or was deleted. ' +
-          'Showing no misses so bulk actions do not touch the whole library.'
-        );
-      } else if (collection.count_error) {
-        noteLegacyScopeError(
-          'Collection "' + (collection.name || ('#' + collectionId)) +
-          '" is degraded (' + collection.count_error + '). ' +
-          'Showing no misses so bulk actions do not touch the whole library.'
-        );
-      } else {
-        try { appendRuleRoot(combined, JSON.parse(collection.rules || '[]')); } catch (e) {}
-        try {
-          if (collection.visual_json) visual = JSON.parse(collection.visual_json);
-        } catch (e) {}
-      }
+      visual = addCollectionScope(combined, collection, collectionId) || visual;
     }
   }
   if (!isNaN(folderId)) {

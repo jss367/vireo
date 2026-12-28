@@ -50,11 +50,9 @@ export function _lbRefreshThumbnailCache(/** @type {LightboxPhotoId} */ photoId,
     if (url.pathname !== '/thumbnails/' + id + '.jpg') return;
     _vireoSetRenderedImageSource(img, refreshedUrl);
   });
-  try {
-    document.dispatchEvent(new CustomEvent('vireo:thumbnail-invalidated', {
-      detail: { photoId: Number(photoId), version: version }
-    }));
-  } catch (_) {}
+  document.dispatchEvent(new CustomEvent('vireo:thumbnail-invalidated', {
+    detail: { photoId: Number(photoId), version: version }
+  }));
 }
 
 export function _lbRefreshEditRecipeCache(/** @type {Record<string, LightboxRecipe | null | undefined> | undefined} */ updates) {
@@ -300,16 +298,14 @@ export function lightboxNav(/** @type {number} */ delta) {
   if (idx === -1) return;
   var newIdx = idx + delta;
   if (newIdx < 0 || newIdx >= lbState.photoList.length) {
-    try {
-      document.dispatchEvent(new CustomEvent('lightbox:navigationboundary', {
-        detail: {
-          delta: delta,
-          photoId: vireoLightboxSession.requestedPhotoId(),
-          index: idx,
-          photoCount: lbState.photoList.length
-        }
-      }));
-    } catch (_) {}
+    document.dispatchEvent(new CustomEvent('lightbox:navigationboundary', {
+      detail: {
+        delta: delta,
+        photoId: vireoLightboxSession.requestedPhotoId(),
+        index: idx,
+        photoCount: lbState.photoList.length
+      }
+    }));
     return;
   }
   var currentViewportState = vireoLightboxViewport.save(vireoLightboxSession.requestedPhotoId());
@@ -347,8 +343,8 @@ export function requestLightboxFullscreen() {
   if (!request) return;
   try {
     var result = request.call(overlay);
-    if (result && typeof result.catch === 'function') result.catch(function() {});
-  } catch(e) {}
+    if (result && typeof result.catch === 'function') result.catch(function() { /* The browser may refuse; the photo still fills the window. */ });
+  } catch(e) { /* The browser may refuse; the photo still fills the window. */ }
 }
 
 export function exitLightboxFullscreen() {
@@ -357,8 +353,8 @@ export function exitLightboxFullscreen() {
   if (!exit) return;
   try {
     var result = exit.call(document);
-    if (result && typeof result.catch === 'function') result.catch(function() {});
-  } catch(e) {}
+    if (result && typeof result.catch === 'function') result.catch(function() { /* The page may have left fullscreen already. */ });
+  } catch(e) { /* The page may have left fullscreen already. */ }
 }
 
 export function lightboxKeyMatchesConfiguredBrowseShortcut(/** @type {KeyboardEvent} */ e) {

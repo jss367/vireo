@@ -47,7 +47,7 @@ export function restoreProcessRun(workspaceId) {
   _processWorkspace = workspaceId;
   try {
     _lastProcessRun = sessionStorage.getItem('vireo.lastProcessRun.' + workspaceId) || '';
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; there is then no run to link. */ }
   if (_lastProcessRun) refreshSlotInfo();
 }
 
@@ -68,7 +68,7 @@ function showProcessRun(job) {
 
 /** @param {string} id @param {number} workspaceId */
 export function rememberProcessRun(id, workspaceId) {
-  try { sessionStorage.setItem('vireo.lastProcessRun.' + workspaceId, id); } catch (e) {}
+  try { sessionStorage.setItem('vireo.lastProcessRun.' + workspaceId, id); } catch (e) { /* Storage can be disabled; the link lasts until this page closes. */ }
   if (_processWorkspace !== workspaceId) return;
   _lastProcessRun = id;
   refreshSlotInfo();

@@ -74,7 +74,7 @@ function failureReason(error) {
 function showLoadFailure(error, refreshCollections) {
   highlightsLoadStatus().fail('Could not load highlights' + failureReason(error), {
     // The failure is on screen; a retry that fails again shows the line again.
-    retry: function() { loadHighlights(refreshCollections).catch(function() {}); },
+    retry: function() { loadHighlights(refreshCollections).catch(function() { /* The retry shows its own failure. */ }); },
   });
 }
 

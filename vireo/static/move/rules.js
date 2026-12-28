@@ -1,5 +1,6 @@
 // Move rules: the rule list, and running, editing and deleting a rule.
 
+import { readRuleCriteria } from './criteria.js';
 import { state } from './state.js';
 import { showConfirm } from './confirm-modal.js';
 import { showRuleForm } from './rule-form.js';
@@ -26,9 +27,9 @@ export function renderRules() {
 
   var html = '';
   state.rulesList.forEach(function(r) {
-    /** @type {MoveCriteria} */ var criteria = {};
-    try { criteria = typeof r.criteria === 'string' ? JSON.parse(r.criteria) : (r.criteria || {}); } catch(e) {}
-    var critSummary = buildCriteriaSummary(criteria);
+    var criteria = readRuleCriteria(r);
+    var critSummary = criteria ? buildCriteriaSummary(criteria)
+      : 'The criteria could not be read. Edit the rule to set them again.';
 
     html += '<div class="rule-item" data-id="' + r.id + '">';
     html += '<div class="rule-info">';
@@ -86,8 +87,12 @@ export async function runRule(ruleId) {
   if (!foundRule) return;
   const rule = foundRule;
 
-  /** @type {MoveCriteria} */ var criteria = {};
-  try { criteria = typeof rule.criteria === 'string' ? JSON.parse(rule.criteria) : (rule.criteria || {}); } catch(e) {}
+  // Empty criteria match every photo, so criteria that cannot be read stop here.
+  var criteria = readRuleCriteria(rule);
+  if (!criteria) {
+    showToast('The criteria of "' + rule.name + '" could not be read, so the rule was not run. Edit the rule to set them again.', 'error');
+    return;
+  }
 
   // First, preview to get matching photo IDs
   try {

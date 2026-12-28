@@ -62,6 +62,23 @@ const inlineHandlerRestrictions = [
   },
 ];
 
+// `promise.catch(() => {})` with no comment in the empty body.
+const explainEmptyCatch = {
+  meta: {
+    type: 'problem',
+    messages: {empty: 'Show the failure, or say in a comment why it can be ignored.'},
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.property.name="catch"] > :function.arguments > BlockStatement.body'(node) {
+        if (!node.body.length && !context.sourceCode.getCommentsInside(node).length) {
+          context.report({node, messageId: 'empty'});
+        }
+      },
+    };
+  },
+};
+
 /** @param {string} page @param {{pageHooks: string[], sharedWrites: string[]}} contract */
 function modulePageConfig(page, contract) {
   const allowed = contract.sharedWrites.join('|');
@@ -261,6 +278,7 @@ export default [
   {ignores: ['vireo/static/vendor/**', '**/*.min.js']},
   {
     files: ['vireo/static/**/*.js'],
+    plugins: {vireo: {rules: {'explain-empty-catch': explainEmptyCatch}}},
     languageOptions: {
       sourceType: 'script',
       globals: globals.browser,
@@ -274,7 +292,11 @@ export default [
       // other scripts are declared for it in classicScriptGlobals.
       'no-undef': 'error',
       'no-unused-vars': ['error', {caughtErrors: 'none'}],
-      'no-empty': ['error', {allowEmptyCatch: true}],
+      // An error handler that does nothing hides the failure from the user.
+      // Show it, or say in a comment why nobody needs to know. `no-empty`
+      // covers catch blocks and the local rule covers promise `.catch()`.
+      'no-empty': 'error',
+      'vireo/explain-empty-catch': 'error',
       // The desktop app's webview replaces window.confirm() with an async
       // function, so `if (!confirm(...)) return;` sees a promise (always
       // truthy) and the action runs unasked; window.alert() shows nothing

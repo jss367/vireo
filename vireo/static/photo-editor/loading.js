@@ -104,7 +104,7 @@ function beginEditorPhotoLoad(photoId, opts) {
   editNav()?.setLastPhoto(photoId);
   // Keep the URL in sync so refresh / bookmark / Back behave sensibly.
   if (!opts.skipUrl) {
-    try { window.history.replaceState({photoId: photoId}, '', '/edit/' + photoId + (versionId ? '?version=' + versionId : '')); } catch (_) {}
+    try { window.history.replaceState({photoId: photoId}, '', '/edit/' + photoId + (versionId ? '?version=' + versionId : '')); } catch (_) { /* The editor still works; only the address is stale. */ }
   }
   refreshNavigationHrefs();
   setStatus('Loading...');
@@ -148,7 +148,7 @@ export async function loadPhoto(photoId, opts) {
     state.rangeIndex = 0;
     setButtonActive('maskOverlayBtn', false);
     refreshMaskOverlay();
-    safeFetch('/api/photos/' + photoId + '/masks', {}, {toast: false})
+    safeFetch('/api/photos/' + photoId + '/masks')
       .then(/** @param {{active?:unknown;local_mask_stale?:boolean}} d */ function(d) {
         if (state.photoId !== photoId) return;
         var becameAvailable = !state.localAvailable && !!d.active;
@@ -160,7 +160,7 @@ export async function loadPhoto(photoId, opts) {
         if (becameAvailable && state.maskOverlay) {
           refreshMaskOverlay();
         }
-      }).catch(function() {});
+      }).catch(function() { /* safeFetch shows the error. */ });
     if (state.savedRecipe.local) {
       var localStaleSavedRecipeSeq = state.savedRecipeSeq;
       safeFetch(editorRecipeUrl(photoId, versionId), {}, {toast: false})
@@ -168,7 +168,7 @@ export async function loadPhoto(photoId, opts) {
           applyLoadedLocalStaleness(
             photoId, seq, localStaleSavedRecipeSeq, d
           );
-        }).catch(function() {});
+        }).catch(function() { /* The saved mask still applies; only the newer-mask notice is missing. */ });
     }
     /** @type {HTMLElement} */ (document.getElementById('editorFilename')).textContent = photo.filename || ('Photo ' + photoId);
     var dim = photo.width && photo.height ? photo.width + ' x ' + photo.height : 'Photo ' + photoId;

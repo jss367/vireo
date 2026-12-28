@@ -47,9 +47,7 @@
   /** @param {PendingArchive[]} items */
   function publish(items) {
     window.vireoPendingArchives = items;
-    try {
-      window.dispatchEvent(new CustomEvent('vireo:pending-archives-changed', {detail: {items: items}}));
-    } catch (_error) {}
+    window.dispatchEvent(new CustomEvent('vireo:pending-archives-changed', {detail: {items: items}}));
   }
 
   /** @param {PendingArchive} item @param {HTMLElement} row */

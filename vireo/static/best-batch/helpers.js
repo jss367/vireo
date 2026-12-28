@@ -11,7 +11,7 @@ import { vireoPreviewUrl, vireoThumbnailUrl } from './shared.js';
 export async function fetchJson(url, options) {
   var resp = await fetch(url, options || {});
   var data = null;
-  try { data = await resp.json(); } catch (e) {}
+  try { data = await resp.json(); } catch (e) { /* A body that is not JSON leaves data null; the status is checked below. */ }
   if (!resp.ok) {
     throw new Error((data && data.error) || ('Request failed: ' + resp.status));
   }
@@ -114,6 +114,6 @@ export function seedIdFromRequest(ids) {
   try {
     var stored = Number(window.sessionStorage.getItem('vireo.bestBatchSeedId'));
     if (Number.isInteger(stored) && stored > 0) return stored;
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; the first photo is then the seed. */ }
   return ids.length ? ids[0] : null;
 }

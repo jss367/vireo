@@ -58,7 +58,18 @@ test('a classic script names the globals it defines for other code as exported',
   assert.deepEqual(await ruleIds('function onlyOtherFilesCallThis() {}', 'vireo-utils.js'), ['no-unused-vars']);
   assert.deepEqual(
     await ruleIds('/* exported onlyOtherFilesCallThis */ function onlyOtherFilesCallThis() {}', 'vireo-utils.js'), []);
-  assert.deepEqual(await ruleIds('try { window.focus(); } catch (e) {}', 'vireo-utils.js'), []);
+});
+
+test('an error handler that does nothing says why', async () => {
+  const ruleIds = async (code, file) => (await lint(code, 'vireo/static/' + file)).map(message => message.ruleId);
+  for (const file of ['vireo-utils.js', 'navbar-tabs.js', 'browse/detail.js']) {
+    assert.deepEqual(await ruleIds('try { window.focus(); } catch (e) {}', file), ['no-empty'], file);
+    assert.deepEqual(await ruleIds('fetch("/x").catch(() => {});', file), ['vireo/explain-empty-catch'], file);
+    assert.deepEqual(await ruleIds('fetch("/x").catch(function() {});', file), ['vireo/explain-empty-catch'], file);
+    assert.deepEqual(await ruleIds('try { window.focus(); } catch (e) { /* The window is optional. */ }', file), [], file);
+    assert.deepEqual(await ruleIds('fetch("/x").catch(() => { /* The next poll retries. */ });', file), [], file);
+    assert.deepEqual(await ruleIds('fetch("/x").catch(() => null);', file), [], file);
+  }
 });
 
 // A declared global the file no longer uses would let a misspelling of a

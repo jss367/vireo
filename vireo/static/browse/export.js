@@ -526,11 +526,9 @@ export async function prepareFullResolutionSelection(photoIds, preparationToken)
           'Full-resolution preparation complete: ' + summary,
           failed ? 'error' : 'success'
         );
-        try {
-          window.dispatchEvent(new CustomEvent('vireo-job-done', {
-            detail: {job_id: data.job_id}
-          }));
-        } catch (_) {}
+        window.dispatchEvent(new CustomEvent('vireo-job-done', {
+          detail: {job_id: data.job_id}
+        }));
       },
       onError: function() {
         _prepareFullResolutionJobId = null;

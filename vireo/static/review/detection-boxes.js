@@ -8,11 +8,11 @@ import { photoHasOrientationEdit } from './shared.js';
     var value = localStorage.getItem(key);
     if (value === '0') return false;
     if (value === '1') return true;
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; the default applies. */ }
   return fallback;
 }
 /** @param {string} key @param {boolean} value */ function _reviewPersistBool(key, value) {
-  try { localStorage.setItem(key, value ? '1' : '0'); } catch (e) {}
+  try { localStorage.setItem(key, value ? '1' : '0'); } catch (e) { /* Storage can be disabled; the choice still applies to this page. */ }
 }
 var REVIEW_BOXES_STORAGE_KEY = 'vireo.review.detectionBoxesVisible';
 export var reviewDetectionBoxesVisible = _reviewStoredBool(REVIEW_BOXES_STORAGE_KEY, false);

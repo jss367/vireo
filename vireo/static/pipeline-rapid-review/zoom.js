@@ -127,5 +127,5 @@ export function rapidZoomPointerUp(e) {
   if (moved) rapid.suppressZoomClick = true;
   try {
     /** @type {HTMLElement} */ (e.currentTarget).releasePointerCapture(e.pointerId);
-  } catch (_) {}
+  } catch (_) { /* The browser may have released the pointer already. */ }
 }
