@@ -701,19 +701,13 @@ class LibraryRepository:
         return self.editable_targets(self.selection_targets(ids))
 
     def top_tags(self, rel: Relation) -> list[dict]:
-        """Show the most frequent assigned species and places across all matching pages."""
+        """Rank assigned species and places across all matching pages."""
         return [dict(row) for row in self.conn.execute(
-            f"""WITH counts AS (
-                    SELECT k.id, k.name, k.type, COUNT(*) AS total
-                    FROM ({rel.sql}) s JOIN photo_keywords pk ON pk.photo_id=s.id
-                    JOIN keywords k ON k.id=pk.keyword_id
-                    WHERE k.type IN ('taxonomy', 'location') GROUP BY k.id
-                ), ranked AS (
-                    SELECT *, row_number() OVER (
-                        PARTITION BY type ORDER BY total DESC, name COLLATE NOCASE, id
-                    ) AS position FROM counts
-                )
-                SELECT name, type, total FROM ranked WHERE position <= 5 ORDER BY type, position""",
+            f"""SELECT k.name, k.type, COUNT(*) AS total
+                FROM ({rel.sql}) s JOIN photo_keywords pk ON pk.photo_id=s.id
+                JOIN keywords k ON k.id=pk.keyword_id
+                WHERE k.type IN ('taxonomy', 'location') GROUP BY k.id
+                ORDER BY k.type, total DESC, k.name COLLATE NOCASE, k.id""",
             rel.params,
         )]
 

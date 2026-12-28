@@ -296,6 +296,8 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #inspectorBody dl { display:grid; grid-template-columns:1fr auto; gap:6px; margin:12px 0;
   border-block:1px solid var(--border-secondary); padding-block:12px; }
 #inspectorBody h3 + dl { border:0; padding:0; margin:6px 0 14px; }
+#libraryInspector .li-show-tags { display:block; margin:-8px 0 12px; padding:2px 0;
+  border:0; background:transparent; color:var(--accent); text-decoration:underline; }
 #inspectorBody dt { color:var(--text-secondary); }
 #inspectorBody dd { text-align:right; margin:0; font-weight:600; }
 #libraryInspector small { display:block; font-size:12px; }

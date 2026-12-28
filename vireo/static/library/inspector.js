@@ -60,12 +60,30 @@ async function viewTags(scope, signal) {
   try {
     const {tags} = await request('library/inspector',{...scope,summary:true},signal);
     if (signal.aborted) return;
-    for (const [type,name] of [['taxonomy','Top species'],['location','Top locations']]) {
+    const limit = 5;
+    for (const [type,label] of [['taxonomy','species'],['location','locations']]) {
+      const rows = tags.filter((/** @type {Data} */ tag) => tag.type === type);
+      if (!rows.length) continue;
       const counts = node('dl');
-      for (const tag of tags) {
-        if (tag.type === type) counts.append(node('dt',tag.name),node('dd',tag.total.toLocaleString()));
+      counts.id = 'inspector-' + type;
+      body.append(node('h3','Top ' + label),counts);
+      let expanded = false;
+      const more = button('Show all',() => {
+        expanded = !expanded;
+        render();
+      },'li-show-tags');
+      more.setAttribute('aria-controls',counts.id);
+      function render() {
+        counts.replaceChildren();
+        for (const tag of expanded ? rows : rows.slice(0,limit)) {
+          counts.append(node('dt',tag.name),node('dd',tag.total.toLocaleString()));
+        }
+        more.textContent = expanded ? 'Show less' : 'Show all';
+        more.setAttribute('aria-label',more.textContent + ' ' + label);
+        more.setAttribute('aria-expanded',String(expanded));
       }
-      if (counts.childElementCount) body.append(node('h3',name),counts);
+      render();
+      if (rows.length > limit) body.append(more);
     }
   } catch {
     if (signal.aborted) return;

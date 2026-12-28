@@ -713,6 +713,39 @@ def test_retry_sharper_preview_keeps_the_fallback_visible(live_server, page, tmp
     expect(retry).to_be_hidden()
 
 
+def test_inspector_expands_species_and_locations_independently(live_server, page):
+    from services import keyword_tagging, photo_ingest
+
+    db = live_server["db"]
+    photos = live_server["data"]["photos"].copy()
+    with db.transaction():
+        photos.append(photo_ingest.add_photo(
+            db, folder_id=db.photos.get(photos[0])["folder_id"], filename="extra.jpg",
+            extension=".jpg", file_size=1000, file_mtime=1.0, timestamp=1,
+        ))
+        for index, pid in enumerate(photos):
+            db.set_photo_location(pid, db.get_or_create_text_location(f"Lake {index}"))
+            keyword_tagging.tag_photo(db, pid, db.keywords.add(f"Wren {index}", is_species=True))
+    _home(live_server, page, count=6)
+    inspector = page.locator("#inspectorBody")
+    species = inspector.get_by_text("Wren 5")
+    location = inspector.get_by_text("Lake 5")
+    expand = inspector.get_by_role("button", name="Show all species")
+    expect(expand).to_be_visible()
+    expect(species).to_be_hidden()
+    expect(location).to_be_hidden()
+    expand.click()
+    expect(species).to_be_visible()
+    expect(location).to_be_hidden()
+    inspector.get_by_role("button", name="Show all locations").click()
+    expect(location).to_be_visible()
+    inspector.get_by_role("button", name="Show less species").click()
+    expect(species).to_be_hidden()
+    expect(location).to_be_visible()
+    inspector.get_by_role("button", name="Show less locations").click()
+    expect(location).to_be_hidden()
+
+
 def test_grid_inspector_fills_missing_locations_and_keeps_species(live_server, page):
     db = live_server["db"]
     first, _, _, fourth, _ = live_server["data"]["photos"]
@@ -723,6 +756,7 @@ def test_grid_inspector_fills_missing_locations_and_keeps_species(live_server, p
     expect(inspector).to_contain_text("Current view")
     expect(inspector).to_contain_text("Top species")
     expect(inspector).to_contain_text("Wetlands")
+    expect(inspector.get_by_role("button", name="Show all")).to_have_count(0)
     expect(cards.locator(".lv-card-place")).to_contain_text("Wetlands")
     cards.last.locator("input").check()
     expect(inspector).to_contain_text("hawk1.jpg")
