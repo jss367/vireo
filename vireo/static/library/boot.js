@@ -1361,7 +1361,7 @@ function confirmEdit(seq,data,{action,value}) {
     submit.disabled = true;
     try {
       await request('batch/' + action,{library_manifest:data.token,[action]:value === '' ? null : value});
-      if (seq === dialogGeneration && dialog.open) { selected.clear(); await load(); }
+      if (seq === dialogGeneration && dialog.open) { void checkPendingSync(); selected.clear(); await load(); }
       else metadataChanged();
     } finally { submit.disabled = false; }
   },'lv-primary');
