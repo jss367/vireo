@@ -184,6 +184,33 @@ def photo_card(ui, picked=False):
     return None
 
 
+def configure_test_editor(home):
+    """Only in the isolated profile. The helper records arguments without opening a real editor."""
+    settings = home / "Library/Application Support/Vireo/config.json"
+    config = json.loads(settings.read_text())
+    editor = home / "Test editor"
+    editor.write_text("#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$0.receipt\"\n")
+    editor.chmod(0o700)
+    config["external_editors"] = [{"name": "Test editor", "path": str(editor)}]
+    settings.write_text(json.dumps(config))
+    return home / "Test editor.receipt"
+
+
+def check_external_editor(ui, original, receipt):
+    from macos_accessibility import attr, press
+
+    print("Send the selected photo to the isolated external editor from the native Photo menu")
+    ui.wait("saved pick in library", lambda: photo_card(ui, picked=True), timeout=45)
+    select = ui.named(f"Select {PHOTO}", "AXCheckBox", "viewResults")
+    if not attr(select, "Value"):
+        press(select)
+        ui.wait("selected photo", lambda: attr(select, "Value"))
+    ui.menu("Open in External Editor", "Photo")
+    ui.wait("external editor received a path", lambda: receipt.is_file() and receipt.stat().st_size)
+    if receipt.read_bytes() != os.fsencode(original) + b"\0":
+        raise RuntimeError("External editor received unexpected photos")
+
+
 def export_photo(ui, destination):
     from macos_accessibility import attr, press
     from macos_workflows import card_marks, viewer_rated
@@ -212,6 +239,11 @@ def export_photo(ui, destination):
     press(ui.named("Edit photo"))
     ui.control("exportBtn", timeout=30)
     ui.click("Rotate Right")
+    ui.text("rotate 90")
+    print("Cancel navigation with unsaved edits and keep the rotation")
+    ui.click("Back")
+    ui.text("Discard unsaved edits to this photo?")
+    ui.click("Cancel")
     ui.text("rotate 90")
     press(ui.control("saveBtn"))
     ui.wait(
@@ -344,7 +376,9 @@ def run(package, root, diagnostics, *, audit=False):
                 from macos_button_audit import audit_buttons
 
                 audit_buttons(ui)
+        receipt = configure_test_editor(home)
         with session(executable, home, diagnostics) as ui:
+            check_external_editor(ui, original, receipt)
             export_photo(ui, destination)
             check_library_picker(ui, destination)
             verify_files(original, digest, destination, edited=True)

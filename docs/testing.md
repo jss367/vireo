@@ -64,6 +64,12 @@ gives Chromium more ports for short-lived connections to local test servers.
 To reproduce a parallel run locally, use
 `PYTEST_ADDOPTS='-n 2' bash scripts/browser_smoke.sh chromium` or substitute `webkit`.
 
+Both browsers run the Library round trips and desktop commands on pull
+requests. These checks cover leaving during a refresh, keeping the exact
+selection for batch actions, stepping past the first page in Edit, and
+canceling a navigation with unsaved edits. The [macOS package check](BUILDING.md)
+also exercises the native menu bar and verifies the file sent to a test editor.
+
 `tests/e2e` is excluded from the default `addopts`, so the browser suite only runs
 when asked for by name. It is timing-sensitive: under machine load a page load can
 stall past a locator's 30s timeout and fail a test that has nothing wrong with it.

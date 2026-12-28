@@ -16,6 +16,39 @@ def _reject_dialog(page):
     }""")
 
 
+def test_external_editor_command_receives_only_checked_photos(live_server, page):
+    page.route("**/api/photos/open-external", lambda route: route.fulfill(json={"opened": 2}))
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    selected = [cards.first, cards.last]
+    for card in selected:
+        card.locator("input").first.check()
+    with page.expect_request("**/api/photos/open-external") as send:
+        page.evaluate("handleNativeMenuCommand('photo_open_editor')")
+    assert send.value.post_data_json["photo_ids"] == [int(card.get_attribute("data-photo")) for card in selected]
+
+
+def test_cancel_discarding_unsaved_edits_then_return_to_selection(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    card = page.locator(".lv-card").first
+    card.locator("input").first.check()
+    card.click(button="right")
+    page.get_by_role("menuitem", name="Edit photo", exact=True).click()
+    expect(page.locator("#exportBtn")).to_be_enabled()
+    page.get_by_role("button", name="Rotate Right", exact=True).click()
+    save = page.locator("#saveBtn")
+    expect(save).to_be_enabled()
+    back = page.get_by_role("button", name="Back", exact=True)
+    back.click()
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    expect(save).to_be_enabled()
+    expect(page.get_by_text("rotate 90", exact=True)).to_be_visible()
+    back.click()
+    page.get_by_role("button", name="Discard edits", exact=True).click()
+    expect(card.locator("input").first).to_be_checked()
+
+
 def test_library_photo_menu_moves_grid_and_viewer(live_server, page):
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
