@@ -72,40 +72,42 @@ def test_sweep_runs_without_crash(test_profile):
     assert "sweep-test" in report_md
 
 
-def test_sweep_flags_missing_static_asset(test_profile, monkeypatch):
-    """Inject a bogus <script src="/static/does-not-exist.js"> into a template,
-    run sweep, verify the harness surfaces the 404 as a BUG finding. This is
+def test_sweep_flags_missing_static_asset(test_profile):
+    """Add a bogus <script src> to the page as the browser receives it, run
+    sweep, verify the harness surfaces the 404 as a BUG finding. This is
     the regression guard for the bug that motivated this entire harness.
+
+    The tag goes into the response, never into ``welcome.html`` itself:
+    every other test worker renders that same file.
     """
     profile, _ = test_profile
     from testing.userfirst.harness import vireo_session
     from testing.userfirst.sweep import run_sweep
 
-    # Find and patch the welcome template
-    template = Path(__file__).parent.parent / "templates" / "welcome.html"
-    original = template.read_text()
-    injected = original.replace(
-        "</body>",
-        '<script src="/static/definitely-missing-12345.js"></script></body>',
-        1,
-    )
-    template.write_text(injected)
-    try:
-        with vireo_session(name="missing-asset") as session:
-            run_sweep(session, pages=["/welcome"])
+    def add_missing_script(route):
+        response = route.fetch()
+        html = response.text()
+        assert "</body>" in html
+        route.fulfill(response=response, body=html.replace(
+            "</body>",
+            '<script src="/static/definitely-missing-12345.js"></script></body>',
+            1,
+        ))
 
-        runs = sorted((profile / "runs").iterdir())
-        findings = json.loads((runs[-1] / "findings.json").read_text())
-        bug_urls = [
-            f["context"].get("url")
-            for f in findings["findings"]
-            if f["kind"] == "BUG"
-        ]
-        assert any("definitely-missing-12345" in (u or "") for u in bug_urls), (
-            f"expected missing-asset BUG in findings, got: {findings['findings']}"
-        )
-    finally:
-        template.write_text(original)
+    with vireo_session(name="missing-asset") as session:
+        session.page.route("**/welcome?*", add_missing_script)
+        run_sweep(session, pages=["/welcome"])
+
+    runs = sorted((profile / "runs").iterdir())
+    findings = json.loads((runs[-1] / "findings.json").read_text())
+    bug_urls = [
+        f["context"].get("url")
+        for f in findings["findings"]
+        if f["kind"] == "BUG"
+    ]
+    assert any("definitely-missing-12345" in (u or "") for u in bug_urls), (
+        f"expected missing-asset BUG in findings, got: {findings['findings']}"
+    )
 
 
 def test_report_is_written_when_session_body_raises(test_profile):
