@@ -18,6 +18,7 @@ import {describe,chipLabel,initBar,restoreBar,pausedBar,barIndex,showFilters,mis
 import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
+import {linkedScope} from './links.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
@@ -323,7 +324,8 @@ function choose(axis, choice, label = '') {
 }
 function hasFilters() {
   const {choices,rules,visual} = scope.view;
-  return !!(Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
+  // A collection still loading, or one that failed to, is no whole library.
+  return !!(scope.collection_id || Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
 }
 // True when the tab can open its tool with no review set on the photos of this view.
 /** @param {string} name */
@@ -1488,7 +1490,7 @@ async function openLinkedPhoto(id) {
   const row = result.photos.find(/** @param {Data} p */ p => p.id === id || p.members.includes(id));
   if (!row) throw new Error('This photo is no longer in the library.');
   const action = query.get('photo_action');
-  if (action === 'keyword' || action === 'collection') return openDetails([id], action);
+  if (action && ['keyword','location','collection'].includes(action)) return openDetails([id], action);
   if (action === 'export') return previewAction('export',[id]);
   await detail(id,row);
 }
@@ -1531,6 +1533,7 @@ async function start() {
   const stored = sessionStorage.getItem(sessionKey());
   let position;
   /** @type {number[]|undefined} */ let checked;
+  const linked = history.state?.scope ? null : linkedScope(query,fresh());
   if (history.state?.scope) restore(history.state);
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));
   else if (query.has('view')) {
@@ -1543,6 +1546,9 @@ async function start() {
     sessionStorage.removeItem('vireo.library.transfer');
     if (!raw) throw new Error('Reopen this view from Browse.');
     transfer(JSON.parse(raw));
+    restoreBar(scope.view);
+  } else if (linked) {
+    scope = linked;
     restoreBar(scope.view);
   } else if (query.get('source') === 'library') scope = {view:fresh()};
   else if (sessionStorage.getItem('vireo.library.active')) {

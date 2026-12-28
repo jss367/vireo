@@ -402,7 +402,7 @@ export function coerceSelectionOnContext(selectionSet, clickedId){
 // matching how the native View menu switches pages.
 /** @param {number} photoId @param {PhotoDialog} [dialog] */
 export function openInBrowse(photoId, dialog) {
-  return openPhotoDestination(photoId, '/browse?photo_id=' + photoId +
+  return openPhotoDestination(photoId, '/library?photo_id=' + photoId +
     (dialog ? '&photo_action=' + dialog : ''));
 }
 

@@ -231,12 +231,8 @@ def test_pipeline_burst_context_open_browse_falls_back_to_current_window(live_se
     expect(menu).to_be_visible()
     menu.get_by_text("Open in Browse", exact=True).click()
 
-    page.wait_for_function(
-        "expectedPid => location.pathname === '/browse'"
-        " && new URLSearchParams(location.search).get('photo_id') === expectedPid",
-        arg=target_pid,
-        timeout=5000,
-    )
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", target_pid)
+    expect(page).to_have_url(re.compile(r"/library$"))
 
 
 def test_pipeline_burst_loupe_context_open_browse_uses_selected_photo(live_server, page):
@@ -255,12 +251,8 @@ def test_pipeline_burst_loupe_context_open_browse_uses_selected_photo(live_serve
     expect(menu).to_be_visible()
     menu.get_by_text("Open in Browse", exact=True).click()
 
-    page.wait_for_function(
-        "expectedPid => location.pathname === '/browse'"
-        " && new URLSearchParams(location.search).get('photo_id') === expectedPid",
-        arg=selected_pid,
-        timeout=5000,
-    )
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", selected_pid)
+    expect(page).to_have_url(re.compile(r"/library$"))
 
 
 def test_smart_default_flags_checked_when_moves_pending(live_server, page):

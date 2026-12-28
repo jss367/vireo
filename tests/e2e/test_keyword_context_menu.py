@@ -75,7 +75,7 @@ def test_keyword_right_click_set_type_chip_fires_put(live_server, page):
 
 
 def test_keyword_right_click_show_photos_navigates(live_server, page):
-    """Clicking 'Show photos with this keyword' navigates to /browse?keyword=..."""
+    """Clicking 'Show photos with this keyword' opens the Library on the photos that have it"""
     url = live_server["url"]
     page.goto(f"{url}/keywords")
 
@@ -91,12 +91,9 @@ def test_keyword_right_click_show_photos_navigates(live_server, page):
         ".vireo-ctx-item", has_text="Show photos with this keyword"
     ).click()
 
-    # Wait for navigation.
-    page.wait_for_url("**/browse?keyword=**", timeout=3000)
-    assert "keyword=" in page.url
-    # The keyword name appears URL-encoded in the query string.
-    from urllib.parse import quote
-    assert quote(name) in page.url or name in page.url
+    page.wait_for_url("**/library", timeout=5000)
+    expect(page.locator(".vf-chips")).to_contain_text(name)
+    expect(page.locator(".lv-card")).to_have_count(1)
 
 
 def test_keyword_right_click_rename_fires_put(live_server, page):

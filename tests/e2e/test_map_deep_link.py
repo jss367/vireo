@@ -33,7 +33,7 @@ def test_map_photo_id_deep_link_focuses_marker(live_server, page):
     expect(page.locator("#mapStatus")).to_contain_text("Showing 1 of 1 geolocated photos")
     expect(page.locator("#mapStatus")).to_contain_text("map coverage")
     missing_link = page.locator("#mapStatus a")
-    expect(missing_link).to_have_attribute("href", "/browse?location_status=none")
+    expect(missing_link).to_have_attribute("href", "/library?location_status=none")
     expect(missing_link).to_contain_text("without coordinates")
 
 
@@ -48,7 +48,7 @@ def test_map_photo_id_deep_link_reports_missing_location(live_server, page):
     notice = page.locator("#mapFocusNotice")
     expect(notice).to_be_visible()
     expect(notice).to_contain_text(f"{filename} has no map location")
-    expect(notice.get_by_role("link", name="Assign a location in Browse")).to_have_attribute("href", f"/browse?photo_id={pid}")
+    expect(notice.get_by_role("link", name="Assign a location in Browse")).to_have_attribute("href", f"/library?photo_id={pid}&photo_action=location")
 
 
 def test_empty_map_links_to_photos_without_coordinates(live_server, page):
@@ -58,7 +58,7 @@ def test_empty_map_links_to_photos_without_coordinates(live_server, page):
 
     expect(page.locator("#mapStatus")).to_contain_text("No geolocated photos")
     missing_link = page.locator("#mapStatus a")
-    expect(missing_link).to_have_attribute("href", "/browse?location_status=none")
+    expect(missing_link).to_have_attribute("href", "/library?location_status=none")
     expect(missing_link).to_contain_text("without coordinates")
 
 

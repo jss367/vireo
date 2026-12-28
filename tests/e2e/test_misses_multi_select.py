@@ -1057,10 +1057,8 @@ def test_selection_bar_opens_selected_miss_in_browse(live_server, page):
     expect(btn).to_be_enabled()
     btn.click()
 
-    page.wait_for_function(
-        f"location.pathname === '/browse' && new URLSearchParams(location.search).get('photo_id') === '{pid}'",
-        timeout=5000,
-    )
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(pid))
+    expect(page).to_have_url(re.compile(r"/library$"))
 
 
 def test_misses_b_opens_focused_card_in_browse(live_server, page):
@@ -1077,10 +1075,8 @@ def test_misses_b_opens_focused_card_in_browse(live_server, page):
     page.keyboard.press("j")
     page.keyboard.press("b")
 
-    page.wait_for_function(
-        f"location.pathname === '/browse' && new URLSearchParams(location.search).get('photo_id') === '{pid}'",
-        timeout=5000,
-    )
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(pid))
+    expect(page).to_have_url(re.compile(r"/library$"))
 
 
 def test_misses_context_menu_opens_card_in_browse(live_server, page):
@@ -1098,10 +1094,8 @@ def test_misses_context_menu_opens_card_in_browse(live_server, page):
     expect(menu).to_be_visible()
     menu.locator(".vireo-ctx-item", has_text="Open in Browse").click()
 
-    page.wait_for_function(
-        f"location.pathname === '/browse' && new URLSearchParams(location.search).get('photo_id') === '{pid}'",
-        timeout=5000,
-    )
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(pid))
+    expect(page).to_have_url(re.compile(r"/library$"))
 
 
 def test_toolbar_history_restores_rejected_miss_membership(live_server, page):
