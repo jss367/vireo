@@ -559,7 +559,7 @@ class Publication:
         return Version(original, saved, False)
 
     def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye, *, recovery=None):
-        """Compare tones, then check the crop alone, with the leading tone and with highlight recovery."""
+        """Compare tones, then recheck framing, noise reduction and highlight recovery at the final crop."""
         best = None
         minimum = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
         threshold = minimum
@@ -573,6 +573,13 @@ class Publication:
                 # Cropping changes detail scale and the fraction of white sky.
                 # Keep the original subject's brightness, color and contrast.
                 reference = replace(rendered, middle=evidence.middle, span=evidence.span, color=evidence.color)
+            if recipe.get("adjustments", {}).get("dehaze") and (
+                rendered.noise > reference.noise + .5
+                or rendered.texture < .85 * reference.texture
+                or rendered.sky_rim > reference.sky_rim + 5
+                or rendered.blue_fringe > reference.blue_fringe + 5
+            ):
+                return None
             if (appearance.usable and appearance.visible >= .995
                     and appearance.clipping <= min(original.clipping, baseline.clipping) + .01
                     and appearance.frame_clipping <= min(original.frame_clipping, baseline.frame_clipping) + .02
@@ -598,6 +605,15 @@ class Publication:
             cropped = consider({"version": 1, "crop": crop}, None)
             if tone and cropped is not None:
                 consider({**tone, "crop": crop}, *cropped)
+                # A small backlit subject can hide color noise at full-frame
+                # preview scale. Check the other denoiser at the final crop.
+                if tone.get("adjustments", {}).get("dehaze"):
+                    mode = tone["adjustments"].get("denoise_mode")
+                    for alternate in options:
+                        controls = alternate.get("adjustments", {})
+                        if controls.get("dehaze") and controls.get("denoise_mode") != mode:
+                            consider({**alternate, "crop": crop}, *cropped)
+                            break
             if recovery and recovery != tone and cropped is not None:
                 consider({**recovery, "crop": crop}, *cropped)
         return best

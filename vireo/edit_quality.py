@@ -66,6 +66,9 @@ class Evidence:
     patches: HighlightMap = field(repr=False, compare=False)
     area: float
     bright_subject: float
+    has_mask: bool
+    blue_fringe: float
+    sky_rim: float
 
 
 @dataclass(frozen=True)
@@ -112,6 +115,29 @@ def _detail_window(core, eye):
     return core
 
 
+def _backlit_edges(pixels, y, foreground):
+    """Compare a narrow subject outline with the nearby sky and feather colors."""
+    mask = foreground.astype(np.uint8)
+    kernel = np.ones((7, 7), np.uint8)
+    inner = cv2.erode(mask, kernel) != 0
+    outer = cv2.dilate(mask, kernel) != 0
+    edge = outer & ~inner
+    # A saturated blue bird or sky is not evidence of a blue fringe.
+    nearby = (cv2.dilate(mask, kernel, iterations=3) != 0) & ~outer
+    if not nearby.any() or not inner.any() or not edge.any():
+        return 0., 0.
+    red, green, blue = cv2.split(pixels)
+    excess = blue.astype(np.int16) - np.maximum(red, green)
+    surrounding_blue = max(0., np.percentile(excess[inner], 95), np.percentile(excess[nearby], 95))
+    fringe = np.percentile(excess[edge], 95) - surrounding_blue if surrounding_blue < 35 else 0.
+    # Compare the bright side only. An exposure change across the entire sky
+    # should not look like a new halo immediately outside the subject.
+    sky = nearby & (y > 180)
+    rim = edge & ~foreground & (y > 180)
+    halo = np.percentile(y[rim], 90) - np.percentile(y[sky], 90) if sky.any() and rim.any() else 0.
+    return float(max(0., fringe)), float(max(0., halo))
+
+
 def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
     """Meter the interior for tone and a reliable eye neighborhood for detail.
 
@@ -119,6 +145,7 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
     the area outside the entire detection counts as background.
     """
     w, h = image.size
+    has_mask = foreground is not None
     if foreground is None:
         x, y, width, height = (box[k] for k in "xywh")
         left, top = max(0, int(x * w)), max(0, int(y * h))
@@ -155,6 +182,7 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
     # credit for making the sky gray or for crossing a clipping threshold.
     glare = np.clip((y[bg] - 238) / 17, 0, 1).mean() if bg.any() else 0.0
     edges = np.minimum(structure[bg], 12).mean() if bg.any() else 0.0
+    fringe, halo = _backlit_edges(pixels, y, foreground) if has_mask else (0., 0.)
     return Evidence(
         float(middle),
         float(high - low),
@@ -168,6 +196,9 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         _highlight_map(y, pixels, structure, bg),
         float(foreground.mean()),
         float(np.clip((subject - 225) / 20, 0, 1).mean()),
+        has_mask,
+        fringe,
+        halo,
     )
 
 
