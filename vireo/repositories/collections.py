@@ -2608,6 +2608,16 @@ def _species_keyword_from(sfx=""):
     )
 
 
+# Look a whole list up in one subquery. A subquery per name makes the query
+# time grow with the square of the list, which takes hours for a few hundred
+# names. ``IN`` keeps the case folding of the name column on its left.
+_IN_NAMES = "IN (SELECT value FROM json_each(?))"
+
+
+def _names_json(names):
+    return json.dumps([name if name is None else str(name) for name in names])
+
+
 def _keyword_exists(predicate, predicate_params):
     return (
         "EXISTS (SELECT 1 FROM photo_keywords pk "
@@ -2802,9 +2812,9 @@ class _RuleQueryBuilder:
         field = rule["field"]
         op = rule.get("op", "")
         value = rule.get("value")
-        if field in ("camera_make", "camera_model", "lens", "keyword", "species") and op in ("in", "not_in"):
-            # Reuse exact-match semantics (case folding, species identity,
-            # and missing-value handling). Excluding several values means
+        if field in ("camera_make", "camera_model", "lens") and op in ("in", "not_in"):
+            # Reuse exact-match semantics (case folding and missing-value
+            # handling). Excluding several values means
             # none may match, not merely that one selected value is absent.
             return self.build_node({
                 "mode": "any" if op == "in" else "all",
@@ -3110,6 +3120,10 @@ class _RuleQueryBuilder:
             return _keyword_exists("k.name = ?", [value])
         if op == "is not":
             return _keyword_not_exists("k.name = ?", [value])
+        if op == "in":
+            return _keyword_exists(f"k.name {_IN_NAMES}", [_names_json(value)])
+        if op == "not_in":
+            return _keyword_not_exists(f"k.name {_IN_NAMES}", [_names_json(value)])
         return None
 
     def _folder_rule(self, field, op, value, rule):
@@ -3689,6 +3703,9 @@ class _RuleQueryBuilder:
             return _species_exists("{name_col} = ?"), [value, value, value, value]
         if op == "is not":
             return "NOT " + _species_exists("{name_col} = ?"), [value, value, value, value]
+        if op in ("in", "not_in"):
+            negate = "NOT " if op == "not_in" else ""
+            return negate + _species_exists("{name_col} " + _IN_NAMES), [_names_json(value)] * 4
         return None
 
 
