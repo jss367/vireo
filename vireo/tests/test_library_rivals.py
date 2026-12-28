@@ -75,6 +75,22 @@ def test_earlier_choices_count_as_compared_and_a_lone_photo_is_free(finches):
     assert [p["id"] for p in uncompared(db, "House Finch", first, [])] == [second]
 
 
+def test_a_chain_through_a_photo_no_longer_tagged_compares_nothing(finches):
+    _client, db, add = finches
+    first, middle, best = (add(f"{year}-04-01T08:00:00") for year in (2024, 2025, 2026))
+    with db.transaction():
+        choose_best(db, "House Finch", first)
+        choose_best(db, "House Finch", middle, over=[first])
+        choose_best(db, "House Finch", best, over=[middle])
+    assert uncompared(db, "House Finch", best, []) == []
+
+    # The middle photo keeps its highlight row, but the ranking ignores it.
+    keyword_tagging.untag_photo(db, middle, db.keywords.add("House Finch", is_species=True))
+    db.commit()
+
+    assert [p["id"] for p in uncompared(db, "House Finch", best, [])] == [first]
+
+
 def test_the_shortlist_is_one_photo_per_day_and_adds_the_closest(finches):
     _client, db, add = finches
     ranked = []

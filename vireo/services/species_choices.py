@@ -134,7 +134,7 @@ def _eligible_highlights(db: Database, canonical: str, include_offline: bool = F
     ]
 
 
-def _traversal_set(db: Database, canonical: str, include_offline: bool = False) -> set[int]:
+def traversal_set(db: Database, canonical: str, include_offline: bool = False) -> set[int]:
     """The photos a comparison may chain through for ``canonical``: its
     highlights here, and the eligible ones only another workspace shows."""
     elsewhere = db.species_curation.get_globally_eligible_representatives(
@@ -154,7 +154,7 @@ def ranked_in_scope(
         return contenders
     preferences = Preferences(db.species_choices.comparisons(canonical))
     return list(
-        preferences.rank(contenders, _traversal_set(db, canonical, _offline(scope))).order
+        preferences.rank(contenders, traversal_set(db, canonical, _offline(scope))).order
     )
 
 
@@ -285,7 +285,7 @@ def move_highlight(
         "moved": False, "over": [], "after": [], "superseded": [],
     }
     preferences = Preferences(db.species_choices.comparisons(canonical))
-    through = _traversal_set(db, canonical, _offline(scope))
+    through = traversal_set(db, canonical, _offline(scope))
     if neighbor_id is not None:
         if neighbor_id == photo_id or neighbor_id not in ranked:
             raise ValueError("neighbor_id is not another highlight of that species in the scope")

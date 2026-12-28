@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from highlights_payload import ranked_confirmed_species
+from services.species_choices import traversal_set
 from species_preference import Preferences
 
 if TYPE_CHECKING:
@@ -63,7 +64,8 @@ def uncompared(db: Database, species: str, photo_id: int, over: Iterable[int]) -
     """The library's leading photos of ``species`` that ``photo_id`` was not chosen over.
 
     ``over`` names the photos the new choice beats. Photos an earlier choice
-    already put behind ``photo_id`` count as compared. Empty when nothing is
+    already put behind ``photo_id`` count as compared, as far as the species'
+    ranking still follows those choices. Empty when nothing is
     left to look at, including when these are the species' only photos.
     """
     canonical = db.keyword_taxa.resolve_species_display(species)
@@ -74,7 +76,7 @@ def uncompared(db: Database, species: str, photo_id: int, over: Iterable[int]) -
     pixels = {r["id"]: (r["subject_size"] or 0) * (r["width"] or 0) * (r["height"] or 0) for r in rows}
     compared = {photo_id, *over}
     earlier = Preferences(db.species_choices.comparisons(canonical))
-    chosen = set(db.species_curation.get_highlights(canonical).get(canonical, []))
+    through = traversal_set(db, canonical)
     return [
         {
             "id": photo["id"], "filename": photo["filename"], "timestamp": photo.get("timestamp"),
@@ -82,5 +84,5 @@ def uncompared(db: Database, species: str, photo_id: int, over: Iterable[int]) -
             "why": why,
         }
         for photo, why in _shortlist(photos, pixels)
-        if photo["id"] not in compared and not earlier.beats(photo_id, photo["id"], chosen)
+        if photo["id"] not in compared and not earlier.beats(photo_id, photo["id"], through)
     ]
