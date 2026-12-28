@@ -192,7 +192,7 @@ function loadPipelinePageInit() {
       return state.reviewReadiness;
     });
   // Each branch below reports a failure where it reads the readiness.
-  readinessRequest.catch(function() {});
+  readinessRequest.catch(function() { /* Reported by the branch that reads it. */ });
   safeFetch('/api/pipeline/page-init?include=results', reviewReadiness.readOptions(), { toast: false })
   .then(function(data) {
     loadingPhotos.clear();
@@ -313,7 +313,7 @@ export function clearBrowseBurstHandoff() {
   try {
     window.sessionStorage.removeItem('vireo.browseBurstReviewIds');
     window.history.replaceState(null, '', '/pipeline/review');
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; there is then nothing to clear. */ }
 }
 
 // Stale URL, cleared session storage, or a failed handoff should not strand

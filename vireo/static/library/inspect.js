@@ -13,7 +13,7 @@ export function leaveFullscreen() {
   dialog.classList.remove('lv-fullscreen');
   reflectFullscreen();
   if (!exiting && document.fullscreenElement === surface) {
-    exiting = document.exitFullscreen().catch(() => {}).finally(() => { exiting = undefined; });
+    exiting = document.exitFullscreen().catch(() => { /* The page may have left fullscreen already. */ }).finally(() => { exiting = undefined; });
   }
   return exiting;
 }
@@ -24,7 +24,7 @@ export function fullscreen() {
   reflectFullscreen();
   // The viewport layout also works when a webview declines native fullscreen.
   if (!document.fullscreenElement && document.fullscreenEnabled) {
-    void surface.requestFullscreen().catch(() => {});
+    void surface.requestFullscreen().catch(() => { /* The viewport layout is already applied. */ });
   }
 }
 surface.addEventListener('fullscreenchange', () => {

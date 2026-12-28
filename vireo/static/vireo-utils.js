@@ -263,7 +263,7 @@ var VireoViewPreferences = (function() {
   function write(elementOrKey, value) {
     var key = keyFor(elementOrKey);
     if (!key) return;
-    try { window.localStorage.setItem(key, String(value)); } catch (e) {}
+    try { window.localStorage.setItem(key, String(value)); } catch (e) { /* Storage can be disabled; the choice still applies to this page. */ }
   }
 
   /** @param {HTMLInputElement | HTMLSelectElement} element @param {string | null | undefined} value @returns {value is string} */

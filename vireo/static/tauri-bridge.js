@@ -36,7 +36,7 @@ function tauriLog(level, message) {
   var msg = String(message);
   // Mirror to the devtools console regardless of environment.
   var consoleFn = console[level] || console.log;
-  try { consoleFn.call(console, msg); } catch (e) {}
+  try { consoleFn.call(console, msg); } catch (e) { /* Logging must never break the caller. */ }
   if (!isVireoDesktop()) return;
   try {
     // Fire-and-forget — logging must never throw into its callers. tauri-plugin-log
@@ -47,7 +47,7 @@ function tauriLog(level, message) {
       level: TAURI_LOG_LEVEL[level] || TAURI_LOG_LEVEL.info,
       message: msg,
     });
-    if (p && typeof p.catch === 'function') p.catch(function() {});
+    if (p && typeof p.catch === 'function') p.catch(function() { /* Logging must never break the caller. */ });
   } catch (e) { /* swallow */ }
 }
 
@@ -152,7 +152,7 @@ async function openExternal(url) {
     logWarn('openExternal: window.open was blocked (popup blocker?) for ' + destination);
     return false;
   }
-  try { win.opener = null; } catch (e) {}
+  try { win.opener = null; } catch (e) { /* The link still opens. */ }
   win.location.href = url;
   return true;
 }

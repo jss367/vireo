@@ -14,7 +14,7 @@ export async function safeFetch(url, opts) {
   if (!resp.ok) {
     /** @type {{message?: string, error?: string}} */
     var body = {};
-    try { body = await resp.json(); } catch(e) {}
+    try { body = await resp.json(); } catch(e) { /* The message below then names the HTTP status. */ }
     throw new Error(body.message || body.error || 'Request failed (' + resp.status + ')');
   }
   var text = await resp.text();

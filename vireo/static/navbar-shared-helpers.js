@@ -390,12 +390,23 @@ async function nativeMenuCancelCurrentJob() {
   nativeMenuInfo('Cancel requested: ' + formatJobType(target.type));
 }
 
+// A part that cannot be read is in the report with the reason.
+/** @param {string} name @param {string} url @returns {Promise<Record<string, unknown>>} */
+async function diagnosticPart(name, url) {
+  try {
+    return {[name]: await safeFetch(url, {}, {toast: false})};
+  } catch (e) {
+    return {[name]: {could_not_read: e instanceof Error ? e.message : String(e)}};
+  }
+}
+
 async function nativeMenuCopyDiagnostics() {
-  var parts = [];
-  try { parts.push({version: await safeFetch('/api/version', {}, {toast: false})}); } catch(e) {}
-  try { parts.push({system: await safeFetch('/api/system/info', {}, {toast: false})}); } catch(e) {}
-  try { parts.push({jobs: await safeFetch('/api/jobs', {}, {toast: false})}); } catch(e) {}
-  try { parts.push({logs: await safeFetch('/api/logs/recent?count=50', {}, {toast: false})}); } catch(e) {}
+  var parts = [
+    await diagnosticPart('version', '/api/version'),
+    await diagnosticPart('system', '/api/system/info'),
+    await diagnosticPart('jobs', '/api/jobs'),
+    await diagnosticPart('logs', '/api/logs/recent?count=50'),
+  ];
   var text = JSON.stringify({generated_at: new Date().toISOString(), diagnostics: parts}, null, 2);
   if (!navigator.clipboard) {
     nativeMenuError('Clipboard access is unavailable.');
@@ -778,7 +789,7 @@ export function buildOpenInEditorMenuItems(photoIds) {
 // Warm the cache so context-menu builders can render editor entries
 // synchronously the first time the user opens a menu.
 // Module scripts run before DOMContentLoaded, so this still waits for it.
-document.addEventListener('DOMContentLoaded', function() { getExternalEditors().catch(function() {}); }, { once: true });
+document.addEventListener('DOMContentLoaded', function() { getExternalEditors().catch(function() { /* The menu asks again when it opens. */ }); }, { once: true });
 
 /* ---------- Reduced motion ---------- */
 // The CSS `scroll-behavior: auto` override in vireo-base.css does not reach
@@ -800,13 +811,13 @@ export function safeEventSource(url, callbacks) {
   source.addEventListener('progress', function(e) {
     try {
       if (callbacks.onProgress) callbacks.onProgress(JSON.parse(e.data));
-    } catch(ex) { /* ignore malformed SSE data */ }
+    } catch(ex) { console.error('Could not handle a progress event from ' + url, ex); }
   });
   source.addEventListener('complete', function(e) {
     source.close();
     try {
       if (callbacks.onComplete) callbacks.onComplete(JSON.parse(e.data));
-    } catch(ex) { /* ignore malformed SSE data */ }
+    } catch(ex) { console.error('Could not handle the complete event from ' + url, ex); }
   });
   source.onerror = function() {
     source.close();
@@ -901,7 +912,7 @@ export function dismissRuntimeWarning() {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({id: id})
-  }).catch(function() {});
+  }).catch(function() { /* This browser remembers the dismissal already. */ });
 }
 
 // Theme system
@@ -1017,7 +1028,7 @@ function bindNavigationTeardown() {
     // Save logs to sessionStorage so they persist across page navigations
     try {
       sessionStorage.setItem('vireo_logs', JSON.stringify(lpLines.slice(-lpMaxLines)));
-    } catch(ex) {}
+    } catch(ex) { /* Storage can be disabled; the next page starts with the server log. */ }
     if (lpSource) { lpSource.close(); lpSource = null; }
     // Only warn on actual tab close, not internal navigation
     if (isInternalNav) { isInternalNav = false; return; }
@@ -1038,7 +1049,7 @@ function restoreLogLines() {
   try {
     var raw = sessionStorage.getItem('vireo_logs');
     if (raw) savedLogs = JSON.parse(raw);
-  } catch(ex) {}
+  } catch(ex) { /* Storage can be disabled; the server log below still loads. */ }
 
   savedLogs.forEach(function(l) { addLpLine(l, true); });
   /** @type {number | null} */ var lastTime = savedLogs.length ? (savedLogs[savedLogs.length - 1]?.time || 0) : null;
@@ -1120,7 +1131,7 @@ function loadEditHistory(append) {
   if (!list) return;
   _historyAppendPending = true;
   var offset = append ? /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll('.bp-history-row')).length : 0;
-  /** @type {Promise<NavHistoryEntry[]>} */ var historyPromise = safeFetch('/api/edit-history?limit=50&offset=' + offset, {}, {toast: false});
+  /** @type {Promise<NavHistoryEntry[]>} */ var historyPromise = safeFetch('/api/edit-history?limit=50&offset=' + offset, {}, {toast: !!append});
   /** @type {Promise<NavHistoryStatus | null>} */ var redoPromise = !append ? /** @type {Promise<NavHistoryStatus>} */ (safeFetch('/api/redo/status', {}, {toast: false})).catch(function() { return null; }) : Promise.resolve(null);
   /** @type {Promise<NavHistoryStatus>} */ var undoPromise = safeFetch('/api/undo/status', {}, {toast: false});
   Promise.all([historyPromise, redoPromise, undoPromise])
@@ -1170,7 +1181,11 @@ function loadEditHistory(append) {
         list.appendChild(row);
       });
     })
-    .catch(function() {}).finally(function() {
+    .catch(function() {
+      if (sequence !== _historyLoadSeq) return;
+      // A failed "load more" keeps the rows; safeFetch shows its error.
+      if (!append) list.innerHTML = '<div class="bp-history-empty" style="color:var(--text-muted);padding:12px;font-size:12px;">Could not load the edit history.</div>';
+    }).finally(function() {
       if (sequence === _historyLoadSeq) _historyAppendPending = false;
     });
 }
@@ -1489,7 +1504,7 @@ function pollJobs() {
       updateDockProgress();
       updateRuntimeWarningBanner();
     })
-    .catch(function() {});
+    .catch(function() { /* The next poll retries. */ });
 }
 
 // Show OS-level progress on the dock/taskbar icon for the longest-running
@@ -1577,7 +1592,7 @@ function updateDockProgress() {
     window.__TAURI_INTERNALS__.invoke('set_job_progress', {
       progress: value,
       indeterminate: state === 'indeterminate',
-    }).catch(function() {});
+    }).catch(function() { /* The dock progress is only a hint. */ });
   } catch (e) { /* ignore */ }
 }
 

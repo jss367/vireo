@@ -47,7 +47,7 @@ export function _nextSaveGen() { return ++_saveGenCounter; }
 /** @template T @param {string} path @param {()=>Promise<T>} doSave */ export function _serializedSave(path, doSave) {
   var epoch = _saveChainEpochs[path] || 0;
   var prev = _saveChains[path] || Promise.resolve();
-  var run = prev.catch(function() {}).then(function() {
+  var run = prev.catch(function() { /* The earlier save reported its own failure. */ }).then(function() {
     // A save queued behind an in-flight POST reads the form only when its
     // turn comes. If the chain was cancelled meanwhile (settings import
     // replaced the config), that stale snapshot must not be posted.
@@ -66,7 +66,7 @@ export function _nextSaveGen() { return ++_saveGenCounter; }
   _saveChainEpochs[path] = (_saveChainEpochs[path] || 0) + 1;
   var chain = _saveChains[path] || Promise.resolve();
   _saveStatusMark(path, 'cancel', 0);
-  return chain.catch(function() {});
+  return chain.catch(function() { /* That save reported its own failure. */ });
 }
 
 /** @param {string} path @param {'pending'|'inflight'|'ok'|'error'|'cancel'} phase @param {number} gen */ export function _saveStatusMark(path, phase, gen) {

@@ -72,7 +72,7 @@ export function toggleIdentifyEyes() {
 }
 
 export function bindIdentifyComparison() {
-  try { manual = Number(window.localStorage.getItem('vireo.burstReviewThumbSize')) || 0; } catch {}
+  try { manual = Number(window.localStorage.getItem('vireo.burstReviewThumbSize')) || 0; } catch { /* Storage can be disabled; the default applies. */ }
   bindBurstComparison({
     available, all: () => grmState.items.map(frame),
     selected: () => Number(grmState.selected) || null,
@@ -104,7 +104,7 @@ export function bindIdentifyComparison() {
     },
     autoSize() {
       manual = 0;
-      try { window.localStorage.removeItem('vireo.burstReviewThumbSize'); } catch {}
+      try { window.localStorage.removeItem('vireo.burstReviewThumbSize'); } catch { /* Storage can be disabled; the choice still applies to this page. */ }
       updateTools();
     },
     tileSize(width) { manual = width; grmSetThumbSize(width); updateTools(); },

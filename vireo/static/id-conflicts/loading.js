@@ -282,5 +282,5 @@ export function reloadRows(carry) {
   // inside the page's own machinery says so, because it can already be
   // running inside that queue.
   if (!(carry && carry.internal)) options.control = true;
-  return fetchRows(options).catch(function() {});
+  return fetchRows(options).catch(function() { /* fetchRows shows the failure. */ });
 }

@@ -6,6 +6,7 @@
     "../vireo/static/move/archive-review.js",
     "../vireo/static/move/boot.js",
     "../vireo/static/move/confirm-modal.js",
+    "../vireo/static/move/criteria.js",
     "../vireo/static/move/events.js",
     "../vireo/static/move/folder-browser.js",
     "../vireo/static/move/folders.js",

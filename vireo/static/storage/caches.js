@@ -68,7 +68,9 @@ export async function loadEmbeddingCache() {
     /** @type {HTMLElement} */ (document.getElementById('embeddingCacheCount')).textContent =
       count > 0 ? count + ' cached label ' + (count === 1 ? 'set' : 'sets') : 'empty';
     /** @type {HTMLButtonElement} */ (document.getElementById('clearCacheBtn')).style.display = count > 0 ? '' : 'none';
-  } catch(e) {}
+  } catch(e) {
+    /** @type {HTMLElement} */ (document.getElementById('embeddingCacheCount')).textContent = 'could not be read';
+  }
 }
 
 export async function clearEmbeddingCache() {
@@ -162,7 +164,7 @@ export async function precomputeEmbeddings(modelId, labelsFile) {
         loadStoragePanel();
       },
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 /** Start a catalog-wide record check; detailed progress stays in Jobs. */

@@ -29,7 +29,7 @@ export function setConflictThreshold(value) {
     if (window.localStorage) {
       window.localStorage.setItem(CONFLICT_THRESHOLD_KEY, String(state.conflictMinConfidence));
     }
-  } catch (_e) {}
+  } catch (_e) { /* Storage can be disabled; the choice still applies to this page. */ }
   updateConflictThresholdControl();
   reloadRows();
 }

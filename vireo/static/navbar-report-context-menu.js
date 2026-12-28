@@ -428,7 +428,7 @@ export function openPhotoDestination(photoId, url) {
       window.location.href = url;
       return true;
     }
-    try { opened.opener = null; } catch (e) {}
+    try { opened.opener = null; } catch (e) { /* The link still opens. */ }
     opened.location = url;
     return true;
   }

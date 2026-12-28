@@ -30,12 +30,12 @@ export function renderSavedTimeLocations() {
     radius_m: String(radius),
   });
   try {
-    /** @type {{suggestions?:LocationChoice[]}} */ var data = await safeFetch('/api/location-review/saved-suggestions?' + params.toString(), {}, {toast: false});
+    /** @type {{suggestions?:LocationChoice[]}} */ var data = await safeFetch('/api/location-review/saved-suggestions?' + params.toString());
     if (token !== state.renderToken) return;
     state.savedCandidates = (data.suggestions || []).map(function(item) {
       return normalizeCandidate(Object.assign({kind: 'keyword'}, item));
     });
-  } catch (e) {}
+  } catch (e) { /* safeFetch shows the error. */ }
 }
 
 /** @param {LocationPlace|null} result @param {string=} typeLabel */ export function googleResultToChoice(result, typeLabel) {

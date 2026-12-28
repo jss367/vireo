@@ -191,7 +191,7 @@ document.addEventListener('DOMContentLoaded', async function() {
   if (readsLibraryView()) {
     // The photo view picker chooses the photos, so the page's own folder,
     // year and species controls stay hidden and unmounted.
-    bindLibraryView(scopeChanged).catch(function() {});
+    bindLibraryView(scopeChanged).catch(function() { /* The picker stays hidden and the page keeps the view it has. */ });
     loadHighlights();
     return;
   }

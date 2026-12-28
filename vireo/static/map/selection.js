@@ -27,7 +27,7 @@ export function readMapSelectionIds() {
       });
       if (ids.length) return /** @type {number[]} */ (ids);
     }
-  } catch (e) {}
+  } catch (e) { /* A selection that cannot be read is reported below. */ }
   // Opened in a new tab, or the tab's session storage was cleared: there is
   // no selection to show, so say so rather than silently mapping everything.
   showToast('The selection to show on the map is no longer available, so the map shows all photos.', 'error');

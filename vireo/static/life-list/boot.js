@@ -32,6 +32,6 @@ loadLifeList();
 // Initial tab from ?view= (defaults to list).
 (function() {
   var view = 'list';
-  try { view = new URLSearchParams(window.location.search).get('view') || 'list'; } catch (e) {}
+  try { view = new URLSearchParams(window.location.search).get('view') || 'list'; } catch (e) { /* The list tab is the default. */ }
   if (view === 'explorer') llSwitchTab('explorer');
 })();
