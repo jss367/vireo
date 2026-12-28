@@ -19,7 +19,7 @@
 export function describeUnplottableFocus(focus) {
   var id = focus && focus.id;
   var name = (focus && focus.filename) || 'This photo';
-  var browse = { label: 'Open in Browse', href: '/browse?photo_id=' + encodeURIComponent(String(id)) };
+  var browse = { label: 'Open in Browse', href: '/library?photo_id=' + encodeURIComponent(String(id)) };
   if (!focus || focus.reason === 'not_found') {
     return {
       title: 'Photo not found',
@@ -40,7 +40,7 @@ export function describeUnplottableFocus(focus) {
     return {
       title: name + ' has no map location',
       detail: 'It has no EXIF GPS coordinates and no assigned location.',
-      actions: [{ label: 'Assign a location in Browse', href: browse.href }],
+      actions: [{ label: 'Assign a location in Browse', href: browse.href + '&photo_action=location' }],
     };
   }
   var quoted = locations.map(function(k) { return '“' + k.name + '”'; });

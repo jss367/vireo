@@ -150,6 +150,47 @@ def test_cropped_tone_cannot_spend_the_clipping_removed_by_the_crop(monkeypatch)
     assert run._compare_edits({}, {}, BOX, original, dim, [tone], crop, None, None) == tone
 
 
+def _crop_trials(monkeypatch, original, *renders, tone=None, source=None):
+    """The winning edit when each trial renders in turn as ``renders``."""
+    run = _fake_run(monkeypatch)
+    with Image.new("RGB", (400, 300), "gray") as image:
+        evidence = replace(measure_edit(image, BOX), **(source or {}))
+    monkeypatch.setattr(run, "_measure", Mock(side_effect=[
+        (appearance, replace(evidence, **changes)) for appearance, changes in renders]))
+    return run._compare_edits({}, {}, BOX, original, evidence, [tone] if tone else [], CROP, None, None)
+
+
+CROP = {"x": .25, "y": .25, "w": .5, "h": .5}
+PLAIN = {"version": 1, "crop": CROP}
+
+
+def test_crop_is_used_when_the_photo_looks_better_with_the_animal_larger(monkeypatch):
+    original = Appearance(.5, 500, 0, 1, frame_clipping=.5)
+    # The animal's tones are as they were, and blank sky is a larger share of
+    # the tighter frame. Neither is a reason to leave the bird a speck.
+    larger = Appearance(.6, 500, 0, 1, frame_clipping=.85)
+    assert _crop_trials(monkeypatch, original, (larger, {})) == PLAIN
+    barely = replace(larger, score=.51)
+    assert _crop_trials(monkeypatch, original, (barely, {})) is None
+    cut = replace(larger, visible=.9)
+    assert _crop_trials(monkeypatch, original, (cut, {})) is None
+
+
+def test_tone_has_to_improve_the_cropped_photo_to_join_the_crop(monkeypatch):
+    original, larger = Appearance(.5, 500, 0, 1), Appearance(.6, 500, 0, 1)
+    tone = {"adjustments": {"exposure": .5}}
+    dark, lit = {"middle": 40.}, {"middle": 110.}
+    refused = (replace(larger, clipping=.3), lit)
+    both = _crop_trials(monkeypatch, original, (replace(original, score=.52), lit), (larger, dark),
+                        (replace(larger, score=.7), lit), tone=tone, source=dark)
+    assert both == {**tone, "crop": CROP}
+    # A tone that clips the crop leaves a choice between the two edits.
+    trials = [(replace(original, score=.9), lit), (larger, dark), refused]
+    assert _crop_trials(monkeypatch, original, *trials, tone=tone, source=dark) == tone
+    trials[0] = (replace(original, score=.52), lit)
+    assert _crop_trials(monkeypatch, original, *trials, tone=tone, source=dark) == PLAIN
+
+
 def test_native_focus_respects_eye_setting_confidence_and_region(monkeypatch):
     import keypoints
 

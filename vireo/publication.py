@@ -51,6 +51,8 @@ _PROBE_SIZE = 960
 _RENDER_SIZE = 1024
 # Avoid an automatic change for a rounding difference or a near tie.
 _MIN_EDIT_GAIN = .005
+#: How much better the photo as a whole must look for a crop to be used by itself.
+_MIN_CROP_GAIN = .03
 # Keep one recommendation unless another finalist improves the identification
 # score by at least three points on the final 100-point scale.
 _IDENTIFICATION_MARGIN = .03
@@ -559,8 +561,14 @@ class Publication:
         return Version(original, saved, False)
 
     def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye, *, recovery=None):
-        """Compare tones, then check the crop alone, with the leading tone and with highlight recovery."""
+        """Compare tones, then check the crop alone, with the leading tone and with highlight recovery.
+
+        A crop leaves the animal's own tones alone, so scoring those cannot
+        show what it adds. It is used when the photo looks clearly better with
+        the animal larger, and a tone then has to improve the cropped photo.
+        """
         best = None
+        looks = {}
         minimum = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
         threshold = minimum
 
@@ -585,7 +593,8 @@ class Publication:
                     preference = _MIN_EDIT_GAIN
                 if score.total > minimum and score.total + preference > threshold:
                     best, threshold = recipe, score.total + preference
-            return reference, appearance
+                    looks["best"] = appearance
+            return reference, appearance, rendered
 
         for recipe in options:
             consider(recipe, evidence)
@@ -594,12 +603,22 @@ class Publication:
         if crop:
             # Magnification changes texture and grain. Judge a cropped edit
             # against the same crop without tone or sharpening adjustments.
-            tone = best
-            cropped = consider({"version": 1, "crop": crop}, None)
-            if tone and cropped is not None:
-                consider({**tone, "crop": crop}, *cropped)
-            if recovery and recovery != tone and cropped is not None:
-                consider({**recovery, "crop": crop}, *cropped)
+            tone, toned = best, looks.get("best")
+            plain = {"version": 1, "crop": crop}
+            cropped = consider(plain, None)
+            if cropped is None:
+                return best
+            reference, framed, rendered = cropped
+            closer = (framed.usable and framed.visible >= .995
+                      and framed.score >= original.score + _MIN_CROP_GAIN)
+            if closer:
+                best = plain
+                minimum = threshold = score_edit(reference, rendered).total + _MIN_EDIT_GAIN
+            for extra in (tone, recovery if recovery != tone else None):
+                if extra:
+                    consider({**extra, "crop": crop}, reference, framed)
+            if best is plain and toned and toned.score > framed.score:
+                return tone
         return best
 
     def _focus(self, candidate, taxon_class):
@@ -1029,6 +1048,10 @@ class Publication:
             for region in recipe.get("local", {}).get("regions", []):
                 changes = describe_adjustments(region["adjustments"])
                 steps.append(f"{region['region'].capitalize()} adjustments ({changes})")
+            for selection in recipe.get("local", {}).get("ranges", []):
+                changes = describe_adjustments(selection["adjustments"])
+                if changes:
+                    steps.append(f"{selection['name']} ({changes})")
             details.append(f"{self.filenames[pid]} — {' · '.join(steps)}")
         return {"edits": details, "measurements_reused": len(self.prepared.hits) if self.prepared else 0,
                 "reused": self.reused, "compared": self.checked, "inspected": self.probed,
@@ -1046,6 +1069,14 @@ def preparation_status(db, cache_dir):
     if not os.path.isdir(os.path.join(cache_dir, "photo-preparation")):
         return None
     return Publication(db, media_root(cache_dir), db.effective_config(), cache_dir=cache_dir).prepared
+
+
+class ReviewNeeded(ValueError):
+    """Chosen photos the user must look at before the site can be published."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__(problems[0])
+        self.problems = problems
 
 
 def _check_prepared(run, subjects, entry, photos, cover, noted):
@@ -1076,13 +1107,25 @@ def _check_prepared(run, subjects, entry, photos, cover, noted):
 
 
 def _prepare_species_selection(run, groups, cover):
-    """Prepare each selected file once, keeping the selection the preview showed."""
+    """Prepare each selected file once, keeping the selection the preview showed.
+
+    Preparing a photo can take several seconds, so photos that are already
+    missing or rejected go first and stop the run together, before the others
+    are prepared. Label disputes were settled when the photos were chosen, so
+    the check after preparation lists what remains instead of failing.
+    """
     photos = {p["id"]: p for entry in groups for p in entry["photos"]}
     run.candidate_total = run.placements = len(photos)
-    for pid, photo in photos.items():
-        run.checkpoint()
-        if run.explicit(pid) is None:
-            raise ValueError(f"{photo['filename']} is unavailable. Review the species selection.")
+    rows = run.db.photos.review_rows(list(photos))
+    doubtful = {pid for pid in photos if pid not in rows or rows[pid]["flag"] == "rejected"}
+    for batch in ([pid for pid in photos if pid in doubtful], [pid for pid in photos if pid not in doubtful]):
+        problems = []
+        for pid in batch:
+            run.checkpoint()
+            if run.explicit(pid) is None:
+                problems.append(f"{photos[pid]['filename']} is unavailable. Review the species selection.")
+        if problems:
+            raise ReviewNeeded(problems)
     subjects = WebsiteSubjects(run.db, run.checkpoint)
     noted = set()
     for entry in groups:

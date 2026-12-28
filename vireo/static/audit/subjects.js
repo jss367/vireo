@@ -11,7 +11,7 @@ function card(row) {
     const value = scope.get(key);
     if (value) params.set(key, value);
   }
-  link.href = '/browse?' + params.toString();
+  link.href = '/library?' + params.toString();
   const images = [['Full frame', '/thumbnails/' + row.id + '.jpg']];
   if (row.detection_id) images.push(['Selected region', '/photos/' + row.id + '/crop?detection_id=' + row.detection_id]);
   for (const [alt, src] of images) {

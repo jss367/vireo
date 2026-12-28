@@ -1,7 +1,7 @@
 // All entry points (including native menus and Compare) supply explicit IDs.
 // Checking a selection must never fall back to acting on the whole view.
 import {button, dialog, el, modal, node, panel, panelSignal, select} from './controls.js';
-import {request} from './shared.js';
+import {confirmInPage,request} from './shared.js';
 import {manageOriginals} from './originals.js';
 import {captureTime} from './capture-time.js';
 import {openPhotoPins} from './inspector-gps.js';
@@ -32,20 +32,24 @@ function started(name,id) {
   });
 }
 
-/** @param {Data} scope @param {number[]} ids @param {AbortSignal} signal */
-async function keyword(scope,ids,signal) {
+/** @param {Data} scope @param {number[]} ids @param {AbortSignal} signal @param {boolean} place */
+async function tag(scope,ids,signal,place) {
   const data = await request('library/inspector',{...scope,selection:ids},signal);
   if (signal.aborted) return;
   if (!data.editable || data.count !== ids.length) throw new Error('Some photos are offline or have pending transfers.');
-  const form = addForm(data,async (action,body)=>{
+  // A link from another page opens this form before the grid shows the photo.
+  if (data.photo) modal.append(node('p',data.photo.filename));
+  const form = addForm(data,async (action,body,confirmation)=>{
     if (form.inert || signal.aborted) return;
+    if (confirmation && !await confirmInPage(confirmation)) return;
+    if (signal.aborted) return;
     form.inert = true;
     try {
       await request('batch/' + action,{...body,photo_ids:ids,require_editable:true,inspector_revision:data.revision});
       if (!signal.aborted) dialog.close();
       changed();
     } finally { form.inert = false; }
-  },signal,false);
+  },signal,place);
   modal.append(form);
   form.querySelector('input')?.focus();
 }
@@ -81,7 +85,7 @@ export async function runAction(scope,ids,action,viewSignal,create) {
   if (!action) return showDetails(scope,ids);
   if (action === 'pin') return openPhotoPins(scope,ids,document.activeElement);
   const count = ids.length.toLocaleString() + (ids.length === 1 ? ' photo' : ' photos');
-  const titles = new Map([['keyword','Add keyword to '],['collection','Add to collection · '],['time','Adjust capture time · ']]);
+  const titles = new Map([['keyword','Add keyword to '],['location','Add location to '],['collection','Add to collection · '],['time','Adjust capture time · ']]);
   panel((titles.get(action) || 'Checking ') + count);
   const signal = panelSignal();
   const target = {...scope,selection:ids};
@@ -91,7 +95,7 @@ export async function runAction(scope,ids,action,viewSignal,create) {
       throw new Error('Some photos are offline or have pending transfers.');
     }
   }
-  if (action === 'keyword') return keyword(scope,ids,signal);
+  if (action === 'keyword' || action === 'location') return tag(scope,ids,signal,action === 'location');
   if (action === 'collection') return collection(ids,signal,verify,create);
   if (['cache','prepare','release'].includes(action)) {
     return manageOriginals(scope,ids,action,signal,viewSignal,started);

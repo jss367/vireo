@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -167,12 +169,8 @@ def test_burst_native_open_browse_uses_selected_card(live_server, page):
 
     page.evaluate("window.handleNativeMenuCommand('photo_open_browse')")
 
-    page.wait_for_function(
-        "expectedPid => location.pathname === '/browse'"
-        " && new URLSearchParams(location.search).get('photo_id') === expectedPid",
-        arg=pid,
-        timeout=5000,
-    )
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", pid)
+    expect(page).to_have_url(re.compile(r"/library$"))
 
 
 def test_burst_menu_has_chip_rows(live_server, page):

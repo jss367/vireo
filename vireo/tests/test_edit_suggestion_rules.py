@@ -144,3 +144,50 @@ def test_reviewed_crop_ignores_only_secondary_unconfirmed_scene_boxes():
         assert rules.suggestion_evidence(evidence) == evidence
     doubtful = Evidence(regions=(BIRD, scene), background_like=frozenset({1}))
     assert decide_subject(rules.suggestion_evidence(doubtful)).note == rules.NOTE_UNCERTAIN
+
+
+def _sure(region, confidence=.9):
+    return dict(region, detector_confidence=confidence)
+
+
+@pytest.mark.parametrize("confidence, predicted, framed", [
+    (.9, None, True),        # nothing has read the region, the detector is sure
+    (.3, None, False),
+    (.9, "Insecta", False),  # a classifier disagrees
+])
+def test_publication_trusts_a_sure_region_no_classifier_has_read(confidence, predicted, framed):
+    evidence = Evidence(regions=(_sure(BIRD, confidence),), species_count=1,
+                        confirmed_class="Aves", predicted_class=predicted)
+    assert bool(decide_subject(evidence, publication=True).box) is framed
+    assert decide_subject(evidence).note == rules.NOTE_WRONG_ANIMAL
+
+
+def _published(*regions, frame=(5400, 3600)):
+    return propose_crop(decide_subject(Evidence(regions=regions)), regions, frame, publication=True)
+
+
+def test_published_crop_of_a_small_bird_may_end_at_the_edge_of_the_photo():
+    # Keeping 2,000 pixels asks for more room above the bird than there is.
+    framing, note = _published(_region(1, .6, .09, .08, .09))
+    assert note is None
+    assert framing["crop"]["y"] == 0 and framing["crop"]["w"] < .4
+    # A bird the photo itself crowds has no room to give.
+    assert _published(_region(1, .6, .005, .08, .09)) == (None, rules.NOTE_ROOM)
+
+
+def test_published_crop_widens_to_hold_the_animal_it_would_cut():
+    bird, neighbor = _region(1, .5, .45, .05, .08), _region(2, .3, .45, .05, .08)
+    alone, _ = _published(bird)
+    assert alone["crop"]["x"] > .3
+    together, note = _published(bird, neighbor)
+    assert note is None
+    crop = together["crop"]
+    assert crop["x"] < .3 and crop["x"] + crop["w"] > .55
+    assert crop["w"] == pytest.approx(crop["h"], abs=.001) and crop["w"] < .6
+
+
+def test_published_crop_is_dropped_when_a_flock_fills_the_photo():
+    flock = [_region(i, .02 + .16 * i, .45, .17, .1) for i in range(6)]
+    framing, note = propose_crop(
+        rules.SubjectPlan(box=rules.box_of(flock[2]), single=True), tuple(flock), (5400, 3600), publication=True)
+    assert (framing, note) == (None, rules.NOTE_BARELY)

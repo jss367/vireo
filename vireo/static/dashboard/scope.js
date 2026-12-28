@@ -29,8 +29,8 @@ export function scopedUrl(path, extra) {
 
 /** @param {DashboardBrowseParams=} extra */
 export function openBrowse(extra) {
-  var browseParams = Object.assign({dashboard_scope: '1'}, extra || {});
-  window.location.href = scopedUrl('/browse', browseParams);
+  // Without a scope the link opens all photos, never the tab's last view.
+  window.location.href = scopedUrl('/library', Object.assign({source: 'library'}, extra || {}));
 }
 
 export function selectedFolderPath() {

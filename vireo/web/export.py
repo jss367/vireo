@@ -82,6 +82,18 @@ def _prepare_publication(
     return run
 
 
+def _publish_or_list_problems(
+    publish: Callable[[JobDict, Database], JsonDict], job: JobDict, db: Database,
+) -> JsonDict:
+    """Run ``publish``; when chosen photos need review first, the result lists every one."""
+    from publication import ReviewNeeded
+
+    try:
+        return publish(job, db)
+    except ReviewNeeded as exc:
+        return {"ok": False, "errors": exc.problems}
+
+
 def _composite_progress(kind: str, count: int, current: int, total: int, phase: str) -> JsonDict:
     """Separate per-frame passes from the one-off stitching and encoding steps."""
     event: JsonDict = {"current": current, "total": total, "phase": phase, "current_file": phase,
@@ -1028,7 +1040,7 @@ def create_export_blueprint(
         def work(job: JobDict) -> JsonDict:
             with ctx.thread_db() as thread_db:
                 site_source.bind(thread_db, members, launch=body)
-                return publish(job, thread_db)
+                return _publish_or_list_problems(publish, job, thread_db)
 
         def publish(job: JobDict, thread_db: Database) -> JsonDict:
             from site_publish import publish_site

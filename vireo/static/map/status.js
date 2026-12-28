@@ -9,7 +9,7 @@ export function mapStatusHtml(data) {
   if (data.photos.length === 0) {
     var emptyMessage = 'No geolocated photos found. Photos with EXIF GPS or an assigned map location will appear here.';
     if (missingCoordinates > 0) {
-      emptyMessage += ' <a href="/browse?location_status=none">Browse ' +
+      emptyMessage += ' <a href="/library?location_status=none">Browse ' +
         missingCoordinates + ' without coordinates</a>.';
     }
     return emptyMessage;
@@ -29,7 +29,7 @@ export function mapStatusHtml(data) {
   }
   parts.push(pct + '% map coverage');
   if (missingCoordinates > 0) {
-    parts.push('<a href="/browse?location_status=none">' + missingCoordinates + ' without coordinates</a>');
+    parts.push('<a href="/library?location_status=none">' + missingCoordinates + ' without coordinates</a>');
   }
   return parts.join(' &mdash; ');
 }

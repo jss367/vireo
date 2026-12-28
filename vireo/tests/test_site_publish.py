@@ -2030,8 +2030,10 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
     db.close()
 
 
-@pytest.mark.parametrize(("version", "reason"), [(4, "exposure"), (5, "background noise")])
-def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, reason):
+@pytest.mark.parametrize(("version", "current", "reason"), [
+    (4, 6, "exposure"), (5, 6, "background noise"), (10, 11, "exposure"),
+])
+def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, current, reason):
     import publication
     import site_selections
 
@@ -2041,9 +2043,8 @@ def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_
     with monkeypatch.context() as old:
         old.setattr(site_selections, "_SELECTION_VERSION", version)
         assert _automatic_publish(client, tmp_path / "before")["status"] == "completed"
-    # Exercise the two render-only upgrades. Later ranking changes also
-    # invalidate comparisons with saved edits.
-    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 6)
+    # Isolate render-only upgrades from ranking changes between versions.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", current)
     assert reason in _cardinal_status(client)["reason"]
     rendered = []
     original = publication.Publication._best_render
@@ -2440,6 +2441,28 @@ def test_trip_automatic_edits_apply_to_the_selected_file_once(tmp_path, monkeypa
     item = json.loads((dest / "data/life-list.json").read_text())["species"][0]
     with Image.open(dest / item["best"]["image"]) as image:
         assert image.size == (900, 450)
+    db.close()
+
+
+def test_publish_reports_a_label_conflict_and_leaves_the_folder_alone(tmp_path, monkeypatch):
+    import publication
+    import publication_species
+
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    conflict = publication_species.SubjectCheck(conflict="another animal is the main subject")
+    monkeypatch.setattr(publication_species.WebsiteSubjects, "_check", lambda *args: conflict)
+    monkeypatch.setattr(publication.Publication, "_best_render", lambda *args: publication.Version(
+        publication.Appearance(.9, 500, 0, 1), None, False))
+    dest = tmp_path / "conflict"
+    body = dict(library_source=source, species_preset="life", auto_prepare=True, destination=str(dest))
+    pre = client.post("/api/jobs/publish-site/preflight", json=body).json
+    run = client.post("/api/jobs/publish-site", json={
+        **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "failed", job
+    [problem] = job["result"]["errors"]
+    assert problem in job["errors"] and "another animal is the main subject" in problem
+    assert not (dest / "index.html").exists()
     db.close()
 
 
