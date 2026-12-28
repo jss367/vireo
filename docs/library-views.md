@@ -10,7 +10,7 @@ The grid follows the changes you make in this window. In Browse it also checks a
 
 Choose **Reorder** beside **Browse by** to drag sections into place or use the up and down buttons. Choose **Done** to return to browsing. Vireo remembers the order on this device across Browse and Website. **Reset order** restores the defaults. If you mix sections from different groups, the group headings disappear.
 
-Drag the divider beside **Browse by** to resize the sidebar. You can also focus the divider and use the arrow keys. Double-click to reset its width.
+Drag the divider beside **Browse by** to change the sidebar width. To see more rows in **Species** or any other **Browse by** section, drag the bar below the open list down. Vireo remembers each list’s height on this device across Browse and Website. You can also focus a divider and use the arrow keys. Double-click a divider to reset it.
 
 ## Find photos
 

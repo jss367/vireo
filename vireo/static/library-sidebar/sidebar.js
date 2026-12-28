@@ -1,6 +1,6 @@
 import {dateRange,dateLabel,tripLabel,changeDays} from './dates.js';
 import {drawRows,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
-import {el,input,node,button,select,entry} from './controls.js';
+import {el,input,node,button,select,entry,bindDivider} from './controls.js';
 import {bindOrder,groups} from './order.js';
 import {libraryFolders} from './sources.js';
 import {createDateOrder,openHelp,request} from './shared.js';
@@ -12,6 +12,32 @@ export {dateLabel};
 /** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
 /** @typedef {{read:()=>{scope:Data,signal:AbortSignal}|null, labels:Map<string,string>, chips:()=>void,
  *   sessionKey:()=>string, choose:(axis:string,choice:Choice|null,label?:string)=>void}} Sidebar */
+
+/** @param {HTMLDetailsElement} details @param {string} axis @param {string} title */
+function bindListHeight(details,axis,title) {
+  const list = details.querySelector('.lv-list');
+  if (!(list instanceof HTMLElement)) return;
+  list.id = 'library-list-' + axis;
+  const handle = node('div','','lv-list-divider');
+  handle.tabIndex = 0;
+  handle.title = 'Drag to resize. Double-click to reset.';
+  handle.setAttribute('role','separator');
+  handle.setAttribute('aria-orientation','horizontal');
+  handle.setAttribute('aria-label',title + ' list height');
+  handle.setAttribute('aria-controls',list.id);
+  const min = 44;
+  handle.setAttribute('aria-valuemin',String(min));
+  list.after(handle);
+  const layout = bindDivider(handle, list, {
+    storage:'vireo.library.listHeight.' + axis,
+    max:() => Math.max(min, Math.floor(window.innerHeight * 0.75)),
+    apply:value => list.style.setProperty('--lv-list-height',value),
+  });
+  // With no saved height, the list follows the number of visible rows.
+  const observer = new ResizeObserver(layout);
+  observer.observe(list);
+  observer.observe(el('library'));
+}
 
 /** @param {Sidebar} context @param {(details:HTMLDetailsElement)=>()=>Promise<void>} [predictions] */
 export function bindAxes(context, predictions) {
@@ -25,6 +51,7 @@ export function bindAxes(context, predictions) {
     details.append(node('summary', title));
     sections.set(axis, details);
     reload.push(axis === 'predictions' && predictions ? predictions(details) : section(axis,context,details,title));
+    bindListHeight(details,axis,title);
   }
   bindOrder(sections);
   el('libraryHelp').addEventListener('click', () => openHelp('Library views'));
