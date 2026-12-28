@@ -11,7 +11,7 @@ try:
     from ..db import _chunks, _join_subtree_path, _subtree_prefix, _subtree_relative
 except ImportError:
     from db import _chunks, _join_subtree_path, _subtree_prefix, _subtree_relative
-from .paths import _case_insensitive_root, _path_equal_or_descends
+from path_aliases import _case_insensitive_root, _path_equal_or_descends
 
 # The package's one logger, ``move``, shared by every module in it.
 log = logging.getLogger("move")

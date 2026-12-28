@@ -9,6 +9,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import path_aliases
 import pytest
 from db import Database
 from scanner import ScanOptions
@@ -1945,7 +1946,7 @@ def test_move_photos_rejects_case_folded_stem_collision(tmp_path, monkeypatch):
     import move as move_module
     from move import move_photos
 
-    for module in (move_module.photos, move_module.paths):
+    for module in (move_module.photos, path_aliases):
         monkeypatch.setattr(module, "_is_case_insensitive_path", lambda _: True)
 
     db = Database(str(tmp_path / "test.db"))
@@ -1997,7 +1998,7 @@ def test_move_photos_rejects_same_source_case_only_stem_collision(
     import move as move_module
     from move import move_photos
 
-    for module in (move_module.photos, move_module.paths):
+    for module in (move_module.photos, path_aliases):
         monkeypatch.setattr(module, "_is_case_insensitive_path", lambda _: True)
 
     db = Database(str(tmp_path / "test.db"))
@@ -2052,7 +2053,7 @@ def test_move_photos_allows_case_folded_stem_on_case_sensitive_destination(
     import move as move_module
     from move import move_photos
 
-    for module in (move_module.photos, move_module.paths):
+    for module in (move_module.photos, path_aliases):
         monkeypatch.setattr(module, "_is_case_insensitive_path", lambda _: False)
 
     db = Database(str(tmp_path / "test.db"))
@@ -4247,7 +4248,7 @@ def test_move_folder_refuses_case_alias_missing_tracked_destination(move_env, mo
     assert not stale_landing.exists()
     workspace_folders.add_folder(env["db"], str(stale_landing), name="src")
 
-    monkeypatch.setattr(move_mod.paths, "_is_case_insensitive_path", lambda p: True)
+    monkeypatch.setattr(path_aliases, "_is_case_insensitive_path", lambda p: True)
 
     result = move_mod.move_folder(
         db=env["db"], folder_id=env["fid_src"], destination=str(dest_input)
@@ -4276,7 +4277,6 @@ def test_path_equal_or_descends_case_fold_scoped_to_ci_root(tmp_path):
     falsely collapse as overlap and refuse a valid move, even though `/MNT`
     is a distinct directory from `/mnt` on the parent (case-sensitive) FS.
     Case-only differences BELOW the root must still collapse."""
-    import move as move_mod
 
     ci_root = tmp_path / "ci_root"
     ci_root.mkdir()
@@ -4286,14 +4286,14 @@ def test_path_equal_or_descends_case_fold_scoped_to_ci_root(tmp_path):
     # Above the root — a case-flipped component on the case-sensitive parent
     # FS is a genuinely distinct path. Must NOT register as overlap.
     above_root = str(tmp_path / "CI_ROOT" / "dst" / "src")
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         above_root, dest, case_insensitive_root=ci_root_real
     ) is False
 
     # Below the root — case-only difference on the case-folding FS aliases
     # to the same on-disk directory. Must register as overlap.
     below_root = str(ci_root / "DST" / "src")
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         below_root, dest, case_insensitive_root=ci_root_real
     ) is True
 
@@ -4301,7 +4301,7 @@ def test_path_equal_or_descends_case_fold_scoped_to_ci_root(tmp_path):
     # register even when both paths happen to case-fold to the same string
     # when lowercased in full.
     sibling = str(tmp_path / "ci_root2" / "dst" / "src")
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         sibling, dest, case_insensitive_root=ci_root_real
     ) is False
 
@@ -4323,7 +4323,6 @@ def test_path_equal_or_descends_folds_root_case_alias_in_candidate(
     leave two folder rows managing the same on-disk tree. The fix matches
     the root prefix case-insensitively and confirms via samefile that the
     candidate's variant is the same on-disk directory."""
-    import move as move_mod
 
     base = tmp_path / "Photos"
     base.mkdir()
@@ -4337,7 +4336,7 @@ def test_path_equal_or_descends_folds_root_case_alias_in_candidate(
     # `root_dir`. Missing on disk on the case-sensitive Linux CI host.
     stale = str(base / "DST" / "src")
 
-    real_samefile = move_mod._samefile_or_false
+    real_samefile = path_aliases._samefile_or_false
 
     def fake_samefile(a, b):
         # Mimic case-folding FS at `base`: two children of `base` whose
@@ -4350,9 +4349,9 @@ def test_path_equal_or_descends_folds_root_case_alias_in_candidate(
             return True
         return real_samefile(a, b)
 
-    monkeypatch.setattr(move_mod.paths, "_samefile_or_false", fake_samefile)
+    monkeypatch.setattr(path_aliases, "_samefile_or_false", fake_samefile)
 
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         stale, dest, case_insensitive_root=root_real
     ) is True
 
@@ -4360,7 +4359,7 @@ def test_path_equal_or_descends_folds_root_case_alias_in_candidate(
     # still be rejected — the samefile check on the candidate's root-level
     # prefix is what distinguishes the two scenarios.
     sibling_root = str(tmp_path / "PHOTOS" / "dst" / "src")
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         sibling_root, dest, case_insensitive_root=root_real
     ) is False
 
@@ -4380,14 +4379,13 @@ def test_path_equal_or_descends_handles_case_fold_root_at_filesystem_root():
     leaving two folder rows managing the same on-disk tree once the copy
     starts.
     """
-    import move as move_mod
 
     # Both paths missing on disk (typical stale-row + fresh-move scenario).
     # The existence-based samefile checks early-return None for missing
     # paths, so the case-folded suffix compare is the only path that
     # catches this — with case_insensitive_root="/", the root prefix is the
     # bare separator and the suffix strip leaves the full path minus "/".
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         "/__vireo_missing_for_test/PHOTOS/src",
         "/__vireo_missing_for_test/photos/src",
         case_insensitive_root="/",
@@ -4395,7 +4393,7 @@ def test_path_equal_or_descends_handles_case_fold_root_at_filesystem_root():
 
     # Equal paths under the root (canonical match through the case-folded
     # fallback when both leaves are missing).
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         "/__vireo_missing_for_test/photos/src",
         "/__vireo_missing_for_test/photos/src",
         case_insensitive_root="/",
@@ -4403,7 +4401,7 @@ def test_path_equal_or_descends_handles_case_fold_root_at_filesystem_root():
 
     # Descendant of a case-aliased ancestor — the candidate's longer suffix
     # must still match the ancestor's via the prefix compare.
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         "/__vireo_missing_for_test/Photos/dst/inner",
         "/__vireo_missing_for_test/photos/dst",
         case_insensitive_root="/",
@@ -4411,7 +4409,7 @@ def test_path_equal_or_descends_handles_case_fold_root_at_filesystem_root():
 
     # Genuinely distinct paths (not just case-different) still return False
     # — the case-fold-at-root edge must not cause over-folding.
-    assert move_mod._path_equal_or_descends(
+    assert path_aliases._path_equal_or_descends(
         "/__vireo_missing_for_test/other/src",
         "/__vireo_missing_for_test/photos/src",
         case_insensitive_root="/",
@@ -4443,7 +4441,7 @@ def test_tracked_destination_overlap_skips_rows_outside_ci_root(move_env, monkey
 
     # Force the probe True so the case-fold branch is exercised regardless
     # of the host FS (CI tends to be case-sensitive ext4).
-    monkeypatch.setattr(move_mod.paths, "_is_case_insensitive_path", lambda p: True)
+    monkeypatch.setattr(path_aliases, "_is_case_insensitive_path", lambda p: True)
 
     assert move_mod._tracked_destination_overlap(
         env["db"], env["fid_src"], dest
@@ -4472,13 +4470,13 @@ def test_tracked_destination_overlap_caches_case_insensitivity_probe(move_env, m
         )
 
     calls = []
-    real_probe = move_mod._is_case_insensitive_path
+    real_probe = path_aliases._is_case_insensitive_path
 
     def counting_probe(path):
         calls.append(path)
         return real_probe(path)
 
-    monkeypatch.setattr(move_mod.paths, "_is_case_insensitive_path", counting_probe)
+    monkeypatch.setattr(path_aliases, "_is_case_insensitive_path", counting_probe)
 
     move_mod.move_folder(
         db=env["db"], folder_id=env["fid_src"], destination=str(dest_input)
@@ -4524,7 +4522,6 @@ def test_is_case_insensitive_path_probes_inside_target_fs(tmp_path, monkeypatch)
     mounted volume how it resolves its own children), and valid moves into
     the volume get refused as overlapping a stale case-only alias.
     """
-    import move as move_mod
 
     mount = tmp_path / "Mount"
     mount.mkdir()
@@ -4540,13 +4537,13 @@ def test_is_case_insensitive_path_probes_inside_target_fs(tmp_path, monkeypatch)
         names = {os.path.basename(a), os.path.basename(b)}
         return names == {"Mount", "mOUNT"}
 
-    monkeypatch.setattr(move_mod.paths, "_samefile_tristate", fake_samefile)
+    monkeypatch.setattr(path_aliases, "_samefile_tristate", fake_samefile)
 
     # Deepest existing ancestor of the missing leaf is `mount`. The fixed
     # probe must look inside `mount` and report case-sensitive (False).
     # The pre-fix code probed `os.path.basename(mount)` in its parent and
     # returned True — the regression we're guarding against.
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(mount_str, "missing", "sub")
     ) is False
 
@@ -4556,7 +4553,6 @@ def test_is_case_insensitive_path_detects_case_insensitive_fs(tmp_path, monkeypa
     return True — confirmed via the temp-dir probe, since `samefile` True
     on a pre-existing child name could be a user-created hard link / symlink
     alias rather than real case folding."""
-    import move as move_mod
 
     target = tmp_path / "dir"
     target.mkdir()
@@ -4575,10 +4571,10 @@ def test_is_case_insensitive_path_detects_case_insensitive_fs(tmp_path, monkeypa
 
     # Child probe alone is no longer authoritative for True — patch both
     # entry points so the temp-dir confirmation also sees the case fold.
-    monkeypatch.setattr(move_mod.paths, "_samefile_tristate", fake_samefile)
-    monkeypatch.setattr(move_mod.paths, "_samefile_or_false", fake_samefile)
+    monkeypatch.setattr(path_aliases, "_samefile_tristate", fake_samefile)
+    monkeypatch.setattr(path_aliases, "_samefile_or_false", fake_samefile)
 
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(target_str, "missing_leaf")
     ) is True
 
@@ -4596,7 +4592,6 @@ def test_is_case_insensitive_path_inconclusive_child_probe_keeps_scanning(
     Inconclusive Nones are skipped; True is non-authoritative and confirmed
     via the temp-dir probe below.
     """
-    import move as move_mod
 
     target = tmp_path / "dir"
     target.mkdir()
@@ -4622,10 +4617,10 @@ def test_is_case_insensitive_path_inconclusive_child_probe_keeps_scanning(
             and os.path.basename(a).lower() == os.path.basename(b).lower()
         )
 
-    monkeypatch.setattr(move_mod.paths, "_samefile_tristate", fake_tristate)
-    monkeypatch.setattr(move_mod.paths, "_samefile_or_false", fake_samefile_or_false)
+    monkeypatch.setattr(path_aliases, "_samefile_tristate", fake_tristate)
+    monkeypatch.setattr(path_aliases, "_samefile_or_false", fake_samefile_or_false)
 
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(target_str, "missing_leaf")
     ) is True
 
@@ -4647,7 +4642,6 @@ def test_is_case_insensitive_path_child_alias_confirmed_by_temp_probe(
     confirmation: it creates a fresh entry whose flipped spelling can't be
     a pre-existing alias.
     """
-    import move as move_mod
 
     target = tmp_path / "dir"
     target.mkdir()
@@ -4666,9 +4660,9 @@ def test_is_case_insensitive_path_child_alias_confirmed_by_temp_probe(
     # Temp probe uses the real `_samefile_or_false`; on real case-sensitive
     # POSIX tmp_path the probe and its flipped spelling do NOT resolve to
     # the same inode, so the final answer is False.
-    monkeypatch.setattr(move_mod.paths, "_samefile_tristate", fake_tristate)
+    monkeypatch.setattr(path_aliases, "_samefile_tristate", fake_tristate)
 
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(target_str, "missing_leaf")
     ) is False
 
@@ -4687,7 +4681,6 @@ def test_is_case_insensitive_path_child_scan_short_circuits_on_definitive_false(
     fallback returns False as soon as it sees a case-twin pair with
     distinct inodes (`samefile` == False) — impossible on a case-folding
     FS — without statting every other entry under the ancestor."""
-    import move as move_mod
 
     target = tmp_path / "dir"
     target.mkdir()
@@ -4707,10 +4700,10 @@ def test_is_case_insensitive_path_child_scan_short_circuits_on_definitive_false(
             return False
         return None
 
-    monkeypatch.setattr(move_mod.paths.tempfile, "mkdtemp", fake_mkdtemp)
-    monkeypatch.setattr(move_mod.paths, "_samefile_tristate", fake_tristate)
+    monkeypatch.setattr(path_aliases.tempfile, "mkdtemp", fake_mkdtemp)
+    monkeypatch.setattr(path_aliases, "_samefile_tristate", fake_tristate)
 
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(target_str, "missing_leaf")
     ) is False
 
@@ -4731,7 +4724,6 @@ def test_is_case_insensitive_path_temp_probe_runs_before_child_scan(
     with no case-twin children), turning the preflight guard into
     O(entries) wasted syscalls per move on big photo trees.
     """
-    import move as move_mod
 
     target = tmp_path / "dir"
     target.mkdir()
@@ -4741,8 +4733,8 @@ def test_is_case_insensitive_path_temp_probe_runs_before_child_scan(
         (target / f"entry_{i}").touch()
 
     call_order = []
-    real_mkdtemp = move_mod.paths.tempfile.mkdtemp
-    real_tristate = move_mod._samefile_tristate
+    real_mkdtemp = path_aliases.tempfile.mkdtemp
+    real_tristate = path_aliases._samefile_tristate
 
     def tracked_mkdtemp(*a, **kw):
         call_order.append("mkdtemp")
@@ -4757,14 +4749,14 @@ def test_is_case_insensitive_path_temp_probe_runs_before_child_scan(
             call_order.append("tristate")
         return real_tristate(a, b)
 
-    monkeypatch.setattr(move_mod.paths.tempfile, "mkdtemp", tracked_mkdtemp)
-    monkeypatch.setattr(move_mod.paths, "_samefile_tristate", tracked_tristate)
+    monkeypatch.setattr(path_aliases.tempfile, "mkdtemp", tracked_mkdtemp)
+    monkeypatch.setattr(path_aliases, "_samefile_tristate", tracked_tristate)
 
     # Real tmp_path is case-sensitive on Linux CI; the temp probe creates
     # a fresh dir whose flipped name doesn't exist, so samefile raises and
     # `_samefile_or_false` returns False. That answer is final, with zero
     # child-scan calls — the regression we're guarding against.
-    move_mod._is_case_insensitive_path(
+    path_aliases._is_case_insensitive_path(
         os.path.join(str(target), "missing_leaf")
     )
 
@@ -4788,7 +4780,6 @@ def test_is_case_insensitive_path_all_inconclusive_falls_back_to_temp_probe(
     children. Mirrors the no-letter-children fallback for the case where
     letter children exist but can't be resolved.
     """
-    import move as move_mod
 
     target = tmp_path / "dir"
     target.mkdir()
@@ -4812,10 +4803,10 @@ def test_is_case_insensitive_path_all_inconclusive_falls_back_to_temp_probe(
             and os.path.basename(a).lower() == os.path.basename(b).lower()
         )
 
-    monkeypatch.setattr(move_mod.paths, "_samefile_tristate", fake_tristate)
-    monkeypatch.setattr(move_mod.paths, "_samefile_or_false", fake_samefile_or_false)
+    monkeypatch.setattr(path_aliases, "_samefile_tristate", fake_tristate)
+    monkeypatch.setattr(path_aliases, "_samefile_or_false", fake_samefile_or_false)
 
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(target_str, "missing_leaf")
     ) is True
 
@@ -4835,15 +4826,14 @@ def test_is_case_insensitive_path_no_letter_children_falls_back_to_temp_probe(
     case-flipped spelling resolves to the same inode. The probe result is
     returned, and the probe dir must be cleaned up so the destination is left
     as the function found it."""
-    import move as move_mod
 
     target = tmp_path / "digits"
     target.mkdir()
     (target / "123").touch()
     (target / "456").mkdir()
-    monkeypatch.setattr(move_mod.paths, "_samefile_or_false", lambda _a, _b: False)
+    monkeypatch.setattr(path_aliases, "_samefile_or_false", lambda _a, _b: False)
 
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(str(target), "missing")
     ) is False
 
@@ -4862,7 +4852,6 @@ def test_is_case_insensitive_path_empty_ancestor_detects_case_insensitive_fs(
     False unconditionally and let the stale alias slip through, leaving
     two folder rows managing the same on-disk tree.
     """
-    import move as move_mod
 
     target = tmp_path / "empty_dest_root"
     target.mkdir()
@@ -4877,9 +4866,9 @@ def test_is_case_insensitive_path_empty_ancestor_detects_case_insensitive_fs(
             and os.path.basename(a).lower() == os.path.basename(b).lower()
         )
 
-    monkeypatch.setattr(move_mod.paths, "_samefile_or_false", fake_samefile)
+    monkeypatch.setattr(path_aliases, "_samefile_or_false", fake_samefile)
 
-    assert move_mod._is_case_insensitive_path(
+    assert path_aliases._is_case_insensitive_path(
         os.path.join(target_str, "missing", "sub")
     ) is True
 
@@ -4898,14 +4887,13 @@ def test_is_case_insensitive_path_empty_ancestor_unwritable_returns_false(tmp_pa
     distinct paths."""
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         pytest.skip("root bypasses dir-write permissions")
-    import move as move_mod
 
     target = tmp_path / "ro_empty"
     target.mkdir()
     original_mode = target.stat().st_mode
     os.chmod(target, 0o500)  # readable+executable, not writable
     try:
-        assert move_mod._is_case_insensitive_path(
+        assert path_aliases._is_case_insensitive_path(
             os.path.join(str(target), "missing")
         ) is False
     finally:
@@ -4926,7 +4914,6 @@ def test_is_case_insensitive_path_unreadable_ancestor_falls_back_to_temp_probe(
     case-folded overlap check on a case-insensitive POSIX destination."""
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         pytest.skip("root bypasses dir-read permissions")
-    import move as move_mod
 
     target = tmp_path / "dropbox"
     target.mkdir()
@@ -4938,14 +4925,14 @@ def test_is_case_insensitive_path_unreadable_ancestor_falls_back_to_temp_probe(
             and os.path.basename(a).lower() == os.path.basename(b).lower()
         )
 
-    monkeypatch.setattr(move_mod.paths, "_samefile_or_false", fake_samefile)
+    monkeypatch.setattr(path_aliases, "_samefile_or_false", fake_samefile)
 
     original_mode = target.stat().st_mode
     os.chmod(target, 0o300)  # write+execute, not readable
     try:
         with pytest.raises(OSError):
             os.listdir(target_str)
-        assert move_mod._is_case_insensitive_path(
+        assert path_aliases._is_case_insensitive_path(
             os.path.join(target_str, "missing", "sub")
         ) is True
     finally:

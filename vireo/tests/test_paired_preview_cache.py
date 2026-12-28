@@ -198,7 +198,8 @@ def test_storage_scans_preview_directories_once(app_and_db, monkeypatch):
 
 @pytest.mark.parametrize("linked_paired", [False, True])
 def test_storage_preview_inventory_symlinks(tmp_path, linked_paired):
-    from services.storage_paths import cache_directory_usage, directory_bytes
+    from disk_usage import directory_bytes
+    from services.storage_paths import cache_directory_usage
 
     previews = tmp_path / "previews"
     previews.mkdir()

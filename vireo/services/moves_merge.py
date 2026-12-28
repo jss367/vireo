@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 import config as cfg
 from config import config_value
 from db import KEYWORD_SOURCE_CONFLICT_SQL
+from path_aliases import _case_insensitive_root
 from services import archive_changes, workspace_folders
 
 if TYPE_CHECKING:
@@ -169,12 +170,6 @@ def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_pa
     sibling workspace and persist past the sync. See
     ``moves_merge.link_survivor_for_sibling_edits``.
     """
-    def case_insensitive_root(path: str) -> str | None:
-        # Late-bound and imported at the point of use, so a patched
-        # ``move._case_insensitive_root`` applies.
-        from move import _case_insensitive_root
-        return _case_insensitive_root(path)
-
     prepared = db.moves_merge.prepare_staged_tree_merge(
         staged_root_id, archive_path,
         workspace_id_fn=lambda: db.catalog_key,
@@ -183,7 +178,7 @@ def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_pa
         prune_nonroot_links_outside_roots=partial(prune_ws_nonroot_links_outside_roots, db),
         materialize_workspace_descendants=partial(workspace_folders.materialize_workspace_descendants, db),
         add_workspace_folder=partial(workspace_folders.add_workspace_folder, db),
-        case_insensitive_root=case_insensitive_root,
+        case_insensitive_root=_case_insensitive_root,
         move_location_state=db._move_location_state_for_merge,
         KEYWORD_SOURCE_CONFLICT_SQL=KEYWORD_SOURCE_CONFLICT_SQL,
     )

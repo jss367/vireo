@@ -256,7 +256,7 @@ def create_remote_setup_blueprint(get_db: GetDb, json_error: JsonError, config: 
         leave the target unable to offer the chained move the wizard was
         meant to configure. A purely-lexical check on the client can't see
         symlinks, so this has to be server-side."""
-        import move as move_mod
+        from path_aliases import _path_equal_or_descends
 
         forbidden = _remote_setup_forbidden()
         if forbidden:
@@ -269,7 +269,7 @@ def create_remote_setup_blueprint(get_db: GetDb, json_error: JsonError, config: 
         if not os.path.isabs(path) or not os.path.isabs(mount_path):
             return json_error("both paths must be absolute")
         try:
-            inside = bool(move_mod._path_equal_or_descends(path, mount_path))
+            inside = bool(_path_equal_or_descends(path, mount_path))
         except (OSError, ValueError):
             # realpath failed (unreadable / cross-device on Windows) — the
             # save-time validator is the authoritative check, so let the

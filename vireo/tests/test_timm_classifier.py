@@ -9,6 +9,7 @@ import tempfile
 import time
 from unittest.mock import MagicMock, patch
 
+import label_heal_state
 import numpy as np
 import pytest
 from testing.waits import synchronization_timeout
@@ -1398,7 +1399,7 @@ def test_repair_clears_a_failed_heal_verdict(tmp_path):
 
         # No reinstall: model.onnx on disk is untouched, exactly as
         # Repair leaves it when its SHA256 already matches.
-        tc.reset_label_desc_heal_state(model_str)
+        label_heal_state.reset_label_desc_heal_state(model_str)
 
         TimmClassifier(model_str)
         tc._HEAL_THREADS[model_str].join(timeout=5)
@@ -1417,13 +1418,13 @@ def test_repair_reset_leaves_an_in_flight_heal_alone(tmp_path):
     heal_key = ("model-x", (1, 2, 3, 4))
     with tc._HEAL_LOCK:
         tc._HEAL_STATE[heal_key] = "in_flight"
-    tc.reset_label_desc_heal_state("model-x")
+    label_heal_state.reset_label_desc_heal_state("model-x")
     assert tc._HEAL_STATE.get(heal_key) == "in_flight"
 
     with tc._HEAL_LOCK:
         tc._HEAL_STATE[heal_key] = "failed"
         tc._HEAL_ATTEMPTS[heal_key] = 9
-    tc.reset_label_desc_heal_state()
+    label_heal_state.reset_label_desc_heal_state()
     assert heal_key not in tc._HEAL_STATE
     assert heal_key not in tc._HEAL_ATTEMPTS
 

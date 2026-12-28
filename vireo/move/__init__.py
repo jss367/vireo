@@ -21,7 +21,9 @@ The package's modules, by responsibility:
 - ``source_cleanup``: recording a folder's source entries before they are
   verified, and deleting only those entries afterwards.
 - ``remote``: SSH and rsync plumbing for NAS targets.
-- ``paths``: destination naming and alias-aware path containment.
+- ``paths``: destination naming and the tracked folders a destination overlaps.
+  Whether two spellings are one directory is ``path_aliases``, outside the
+  package, because settings and locks ask it too.
 
 The catalog SQL lives in ``vireo/repositories/moves_merge.py``
 (``db.moves_merge``).
@@ -41,11 +43,6 @@ from .dates import (
 from .folder import move_folder
 from .folder_catalog import _plan_moved_file_mtimes
 from .paths import (
-    _case_insensitive_root,
-    _is_case_insensitive_path,
-    _path_equal_or_descends,
-    _samefile_or_false,
-    _samefile_tristate,
     _tracked_destination_ancestor,
     _tracked_destination_overlap,
     normalize_destination_name,
@@ -87,16 +84,13 @@ from .verify import (
 
 __all__ = [
     "_BUNDLED_RSYNC_CANDIDATES",
-    "_case_insensitive_root",
     "_copy_and_verify",
     "_escape_rsync_pattern",
     "_find_content_conflict",
     "_find_remote_content_conflict",
     "_first_missing_source_file",
     "_folder_subtree_photos",
-    "_is_case_insensitive_path",
     "_is_same_directory",
-    "_path_equal_or_descends",
     "_plan_moved_file_mtimes",
     "_platform_rsync_candidates",
     "_remote_dir_exists",
@@ -106,8 +100,6 @@ __all__ = [
     "_rsync_finder_metadata_exclude_file",
     "_rsync_finder_metadata_excludes",
     "_run_rsync_streamed",
-    "_samefile_or_false",
-    "_samefile_tristate",
     "_ssh_rsh_string",
     "_tracked_destination_ancestor",
     "_tracked_destination_overlap",

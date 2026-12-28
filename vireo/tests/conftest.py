@@ -258,7 +258,7 @@ def _isolate_huggingface_cache(tmp_path, monkeypatch):
     """Point the Hugging Face hub cache at an empty per-test directory.
 
     ``services.hf_cache`` deletes files under ``huggingface_cache_dir()``,
-    and ``models.remove_model`` / the pipeline model delete call it. A test
+    and ``model_removal.remove_model`` / the pipeline model delete call it. A test
     that exercises those without patching ``HOME`` (most of ``test_models.py``)
     would otherwise purge the developer's real ``~/.cache/huggingface/hub``;
     that happened once, costing a 570 MB model download. A test that wants

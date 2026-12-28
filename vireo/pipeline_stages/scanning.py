@@ -1177,10 +1177,8 @@ class _ScanPass:
         of the tracked path is treated as the exact-match
         case, not a descendant.
         """
-        from move import (
-            _path_equal_or_descends,
-            _tracked_destination_overlap,
-        )
+        from move import _tracked_destination_overlap
+        from path_aliases import _path_equal_or_descends
         final_destination = self.settings.final_destination
         # For a remote archive, final_destination is the
         # catalog-facing MOUNT path (see where
@@ -1382,7 +1380,7 @@ class _ScanPass:
         """
         from pathlib import Path
 
-        from move import _case_insensitive_root, _path_equal_or_descends
+        from path_aliases import _case_insensitive_root, _path_equal_or_descends
 
         root_path = Path(os.path.normpath(root))
         root_real = os.path.normcase(

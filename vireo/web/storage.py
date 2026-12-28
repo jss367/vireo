@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from app_paths import media_root
 from db import Database
+from disk_usage import directory_bytes
 from flask import Blueprint, jsonify, request
 from proc import no_window_kwargs
 from services import subject_masks, workspace_config
@@ -324,7 +325,7 @@ def create_storage_blueprint(
         from classifier import CACHE_DIR as EMB_CACHE_DIR
         from models import DEFAULT_MODELS_DIR
         from services.storage_paths import auxiliary_paths as owned_auxiliary_paths
-        from services.storage_paths import cache_directory_usage, directory_bytes
+        from services.storage_paths import cache_directory_usage
         from storage_breakdown import group_auxiliary_storage
 
         tree_sizes: dict[str, int] = {}

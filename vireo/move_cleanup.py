@@ -6,6 +6,8 @@ import os
 import sqlite3
 import stat
 
+from path_aliases import _path_equal_or_descends
+
 
 def _identity(path):
     info = os.lstat(path)
@@ -97,10 +99,6 @@ def _protect_local_sources(db, source):
 
 def _folder_owned_elsewhere(db, folder):
     """Include inherited root membership without recreating explicitly removed links."""
-    try:
-        from .move import _path_equal_or_descends
-    except ImportError:
-        from move import _path_equal_or_descends
     if folder["id"] is not None and any(
         workspace["id"] != db.catalog_key
         for workspace in db.workspace_folders.list_workspaces_for_folder(folder["id"])
@@ -118,10 +116,6 @@ def _folder_owned_elsewhere(db, folder):
 
 def _source_folder_rows(db, source):
     """Find catalog rows under the selected physical source, including aliases."""
-    try:
-        from .move import _path_equal_or_descends
-    except ImportError:
-        from move import _path_equal_or_descends
     # Existing ancestors are compared by filesystem identity, so case aliases
     # work on APFS/NTFS without conflating distinct case-sensitive directories.
     # Do not create case-probe directories during a read-only review.

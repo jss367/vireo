@@ -2101,15 +2101,17 @@ class _ClassifyPass:
             )
         ]
         if stale_ids:
+            from subjects import delete_detections_by_ids
+
             repair = self.run.params.repair
             if repair:
                 with self.thread_db.transaction(immediate=True):
                     allowed = repair.allowed(self.thread_db, list(purge_ids))
                     safe = {det_id for pid in allowed for det_id in pre_ids.get(pid, ())}
-                    detection_store.delete_detections_by_ids(self.thread_db, [d for d in stale_ids if d in safe])
+                    delete_detections_by_ids(self.thread_db, [d for d in stale_ids if d in safe])
                     repair.advance(self.thread_db, allowed)
             else:
-                detection_store.delete_detections_by_ids(self.thread_db, stale_ids)
+                delete_detections_by_ids(self.thread_db, stale_ids)
             log.debug(
                 "reclassify: purged %d stale detection rows for "
                 "%d photos (%d not in purge scope, rows preserved)",

@@ -2222,8 +2222,8 @@ class Database:
         services: ``detection_store.write_detection_batch`` (the pinned-run
         lookup), ``get_detections``, ``get_detections_for_photos`` and
         ``get_predictions_for_detection`` (the effective confidence floors)
-        and ``delete_detections_by_ids`` (the primary-subject re-sync); the
-        misses functions in ``miss_flags`` (library and filter scope). Call
+        and ``subjects.delete_detections_by_ids`` (the primary-subject
+        re-sync); the misses functions in ``miss_flags`` (library and filter scope). Call
         those, not the repository methods behind them.
         """
         return self._detections_repository()
