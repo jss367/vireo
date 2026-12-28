@@ -1,9 +1,8 @@
 """``/api/photos/contact-sheet``: several photos on one labeled JPEG.
 
-The route gathers each photo's pixels through the preview server (the display
-preview, or the cached unedited frame when a saved edit changes the frame's
-geometry), frames the primary animal with ``subject_framing`` and hands the
-cells to ``services.contact_sheet`` to draw. It reads only; nothing is saved.
+The route gets display previews or upright unedited frames from the preview
+server. For subject views it frames the primary animal with ``subject_framing``.
+It hands the cells to ``services.contact_sheet`` to draw. No edits are saved.
 
 Every requested photo gets a cell and an entry in the
 ``X-Vireo-Contact-Sheet`` header (JSON), which says for each cell whether it
@@ -75,8 +74,8 @@ def _requested_ids(raw: str | None) -> list[int]:
 def _requested_layout() -> tuple[str, int | None, bool]:
     """``(view, columns, labels)`` from the query; ``ValueError`` when invalid."""
     view = (request.args.get("view") or "subject").strip().lower()
-    if view not in ("subject", "frame"):
-        raise ValueError("view must be 'subject' or 'frame'")
+    if view not in ("subject", "frame", "source"):
+        raise ValueError("view must be 'subject', 'frame' or 'source'")
     columns: int | None = None
     raw_columns = (request.args.get("columns") or "").strip()
     if raw_columns:
@@ -143,6 +142,12 @@ class ContactSheetRoutes:
         pixels, note = "preview", None
         if view == "subject":
             animal, data, pixels, note = self._subject_source(db, photo_id)
+        elif view == "source":
+            # An edited fallback could hide exactly the pose the reviewer needs.
+            data = self._previews.source_frame_jpeg(photo_id, SHEET_PREVIEW_SIZE)
+            pixels = "unedited_frame"
+            if data is None:
+                note = "unedited frame unavailable"
         else:
             data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
             note = None if data else why
@@ -183,7 +188,8 @@ class ContactSheetRoutes:
 
         Query: ``photo_ids`` (comma-separated, at most ``MAX_SHEET_PHOTOS``,
         each visible in the library), ``view`` (``subject``, the
-        default: the primary animal with a whole-frame inset; or ``frame``),
+        default, ``frame`` for the display preview or ``source`` for the
+        upright frame without edits),
         ``columns`` and ``labels`` (on by default). A photo whose image is
         unavailable keeps its cell, which says so, and the
         ``X-Vireo-Contact-Sheet`` header lists every cell's status.
