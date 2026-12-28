@@ -786,13 +786,22 @@ def create_highlights_blueprint(
             return any(p["id"] == photo_id for p in bucket["photos"])
         return False
 
-    def _photo_can_be_highlighted(db: Database, species: str, photo_id: int) -> bool:
+    def _photo_can_be_highlighted(db: Database, species: str, photo_id: int, scope: PhotoScope) -> bool:
         """Whether the photo can be a highlight of the species: it carries
-        the species (checked first, since that is one indexed read), or it
-        sits in the species' Highlights bucket through a prediction."""
+        the species (checked first, since that is one indexed read), it
+        sits in the species' Highlights bucket through a prediction, or it
+        is one already among the highlights ``scope`` counts.
+
+        The first two read reachable folders only, so a photo in a folder
+        that is not reachable cannot be newly chosen. The last keeps a
+        highlight chosen there in the order: it can still be compared with
+        the others and moved."""
         return (
             _photo_can_be_life_list_preference(db, species, photo_id)
             or _photo_can_be_highlights_preference(db, species, photo_id)
+            or photo_id in species_choices.contenders_in_scope(
+                db, species, PhotoScope(include_offline=scope.include_offline),
+            )
         )
 
     def library_view_rules(db: Database, values: JsonDict) -> list[object] | ErrorResponse:
@@ -815,7 +824,10 @@ def create_highlights_blueprint(
         return rules
 
     def highlight_scope(db: Database, values: JsonDict) -> PhotoScope | ErrorResponse:
-        """Intersect the capture year with the same folder or collection on reads and writes."""
+        """Intersect the capture year with the same folder or collection on reads and writes.
+
+        The page lists the photos in folders that are not reachable, so its
+        scope holds them: a choice made here is made over their highlights too."""
         if values.get("library_view") not in (None, ""):
             if any(values.get(name) not in (None, "") for name in _OWN_SCOPE_FIELDS):
                 return json_error("Send a photo view or a folder, collection and year, not both", 400)
@@ -829,6 +841,7 @@ def create_highlights_blueprint(
         scope = scope_from(db, values, json_error=json_error, visual_scope=visual_scope)
         if not isinstance(scope, PhotoScope):
             return scope
+        scope = replace(scope, include_offline=True)
         if scope.rules is not None and not (
             isinstance(scope.rules, list) or isinstance(scope.rules, dict) and "rules" in scope.rules
         ):
@@ -874,7 +887,7 @@ def create_highlights_blueprint(
         if not isinstance(request_parts, _HighlightWrite):
             return request_parts
         scope, source, reason = request_parts.scope, request_parts.source, request_parts.reason
-        if not _photo_can_be_highlighted(db, parsed["species"], parsed["photo_id"]):
+        if not _photo_can_be_highlighted(db, parsed["species"], parsed["photo_id"], scope):
             return json_error(
                 "photo_id is not eligible as a highlight for that species", 400,
             )
@@ -907,7 +920,7 @@ def create_highlights_blueprint(
         if not isinstance(request_parts, _HighlightWrite):
             return request_parts
         scope, source, reason = request_parts.scope, request_parts.source, request_parts.reason
-        if not _photo_can_be_highlighted(db, parsed["species"], parsed["photo_id"]):
+        if not _photo_can_be_highlighted(db, parsed["species"], parsed["photo_id"], scope):
             return json_error(
                 "photo_id is not eligible for that purpose/species", 400,
             )
@@ -1078,6 +1091,7 @@ def create_highlights_blueprint(
             species_only=request_bool_arg("species_only"),
             chosen_only=request_bool_arg("chosen_only"),
             include_unidentified=not request_bool_arg("hide_unidentified"),
+            include_offline=scope.include_offline,
         )
 
     def preparation_bucket(db: Database, query: HighlightsQuery, species: str) -> JsonDict | None:
@@ -1092,13 +1106,17 @@ def create_highlights_blueprint(
                 if not section:
                     return None
                 ids = [card[0] for card in section["photos"]]
-                rows = db.species_curation.get_highlights_candidates(None, query.min_quality, photo_ids=ids)
+                rows = db.species_curation.get_highlights_candidates(
+                    None, query.min_quality, photo_ids=ids, include_offline_folders=query.include_offline,
+                )
                 buckets, _ = collect_highlight_buckets(
                     rows, query.confidence_threshold, normalize_highlight_confirmation_filter(query.confirmation_filter),
                     canonicalize_species=species_canonicalizer(db),
                 )
                 buckets = [b for b in buckets if b["species"] == species]
-                apply_highlight_preferences(db, buckets, only_these=True)
+                apply_highlight_preferences(
+                    db, buckets, only_these=True, include_offline=query.include_offline,
+                )
                 return buckets[0] if buckets else None
         ranked = ranked_highlights(db, query)
         return next((b for b in ranked["buckets"] if b["species"] == species), None)

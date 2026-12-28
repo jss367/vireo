@@ -46,6 +46,10 @@ class PhotoScope:
     # A rule tree is caller-shaped JSON (a list of rules or a nested group),
     # validated by the repository that turns it into SQL.
     rules: Any = None
+    # Whether the set holds photos in folders that are not reachable, as the
+    # Species page lists them. A choice made there is then made over the
+    # highlights in those folders too.
+    include_offline: bool = False
 
     @property
     def is_everything(self) -> bool:
@@ -79,7 +83,12 @@ def _resolve_scope(
         scope.rules if scope.rules is not None else [],
         collection_id=scope.collection_id,
         folder_id=scope.folder_id,
+        include_offline_folders=scope.include_offline,
     ))
+
+
+def _offline(scope: PhotoScope | None) -> bool:
+    return scope is not None and scope.include_offline
 
 
 def contenders_in_scope(
@@ -88,18 +97,19 @@ def contenders_in_scope(
     """The species' highlights within ``scope``, newest selection first.
 
     Only photos that are still eligible count: visible in the library, not
-    rejected and still in the species' Highlights bucket. Raises
-    ``ValueError`` on a malformed rule tree or an unknown collection.
+    rejected, still in the species' Highlights bucket, and in a reachable
+    folder unless the scope includes offline ones. Raises ``ValueError`` on a
+    malformed rule tree or an unknown collection.
     """
     canonical = db.keyword_taxa.resolve_species_display(species)
     in_scope = _resolve_scope(db, scope)
-    chosen = _eligible_highlights(db, canonical)
+    chosen = _eligible_highlights(db, canonical, _offline(scope))
     if in_scope is None:
         return chosen
     return [photo_id for photo_id in chosen if photo_id in in_scope]
 
 
-def _eligible_highlights(db: Database, canonical: str) -> list[int]:
+def _eligible_highlights(db: Database, canonical: str, include_offline: bool = False) -> list[int]:
     """The species' highlights a page can show, newest selection first.
 
     Two rules admit one: the Highlights bucket rule (a species-rank keyword
@@ -109,9 +119,12 @@ def _eligible_highlights(db: Database, canonical: str) -> list[int]:
     """
     curation = db.species_curation
     eligible = {
-        *curation.get_highlights(canonical, eligible_only=True).get(canonical, []),
+        *curation.get_highlights(
+            canonical, eligible_only=True, include_offline_folders=include_offline,
+        ).get(canonical, []),
         *curation.get_representative_lists(
             eligible_only=True, species=canonical, ranked=False,
+            include_offline_folders=include_offline,
         ).get(canonical, []),
     }
     return [
@@ -121,13 +134,13 @@ def _eligible_highlights(db: Database, canonical: str) -> list[int]:
     ]
 
 
-def _traversal_set(db: Database, canonical: str) -> set[int]:
+def _traversal_set(db: Database, canonical: str, include_offline: bool = False) -> set[int]:
     """The photos a comparison may chain through for ``canonical``: its
     highlights here, and the eligible ones only another workspace shows."""
     elsewhere = db.species_curation.get_globally_eligible_representatives(
-        canonical,
+        canonical, include_offline_folders=include_offline,
     ).get(canonical, [])
-    return {*_eligible_highlights(db, canonical), *elsewhere}
+    return {*_eligible_highlights(db, canonical, include_offline), *elsewhere}
 
 
 def ranked_in_scope(
@@ -141,7 +154,7 @@ def ranked_in_scope(
         return contenders
     preferences = Preferences(db.species_choices.comparisons(canonical))
     return list(
-        preferences.rank(contenders, _traversal_set(db, canonical)).order
+        preferences.rank(contenders, _traversal_set(db, canonical, _offline(scope))).order
     )
 
 
@@ -182,7 +195,7 @@ def choose_best(
             raise ValueError(
                 f"photo {photo_id} is not in the supplied scope",
             )
-        chosen = _eligible_highlights(db, canonical)
+        chosen = _eligible_highlights(db, canonical, _offline(scope))
         losers = (
             chosen if in_scope is None
             else [pid for pid in chosen if pid in in_scope]
@@ -229,7 +242,7 @@ def add_highlight(
     if photo_id in db.species_curation.get_highlights(canonical).get(canonical, []):
         return result
     present = [
-        pid for pid in _eligible_highlights(db, canonical)
+        pid for pid in _eligible_highlights(db, canonical, _offline(scope))
         if in_scope is None or pid in in_scope
     ]
     db.set_species_representative(canonical, photo_id)
@@ -272,7 +285,7 @@ def move_highlight(
         "moved": False, "over": [], "after": [], "superseded": [],
     }
     preferences = Preferences(db.species_choices.comparisons(canonical))
-    through = _traversal_set(db, canonical)
+    through = _traversal_set(db, canonical, _offline(scope))
     if neighbor_id is not None:
         if neighbor_id == photo_id or neighbor_id not in ranked:
             raise ValueError("neighbor_id is not another highlight of that species in the scope")

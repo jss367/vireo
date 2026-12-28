@@ -2,7 +2,10 @@
 // highlight controls shown beside the open photo.
 // ES module.
 
-import { closeLightbox, escapeAttr, lightboxPhotoList, lightboxRequestedPhotoId, openLightbox, safeFetch, showToast } from './shared.js';
+import {
+  closeLightbox, escapeAttr, lightboxPhotoList, lightboxRequestedPhotoId, OFFLINE_MESSAGE, openLightbox, safeFetch,
+  showToast,
+} from './shared.js';
 import { bestPhotoLabel } from './scope.js';
 import { loadHighlights } from './loading.js';
 import { findHighlightPhoto } from './ordering.js';
@@ -117,7 +120,13 @@ export function updateHighlightsLightboxControls(photoId) {
     : '<span>Highlight photo removed</span>';
   if (photo) {
     var highlightSpecies = photoSpeciesName(photo);
-    if (highlightSpecies) {
+    // A photo whose folder is not reachable cannot be newly chosen or
+    // relabeled. One that is a highlight already keeps its place in the order.
+    var offline = !!photo.offline;
+    if (offline) {
+      html += '<span>' + escapeAttr(OFFLINE_MESSAGE + '. Reconnect its drive to change this photo.') + '</span>';
+    }
+    if (highlightSpecies && (photo.is_highlighted || !offline)) {
       if (photo.is_highlighted) {
         html += '<button class="primary" data-lb-action="remove-highlight">Highlighted</button>';
         html += '<button data-lb-action="highlight-up">Move Up</button>';
@@ -131,10 +140,12 @@ export function updateHighlightsLightboxControls(photoId) {
       html += '<button data-lb-action="make-top-highlight"' + (isTop ? ' class="primary"' : '') + '>'
         + escapeAttr(bestPhotoLabel(!isTop)) + '</button>';
     }
-    if (photo.is_confirmable_prediction) {
+    if (photo.is_confirmable_prediction && !offline) {
       html += '<button class="primary" data-lb-action="confirm">Confirm</button>';
     }
-    html += '<button data-lb-action="change">' + (photo.is_confirmable_prediction || photo.has_accepted_species ? 'Change' : 'Set species') + '</button>';
+    if (!offline) {
+      html += '<button data-lb-action="change">' + (photo.is_confirmable_prediction || photo.has_accepted_species ? 'Change' : 'Set species') + '</button>';
+    }
   }
   if (state.lastHighlightReject) {
     html += '<button class="primary" data-lb-action="undo-reject">Undo Reject</button>';

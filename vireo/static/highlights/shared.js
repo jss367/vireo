@@ -37,9 +37,23 @@ export function hasLightbox() {
   return typeof window.openLightbox === 'function';
 }
 
+/** What the page shows in place of the actions an offline photo cannot take. */
+export const OFFLINE_MESSAGE = 'Original offline';
+
+/**
+ * How the lightbox opens a photo of `photos`. One whose folder is not
+ * reachable opens read-only, as it does in the Library.
+ *
+ * @param {number} id @param {HighlightsLightboxPhoto[] | null | undefined} photos
+ */
+export function lightboxOpenOptions(id, photos) {
+  var photo = (photos || []).find(function(p) { return p.id === id; });
+  return photo && photo.offline ? {readOnly: true, readOnlyMessage: OFFLINE_MESSAGE} : {readOnly: false};
+}
+
 /** @param {number} id @param {string} filename @param {HighlightsLightboxPhoto[]} photos */
 export function openLightbox(id, filename, photos) {
-  window.openLightbox(id, filename, photos);
+  window.openLightbox(id, filename, photos, lightboxOpenOptions(id, photos));
 }
 
 export function closeLightbox() {

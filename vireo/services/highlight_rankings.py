@@ -15,7 +15,9 @@ to date before it is read:
   and stored if no newer full ranking began meanwhile.
 
 One ranking is stored per catalog, for the quality floor, confidence
-threshold and confirmation filter the page last asked for. Whether a species
+threshold and confirmation filter the page last asked for. It ranks the photos
+in folders that are not reachable with the rest, as the Species page lists
+them (``HighlightsQuery.include_offline``). Whether a species
 has a highlight is read off the stored sections, so that filter is not part
 of what is stored. A search, a folder, a collection or a capture year is
 ranked on request by ``highlights_payload``.
@@ -71,7 +73,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 11
+RANKING_VERSION = 12
 #: More marked photos than this are ranked as a whole library.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
@@ -134,7 +136,7 @@ class RankingParams:
         return HighlightsQuery(
             scope="workspace", min_quality=self.min_quality,
             confidence_threshold=self.confidence_threshold,
-            confirmation_filter=self.confirmation,
+            confirmation_filter=self.confirmation, include_offline=True,
         )
 
 
@@ -158,7 +160,8 @@ def fingerprint() -> str:
 def storable(db: Database, query: HighlightsQuery) -> bool:
     """Whether ``query`` is the whole-library view the stored ranking holds."""
     return (
-        query.scope == "workspace" and query.collection_id is None and query.rules is None
+        query.include_offline
+        and query.scope == "workspace" and query.collection_id is None and query.rules is None
         and not query.species_only and not query.chosen_only and query.include_unidentified
         and not query.year and not (query.search.text or "").strip()
         and not db.in_transaction
@@ -274,8 +277,7 @@ def _scope_summary(db: Database, query: HighlightsQuery) -> JsonDict:
     """What the page shows beside the sections: the folder picker and the counts."""
     return {
         "folders": highlight_folders(db.folders.with_quality_data()),
-        "total_in_scope": db.photos.count_filtered(folder_id=None),
-        "missing_folder_photos": query.missing_folder_photos(db, None),
+        **query.scope_counts(db, None),
     }
 
 
@@ -302,7 +304,10 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
     if dirty:
         # The sections each marked photo belongs in now.
         buckets, unidentified = collect_highlight_buckets(
-            curation.get_highlights_candidates(None, min_quality=params.min_quality, photo_ids=dirty),
+            curation.get_highlights_candidates(
+                None, min_quality=params.min_quality, photo_ids=dirty,
+                include_offline_folders=query.include_offline,
+            ),
             params.confidence_threshold, params.confirmation,
             canonicalize_species=canonicalize, include_score_parts=False,
         )
@@ -319,7 +324,10 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
         return None
     sections = _stored(*card_sections(
         db, query,
-        curation.get_highlights_candidates(None, min_quality=params.min_quality, photo_ids=members),
+        curation.get_highlights_candidates(
+            None, min_quality=params.min_quality, photo_ids=members,
+            include_offline_folders=query.include_offline,
+        ),
         only=affected, others=others,
     )) if affected or others else []
     repo.replace_sections(affected, others, sections)
@@ -399,6 +407,7 @@ def ranked_cards(db: Database, query: HighlightsQuery, limit: int) -> JsonDict:
         "meta": {
             "total_in_scope": stored["total_in_scope"],
             "eligible": stored["eligible"],
+            "offline_photos": stored["offline_photos"],
             "missing_folder_photos": stored["missing_folder_photos"],
             "confirmation": params.confirmation,
             "confidence_threshold": query.confidence_threshold,

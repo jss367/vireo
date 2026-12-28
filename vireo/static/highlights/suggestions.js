@@ -16,7 +16,11 @@ var FAILED_POLL_MS = 10000;
 /** The most photo ids one status or prepare request names; the server accepts 20,000. */
 var MAX_IDS_PER_REQUEST = 5000;
 
-/** Every loaded photo once, in the order the page shows them. */
+/**
+ * The loaded photos a suggested edit can be made for, each once, in the
+ * order the page shows them. An offline photo is left out: preparing a
+ * suggestion reads the photo.
+ */
 function loadedPhotos() {
   var data = state.currentData;
   if (!data) return [];
@@ -28,7 +32,7 @@ function loadedPhotos() {
   sections = sections.concat(otherSections(data));
   sections.forEach(function(section) {
     (section.photos || []).forEach(function(photo) {
-      if (seen.has(photo.id) || !speciesIsSubject(photo)) return;
+      if (seen.has(photo.id) || photo.offline || !speciesIsSubject(photo)) return;
       seen.add(photo.id);
       photos.push(photo);
     });
@@ -36,12 +40,13 @@ function loadedPhotos() {
   return photos;
 }
 
-/** The first photos of each species row whose subject is that species. */
+/** The first photos of each species row whose subject is that species and whose original can be read. */
 function topCandidateIds() {
   /** @type {number[]} */
   var ids = [];
   ((state.currentData && state.currentData.buckets) || []).forEach(function(bucket) {
-    bucket.photos.filter(speciesIsSubject).slice(0, state.suggestionTopPerSpecies).forEach(function(photo) {
+    bucket.photos.filter(function(photo) { return speciesIsSubject(photo) && !photo.offline; })
+      .slice(0, state.suggestionTopPerSpecies).forEach(function(photo) {
       ids.push(photo.id);
     });
   });
@@ -279,7 +284,9 @@ export async function cancelSuggestionJob() {
  * A card's suggestion image that fails to load falls back to the photo's
  * thumbnail; the badge stays, and the review says the preview is unavailable.
  * A region image (`cards.js`) falls back the same way and loses its "Part of
- * photo" badge, because the card then shows the whole photo.
+ * photo" badge, because the card then shows the whole photo. A thumbnail that
+ * fails too, as an offline photo's does when none is cached, is replaced by
+ * words saying so.
  *
  * @param {HTMLElement} content
  */
@@ -287,7 +294,15 @@ export function bindSuggestionImageFallback(content) {
   content.addEventListener('error', function(event) {
     var img = /** @type {HTMLImageElement} */ (event.target);
     var fallback = img && img.dataset ? img.dataset.fallbackSrc : '';
-    if (!fallback) return;
+    if (!fallback) {
+      if (img instanceof HTMLImageElement && img.closest('.highlights-card')) {
+        var placeholder = document.createElement('div');
+        placeholder.className = 'card-thumb-unavailable';
+        placeholder.textContent = 'Thumbnail unavailable';
+        img.replaceWith(placeholder);
+      }
+      return;
+    }
     delete img.dataset.fallbackSrc;
     if (img.classList.contains('region')) {
       var badge = img.parentElement && img.parentElement.querySelector('.region-badge');

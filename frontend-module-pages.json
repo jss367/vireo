@@ -91,6 +91,7 @@
     "template": "highlights.html",
     "pageHooks": [
       "afterHistoryChange",
+      "getLightboxOpenOptions",
       "loadHighlights",
       "updateHighlightsLightboxControls"
     ],

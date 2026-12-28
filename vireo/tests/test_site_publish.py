@@ -1956,6 +1956,28 @@ def test_crop_rule_rechecks_only_affected_challenger_and_reuses_other_species(tm
     db.close()
 
 
+def test_ready_preparation_keeps_offline_status_of_its_photos(tmp_path, monkeypatch):
+    # A saved comparison stays ready after a drive is unplugged. Its preview
+    # records must still say which photos are offline so they open read-only.
+    import photo_preparation
+
+    entry = {"species": "Northern Cardinal", "taxon_id": 7}
+    photos = [
+        {"id": 1, "filename": "a.jpg", "offline": True},
+        {"id": 2, "filename": "b.jpg", "offline": False},
+        {"id": 3, "filename": "c.jpg"},
+    ]
+    group = {"ids": [1, 2, 3], "taxon": 7, "highlights": False,
+             "result": {"primary": 1, "inat": 2}}
+    data = {"groups": {photo_preparation._scope(entry, photos): group}}
+    cache = object.__new__(photo_preparation.PreparationCache)
+    cache.root = tmp_path
+    monkeypatch.setattr(photo_preparation, "_read", lambda path: data)
+    monkeypatch.setattr(photo_preparation.PreparationCache, "_change_reason", lambda *args: None)
+    status = cache.status(entry, photos)
+    assert {p["id"]: p["offline"] for p in status["photos"]} == {1: True, 2: False}
+
+
 def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
     from photo_preparation import _comparison_render, _saved_crop_change
 

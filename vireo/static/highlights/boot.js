@@ -4,7 +4,9 @@
 // DOMContentLoaded.
 // ES module.
 
-import { speciesNavigation, VireoTextSearch, VireoViewPreferences, registerPageHooks } from './shared.js';
+import {
+  lightboxOpenOptions, lightboxPhotoList, speciesNavigation, VireoTextSearch, VireoViewPreferences, registerPageHooks,
+} from './shared.js';
 import { bindSpeciesViews, describeLimit } from './views.js';
 import { bindComparisons } from './comparisons.js';
 import { onHighlightFlagChanged } from './flag-changes.js';
@@ -26,6 +28,7 @@ import { bindSuggestionImageFallback, cancelSuggestionJob, prepareSuggestions } 
 // The navbar's undo/redo and the lightbox's curation actions call these.
 registerPageHooks({
   afterHistoryChange: highlightsAfterHistoryChange,
+  getLightboxOpenOptions: function(photoId) { return lightboxOpenOptions(photoId, lightboxPhotoList()); },
   loadHighlights: loadHighlights,
   updateHighlightsLightboxControls: updateHighlightsLightboxControls,
 });

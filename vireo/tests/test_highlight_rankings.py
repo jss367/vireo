@@ -128,7 +128,7 @@ def _stored(db, query):
 
 
 def _assert_current(db, query=None):
-    query = query or HighlightsQuery(scope="workspace")
+    query = query or HighlightsQuery(scope="workspace", include_offline=True)
     stored, fresh = _stored(db, query), _fresh(db, query)
     assert [b["species"] for b in stored["buckets"]] == [b["species"] for b in fresh["buckets"]]
     assert [r["key"] for r in stored["undecided"]] == [r["key"] for r in fresh["undecided"]]
@@ -148,7 +148,7 @@ def ranked_db(app_and_db):
 
 def _first_in(db, species=None):
     """A photo of the largest species section (or of ``species``), with the name."""
-    ranked = highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace"), 20)
+    ranked = highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace", include_offline=True), 20)
     bucket = max(
         (b for b in ranked["buckets"] if species in (None, b["species"])),
         key=lambda b: b["photo_count"],
@@ -166,7 +166,7 @@ def test_first_read_stores_the_ranking_and_the_next_computes_nothing(ranked_db, 
     monkeypatch.setattr(highlight_rankings, "card_sections", no_ranking)
     monkeypatch.setattr(highlight_rankings, "collect_highlight_buckets", no_ranking)
     assert highlight_rankings.refresh(db) == {"mode": "current"}
-    ranked = highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace"), 5)
+    ranked = highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace", include_offline=True), 5)
     assert ranked["buckets"] and all(len(b["photos"]) <= 5 for b in ranked["buckets"])
     assert all(b["photo_count"] >= len(b["photos"]) for b in ranked["buckets"])
 
@@ -267,7 +267,7 @@ def test_highlight_writes_rank_their_species_again(ranked_db):
         outcome = highlight_rankings.refresh(db)
         assert outcome == {"mode": "sections", "sections": 1}
         _assert_current(db)
-    ranked = highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace"), 20)
+    ranked = highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace", include_offline=True), 20)
     bucket = next(b for b in ranked["buckets"] if b["species"] == species)
     assert bucket["photos"][0][0] == second
     assert bucket["best_decision"]["kind"] == "highlight"
@@ -415,7 +415,7 @@ def test_filters_the_ranking_is_stored_for(ranked_db):
     ):
         assert highlight_rankings.refresh(db, params)["mode"] == "full"
         query = HighlightsQuery(
-            scope="workspace", min_quality=params.min_quality,
+            scope="workspace", include_offline=True, min_quality=params.min_quality,
             confidence_threshold=params.confidence_threshold, confirmation_filter=params.confirmation,
         )
         _assert_current(db, query)
@@ -429,7 +429,7 @@ def test_the_highlight_filter_is_read_off_the_stored_sections(ranked_db):
     with db.transaction():
         species_choices.add_highlight(db, species, photo, scope=species_choices.PhotoScope())
     for selection in ("yes", "no", "all"):
-        query = HighlightsQuery(scope="workspace", highlight_filter=selection)
+        query = HighlightsQuery(scope="workspace", include_offline=True, highlight_filter=selection)
         before = highlight_rankings.refresh(db)
         assert before["mode"] in ("sections", "current")
         stored = _plain(highlight_rankings.ranked_cards(db, query, 500))
@@ -491,8 +491,8 @@ def test_a_location_pick_moves_its_photo_to_the_chosen_species_and_back(ranked_d
     _assert_current(db)
     cards = [
         dict(zip(_RANKED_FIELDS, row, strict=True))
-        for section in [*_stored(db, HighlightsQuery(scope="workspace"))["buckets"],
-                        *_stored(db, HighlightsQuery(scope="workspace"))["undecided"]]
+        for section in [*_stored(db, HighlightsQuery(scope="workspace", include_offline=True))["buckets"],
+                        *_stored(db, HighlightsQuery(scope="workspace", include_offline=True))["undecided"]]
         for row in section["photos"]
     ]
     assert any(card["location_pick"] for card in cards)
@@ -713,7 +713,7 @@ def test_two_requests_at_once_rank_once(ranked_db, monkeypatch):
         try:
             thread_db.verify_catalog_key(db.catalog_key)
             results.append(len(highlight_rankings.ranked_cards(
-                thread_db, HighlightsQuery(scope="workspace"), 20,
+                thread_db, HighlightsQuery(scope="workspace", include_offline=True), 20,
             )["buckets"]))
         finally:
             thread_db.close()
@@ -734,7 +734,7 @@ def test_the_page_and_its_section_pages_come_from_the_stored_ranking(app_and_db,
     client = app.test_client()
     url = "/api/highlights?scope=workspace&view=cards&limit_per_bucket=4"
     data = client.get(url).get_json()
-    query = HighlightsQuery(scope="workspace", limit_per_bucket=4)
+    query = HighlightsQuery(scope="workspace", include_offline=True, limit_per_bucket=4)
     expected = _plain(workspace_card_payload(db, query, ranked_highlight_cards(db, query)))
     assert data == expected
     assert any(bucket["has_more"] for bucket in data["buckets"])
@@ -844,7 +844,7 @@ def test_a_catalog_that_refuses_the_write_still_shows_the_page(app_and_db, monke
 
     monkeypatch.setattr(highlight_rankings, "_refresh", broken)
     with pytest.raises(sqlite3.OperationalError):
-        highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace"), 20)
+        highlight_rankings.ranked_cards(db, HighlightsQuery(scope="workspace", include_offline=True), 20)
 
 
 def test_a_search_is_ranked_on_request_and_leaves_the_stored_ranking_alone(app_and_db):
@@ -877,7 +877,7 @@ def test_every_input_the_ranking_reads_is_watched(ranked_db):
             reads.setdefault(table, set()).add(column)
         return sqlite3.SQLITE_OK
 
-    query = HighlightsQuery(scope="workspace")
+    query = HighlightsQuery(scope="workspace", include_offline=True)
     db.conn.set_authorizer(record)
     try:
         card_sections(db, query, query.candidates(db, None))
@@ -895,12 +895,14 @@ def test_every_input_the_ranking_reads_is_watched(ranked_db):
         "sqlite_master": "the schema",
     }
     # Columns read that a row keeps for life, or that are read only because a
-    # query selects the whole row.
+    # query selects the whole row. SQLite reports "" for a join that reads no
+    # column: the ranking holds offline folders, so it joins a photo's folder
+    # without testing its status.
     fixed = {
         "photos": {"id"},
         "keywords": {"id"},
         "taxa": {"id"},
-        "folders": {"id"},
+        "folders": {"id", ""},
         "catalog_settings": {
             "id", "name", "created_at", "last_opened_at", "ui_state", "tabs", "pinned_at",
             "last_grouped_at", "last_group_fingerprint",

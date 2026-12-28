@@ -58,6 +58,26 @@ its own controls and the picker stays hidden. `/library?tool=highlights`
 (older links, and the "Entire library" link beside those controls) sets the
 tab's view in the Library and then opens this page.
 
+## Offline photos
+
+A photo in a folder Vireo cannot reach (its drive is unplugged) is ranked with
+the rest, and a highlight chosen on it stays chosen. The server sets `offline`
+on its card and counts those photos in `meta.offline_photos`, which the
+summary line shows. Such a photo cannot be newly chosen or changed:
+
+- its card carries the Offline chip (`offlineChip`);
+- the lightbox opens it read-only (`lightboxOpenOptions` in `shared.js`, also
+  the page's `getLightboxOpenOptions` hook, so arrowing onto it is read-only
+  too), and the panel beside it says why in place of Add to Highlights,
+  Confirm and Change;
+- it is left out of the suggested-edit requests, which read the photo.
+
+A highlight already chosen on an offline photo keeps its place in the order.
+Its reorder buttons and Compare favorites still work, and a choice made on a
+reachable photo is made over it too, because the server's scope for this page
+holds the offline highlights. A row's Confirm keyword and Change still cover
+its offline photos: they write the catalog only.
+
 ## State
 
 Page state lives in one exported object, `state` in `state.js`. An ES module
@@ -80,7 +100,8 @@ one called. Live lightbox state (`lightboxRequestedPhotoId()`,
 
 The navbar and lightbox reach the page only through `Vireo.pageHook(...)`:
 `afterHistoryChange` (undo/redo reloads and drops this session's reject
-tracking), `loadHighlights`, and `updateHighlightsLightboxControls`. `boot.js`
+tracking), `getLightboxOpenOptions` (an offline photo opens read-only),
+`loadHighlights`, and `updateHighlightsLightboxControls`. `boot.js`
 registers them, and `frontend-module-pages.json` lists the same names.
 
 ## Request ordering
