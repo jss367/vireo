@@ -10,15 +10,12 @@ import os
 import stat
 from dataclasses import dataclass, field
 
+from path_aliases import _is_case_insensitive_path, _samefile_or_false
 from services import workspace_folders
 from sidecar_identity import directory_folds_case, is_sidecar_name, photo_sidecars, sidecar_owner_key
 
 from .contents import files_match
 from .mounted_verify import _file_signature
-from .paths import (
-    _is_case_insensitive_path,
-    _samefile_or_false,
-)
 from .transfer import CopyNotCompared, _copy_and_verify
 
 # The package's one logger, ``move``, shared by every module in it.

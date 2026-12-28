@@ -13,7 +13,8 @@ for removed or superseded models are dead weight that Settings never shows
 
 ``inventory`` lists the cache per model with that distinction, ``remove``
 deletes chosen entries, and ``purge_model`` / ``purge_subfolder`` are the
-hooks the Settings deletes call so the cache copy goes with the install.
+hooks the Settings deletes (``model_removal`` and the pipeline-model route)
+call so the cache copy goes with the install.
 
 Keys are ``<repo>/<subfolder>`` for the shared ONNX repo (one per model
 subfolder across every snapshot), ``<repo>`` for any other repo (or the ONNX
@@ -363,7 +364,7 @@ def _collect(
     cache_dir: str, models_dir: str, extra_repos: Sequence[str] = (), *, reporting: bool = False,
 ) -> tuple[int, dict[str, JsonDict]]:
     """Every group across every Vireo repo, keyed, with install status."""
-    from services.storage_paths import directory_bytes
+    from disk_usage import directory_bytes
 
     by_subfolder, by_repo = _install_candidates(models_dir)
     onnx_name = _onnx_repo_dir_name()

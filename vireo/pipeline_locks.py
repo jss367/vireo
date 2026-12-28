@@ -33,6 +33,8 @@ semaphore remains innermost: nothing else may be acquired while it is held.
 import logging
 import threading
 
+from path_aliases import _path_equal_or_descends
+
 log = logging.getLogger(__name__)
 
 # Single GPU operation at a time across the whole process. Size 1 by
@@ -417,7 +419,7 @@ def _normalize_archive_destination(path):
     spelling.
 
     Case-insensitive POSIX (default macOS APFS) needs an FS probe to fold
-    case, which ``_paths_overlap`` does via ``move._path_equal_or_descends``
+    case, which ``_paths_overlap`` does via ``_path_equal_or_descends``
     for the comparison itself. Keeping the stored key as
     ``normcase(realpath(...))`` is enough because reserve/release are
     paired with the same Python string in pipeline_job.
@@ -430,7 +432,7 @@ def _normalize_archive_destination(path):
 def _paths_overlap(a, b):
     """Return True if ``a`` and ``b`` are equal or one descends from the other.
 
-    Defers to ``move._path_equal_or_descends`` so the reservation check
+    Defers to ``_path_equal_or_descends`` so the reservation check
     folds the same alias surface (symlinks, Windows case folding,
     case-insensitive POSIX) that ``move_folder``'s own overlap check runs
     later. Without this, two pipelines targeting the same physical
@@ -438,8 +440,6 @@ def _paths_overlap(a, b):
     check and race into the same archive root before the move-time guard
     runs.
     """
-    from move import _path_equal_or_descends
-
     if a == b:
         return True
     return (_path_equal_or_descends(a, b)

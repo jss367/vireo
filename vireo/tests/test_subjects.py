@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import subjects
 from library_setup import unlink_library_folders
 from PIL import Image
 from reviewer_helpers import confirmed_reviewer_box, original_frame_detections
@@ -174,7 +175,7 @@ def test_purging_old_detection_projects_remaining_primary(db, subject_photo):
     photo_id, ids, path = subject_photo
     analyze_photo(db, photo_id, path)
     select_primary(db, photo_id, ids[1])
-    detection_store.delete_detections_by_ids(db, [ids[1]])
+    subjects.delete_detections_by_ids(db, [ids[1]])
     result = payload(db, photo_id)
     assert result['primary_detection_id'] == ids[0]
     assert result['choice_unavailable']

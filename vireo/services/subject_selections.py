@@ -7,10 +7,11 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from detection_id import detection_id as legacy_detection_id
-from services.detection_store import delete_detections_by_ids, get_detections
+from services.detection_store import get_detections
 from services.subject_verdicts import SubjectVerdictError, _photo_free_of_analysis
 from subjects import (
     REVIEWER_MODEL,
+    delete_detections_by_ids,
     retained,
     reviewer_revision,
     select_reviewer_box,

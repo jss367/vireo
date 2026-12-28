@@ -1122,7 +1122,7 @@ class MovesMergeRepository:
         See ``services.moves_merge.merge_staged_tree_into_archive`` for the
         contract. The keyword arguments are the façade methods, service
         functions and hooks the body composes, passed in so monkeypatches of
-        them and ``move._case_insensitive_root`` still apply, and so the
+        them and ``services.moves_merge._case_insensitive_root`` still apply, and so the
         workspace is resolved only after the staged-root lookup:
 
         * ``workspace_id_fn`` -> a callable returning the catalog key
@@ -1133,7 +1133,7 @@ class MovesMergeRepository:
         * ``materialize_workspace_descendants``, ``add_workspace_folder`` ->
           the ``services.workspace_folders`` functions of the same name, bound
           to the database (inside the fold's unit the link is a savepoint)
-        * ``case_insensitive_root`` -> ``move._case_insensitive_root``
+        * ``case_insensitive_root`` -> ``path_aliases._case_insensitive_root``
         * ``move_location_state`` -> ``Database._move_location_state_for_merge``
           (the per-collision keyword-edit, review-state and sibling-link
           transfers are this repository's own methods)

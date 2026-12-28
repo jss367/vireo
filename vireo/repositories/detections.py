@@ -23,9 +23,9 @@ through ``db.subjects.rejected_regions``) and ``promote_full_image_runtime`` (th
 and the detect stage's legacy full-image anchor promotion, SQL unchanged from
 ``classify_job``). The rest stay behind the service functions that add the
 steps above (``write_detection_batch``, ``get_detections``,
-``get_detections_for_photos``, ``get_predictions_for_detection`` and
-``delete_detections_by_ids`` in ``detection_store``; the misses functions in
-``miss_flags``).
+``get_detections_for_photos`` and ``get_predictions_for_detection`` in
+``detection_store``; ``delete_detections_by_ids`` in ``subjects``; the misses
+functions in ``miss_flags``).
 
 ``misses`` derives and stores miss flags through the accessor too:
 ``workspace_miss_rows``, ``miss_detection_rows`` and ``write_miss_flags``

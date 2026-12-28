@@ -1807,13 +1807,13 @@ class ImportService:
         """
         root = (target.get("local_archive_root") or "").strip()
         mount = (target.get("mount_path") or "").strip()
-        # Containment goes through move.paths' alias-folding helper, not a raw
+        # Containment goes through path_aliases' alias-folding helper, not a raw
         # commonpath: on the default case-insensitive macOS/Windows volumes a
         # destination typed with different casing than the saved root (e.g.
         # "/volumes/photos/…" vs "/Volumes/Photos") is the same directory,
         # and realpath does not fold case on POSIX — a byte compare would
         # falsely reject it.
-        from move import _path_equal_or_descends
+        from path_aliases import _path_equal_or_descends
         dest_real = os.path.realpath(destination)
         root_real = os.path.realpath(root)
         if not _path_equal_or_descends(destination, root):
@@ -1951,7 +1951,7 @@ class ImportService:
         ``None`` when no render of ``template_components`` can land on,
         under, or around the mount.
         """
-        from move import _path_equal_or_descends
+        from path_aliases import _path_equal_or_descends
         # Test the template's reach against the mount via
         # ``_path_equal_or_descends`` on a constructed candidate path,
         # not a byte-wise ``os.path.normcase`` compare of the leaf

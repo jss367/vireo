@@ -11,6 +11,7 @@ import os
 import time
 
 import pytest
+from services import model_removal
 
 ONNX_DIR = "models--jss367--vireo-onnx-models"
 
@@ -394,8 +395,8 @@ def test_inventory_reports_unreferenced_blobs_but_not_fresh_partials(hub):
 
 
 def test_inventory_ignores_unrelated_repos(hub):
+    from disk_usage import directory_bytes
     from services import hf_cache
-    from services.storage_paths import directory_bytes
 
     hub.add("sam2-small/mask_decoder.onnx", b"m" * 10)
     hub.add("model.safetensors", b"x" * 9000, repo="models--somebody--unrelated")
@@ -604,7 +605,7 @@ def test_remove_model_purges_cache_for_dynamically_downloaded_model(hub, tmp_pat
         "active_model": "hf-mystery-owner-pretty-model",
     })
 
-    result = models.remove_model("hf-mystery-owner-pretty-model")
+    result = model_removal.remove_model("hf-mystery-owner-pretty-model")
 
     assert result["files_deleted"] is True
     assert not install.exists()
@@ -642,14 +643,13 @@ def test_purge_model_does_not_double_delete_when_source_equals_model_str(hub, mo
 @pytest.mark.skipif(os.name != "posix", reason="cache cleanup requires POSIX no-follow descriptors")
 def test_remove_model_in_settings_takes_the_cache_copy_along(hub, tmp_path):
     """Settings → Models → Remove must not leave the download in the cache."""
-    import models
     from services import hf_cache
 
     blob = hub.add("bioclip-vit-b-16/image_encoder.onnx.data", b"b" * 900)
     install = _install(tmp_path, "bioclip-vit-b-16")
     assert _entries(hf_cache.inventory())["jss367/vireo-onnx-models/bioclip-vit-b-16"]["installed"]
 
-    result = models.remove_model("bioclip-vit-b-16")
+    result = model_removal.remove_model("bioclip-vit-b-16")
 
     assert result == {"files_deleted": True, "kept_path": None}
     assert not install.exists()
@@ -672,7 +672,7 @@ def test_remove_registered_model_purges_cache_after_unregistering(hub, tmp_path)
         "active_model": "bioclip-2.5-vith14",
     })
 
-    result = models.remove_model("bioclip-2.5-vith14")
+    result = model_removal.remove_model("bioclip-2.5-vith14")
 
     assert result["files_deleted"] is True
     assert not blob.exists()

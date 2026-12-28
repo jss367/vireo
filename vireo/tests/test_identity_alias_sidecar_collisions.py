@@ -26,7 +26,6 @@ def _collision(db, tmp_path, mode, monkeypatch):
         target = tmp_path / 'arch/day/dup.raf'
         collapse = partial(moves_merge.merge_staged_tree_into_archive, db, tree['stage_root'], tree['arch'])
     elif mode == 'intra_staged':
-        import move
         archive = tmp_path / 'archive'
         stage = tmp_path / 'stage'
         archive.mkdir()
@@ -34,7 +33,7 @@ def _collision(db, tmp_path, mode, monkeypatch):
         stage_root = workspace_folders.add_folder(db, str(stage), workspace_root=True)
         survivor, losing = photo(db, stage_root, 'A.raf'), photo(db, stage_root, 'a.raf')
         target = archive / 'A.raf'
-        monkeypatch.setattr(move, '_case_insensitive_root', lambda path: True)
+        monkeypatch.setattr(moves_merge, '_case_insensitive_root', lambda path: True)
         collapse = partial(moves_merge.merge_staged_tree_into_archive, db, stage_root, str(archive))
     elif mode == 'folder':
         source, destination, losing, survivor, target_dir = folder_twins(db, tmp_path)

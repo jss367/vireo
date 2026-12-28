@@ -644,13 +644,14 @@ def create_jobs_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             import model_verify
+            from models import get_models
 
             def report(current: int, total: int, message: str) -> None:
                 ctx.runner.push_event(job["id"], "progress",
                                       progress_event("Verifying models", current, total, message))
 
             results = model_verify.verify_all_models(
-                report=report, pause_callback=lambda: ctx.checkpoint(job),
+                get_models(), report=report, pause_callback=lambda: ctx.checkpoint(job),
             )
             failed = [mid for mid, r in results.items() if not r.ok]
             # A model that failed verification fails the job (rollup rule).

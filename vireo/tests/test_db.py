@@ -11892,8 +11892,7 @@ def test_merge_staged_tree_case_alias_collision_on_case_insensitive_volume(
     # is case-sensitive, so the underlying ``_case_insensitive_root``
     # probe would otherwise return None and the fix wouldn't be exercised
     # in this test environment).
-    import move
-    monkeypatch.setattr(move, "_case_insensitive_root", lambda p: "/")
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", lambda p: "/")
     # And make ``os.path.exists`` treat the case-alias lookup as present,
     # since a real case-insensitive volume would resolve
     # ``.../IMG.raf`` / ``.../img.raf`` back to the same on-disk file.
@@ -11974,8 +11973,7 @@ def test_merge_staged_tree_intra_staged_case_alias_collision(
 
     # Force the merge to treat the target volume as case-insensitive
     # regardless of the CI host's actual filesystem behavior.
-    import move
-    monkeypatch.setattr(move, "_case_insensitive_root", lambda p: "/")
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", lambda p: "/")
 
     counts = moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
@@ -12028,8 +12026,7 @@ def test_merge_staged_tree_intra_staged_case_alias_case_sensitive_volume(
                              file_mtime=2.0, file_hash="LOWERBYTES")
 
     # Case-sensitive target: ``_case_insensitive_root`` returns None.
-    import move
-    monkeypatch.setattr(move, "_case_insensitive_root", lambda p: None)
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", lambda p: None)
 
     counts = moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
@@ -12097,8 +12094,7 @@ def test_merge_staged_tree_intra_staged_after_phantom_replacement_case_alias(
     # Force the merge to treat the target volume as case-insensitive so
     # the case-alias collision path fires regardless of the CI host's
     # actual filesystem (Linux ext4 is case-sensitive).
-    import move
-    monkeypatch.setattr(move, "_case_insensitive_root", lambda p: "/")
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", lambda p: "/")
 
     # Do NOT create the on-disk file: the first iteration must take the
     # phantom-replacement branch (``real_collision`` is False because the
@@ -12195,8 +12191,7 @@ def test_merge_staged_tree_rolls_back_on_error(db, monkeypatch):
     # SECOND (so iteration 2 crashes AFTER iteration 1's pending
     # ``UPDATE photos SET folder_id`` is queued but before the end-of-body
     # commit).
-    import move as move_mod
-    real_ci_root = move_mod._case_insensitive_root
+    real_ci_root = moves_merge._case_insensitive_root
     call_count = {"n": 0}
 
     def _flaky(path):
@@ -12205,7 +12200,7 @@ def test_merge_staged_tree_rolls_back_on_error(db, monkeypatch):
             raise RuntimeError("case-fold probe blew up mid-merge")
         return real_ci_root(path)
 
-    monkeypatch.setattr(move_mod, "_case_insensitive_root", _flaky)
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", _flaky)
 
     import pytest as _pytest
     with _pytest.raises(RuntimeError, match="case-fold probe blew up"):
@@ -12290,8 +12285,7 @@ def test_merge_staged_tree_new_folder_reparent_rolls_back_on_later_error(
     # path/parent_id + a workspace-folder link BETWEEN those two calls — the
     # raise fires with iteration 2's mutations still uncommitted, so a
     # correct rollback must revert stage_new's path.
-    import move as move_mod
-    real_ci_root = move_mod._case_insensitive_root
+    real_ci_root = moves_merge._case_insensitive_root
     calls = {"n": 0}
 
     def _flaky(path):
@@ -12300,7 +12294,7 @@ def test_merge_staged_tree_new_folder_reparent_rolls_back_on_later_error(
             raise RuntimeError("case-fold probe blew up mid-merge")
         return real_ci_root(path)
 
-    monkeypatch.setattr(move_mod, "_case_insensitive_root", _flaky)
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", _flaky)
 
     import pytest as _pytest
     with _pytest.raises(RuntimeError, match="case-fold probe blew up"):
@@ -14660,8 +14654,7 @@ def test_merge_staged_tree_intra_staged_non_ascii_case_alias(
 
     # Force the merge to treat the target volume as case-insensitive
     # regardless of the CI host's actual filesystem.
-    import move
-    monkeypatch.setattr(move, "_case_insensitive_root", lambda p: "/")
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", lambda p: "/")
 
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 

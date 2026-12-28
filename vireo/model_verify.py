@@ -517,8 +517,13 @@ def _verify_pinned_install(m: dict, weights_path: str, opt_files) -> VerifyResul
     return result
 
 
-def verify_all_models(progress_callback=None, pause_callback=None, *, report=None) -> dict[str, VerifyResult]:
+def verify_all_models(
+    models: list[dict], progress_callback=None, pause_callback=None, *, report=None,
+) -> dict[str, VerifyResult]:
     """Verify every installed known-model that's in the 'ok' state.
+
+    ``models`` is ``models.get_models()``; the caller passes it in because
+    ``models`` imports this module.
 
     Used by the "Verify all models" button in Settings. Skips:
       - Models without an hf_subdir (custom models have no HF source of truth).
@@ -537,10 +542,8 @@ def verify_all_models(progress_callback=None, pause_callback=None, *, report=Non
     Returns a dict mapping model_id -> VerifyResult for every model that
     was actually verified.
     """
-    import models as _models  # avoid circular import at module load
-
     results: dict[str, VerifyResult] = {}
-    installed = [m for m in _models.get_models()
+    installed = [m for m in models
                  if m.get("source") != "custom" and m.get("hf_subdir") and m.get("weights_path")
                  and m.get("state") in ("ok", "unverified")]
     for index, m in enumerate(installed):

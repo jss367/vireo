@@ -285,6 +285,21 @@ def sync_primary(db, photo_id, *, min_conf=None, detector_model=None, analysis_i
         _refresh_successors(db, photo_id)
 
 
+def delete_detections_by_ids(db, detection_ids):
+    """Delete detection rows and re-pick the primary subject of each photo they were on.
+
+    Predictions go with their detection through the foreign key. Reclassify
+    calls this to purge only the stale rows of photos it has just
+    re-detected, leaving the rows of models outside the current run alone.
+    """
+    if not detection_ids:
+        return
+    # One unit: the delete and the primary-subject resync land together.
+    with db.transaction():
+        for photo_id in db.detections.delete_by_ids(detection_ids):
+            sync_primary(db, photo_id)
+
+
 def _refresh_successors(db, photo_id):
     from pipeline_locks import acquire_photo_mask
 

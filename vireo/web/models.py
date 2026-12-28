@@ -107,7 +107,7 @@ def create_models_blueprint(
     @blueprint.route("/api/models/<path:model_id>", methods=["DELETE"])
     def api_remove_model(model_id: str) -> ResponseReturnValue:
         """Remove a model's weights from disk and unregister it."""
-        from models import remove_model
+        from services.model_removal import remove_model
 
         removed = remove_model(model_id)
         if removed is None:
@@ -296,7 +296,7 @@ def create_models_blueprint(
         none are. ``disk_bytes`` is everything in the model's folder, which is
         what Delete frees.
         """
-        from services.storage_paths import directory_bytes
+        from disk_usage import directory_bytes
 
         models_dir = pipeline_models_dir()
         models = []

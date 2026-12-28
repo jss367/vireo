@@ -82,7 +82,7 @@ def storage_inventory_routes(fs, service_ns):
         # Keep the read-only branch active (including its byte counter), while
         # directory traversal is supplied by the already-tested fake descriptors.
         old_fs = service_ns["_fs"]
-        module = service_ns["__builtins__"]["__import__"]("services.storage_paths")
+        module = service_ns["__builtins__"]["__import__"]("disk_usage")
         old_size = module.directory_bytes
         try:
             with service_ns["CacheTree"](ROOT) as tree:
@@ -94,7 +94,7 @@ def storage_inventory_routes(fs, service_ns):
             module.directory_bytes = old_size
 
     storage_paths = S(cache_directory_usage=lambda *_a, **_k: (0, 0, 0),
-                      auxiliary_paths=lambda *_a: [], directory_bytes=directory_bytes, location_id=forbidden)
+                      auxiliary_paths=lambda *_a: [], location_id=forbidden)
     modules = {"classifier": S(CACHE_DIR="/invented/embeddings"),
                "models": S(DEFAULT_MODELS_DIR="/invented/models"),
                "storage_breakdown": S(group_auxiliary_storage=lambda *_a: []),
@@ -107,7 +107,7 @@ def storage_inventory_routes(fs, service_ns):
     fake_path.realpath = posixpath.normpath
     ns = {"__builtins__": {**vars(builtins), "__import__": lambda name, *_a, **_k: modules[name]},
           "os": S(path=fake_path, listdir=forbidden), "jsonify": lambda value: value,
-          "config": {"THUMB_CACHE_DIR": "/invented/generated/thumbs"}, "db_path": "/invented/catalog/db",
+          "directory_bytes": directory_bytes, "config": {"THUMB_CACHE_DIR": "/invented/generated/thumbs"}, "db_path": "/invented/catalog/db",
           "media_root": posixpath.dirname, "check_search_lane": lambda: None,
           "get_db": lambda: S(caches=S(offline_original_total_bytes=lambda: 0, offline_original_cached_count=lambda: 0)),
           "working_copy_stats": lambda _p: {"count": 0, "size": 0, "path": "/invented/generated/working"},
@@ -321,14 +321,14 @@ class ReconciledSafetyTests(unittest.TestCase):
                     def purge(model_id, *, hf_source, _calls=calls, _config=config):
                         self.assertEqual(_config["models"], [])
                         _calls.append((model_id, hf_source))
-                        return {}
                     ns = {"__builtins__": {**vars(builtins), "__import__": forbidden},
                           "_CONFIG_LOCK": contextlib.nullcontext(), "_load_config": lambda _c=config: _c,
                           "_save_config": lambda _c: None, "KNOWN_MODELS": [],
                           "_model_is_managed": lambda _m, _managed=managed: _managed,
                           "os": S(path=S(lexists=lambda _p: False)), "log": logging.getLogger("invented"),
-                          "_purge_hf_cache_for_model": purge}
-                    selected(Path("models.py"), {"remove_model"}, ns)
+                          "purge_model": purge, "purge_outcome": lambda operation, mid: operation(mid) or {}}
+                    selected(Path("models.py"), {"unregister_model"}, ns)
+                    selected(Path("services/model_removal.py"), {"remove_model"}, ns)
                     self.assertEqual(ns["remove_model"]("dynamic"), {"files_deleted": False, "kept_path": None})
                     self.assertEqual(calls, [("dynamic", "hf-hub:external/dynamic" if managed else "")])
 

@@ -754,8 +754,6 @@ def test_verify_all_models_reports_per_model_results(tmp_path, monkeypatch):
             return model_verify.VerifyResult(ok=True)
         return model_verify.VerifyResult(ok=False, mismatches=["weights"])
 
-    import models
-    monkeypatch.setattr(models, "get_models", lambda: fake_models)
     monkeypatch.setattr(model_verify, "verify_model", fake_verify_model)
     # Stub fetch_latest_revision — called for auto-pin on success.
     monkeypatch.setattr(
@@ -765,6 +763,7 @@ def test_verify_all_models_reports_per_model_results(tmp_path, monkeypatch):
     progress_messages: list[str] = []
     counts = []
     result = model_verify.verify_all_models(
+        fake_models,
         progress_callback=progress_messages.append,
         report=lambda current, total, _msg: counts.append((current, total)),
     )
@@ -802,10 +801,8 @@ def test_verify_all_models_skips_sentinel_on_verify_error(tmp_path, monkeypatch)
         raise model_verify.VerifyError("connection refused")
 
     monkeypatch.setattr(model_verify, "verify_model", raise_verify_error)
-    import models
-    monkeypatch.setattr(models, "get_models", lambda: fake_models)
 
-    results = model_verify.verify_all_models()
+    results = model_verify.verify_all_models(fake_models)
 
     # Result is reported to caller (ok=False with synthetic entry).
     assert "good-model" in results
@@ -840,10 +837,8 @@ def test_verify_all_models_writes_sentinel_on_pinned_mismatch(tmp_path, monkeypa
             model_verify.VerifyResult(ok=False, mismatches=["weights"])
         ),
     )
-    import models
-    monkeypatch.setattr(models, "get_models", lambda: fake_models)
 
-    model_verify.verify_all_models()
+    model_verify.verify_all_models(fake_models)
     assert (bad_dir / model_verify.VERIFY_FAILED_SENTINEL).is_file()
 
 
@@ -874,10 +869,8 @@ def test_verify_all_models_no_sentinel_on_unpinned_mismatch(tmp_path, monkeypatc
     monkeypatch.setattr(
         model_verify, "fetch_latest_revision", lambda repo: "rev999"
     )
-    import models
-    monkeypatch.setattr(models, "get_models", lambda: fake_models)
 
-    results = model_verify.verify_all_models()
+    results = model_verify.verify_all_models(fake_models)
     # Result is reported to caller (mismatch).
     assert results["bad-model"].ok is False
     # No sentinel written — ambiguous mismatch for unpinned install.
@@ -922,10 +915,8 @@ def test_verify_all_models_unpinned_mismatch_clears_stale_verify_skipped(
     monkeypatch.setattr(
         model_verify, "fetch_latest_revision", lambda repo: "rev999"
     )
-    import models
-    monkeypatch.setattr(models, "get_models", lambda: fake_models)
 
-    results = model_verify.verify_all_models()
+    results = model_verify.verify_all_models(fake_models)
     assert results["bad-model"].ok is False
     # Stale .verify_skipped must be gone — verification actually ran.
     assert not (bad_dir / model_verify.VERIFY_SKIPPED_SENTINEL).exists()

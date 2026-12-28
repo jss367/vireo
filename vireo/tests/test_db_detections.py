@@ -18,6 +18,7 @@ import textwrap
 import config as cfg
 import db as db_module
 import pytest
+import subjects
 from db import Database
 from detection_id import detection_id
 from library_setup import unlink_library_folders
@@ -824,7 +825,7 @@ def test_get_detection_ids_for_photos_chunks_by_900(db):
 
 def test_delete_detections_by_ids_empty_is_a_no_op(db):
     statements = _trace(db)
-    assert detection_store.delete_detections_by_ids(db, []) is None
+    assert subjects.delete_detections_by_ids(db, []) is None
     db.conn.set_trace_callback(None)
     assert statements == []
 
@@ -834,7 +835,7 @@ def test_delete_detections_by_ids_cascades_and_commits(db):
     a, b = db.detections.save(pid, [_d(x=0.1), _d(x=0.2)], MODEL)
     db.predictions.add(a, species="Robin", confidence=0.9, model="clf")
     db.commit()
-    detection_store.delete_detections_by_ids(db, {a})
+    subjects.delete_detections_by_ids(db, {a})
     assert not db.conn.in_transaction
     with _reader(db) as reader:
         assert [r["id"] for r in reader.execute(
@@ -858,7 +859,7 @@ def test_delete_detections_by_ids_resyncs_subject_state(db):
     db.conn.execute("UPDATE photos SET quality_score = 0.5 WHERE id = ?",
                     (cleared,))
     db.conn.commit()
-    detection_store.delete_detections_by_ids(db, [top, only])
+    subjects.delete_detections_by_ids(db, [top, only])
     assert not db.conn.in_transaction
     with _reader(db) as reader:
         state = dict(reader.execute(
@@ -875,7 +876,7 @@ def test_delete_detections_by_ids_chunks_by_900(db):
     pid = _photo(db)
     ids = [_raw_det(db, pid, x=i / 10000) for i in range(901)]
     statements = _trace(db)
-    detection_store.delete_detections_by_ids(db, ids)
+    subjects.delete_detections_by_ids(db, ids)
     db.conn.set_trace_callback(None)
     # Cascade sub-programs re-report the statement; count distinct ones.
     deletes = list(dict.fromkeys(
@@ -1118,14 +1119,14 @@ _DELEGATING_DETECTION_FUNCTIONS = (
     (detection_store, "get_detections"),
     (detection_store, "get_detections_for_photos"),
     (detection_store, "get_predictions_for_detection"),
-    (detection_store, "delete_detections_by_ids"),
+    (subjects, "delete_detections_by_ids"),
     (miss_flags, "list_misses"),
     (miss_flags, "clear_miss_flag"),
     (miss_flags, "bulk_reject_miss_category"),
 )
 
 # The modules that compose the repository methods below.
-_DETECTION_SERVICES = ("detection_store.py", "miss_flags.py")
+_DETECTION_SERVICES = ("services/detection_store.py", "services/miss_flags.py", "subjects.py")
 
 _REMOVED_DETECTION_WRAPPERS = (
     "_upsert_detection_rows",
@@ -1222,14 +1223,14 @@ def test_production_code_uses_facade_for_coordinated_detection_work():
         rel = path.relative_to(root)
         if rel.parts[0] in ("tests", "repositories") or rel.name == "db.py":
             continue
-        if rel.parts[0] == "services" and rel.name in _DETECTION_SERVICES:
+        if rel.as_posix() in _DETECTION_SERVICES:
             continue
         text = path.read_text(encoding="utf-8")
         offenders += [f"{rel}: {m.group(0)}" for m in pattern.finditer(text)]
     assert offenders == [], (
         "Call the service instead (detection_store.write_detection_batch, "
         "detection_store.get_detections, miss_flags.list_misses, "
-        f"detection_store.delete_detections_by_ids, ...): {offenders}"
+        f"subjects.delete_detections_by_ids, ...): {offenders}"
     )
 
 

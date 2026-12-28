@@ -1644,9 +1644,8 @@ def test_merge_new_path_under_descendant_root_prunes_ancestor(db):
 
 
 def test_merge_intra_staged_case_alias_drops_later_row(db, monkeypatch):
-    import move
 
-    monkeypatch.setattr(move, "_case_insensitive_root", lambda p: "/")
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", lambda p: "/")
     base = _folder(db, "/arch", root=True)
     _folder(db, "/arch/day", base)
     stage = _folder(db, "/stage", link=False)
@@ -2051,7 +2050,7 @@ def test_merge_wires_every_callback_to_the_facade():
         "prune_nonroot_links_outside_roots": "partial(prune_ws_nonroot_links_outside_roots, db)",
         "materialize_workspace_descendants": "partial(workspace_folders.materialize_workspace_descendants, db)",
         "add_workspace_folder": "partial(workspace_folders.add_workspace_folder, db)",
-        "case_insensitive_root": "case_insensitive_root",
+        "case_insensitive_root": "_case_insensitive_root",
         "move_location_state": "db._move_location_state_for_merge",
         "KEYWORD_SOURCE_CONFLICT_SQL": "KEYWORD_SOURCE_CONFLICT_SQL",
     }
@@ -2274,8 +2273,7 @@ def test_intra_staged_collision_preserves_identity_evidence(db, tmp_path, monkey
     second = _photo(db, stage, "a.raf")
     with db.transaction():
         save_alternatives(db, [second], ["Heron", "Egret"], "Case alias evidence", "Bill")
-    import move
-    monkeypatch.setattr(move, "_case_insensitive_root", lambda path: True)
+    monkeypatch.setattr(moves_merge, "_case_insensitive_root", lambda path: True)
     counts = moves_merge.merge_staged_tree_into_archive(db, stage, str(arch))
     assert second in counts["dropped_photo_ids"]
     assert db.identity_alternatives.for_photos([first])[first]["reason"] == "Case alias evidence"

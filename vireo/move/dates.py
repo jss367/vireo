@@ -12,7 +12,8 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from .paths import _case_insensitive_root, _path_equal_or_descends, _samefile_or_false
+from path_aliases import _case_insensitive_root, _path_equal_or_descends, _samefile_or_false
+
 from .photos import move_photos
 
 

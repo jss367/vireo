@@ -11,6 +11,7 @@ import os
 import sys
 
 import pytest
+from services import model_removal
 from testing.waits import synchronization_timeout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -428,7 +429,7 @@ def test_remove_model_deletes_weights_file(tmp_path, monkeypatch):
         "active_model": "test-model",
     })
 
-    result = models.remove_model("test-model")
+    result = model_removal.remove_model("test-model")
     assert result == {"files_deleted": True, "kept_path": None}
     assert not weights.exists()
 
@@ -459,7 +460,7 @@ def test_remove_model_deletes_weights_directory(tmp_path, monkeypatch):
         "active_model": None,
     })
 
-    result = models.remove_model("dir-model")
+    result = model_removal.remove_model("dir-model")
     assert result == {"files_deleted": True, "kept_path": None}
     assert not weights_dir.exists()
 
@@ -472,7 +473,7 @@ def test_remove_model_not_found(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "CONFIG_PATH", cfg_path)
     monkeypatch.setattr(models, "DEFAULT_MODELS_DIR", str(tmp_path / "models"))
 
-    result = models.remove_model("nonexistent")
+    result = model_removal.remove_model("nonexistent")
     assert result is None
 
 
@@ -489,7 +490,7 @@ def test_remove_known_model_by_default_path(tmp_path, monkeypatch):
     model_dir.mkdir(parents=True)
     (model_dir / "weights.bin").write_bytes(b"fake")
 
-    result = models.remove_model("bioclip-vit-b-16")
+    result = model_removal.remove_model("bioclip-vit-b-16")
     assert result == {"files_deleted": True, "kept_path": None}
     assert not model_dir.exists()
 
@@ -519,12 +520,12 @@ def test_remove_custom_model_never_deletes_outside_models_dir(tmp_path, monkeypa
     models.register_model("custom-trap", "Trap", "ViT-B-16", str(prefix_trap))
     models.register_model("custom-root", "Root", "ViT-B-16", str(tmp_path / "models"))
 
-    assert models.remove_model("custom-dir") == {
+    assert model_removal.remove_model("custom-dir") == {
         "files_deleted": False, "kept_path": str(user_dir),
     }
-    assert models.remove_model("custom-file")["files_deleted"] is False
-    assert models.remove_model("custom-trap")["files_deleted"] is False
-    assert models.remove_model("custom-root")["files_deleted"] is False
+    assert model_removal.remove_model("custom-file")["files_deleted"] is False
+    assert model_removal.remove_model("custom-trap")["files_deleted"] is False
+    assert model_removal.remove_model("custom-root")["files_deleted"] is False
 
     assert (user_dir / "thesis.docx").exists()
     assert user_file.exists()
@@ -554,7 +555,7 @@ def test_remove_custom_model_keeps_weights_nested_under_models_dir(
     models.register_model(
         "custom-nested", "Nested", "ViT-B-16", str(nested),
     )
-    result = models.remove_model("custom-nested")
+    result = model_removal.remove_model("custom-nested")
     assert result == {"files_deleted": False, "kept_path": str(nested)}
     assert (nested / "weights.onnx").exists()
     assert (nested / "notes.txt").exists()
@@ -566,7 +567,7 @@ def test_remove_custom_model_keeps_weights_nested_under_models_dir(
     models.register_model(
         "vireo-download", "Vireo", "ViT-B-16", str(downloaded), managed=True,
     )
-    assert models.remove_model("vireo-download") == {
+    assert model_removal.remove_model("vireo-download") == {
         "files_deleted": True, "kept_path": None,
     }
     assert not downloaded.exists()
@@ -604,7 +605,7 @@ def test_remove_legacy_entry_preserves_nonstandard_layout(tmp_path, monkeypatch)
         "active_model": None,
     }))
 
-    result = models.remove_model("some-id")
+    result = model_removal.remove_model("some-id")
     assert result == {"files_deleted": False, "kept_path": str(weights)}
     assert (weights / "weights.onnx").exists()
 
@@ -634,7 +635,7 @@ def test_remove_legacy_entry_at_standard_layout_deletes(tmp_path, monkeypatch):
         "active_model": None,
     }))
 
-    result = models.remove_model("legacy-model")
+    result = model_removal.remove_model("legacy-model")
     assert result == {"files_deleted": True, "kept_path": None}
     assert not weights.exists()
 
@@ -669,7 +670,7 @@ def test_remove_legacy_hf_download_at_repo_slug_layout_deletes(
         "active_model": None,
     }))
 
-    result = models.remove_model("hf-imageomics-bioclip-2.5-vith14")
+    result = model_removal.remove_model("hf-imageomics-bioclip-2.5-vith14")
     assert result == {"files_deleted": True, "kept_path": None}
     assert not weights.exists()
 
@@ -700,7 +701,7 @@ def test_remove_legacy_hf_entry_outside_repo_slug_layout_preserves(
         "active_model": None,
     }))
 
-    result = models.remove_model("hf-imageomics-bioclip-2.5-vith14")
+    result = model_removal.remove_model("hf-imageomics-bioclip-2.5-vith14")
     assert result == {"files_deleted": False, "kept_path": str(weights)}
     assert (weights / "image_encoder.onnx").exists()
 
@@ -743,7 +744,7 @@ def test_legacy_encoder_file_registration_resolves_to_its_folder(app_and_db, cus
     models.register_model("custom-old", "Local", "ViT-B-16", encoder)
     models.set_active_model("custom-old")
     assert models.get_active_model()["weights_path"] == str(custom_model_dir)
-    assert models.remove_model("custom-old")["kept_path"] == encoder
+    assert model_removal.remove_model("custom-old")["kept_path"] == encoder
     assert os.path.isfile(encoder)
 
 
@@ -889,7 +890,7 @@ def test_load_config_propagates_backup_oserror(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         models.set_active_model("m1")
     with pytest.raises(OSError):
-        models.remove_model("m1")
+        model_removal.remove_model("m1")
 
     assert cfg_path.read_text() == original
     assert not (tmp_path / "models.json.corrupt").exists()
@@ -1023,7 +1024,7 @@ def test_load_config_propagates_read_oserror(tmp_path, monkeypatch):
         with pytest.raises(OSError):
             models.set_active_model("new")
         with pytest.raises(OSError):
-            models.remove_model("keep-me")
+            model_removal.remove_model("keep-me")
 
     on_disk = json.loads(cfg_path.read_text())
     assert on_disk["active_model"] == "keep-me"

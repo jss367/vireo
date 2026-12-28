@@ -4,9 +4,10 @@ import os
 import posixpath
 import time
 
+from path_aliases import _path_equal_or_descends
+
 from .paths import (
     _destination_overlaps_source,
-    _path_equal_or_descends,
     _rebase_under_stored_ancestor,
     _tracked_destination_ancestor,
     _tracked_destination_overlap,

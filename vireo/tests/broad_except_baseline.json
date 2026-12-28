@@ -42,7 +42,7 @@
   "metadata.py": 1,
   "model_cache.py": 4,
   "model_verify.py": 2,
-  "models.py": 11,
+  "models.py": 9,
   "move/folder_catalog.py": 1,
   "move/folder_transfer.py": 1,
   "move/transfer.py": 1,

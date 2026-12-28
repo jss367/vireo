@@ -197,7 +197,8 @@ def service(*, repositories=(NAME,), model_entries=()):
     modules = {
         "fcntl": S(flock=fs.flock, LOCK_EX=1, LOCK_NB=2, LOCK_UN=4),
         "models": fake_models,
-        "services.storage_paths": S(huggingface_repositories=lambda **kwargs: (repositories(**kwargs) if callable(repositories) else set(repositories)), directory_bytes=lambda _p: 0),
+        "services.storage_paths": S(huggingface_repositories=lambda **kwargs: (repositories(**kwargs) if callable(repositories) else set(repositories))),
+        "disk_usage": S(directory_bytes=lambda _p: 0),
     }
 
     def importer(name, *_args, **_kwargs):
@@ -589,7 +590,8 @@ class SharedGuardTests(unittest.TestCase):
         # pipeline whose weights are already on disk does not wait for an
         # unrelated multi-gigabyte download to release ``DOWNLOAD_LOCK``.
         targets = {
-            "models.py": {"remove_model", "register_model", "_hf_download_with_retry", "download_model", "download_hf_model", "_load_upstream_timm_config", "ensure_timm_label_descriptions", "_purge_hf_cache_file"},
+            "services/model_removal.py": {"remove_model"},
+            "models.py": {"unregister_model", "register_model", "_hf_download_with_retry", "download_model", "download_hf_model", "_load_upstream_timm_config", "ensure_timm_label_descriptions", "_purge_hf_cache_file"},
             "dino_embed.py": {"_hf_download_dinov2_weights"},
             "detector.py": {"_hf_download_megadetector_weights"},
             "masking.py": {"_hf_download_sam2_weights"},
@@ -701,13 +703,14 @@ class SharedGuardTests(unittest.TestCase):
                       "request": S(get_json=lambda **_k: {"model_id": "sam2-tiny"}),
                       "PIPELINE_MODELS": {"sam2-tiny": {"subfolder": "group"}},
                       "pipeline_models_dir": lambda: "/invented/models"}
-                tree = ast.parse((VIREO / "models.py").read_text())
-                functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-                             and n.name in {"remove_model", "_purge_hf_cache_for_model"}]
+                ns.update(purge_model=purge, purge_outcome=service_ns["purge_outcome"])
+                functions = [n for path in ("models.py", "services/model_removal.py")
+                             for n in ast.parse((VIREO / path).read_text()).body
+                             if isinstance(n, ast.FunctionDef) and n.name in {"unregister_model", "remove_model"}]
                 for function in functions:
                     function.decorator_list = []
                 exec(compile(ast.Module(body=functions, type_ignores=[]), "<inert-model-removal>", "exec"), ns)
-                modules["models"] = S(remove_model=ns["remove_model"])
+                modules["services.model_removal"] = S(remove_model=ns["remove_model"])
                 tree = ast.parse((VIREO / "web/models.py").read_text())
                 routes = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
                           and n.name in {"api_remove_model", "api_models_pipeline_delete"}]

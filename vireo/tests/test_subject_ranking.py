@@ -4,6 +4,7 @@ import os
 
 import numpy as np
 import pytest
+import subjects
 from PIL import Image
 from reviewer_helpers import original_frame_detections
 from services import detection_store, keyword_tagging, photo_ingest, review_decisions, workspace_folders
@@ -188,7 +189,7 @@ def test_selected_subject_cards_preserve_only_confirmed_decisions(comparison_lib
 def test_single_subject_frames_and_existing_decisions(comparison_library):
     app, db, pids, ids = comparison_library
     for pid in pids:
-        detection_store.delete_detections_by_ids(db, [ids[pid][1]])
+        subjects.delete_detections_by_ids(db, [ids[pid][1]])
     db.conn.execute("UPDATE photos SET flag='flagged', rating=5 WHERE id=?", (pids[0],))
     db.conn.execute("UPDATE photos SET flag='rejected', rating=1 WHERE id=?", (pids[1],))
     db.commit()
@@ -345,7 +346,7 @@ def test_analysis_cancellation_and_deleted_detection_publish_nothing(comparison_
     with pytest.raises(JobCancelled):
         analyze_detection(db, photo, detection, {}, cancel)
     assert db.conn.execute("SELECT COUNT(*) FROM subject_ranking_analysis").fetchone()[0] == 0
-    detection_store.delete_detections_by_ids(db, [detection["id"]])
+    subjects.delete_detections_by_ids(db, [detection["id"]])
     db.subjects.save_ranking_analysis(detection["id"], "late", {}, b"png")
     assert db.conn.execute("SELECT COUNT(*) FROM subject_ranking_analysis").fetchone()[0] == 0
 
@@ -422,7 +423,7 @@ def test_analysis_generations_are_immutable_and_cascade_with_detection(compariso
     db.subjects.save_ranking_analysis(did, "generation", {"eye_x": .2}, b"first")
     db.subjects.save_ranking_analysis(did, "generation", {"eye_x": .8}, b"replacement")
     assert db.subjects.ranking_analysis(did, "generation") == {"features": {"eye_x": .2}, "mask_png": b"first"}
-    detection_store.delete_detections_by_ids(db, [did])
+    subjects.delete_detections_by_ids(db, [did])
     assert db.subjects.ranking_analysis(did, "generation") is None
 
 
@@ -514,7 +515,7 @@ def test_background_analysis_continues_after_selected_detection_disappears(compa
         nonlocal removed
         if photo_id == pids[0] and not removed:
             # Request validation already succeeded; the worker's selection is now stale.
-            detection_store.delete_detections_by_ids(db, [ids[photo_id][0]])
+            subjects.delete_detections_by_ids(db, [ids[photo_id][0]])
             db.commit()
             removed = True
         return original(db, photo_id, comparison)

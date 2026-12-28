@@ -17,8 +17,10 @@ import threading
 
 import model_verify
 from app_paths import default_path
+from disk_usage import directory_bytes
 from file_replace import replace_file
 from hub_download import DownloadBatch, fetch_hub_file
+from label_heal_state import reset_label_desc_heal_state
 from model_manifest import DEFAULT_MODEL_ID, KNOWN_MODELS, ONNX_REPO, TOL_SUPPORTED_MODEL_STRS
 from services.hf_cache_lock import cache_access
 
@@ -86,7 +88,7 @@ _CONFIG_LOCK = threading.RLock()
 # has open, and an open that lands mid-replace fails with "Permission
 # denied", so a readiness poll racing a model download would fail one side.
 # Kept separate from ``_CONFIG_LOCK`` so readers do not wait behind a
-# mutator's slower work (``remove_model``'s rmtree). Order: ``_CONFIG_LOCK``
+# mutator's slower work (``unregister_model``'s rmtree). Order: ``_CONFIG_LOCK``
 # before ``_FILE_IO_LOCK``.
 _FILE_IO_LOCK = threading.Lock()
 
@@ -152,7 +154,7 @@ def _write_corrupt_backup(raw_bytes):
     corruption because that fresh corruption has its own aux backup.
 
     Backup failures propagate rather than being suppressed: a following
-    ``register_model`` / ``set_active_model`` / ``remove_model`` would
+    ``register_model`` / ``set_active_model`` / ``unregister_model`` would
     otherwise atomically overwrite the (only remaining, possibly
     corrupt) original with normalized state.
     """
@@ -182,7 +184,7 @@ def _load_config():
     and pipeline request until the file is fixed by hand. A read-side
     ``OSError`` (permission denied, transient I/O) propagates instead:
     otherwise the next ``register_model`` / ``set_active_model`` /
-    ``remove_model`` would save the empty default over an existing
+    ``unregister_model`` would save the empty default over an existing
     registry it never actually managed to read.
 
     A dict whose ``models`` value is not a list — for example, a hand-
@@ -263,7 +265,7 @@ def _inside_models_dir(path):
 def _model_is_managed(entry):
     """True if Vireo downloaded these weights and owns their lifecycle.
 
-    ``remove_model`` deletes files only for managed entries: a custom
+    ``unregister_model`` deletes files only for managed entries: a custom
     model the user registered with weights in their own folder is
     unregistered, its files preserved, regardless of where the folder
     lives. The confirmation dialog promises this even when the user
@@ -406,8 +408,6 @@ def _add_missing_optional_files(entry, km, model_dir):
 
 def _install_bytes(path):
     """Bytes a model install occupies on disk: every file in its folder, or the one file."""
-    from services.storage_paths import directory_bytes
-
     if os.path.isdir(path):
         return directory_bytes(path)
     try:
@@ -668,8 +668,11 @@ def set_active_model(model_id):
 
 
 @cache_access
-def remove_model(model_id):
-    """Remove a model's weights from disk and unregister it.
+def unregister_model(model_id):
+    """Remove a model's weights from disk and drop its registration.
+
+    Settings removes a model through ``services.model_removal.remove_model``,
+    which also drops the Hugging Face cache copy its download left behind.
 
     Files are deleted only for entries Vireo downloaded and manages
     (see ``_model_is_managed``). A custom model — registered through
@@ -679,8 +682,9 @@ def remove_model(model_id):
     ``~/.vireo/models``.
 
     Returns ``None`` if the model is unknown, otherwise a dict with
-    ``files_deleted`` (bool) and ``kept_path`` (str or ``None``). A partial
-    cache purge additionally reports ``ok=False`` and ``cache_cleanup``.
+    ``files_deleted`` (bool), ``kept_path`` (str or ``None``) and
+    ``hf_source``, the ``hf-hub:<owner>/<repo>`` identifier a managed entry
+    was downloaded from (``""`` when there is none).
     """
     with _CONFIG_LOCK:
         config = _load_config()
@@ -699,8 +703,7 @@ def remove_model(model_id):
                 path = os.path.join(DEFAULT_MODELS_DIR, model_id)
                 if os.path.isdir(path) and _inside_models_dir(path):
                     shutil.rmtree(path)
-                    cache = _purge_hf_cache_for_model(model_id)
-                    return {"files_deleted": True, "kept_path": None, **cache}
+                    return {"files_deleted": True, "kept_path": None, "hf_source": ""}
             return None
 
         # Capture the entry's hf-hub identifier before unregistering so a
@@ -751,31 +754,7 @@ def remove_model(model_id):
 
     log.info("Removed model %s (weights: %s, deleted: %s)",
              model_id, weights_path, files_deleted)
-    # Outside _CONFIG_LOCK: the purge reads models.json through get_models().
-    cache = _purge_hf_cache_for_model(model_id, hf_source=hf_source)
-    return {"files_deleted": files_deleted, "kept_path": kept_path, **cache}
-
-
-def _purge_hf_cache_for_model(model_id, hf_source=""):
-    """Drop the Hugging Face cache copy a removed model's download left behind.
-
-    The cache copy exists only to let Repair and re-downloads skip the
-    network, so once the user removes the model it is invisible dead weight
-    (Settings lists installs, not the cache). ``hf_source`` is the
-    ``hf-hub:<owner>/<repo>`` identifier captured from the entry before
-    unregistration, required for dynamically downloaded models whose id is
-    absent from ``KNOWN_MODELS``. A missing cache is not an error; a failed
-    cleanup is returned explicitly so callers do not report the whole
-    removal as successful.
-    """
-    try:
-        from services.hf_cache import purge_model, purge_outcome
-        return purge_outcome(lambda mid: purge_model(mid, hf_source=hf_source), model_id)
-    except Exception as exc:  # pragma: no cover  # broad: cleanup must not fail the removal; the failure is returned
-        log.warning("Could not purge HF cache for %s: %s", model_id, exc, exc_info=True)
-        return {"ok": False, "cache_cleanup": {"freed": 0, "failed": [
-            {"key": model_id, "error": str(exc)},
-        ]}}
+    return {"files_deleted": files_deleted, "kept_path": kept_path, "hf_source": hf_source}
 
 
 @cache_access
@@ -784,9 +763,9 @@ def register_model(model_id, name, model_str, weights_path, description="",
     """Register a model (custom or after download).
 
     ``managed=True`` marks the entry as owned by Vireo — used by the
-    internal download helpers so ``remove_model`` may delete the files.
+    internal download helpers so ``unregister_model`` may delete the files.
     A custom registration (via ``/api/models/custom``) leaves it at the
-    default ``False`` so ``remove_model`` unregisters without touching
+    default ``False`` so ``unregister_model`` unregisters without touching
     the user's files, regardless of where they live.
     """
     with _CONFIG_LOCK:
@@ -1185,11 +1164,7 @@ def download_model(model_id, progress_callback=None):
         # installation generation they are keyed to does not change —
         # without an explicit reset the button cannot revive a heal that
         # failed during an outage.
-        try:
-            import timm_classifier
-            timm_classifier.reset_label_desc_heal_state(model_str)
-        except Exception as e:  # pragma: no cover  # broad: resetting heal state is best-effort after a download
-            log.debug("Could not reset label-description heal state: %s", e, exc_info=True)
+        reset_label_desc_heal_state(model_str)
 
     state = _classify_model_state(model_dir, files)
     # "unverified" is an acceptable post-download state: every required file

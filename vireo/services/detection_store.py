@@ -229,29 +229,6 @@ def get_predictions_for_detection(
     )
 
 
-def delete_detections_by_ids(db: Database, detection_ids: Iterable[int]) -> None:
-    """Delete specific detection rows by primary key.
-
-    Cascades to predictions via the FK constraint.  Does nothing if
-    the list is empty.  Used by reclassify to purge only the stale
-    rows for photos that have just been re-detected, without touching
-    detection rows that belong to models not included in the current run.
-
-    IDs are deleted in chunks of at most 900 to stay safely under
-    SQLite's default bound-parameter limit (SQLITE_LIMIT_VARIABLE_NUMBER,
-    typically 999 in production builds).
-    """
-    if not detection_ids:
-        return
-    # One unit: the delete and the primary-subject resync land together.
-    with db.transaction():
-        affected_subject_photos = db.detections.delete_by_ids(detection_ids)
-        if affected_subject_photos:
-            from subjects import sync_primary
-            for photo_id in affected_subject_photos:
-                sync_primary(db, photo_id)
-
-
 def upsert_photo_embedding(
     db: Database, photo_id: int, model: str, embedding_bytes: bytes,
     variant: str = '', verify_workspace: bool = False,

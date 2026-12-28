@@ -18,6 +18,7 @@ from app_paths import default_path
 from config_schema import deep_merge
 from file_replace import replace_file
 from filter_shortcuts import DEFAULT_SHORTCUTS
+from path_aliases import _path_equal_or_descends
 
 log = logging.getLogger(__name__)
 
@@ -641,7 +642,7 @@ def _checked_local_archive_root(local_archive_root, mount_path, check_filesystem
             # valid archive root. Relative mounts are unusable for
             # transfers anyway, so skip the check instead of resolving.
             #
-            # Containment goes through move._path_equal_or_descends so
+            # Containment goes through _path_equal_or_descends so
             # case-only aliases on case-insensitive volumes (default macOS
             # APFS, Windows NTFS: "/Volumes/Photos" vs "/volumes/photos")
             # are recognized as the same directory. A byte-wise
@@ -651,7 +652,6 @@ def _checked_local_archive_root(local_archive_root, mount_path, check_filesystem
             # overlap. The same helper the move guards use is authoritative.
             try:
                 if check_filesystem:
-                    from move import _path_equal_or_descends
                     overlaps = _path_equal_or_descends(local_archive_root, mount_path)
                 else:
                     # Reading saved settings must never stat an offline share.
