@@ -1061,8 +1061,7 @@ def create_export_blueprint(
                 ctx.runner.push_event(job["id"], "progress", {
                     "current": current, "total": total, "current_file": filename,
                     "rate": round(current / max(active_seconds(), .01), 1), "phase": "Publishing website",
-                    "later_seconds": None,
-                    "phase_current": None, "phase_total": None, "phase_label": None,
+                    "later_seconds": None, "phase_current": None, "phase_total": None, "phase_label": None,
                 })
 
             progress_cb(0, len(photo_ids), "")
@@ -1087,13 +1086,14 @@ def create_export_blueprint(
                 cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
                 begin_commit=commit,
             )
-            # A committed site can have skipped photos. Keep their errors in
-            # job history without reporting the entire publish as failed.
+            # A committed site can have skipped photos. Their errors do not fail it.
             if run:
                 if result["data_files"] and not result["errors"]:
                     run.save_preparation()
                 result["preparation"] = run.summary(photo_ids)
                 result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
+            elif options.get("species_preset"):
+                result["label_checks"] = {"changed": checked.changed, "kept": checked.kept}
             result["ok"] = bool(result["data_files"])
             if result["ok"]:
                 site_source.remember(thread_db, body.get("library_source"), options, photo_ids)

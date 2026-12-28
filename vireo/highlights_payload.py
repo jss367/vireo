@@ -13,12 +13,13 @@ import re
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from operator import itemgetter
 
 import nearby_species
 from db import text_search_match
 from photo_payload import attach_edit_recipes, attach_location_names
-from repositories.species_navigation import required_species_groups
+from repositories.species_navigation import required_species_groups, shared_group
 from scoring import detail_measurement, eye_measurement_reliable, subject_focus_claimable
 from species_memberships import (
     HighlightMembership,
@@ -1752,14 +1753,13 @@ def _within_species_groups(db, buckets, rules):
     groups = required_species_groups(rules)
     if not groups:
         return buckets
-    members = [db.species_curation.get_taxa_in_groups(group) for group in groups]
-    # Groups with no species in common ask for photos holding one of each, so
-    # each adds its species. A group that only widens another adds nothing.
-    # This depends on the groups alone, never on the rows left after filters.
-    narrowest = [m for m in members if not any(other < m for other in members)]
-    allowed = set.intersection(*members) or set.union(*narrowest)
     taxa = _bucket_taxon_ids(db, buckets)
-    return [b for b, tid in zip(buckets, taxa, strict=True) if tid is None or tid in allowed]
+    ancestors = db.species_curation.get_ancestor_identities(
+        {f"taxon:{tid}" for tid in taxa if tid is not None}.union(*groups),
+    )
+    allowed = shared_group(groups, ancestors)
+    return [b for b, tid in zip(buckets, taxa, strict=True)
+            if tid is None or not ancestors[f"taxon:{tid}"].isdisjoint(allowed)]
 
 
 def ranked_highlights(db, query, *, include_score_parts=True):
@@ -2374,14 +2374,30 @@ def build_life_list_payload(
     }
 
 
+def _burst_moments(photos):
+    """The ranked photos as moments: ``[shown photo, *its burst's other frames]``."""
+    bursts = _row_bursts([p for p in photos if _species_is_subject(p)])
+    moments, by_burst = [], {}
+    for photo in photos:
+        burst = bursts.get(photo["id"])
+        if photo.get("burst_mate") and burst in by_burst:
+            by_burst[burst].append(photo)
+            continue
+        moment = [photo]
+        moments.append(moment)
+        if burst is not None:
+            by_burst.setdefault(burst, moment)
+    return moments
+
+
 def selected_species_photos(db, query, count, *, settle=None):
     """One ordered selection for Highlights export and both website sections.
 
     Take the first N distinct moments per row, as in the collapsed photo
     strips. All includes burst mates and rows beyond the first page.
-    ``settle(rows, count)`` may choose others of the species rows' photos
-    (``publication_species.SelectionReview``); it is not asked when every
-    photo is taken, because then there is nothing to choose.
+    ``settle(rows, count)`` gets each species row with its moments and returns
+    the photos to show (``publication_species.SelectionReview``). With All it
+    can only report a photo, because there is nothing left to choose.
     """
     ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
 
@@ -2392,8 +2408,9 @@ def selected_species_photos(db, query, count, *, settle=None):
                 photos = [p for p in photos if not p.get("burst_mate")][:count]
         return {**row, "photos": photos, "loaded_count": len(photos), "has_more": False}
 
-    if settle and count:
-        rows = [(b, [p for p in b["photos"] if not p.get("burst_mate")]) for b in ranked["buckets"]]
+    if settle:
+        rows = [(b, _burst_moments(b["photos"]) if count else [[p] for p in b["photos"]])
+                for b in ranked["buckets"]]
         buckets = [selected(b, photos) for (b, _), photos in zip(rows, settle(rows, count), strict=True)]
     else:
         buckets = [selected(b) for b in ranked["buckets"]]
@@ -2492,6 +2509,9 @@ def species_site_payloads(db, options, *, settle=None, rules=None):
         group_rules=rules,
     )
     count = options["photos_per_species"] or None
+    if settle and not options["include_highlights"] and preset != "life":
+        # The checklist alone leaves out every predicted name.
+        settle = partial(settle, confirmed_only=True)
     buckets, other = selected_species_photos(db, query, count, settle=settle)
     checklist = _selected_checklist(db, buckets if options["include_life_list"] else [], count, query)
     if not options["include_highlights"]:

@@ -2377,6 +2377,26 @@ def test_disputed_label_is_settled_in_the_preview_and_the_site_matches_it(tmp_pa
     db.close()
 
 
+def test_label_checks_stay_in_the_job_result_without_automatic_edits(tmp_path, monkeypatch):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    [region] = db.detections.save(2, [{"box": dict(x=.3, y=.3, w=.3, h=.3), "confidence": .9,
+                                       "category": "animal"}], "megadetector-v6")
+    for model in ("one", "two"):
+        db.predictions.add(region, "Blue Jay", .95, model)
+    db.commit()
+    body = dict(library_source=source, species_preset="life", photos_per_species=0, auto_prepare=False,
+                destination=str(tmp_path / "all"))
+    pre = client.post("/api/jobs/publish-site/preflight", json=body).json
+    [kept] = pre["label_checks"]["kept"]
+    assert "Northern Cardinal" in kept
+    run = client.post("/api/jobs/publish-site", json={
+        **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "completed", job
+    assert job["result"]["label_checks"] == {"changed": [], "kept": [kept]}
+    db.close()
+
+
 def test_changed_species_selection_stops_publish_before_writing(tmp_path, monkeypatch):
     from services import species_choices
 

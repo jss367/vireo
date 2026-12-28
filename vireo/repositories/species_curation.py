@@ -75,7 +75,7 @@ from repositories.prediction_review import (
 from repositories.repeated_background import mark_conflicts
 from repositories.retained_regions import retained_region_sql
 from repositories.species_choices import SpeciesChoiceRepository
-from repositories.species_navigation import taxa_in_groups
+from repositories.species_navigation import ancestor_identities
 from repositories.subject_order import chosen_subject_sql, subject_rank_sql
 from settings_source import config_value
 from species_memberships import photo_species_memberships, subject_from_row
@@ -1150,9 +1150,9 @@ class SpeciesCurationRepository:
         lineages = self.get_taxon_lineages(taxon_ids, ranks=("class",))
         return {tid: lineage["class"] for tid, lineage in lineages.items()}
 
-    def get_taxa_in_groups(self, identities):
-        """Tagged taxa at or below any of the groups (``inat:<id>`` / ``taxon:<id>``)."""
-        return taxa_in_groups(self.conn, identities)
+    def get_ancestor_identities(self, identities):
+        """``{identity: identities it is or sits below}`` (``inat:<id>`` / ``taxon:<id>``)."""
+        return ancestor_identities(self.conn, identities)
 
     def get_taxon_lineages(self, taxon_ids, *, ranks=("class", "order", "family", "genus")):
         """Fetch the browsing hierarchy in batches, keyed by the original taxon ID."""

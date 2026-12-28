@@ -105,13 +105,53 @@ def required_species_groups(rules):
     return [frozenset().union(*(g for groups in found for g in groups))] if found and all(found) else []
 
 
-def taxa_in_groups(conn, identities):
-    """The local taxon IDs of tagged species at or below any of ``identities``."""
-    return {row[0] for row in conn.execute(f"""
-        WITH RECURSIVE {_TAGS}, {_lineage()}
-        SELECT DISTINCT t.taxon_id FROM lineage l JOIN tags t ON t.kid = l.kid
-        WHERE t.taxon_id IS NOT NULL AND l.identity IN (SELECT value FROM json_each(?))
-    """, [json.dumps(sorted(identities))])}
+def ancestor_identities(conn, identities):
+    """``{identity: every taxon identity it is or sits below}``.
+
+    Each taxon on the way up counts under both its ``inat:<id>`` and its
+    ``taxon:<id>`` spelling. An identity with no local row is only itself.
+    """
+    found = {identity: {identity} for identity in identities}
+    for origin, taxon_id, inat_id in conn.execute("""
+        WITH RECURSIVE wanted(origin) AS (SELECT value FROM json_each(?)),
+        up(origin, id, parent_id, inat_id) AS (
+            SELECT origin, t.id, t.parent_id, t.inat_id FROM wanted
+            JOIN taxa t ON t.inat_id = CAST(substr(origin, 6) AS INTEGER) WHERE origin LIKE 'inat:%'
+            UNION
+            SELECT origin, t.id, t.parent_id, t.inat_id FROM wanted
+            JOIN taxa t ON t.id = CAST(substr(origin, 7) AS INTEGER) WHERE origin LIKE 'taxon:%'
+            UNION
+            SELECT up.origin, t.id, t.parent_id, t.inat_id FROM up JOIN taxa t ON t.id = up.parent_id
+        )
+        SELECT origin, id, inat_id FROM up""", [json.dumps(sorted(found))]):
+        found[origin].add(f"taxon:{taxon_id}")
+        if inat_id is not None:
+            found[origin].add(f"inat:{inat_id}")
+    return found
+
+
+def shared_group(groups, ancestors):
+    """The taxa a species must be at or below to belong to a view of ``groups``.
+
+    Groups that overlap leave what they have in common, which in a taxonomy
+    is the lower of each nested pair. Groups with nothing in common ask for
+    photos holding one species of each, so each adds its own. A group that
+    only widens another then adds nothing.
+    """
+    def under(taxon, group):
+        return not ancestors[taxon].isdisjoint(group)
+
+    common = set(groups[0])
+    for group in groups[1:]:
+        common = {t for t in common if under(t, group)} | {t for t in group if under(t, common)}
+    if common:
+        return common
+
+    def inside(lower, upper):
+        return all(under(taxon, upper) for taxon in lower)
+
+    return {taxon for group in groups for taxon in group
+            if not any(inside(other, group) and not inside(group, other) for other in groups)}
 
 
 def taxon_choices(conn, query, params, q, limit):

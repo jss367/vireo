@@ -137,8 +137,13 @@ function renderPublishPrivacy() {
           + 'Photos and counts can change during preparation.');
     summary.append(note);
   }
-  listItems(summary, 'Photos replaced because their labels are disputed', data.label_checks?.changed || []);
-  listItems(summary, 'Labels to check, published as they are', data.label_checks?.kept || []);
+  showLabelChecks(summary, data.label_checks);
+}
+
+/** @param {HTMLElement} parent @param {WebsiteLabelChecks|undefined} checks */
+function showLabelChecks(parent, checks) {
+  listItems(parent, 'Photos replaced because their labels are disputed', checks?.changed || []);
+  listItems(parent, 'Labels to check, published as they are', checks?.kept || []);
 }
 
 export async function refreshPublishPreflight() {
@@ -467,6 +472,9 @@ function followPublishJob(job) {
       setPublishStatus(outcome.message, outcome.hasSite);
       if (done.status !== 'cancelled') showRemainingPublishErrors(done.result?.errors || []);
       if (done.status !== 'cancelled' && done.result?.preparation) showPreparation(done.result.preparation);
+      if (done.status !== 'cancelled') {
+        showLabelChecks(/** @type {HTMLElement} */ (document.getElementById('publishStatus')), done.result?.label_checks);
+      }
       showToast(outcome.message, outcome.kind);
     },
     quietError: true,
@@ -512,7 +520,7 @@ export function publishOutcome(done) {
   if (errors.length) {
     message += ' ' + pluralizePublishCount(errors.length, 'photo', 'photos') + ' could not be published: ' + errors[0];
   }
-  const review = result.preparation?.review?.length;
+  const review = (result.preparation?.review || result.label_checks?.kept || []).length;
   if (review) message += ' Review ' + pluralizePublishCount(review, 'issue', 'issues') + ' below.';
   return {message: message, kind: errors.length || review ? 'warning' : 'success', hasSite: hasSite};
 }

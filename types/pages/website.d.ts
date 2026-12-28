@@ -7,7 +7,8 @@ interface WorkspaceExportPreview {source_token?:string;
 }
 interface WebsitePublishPreflight {selection_token?:string;label_checks?:{changed:string[];kept:string[]};source_token?:string;source_name?:string;source_count?:number;preparation?:{ready?:number;pending?:number;review?:number;without_edits:number;unresolved?:number;candidates?:number};gps_count:number;mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
 interface WebsitePreparation {reused?:number;measurements_reused?:number;edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;measurement_note?:string;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
-interface WebsitePublishResult {preparation?:WebsitePreparation;destination?:string;data_files?:string[];photo_count?:number;exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
+interface WebsiteLabelChecks {changed:string[];kept:string[]}
+interface WebsitePublishResult {preparation?:WebsitePreparation;label_checks?:WebsiteLabelChecks;destination?:string;data_files?:string[];photo_count?:number;exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
 interface WebsitePublishDone {status:string;errors?:string[];error?:string|null;result?:WebsitePublishResult|null}
 interface WebsitePublishProgress extends VireoEtaProgress {
   phase?: string; current?: number; total?: number;

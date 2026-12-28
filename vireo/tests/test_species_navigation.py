@@ -288,3 +288,20 @@ def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
     db.commit()
     mammals = {**IN_BIRDS, "value": ["inat:40151"]}
     assert species(IN_BIRDS, mammals, animals)[0] == {"Cardinal", "Domestic horse", "Mystery bird"}
+
+
+def test_group_overlap_does_not_depend_on_which_species_are_tagged(app_and_db):
+    _, db = app_and_db
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, rank, parent_id) VALUES (?,?,?,?,?)",
+        [(900, 1, "Animalia", "kingdom", None), (901, 3, "Aves", "class", 900),
+         (903, 40151, "Mammalia", "class", 900), (904, 43327, "Equus caballus", "species", 903),
+         (906, 26036, "Reptilia", "class", 900), (907, 36204, "Sceloporus occidentalis", "species", 906)],
+    )
+    db.commit()
+    rows = [{"species": "Horse", "taxon_id": 904}, {"species": "Lizard", "taxon_id": 907}]
+    # Both groups hold birds, so a bird is what they share. No bird is tagged.
+    rules = [{**IN_BIRDS, "value": ["inat:3", "inat:40151"]}, {**IN_BIRDS, "value": ["taxon:901", "inat:26036"]}]
+    assert _within_species_groups(db, rows, rules) == []
+    rules = [{**IN_BIRDS, "value": ["inat:40151"]}, {**IN_BIRDS, "value": ["inat:26036"]}]
+    assert _within_species_groups(db, rows, rules) == rows

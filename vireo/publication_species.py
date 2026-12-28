@@ -71,12 +71,19 @@ class WebsiteSubjects:
             # Highlights buckets only carry a display name.
             label = self.resolver.display(entry["species"])
             taxon_id, scientific = label.taxon_id, label.scientific_name
+        return self._same((taxon_id, scientific, entry["species"]), self._identity(prediction))
+
+    def _identity(self, prediction):
         identity = self.resolver.prediction(prediction)
-        if taxon_id and identity.taxon_id:
-            return taxon_id == identity.taxon_id
-        if scientific and identity.scientific_name:
-            return species_match_key(scientific) == species_match_key(identity.scientific_name)
-        return self._key(entry["species"]) == self._key(prediction["species"])
+        return identity.taxon_id, identity.scientific_name, prediction["species"]
+
+    def _same(self, one, other):
+        """Compare the best evidence both ``(taxon ID, scientific name, name)`` have."""
+        if one[0] and other[0]:
+            return one[0] == other[0]
+        if one[1] and other[1]:
+            return species_match_key(one[1]) == species_match_key(other[1])
+        return self._key(one[2]) == self._key(other[2])
 
     def _key(self, name):
         return species_match_key(self.canonical(name) or name)
@@ -125,8 +132,9 @@ class WebsiteSubjects:
 
     def _firm(self, leaders):
         """Whether dissenting models agree on another species, or one is sure of it."""
-        names = {self._key(p["species"]) for p in leaders}
-        return len(names) == 1 or max(p["confidence"] for p in leaders) >= SURE_DISSENT
+        first, *others = [self._identity(p) for p in leaders]
+        return all(self._same(first, other) for other in others) or (
+            max(p["confidence"] for p in leaders) >= SURE_DISSENT)
 
     def _read(self, ids):
         """``{photo_id: (candidate row or None, live predictions)}``"""
@@ -193,32 +201,53 @@ class SelectionReview:
         self.changed = []
         self.kept = []
 
-    def settle(self, rows, count):
-        """The first ``count`` photos of each ``(row, ranked photos)``, disputes replaced."""
-        self.subjects.preload([p["id"] for _, photos in rows for p in photos[:count] if not p.get("is_highlighted")])
-        return [self._row(row, photos, count) for row, photos in rows]
+    def settle(self, rows, count, *, confirmed_only=False):
+        """The photos each ``(row, moments)`` shows, with disputed ones replaced.
 
-    def _row(self, row, photos, count):
-        selected = photos[:count]
-        ids = [p["id"] for p in selected if not p.get("is_highlighted")]
+        A moment is a photo and the other frames of its burst, and gives at
+        most one photo. ``count`` is None when every photo is shown: a
+        dispute is then reported and nothing is replaced. ``confirmed_only``
+        ignores photos that hold the species as a prediction, for a page
+        that does not list those.
+        """
+        def reviewed(photo):
+            return not confirmed_only or bool(photo.get("has_accepted_species"))
+
+        if count:
+            self.subjects.preload([
+                m[0]["id"] for _, moments in rows for m in moments[:count]
+                if reviewed(m[0]) and not m[0].get("is_highlighted")
+            ])
+        return [self._row(row, moments, count, reviewed) for row, moments in rows]
+
+    def _row(self, row, moments, count, reviewed):
+        shown = moments[:count]
+        ids = [m[0]["id"] for m in shown if reviewed(m[0]) and not m[0].get("is_highlighted")]
         disputed = {pid: check.conflict for pid, check in self.subjects.check(row, ids, {}) if check.conflict}
-        if not disputed:
-            return selected
-        spares = self._undisputed(row, photos[count:count + REPLACEMENT_SEARCH])
+        later = [[p for p in m if reviewed(p)] for m in moments[count:count + REPLACEMENT_SEARCH]] if count else []
+        spares = self._undisputed(row, later) if disputed else iter(())
         settled = []
-        for photo in selected:
+        for photo, *mates in shown:
             problem = disputed.get(photo["id"])
-            spare = next(spares, None) if problem else None
-            if problem:
-                name = f"{row['species']} — {photo['filename']}"
-                if spare:
-                    self.changed.append(f"{name} → {spare['filename']} ({problem})")
-                else:
-                    self.kept.append(f"{name}: {problem}")
+            if not problem:
+                settled.append(photo)
+                continue
+            own = self._undisputed(row, [[p for p in mates if reviewed(p)]] if count else [])
+            spare = next(own, None) or next(spares, None)
+            name = f"{row['species']} — {photo['filename']}"
+            if spare:
+                self.changed.append(f"{name} → {spare['filename']} ({problem})")
+            else:
+                self.kept.append(f"{name}: {problem}")
             settled.append(spare or photo)
         return settled
 
-    def _undisputed(self, row, photos):
-        for batch in chunked(photos, 32):
-            matches = {pid for pid, check in self.subjects.check(row, [p["id"] for p in batch], {}) if check.match}
-            yield from (p for p in batch if p["id"] in matches)
+    def _undisputed(self, row, moments):
+        """The first photo of each moment whose animal matches the species."""
+        for batch in chunked(moments, 32):
+            ids = [p["id"] for moment in batch for p in moment]
+            matches = {pid for pid, check in self.subjects.check(row, ids, {}) if check.match}
+            for moment in batch:
+                match = next((p for p in moment if p["id"] in matches), None)
+                if match:
+                    yield match

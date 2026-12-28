@@ -225,9 +225,10 @@ def _goose_row(*photos):
     return {"species": "Canada Goose", "photos": list(photos)}
 
 
-def _settle(db, *photos, count=1):
+def _settle(db, *moments, count=1, **options):
     review = SelectionReview(db)
-    [chosen] = review.settle([(_goose_row(*photos), list(photos))], count)
+    moments = [m if isinstance(m, list) else [m] for m in moments]
+    [chosen] = review.settle([(_goose_row(*(p for m in moments for p in m)), moments)], count, **options)
     return [p["filename"] for p in chosen], review
 
 
@@ -246,6 +247,29 @@ def test_disputed_photo_gives_way_to_the_next_one_that_matches(db, frame):
     # A choice made by hand stands, and so does the rest of a longer row.
     assert _settle(db, dict(ducks, is_highlighted=True), goose)[0] == ["ducks.jpg"]
     assert _settle(db, unknown, ducks, goose, count=2)[0] == ["unknown.jpg", "goose.jpg"]
+    # Another frame of the same burst serves before a later moment, and once.
+    assert _settle(db, [ducks, unknown, goose])[0] == ["goose.jpg"]
+    assert _settle(db, [ducks, goose], unknown, count=2)[0] == ["goose.jpg", "unknown.jpg"]
+    # With every photo shown there is nothing to replace, only to report.
+    chosen, review = _settle(db, ducks, goose, count=None)
+    assert chosen == ["ducks.jpg", "goose.jpg"] and not review.changed
+    assert len(review.kept) == 1
+
+
+def test_review_leaves_out_predicted_names_the_site_does_not_list(db, frame):
+    ducks, [bird] = frame("ducks.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .8, "one")
+    db.predictions.add(bird, "Mallard", .7, "two")
+    assert not _settle(db, dict(ducks, has_accepted_species=False), confirmed_only=True)[1].kept
+    assert _settle(db, dict(ducks, has_accepted_species=True), confirmed_only=True)[1].kept
+
+
+def test_models_that_spell_one_species_differently_agree(db, frame):
+    parrot, [bird] = frame("parrot.jpg", "Canada Goose")
+    taxon = {"taxon_id": 18976, "scientific_name": "Amazona viridigenalis"}
+    for name, model in (("Red-crowned Amazon", "one"), ("Red-crowned Parrot", "two")):
+        db.predictions.add(bird, name, .6, model, taxonomy=taxon)
+    assert _settle(db, parrot)[1].kept
 
 
 def test_disputed_photo_stays_and_is_listed_when_nothing_better_exists(db, frame):
