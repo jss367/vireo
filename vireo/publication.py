@@ -51,6 +51,8 @@ _PROBE_SIZE = 960
 _RENDER_SIZE = 1024
 # Avoid an automatic change for a rounding difference or a near tie.
 _MIN_EDIT_GAIN = .005
+#: How much better the photo as a whole must look for a crop to be used by itself.
+_MIN_CROP_GAIN = .03
 # Keep one recommendation unless another finalist improves the identification
 # score by at least three points on the final 100-point scale.
 _IDENTIFICATION_MARGIN = .03
@@ -559,8 +561,14 @@ class Publication:
         return Version(original, saved, False)
 
     def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye, *, recovery=None):
-        """Compare tones, then check the crop alone, with the leading tone and with highlight recovery."""
+        """Compare tones, then check the crop alone, with the leading tone and with highlight recovery.
+
+        A crop leaves the animal's own tones alone, so scoring those cannot
+        show what it adds. It is used when the photo looks clearly better with
+        the animal larger, and a tone then has to improve the cropped photo.
+        """
         best = None
+        looks = {}
         minimum = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
         threshold = minimum
 
@@ -585,7 +593,8 @@ class Publication:
                     preference = _MIN_EDIT_GAIN
                 if score.total > minimum and score.total + preference > threshold:
                     best, threshold = recipe, score.total + preference
-            return reference, appearance
+                    looks["best"] = appearance
+            return reference, appearance, rendered
 
         for recipe in options:
             consider(recipe, evidence)
@@ -594,12 +603,22 @@ class Publication:
         if crop:
             # Magnification changes texture and grain. Judge a cropped edit
             # against the same crop without tone or sharpening adjustments.
-            tone = best
-            cropped = consider({"version": 1, "crop": crop}, None)
-            if tone and cropped is not None:
-                consider({**tone, "crop": crop}, *cropped)
-            if recovery and recovery != tone and cropped is not None:
-                consider({**recovery, "crop": crop}, *cropped)
+            tone, toned = best, looks.get("best")
+            plain = {"version": 1, "crop": crop}
+            cropped = consider(plain, None)
+            if cropped is None:
+                return best
+            reference, framed, rendered = cropped
+            closer = (framed.usable and framed.visible >= .995
+                      and framed.score >= original.score + _MIN_CROP_GAIN)
+            if closer:
+                best = plain
+                minimum = threshold = score_edit(reference, rendered).total + _MIN_EDIT_GAIN
+            for extra in (tone, recovery if recovery != tone else None):
+                if extra:
+                    consider({**extra, "crop": crop}, reference, framed)
+            if best is plain and toned and toned.score > framed.score:
+                return tone
         return best
 
     def _focus(self, candidate, taxon_class):
