@@ -25482,7 +25482,7 @@ def test_registry_declares_mutation_impact_for_every_field():
         return {k for k, s in FILTER_FIELDS.items() if mutation in s["changed_by"]}
 
     assert moved_by(MUTATION_KEYWORD) == {
-        "keyword", "species", "keyword_count", "species_count",
+        "keyword", "species", "keyword_count", "species_count", "taxon",
         "life_list_uncounted", "has_species", "has_subject", "metadata",
         "has_location_keyword", "has_coord_location_keyword",
     }
