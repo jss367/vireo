@@ -98,9 +98,8 @@ def _redone_share(name, stages):
     detect = stages.get("detect") or {}
     if not detect.get("count"):
         return 0.0
-    redone = detect.get("rebuilt", 0)
-    if name in ("extract_masks", "eye_keypoints"):
-        redone = min(redone, detect.get("with_animal", redone))
+    needs_animal = name in ("extract_masks", "eye_keypoints")
+    redone = detect.get("rebuilt_with_animal" if needs_animal else "rebuilt", 0)
     return min(1.0, redone / detect["count"])
 
 

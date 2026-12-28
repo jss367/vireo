@@ -128,11 +128,11 @@ def test_low_end_counts_eyes_only_for_masks_made_in_this_run(share, low):
 
 
 @pytest.mark.parametrize("rebuilt, with_animal, low", [
-    (1000, 1000, 3000), (1000, 100, 1200), (0, 1000, 0),
+    (1000, 1000, 3000), (1000, 100, 1200), (500, 0, 500), (0, 0, 0),
 ])
 def test_low_end_counts_later_work_of_photos_detected_again(rebuilt, with_animal, low):
     """Every one is classified again, but only one with an animal gets a mask."""
-    detect = {"status": "completed", "count": 1000, "rebuilt": rebuilt, "with_animal": with_animal}
+    detect = {"status": "completed", "count": 1000, "rebuilt": rebuilt, "rebuilt_with_animal": with_animal}
     costs = {"classify:a": (1, 2), "extract_masks": (2, 4)}
     assert _forecast(costs, {"detect": detect}, ["classify:a", "extract_masks"], "previews") == (low, 6000)
 
