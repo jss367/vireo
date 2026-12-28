@@ -93,7 +93,8 @@ def resolve_preview(db, pid, token, media_dir):
         preview = _PREVIEWS.loads(token, max_age=6 * 3600)
     except BadData as exc:
         raise ValueError(_STALE) from exc
-    if preview["revision"] != _revision(db, pid) or not snapshot_current(db, pid, preview["override"], media_dir):
+    if (preview["revision"] != _revision(db, pid)
+            or not snapshot_current(db, pid, preview["override"], media_dir, from_copy=preview.get("from_copy", False))):
         raise ValueError(_STALE)
     return preview["override"]
 
@@ -129,6 +130,7 @@ class Version:
     recipe: dict | None
     automatic: bool
     from_copy: bool = False
+    compared_copies: bool = False
 
 
 def _animals(regions):
@@ -472,9 +474,10 @@ class Publication:
 
     def _version(self, candidate):
         pid = candidate.pid
-        # One source can appear in several groups. A pinned placement must
-        # not inherit a copy from an earlier automatic comparison.
-        if pid in self.versions and (candidate.copies or not self.versions[pid].from_copy):
+        # The same source can be pinned in one group and automatic in another.
+        # Whether a copy won is separate from whether copies were eligible.
+        compare_copies = bool(candidate.copies)
+        if pid in self.versions and self.versions[pid].compared_copies == compare_copies:
             return self.versions[pid]
         photo = self.db.photos.get(pid, verify_workspace=True)
         if not photo or photo["flag"] == "rejected":
@@ -485,11 +488,12 @@ class Publication:
         saved = self.db.get_photo_edit_recipe(pid)
         cached = self.prepared and self.prepared.get(pid, "render")
         if (cached and cached["box"] == candidate.box and cached["detected"] == candidate.detected
-                and cached.get("copies", False) == bool(candidate.copies)
+                and cached["copies"] == compare_copies
                 and cached["revision"] == self.revisions[pid]
-                and snapshot_current(self.db, pid, cached["override"], self.media_dir)):
+                and snapshot_current(self.db, pid, cached["override"], self.media_dir, from_copy=cached["from_copy"])):
             recipe = cached["override"]
-            version = Version(Appearance(**cached["appearance"]), recipe or saved, bool(recipe), cached.get("from_copy", False))
+            version = Version(Appearance(**cached["appearance"]), recipe or saved, bool(recipe),
+                              from_copy=cached["from_copy"], compared_copies=compare_copies)
             self.versions[pid] = version
             return version
         before = len(self.review)
@@ -498,10 +502,11 @@ class Publication:
             best = self._best_render(candidate, photo, folder, saved, mask, owner)
             if candidate.copies and not saved:
                 best = self._compare_copies(candidate, photo, folder, mask, best)
+        best.compared_copies = compare_copies
         if self.prepared and len(self.review) == before and pid not in self.unreliable:
             self.prepared.put(pid, "render", {
                 "box": candidate.box, "detected": candidate.detected, "revision": self.revisions[pid],
-                "copies": bool(candidate.copies), "from_copy": best.from_copy,
+                "copies": compare_copies, "from_copy": best.from_copy,
                 "appearance": asdict(best.appearance), "override": best.recipe if best.automatic else None,
             })
         self.versions[pid] = best
@@ -512,7 +517,7 @@ class Publication:
         for recipe in candidate.copies:
             self.checkpoint()
             try:
-                if not snapshot_current(self.db, candidate.pid, recipe, self.media_dir):
+                if not snapshot_current(self.db, candidate.pid, recipe, self.media_dir, from_copy=True):
                     continue
                 box = framed_subject(candidate.box, recipe)
                 look, _ = self._measure(photo, folder, box, recipe, mask)
@@ -754,25 +759,24 @@ class Publication:
         if key is None or not self.selections:
             return self._select(entry, limit, cover)
         choices = self.selections.lookup(key, candidates, limit)
-        if choices and all(_revision(self.db, pid) == rev and snapshot_current(self.db, pid, recipe, self.media_dir)
-                           for pid, rev, recipe in choices):
+        if choices and all(_revision(self.db, pid) == rev
+                           and snapshot_current(self.db, pid, recipe, self.media_dir, from_copy=from_copy)
+                           for pid, rev, recipe, from_copy in choices):
             by_id = {p["id"]: p for p in candidates}
-            for pid, revision, recipe in choices:
+            for pid, revision, recipe, from_copy in choices:
                 self.revisions.setdefault(pid, revision)
                 self.filenames[pid] = by_id[pid]["filename"]
-                if recipe:
-                    self.reused_edits[pid] = recipe
-            self._reused_ids.update(pid for pid, _, _ in choices)
+                self._restore_override(pid, recipe, from_copy)
+                self._reused_ids.add(pid)
             self.selections.remember(key, choices)
-            return [by_id[pid] for pid, _, _ in choices]
+            return [by_id[pid] for pid, *_ in choices]
 
         before = len(self.review)
         selected = self._select(entry, limit, cover)
         # A failed decode or detector can temporarily hide the real winner.
         if selected and len(self.review) == before and not any(p["id"] in self.unreliable for p in candidates):
             ids = [photo["id"] for photo in selected]
-            edits = self.overrides(ids)
-            self.selections.remember(key, [(pid, self.revisions[pid], edits.get(pid)) for pid in ids])
+            self.selections.remember(key, [(pid, self.revisions[pid], *self._override(pid)) for pid in ids])
         return selected
 
     def _verify_site(self, subjects, entry, selected, cover, life):
@@ -965,16 +969,15 @@ class Publication:
         return self._version(candidates[0]) if candidates else None
 
     def preview(self, pid):
-        version = self.versions[pid]
-        return _PREVIEWS.dumps({"revision": self.revisions[pid],
-                                "override": version.recipe if version.automatic else None})
+        recipe, from_copy = self._override(pid)
+        return _PREVIEWS.dumps({"revision": self.revisions[pid], "override": recipe, "from_copy": from_copy})
 
     def validate(self, ids):
-        overrides = self.overrides(ids)
         for pid in ids:
             self.checkpoint()
+            recipe, from_copy = self._override(pid)
             if (self.revisions[pid] != _revision(self.db, pid)
-                    or not snapshot_current(self.db, pid, overrides.get(pid), self.media_dir)):
+                    or not snapshot_current(self.db, pid, recipe, self.media_dir, from_copy=from_copy)):
                 raise ValueError(_STALE)
         if self._site_checks:
             subjects = WebsiteSubjects(self.db, self.checkpoint)
@@ -983,15 +986,18 @@ class Publication:
                     if check.conflict or (require_match and not check.match):
                         raise ValueError(_STALE)
 
+    def _restore_override(self, pid, recipe, from_copy):
+        self.versions.pop(pid, None)
+        self.reused_edits[pid] = (recipe, from_copy)
+
+    def _override(self, pid):
+        version = self.versions.get(pid)
+        if version is None:
+            return self.reused_edits.get(pid, (None, False))
+        return (version.recipe if version.automatic else None), version.from_copy
+
     def overrides(self, ids):
-        edits = {}
-        for pid in ids:
-            version = self.versions.get(pid)
-            if version and version.automatic:
-                edits[pid] = version.recipe
-            elif not version and pid in self.reused_edits:
-                edits[pid] = self.reused_edits[pid]
-        return edits
+        return {pid: recipe for pid in ids if (recipe := self._override(pid)[0]) is not None}
 
     def _measurement_note(self):
         """Describe incomplete comparisons in the private preparation result."""
@@ -1082,6 +1088,7 @@ def prepare_site(run, life_list, highlights, options):
     # unique output count is not: sections can share photos or omit a tie.
     run.placements = sum(min(count, len(entry["photos"])) for entry, count, _ in groups)
     subjects = WebsiteSubjects(run.db, run.checkpoint)
+    site_edits = {}
     for entry, count, life in groups:
         photos = entry["photos"]
         if not photos:
@@ -1091,6 +1098,14 @@ def prepare_site(run, life_list, highlights, options):
         entry.update(photos=selected, loaded_count=len(selected), has_more=len(photos) > len(selected))
         if not selected:
             continue
+        # A site writes one file per source. Keep the winning rendition even
+        # if another group later compares and discards this frame. If both
+        # select it, a placement that excluded copies takes precedence.
+        for photo in selected:
+            pid = photo["id"]
+            recipe, from_copy = run._override(pid)
+            if not from_copy or pid not in site_edits:
+                site_edits[pid] = (recipe, from_copy)
         best = selected[0]
         if life:
             entry["best"] = best
@@ -1101,6 +1116,9 @@ def prepare_site(run, life_list, highlights, options):
             else:
                 entry.update(best_timestamp=best["timestamp"], best_quality=best["quality_score"],
                              best_score=best["highlight_score"])
+    for pid, edit in site_edits.items():
+        if run._override(pid) != edit:
+            run._restore_override(pid, *edit)
     life_list["species"] = [e for e in entries if e["photos"]]
     life_list["meta"].update(photos_per_species=limit, species_count=len(life_list["species"]),
                              photo_count=len({p["id"] for e in life_list["species"] for p in e["photos"]}))

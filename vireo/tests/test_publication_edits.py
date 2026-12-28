@@ -341,6 +341,9 @@ def test_virtual_copy_is_scored_previewed_and_invalidated_without_editing_the_or
     assert not db.get_photo_edit_recipe(pid)
     assert cached.choose(entry, cover=pid)
     assert not cached.overrides([pid])
+    # An automatic placement of the same source must consider copies again.
+    assert cached.choose(entry)
+    assert cached.overrides([pid]) == {pid: copy["recipe"]}
     # A pinned cover cannot inherit the automatic comparison's copy.
     pinned = prepare()
     assert pinned.choose(entry, cover=pid, subjects=WebsiteSubjects(db, pinned.checkpoint))
@@ -350,6 +353,85 @@ def test_virtual_copy_is_scored_previewed_and_invalidated_without_editing_the_or
     assert prepare().prepared.status(entry, entry["photos"])["state"] == "changed"
     with pytest.raises(ValueError, match="changed"):
         resolve_preview(db, pid, token, directory)
+
+
+@pytest.mark.parametrize("pinned_first", [True, False])
+def test_shared_site_source_keeps_the_pinned_render_after_both_comparisons(backlit, monkeypatch, pinned_first):
+    from publication import Version, prepare_site
+
+    _, db, pid, directory, _ = backlit
+    with db.transaction():
+        copy = db.photo_versions.create(pid, {"crop": dict(x=.1, y=.1, w=.8, h=.8)})
+    monkeypatch.setattr(Publication, "_best_render", lambda *args: Version(Appearance(.33, 500, 0, 1), None, False))
+
+    def group(pinned):
+        photo = {"id": pid, "filename": "test.jpg", "quality_score": .8, "is_highlighted": pinned}
+        return {"species": "Blue Jay", "photos": [photo]}
+
+    for reuse in (0, 2):
+        cache = SiteSelections(directory, db._db_path, db.catalog_key)
+        run = Publication(db, str(directory), db.effective_config(), selections=cache)
+        life = {"species": [group(pinned_first)], "meta": {}}
+        gallery = {"buckets": [group(not pinned_first)], "unidentified": {"photos": []}, "meta": {}}
+        prepare_site(run, life, gallery, {"photos_per_species": 1, "limit_per_bucket": 1})
+        assert run.reused == reuse
+        # Both groups made independent comparisons. The site writes one file per source.
+        renders = [record["choices"][0][2] for record in cache.pending.values()]
+        assert len(renders) == 2 and None in renders and copy["recipe"] in renders
+        assert not run.overrides([pid])
+        run.validate([pid])
+        run.save_preparation()
+
+
+def test_copy_uses_its_saved_mask_and_brush_across_preview_and_site_reuse(backlit, monkeypatch):
+    from publication import Version
+
+    _, db, pid, directory, path = backlit
+    entry = {"species": "Blue Jay", "photos": [{"id": pid, "filename": "test.jpg", "quality_score": .8}]}
+    owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
+    mask = local_masks.create_snapshot(photo_id=pid, mask_row=owner, vireo_dir=directory)
+    with Image.new("L", (800, 600), 255) as brush, io.BytesIO() as buffer:
+        brush.save(buffer, format="PNG")
+        ref = local_masks._publish_snapshot(directory, pid, buffer.getvalue())
+    local = {"mask": mask, "ranges": [{"name": "Feathers", "region": "subject", "brush": {"ref": ref},
+                                       "adjustments": {"exposure": -.1}}]}
+    with db.transaction():
+        recipe = db.photo_versions.create(pid, {"local": local})["recipe"]
+    # Process regenerates the active mask. The saved version still owns the original pixels.
+    with Image.open(path) as current:
+        current.putpixel((0, 0), 255)
+        current.save(path)
+
+    def prepare(**kwargs):
+        return Publication(db, str(directory), db.effective_config(), cache_dir=directory, **kwargs)
+
+    monkeypatch.setattr(Publication, "_best_render", lambda *args: Version(Appearance(.33, 500, 0, 1), None, False))
+    result = prepare().prepare_for_review(entry, life=True)
+    token = result["publication_token"]
+    assert resolve_preview(db, pid, token, directory) == recipe
+
+    def no_render(*args):
+        pytest.fail("The saved copy should be reusable with its own snapshots")
+
+    monkeypatch.setattr(Publication, "_best_render", no_render)
+    for reuse in (0, 1):
+        run = prepare(selections=SiteSelections(directory, db._db_path, db.catalog_key))
+        assert run.choose(entry, life=True, subjects=WebsiteSubjects(db, run.checkpoint)) == entry["photos"]
+        assert run.reused == reuse
+        assert run.overrides([pid]) == {pid: recipe}
+        run.validate([pid])
+        run.save_preparation()
+
+    for key in (ref, mask["ref"]):
+        saved = Path(local_masks.snapshot_path(directory, pid, key))
+        content = saved.read_bytes()
+        saved.unlink()
+        with pytest.raises(ValueError, match="Prepare it again"):
+            resolve_preview(db, pid, token, directory)
+        saved.write_bytes(b"corrupt")
+        with pytest.raises(ValueError, match="Prepare it again"):
+            run.validate([pid])
+        saved.write_bytes(content)
 
 
 def test_multiple_confirmed_species_prevent_selective_adjustments(backlit):

@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump for ranking, sampling or publication changes. A bump expires all
 # comparisons unless photo_preparation can prove a render change irrelevant.
-_SELECTION_VERSION = 8
+_SELECTION_VERSION = 9
 
 
 def _digest(value):
@@ -147,8 +147,10 @@ class SiteSelections:
             if record["checksum"] != _digest((key, choices)):
                 return None
             remaining = {p["id"] for p in candidates}
-            for pid, revision, recipe in choices:
+            for pid, revision, recipe, from_copy in choices:
                 if type(pid) is not int or not isinstance(revision, str):
+                    return None
+                if not isinstance(from_copy, bool) or (from_copy and recipe is None):
                     return None
                 remaining.remove(pid)
                 if recipe is not None:
