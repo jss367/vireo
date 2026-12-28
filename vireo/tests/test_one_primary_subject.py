@@ -595,3 +595,17 @@ def test_full_frame_focus_cannot_block_a_focused_person_candidate(db):
         dict(category="person", confidence=.7, box=dict(x=.3, y=.2, w=.3, h=.3)),
     ], detector_model="megadetector-v6")
     assert [r["id"] for r in db.candidate_subjects.pending([pid], .2, "BioCLIP", "fp")] == [person]
+
+
+@pytest.mark.parametrize(("confidence", "x", "wins"), [(.89, .51, True), (.28, .51, False), (.95, .65, False)])
+def test_focus_area_duck_can_beat_broad_box_without_overriding_a_choice(db, confidence, x, wins):
+    from subjects import select_primary
+
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'duck.NEF', ?)",
+                          (_folder(db), _af_metadata(500, 500))).lastrowid
+    reeds, duck = _regions(db, pid, ((.41, .49, .59, .51), .74), ((x, .5, .05, .09), confidence))
+    assert db.detections.get(pid, .2)[0]["id"] == (duck if wins else reeds)
+    assert db.detections.get_for_photos([pid], .2)[pid][0]["id"] == (duck if wins else reeds)
+    assert db.detections.get(pid, .7)[0]["id"] == (duck if wins else reeds)
+    select_primary(db, pid, reeds)
+    assert payload(db, pid)["primary_detection_id"] == reeds

@@ -724,3 +724,39 @@ def test_single_species_still_warns_when_the_unclassified_bird_supplied_the_scor
     assert set(buckets) == {"Wood Duck"}
     regions = {p["filename"]: p["score_region"] for p in buckets["Wood Duck"]["photos"]}
     assert regions == expected
+
+
+def test_supported_measurement_leads_unsupported_scores_but_picks_and_choices_win(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    ids = []
+    for name, guess, quality in (("leaf", "Wrentit", .95), ("bare", None, .9), ("bird", "Mallard", .65)):
+        pid = _photo(db, fid, f"{name}.jpg", quality)
+        keyword_tagging.tag_photo(db, pid, db.keywords.add("Mallard", is_species=True))
+        (det,) = _subjects(db, pid, 1)
+        if guess:
+            _pred(db, det, guess, .9)
+        db.conn.execute("UPDATE photos SET active_mask_variant='sam', mask_path=? WHERE id=?", (name, pid))
+        db.conn.execute(
+            """INSERT INTO photo_masks (photo_id, variant, path, created_at, detector_model,
+                                        prompt_x, prompt_y, prompt_w, prompt_h, subject_size)
+               VALUES (?, 'sam', ?, 0, 'MDV6', 0.1, 0.1, 0.3, 0.3, 10)""", (pid, name),
+        )
+        ids.append((pid, det))
+    db.commit()
+    (leaf, _), (bare, region), (bird, _) = ids
+    client = app.test_client()
+
+    def ranked():
+        return _buckets(client, fid)[1]["Mallard"]["photos"]
+
+    photos = ranked()
+    assert [p["id"] for p in photos] == [bird, leaf, bare]
+    assert photos[0]["highlight_score"] < photos[1]["highlight_score"]
+    assert all(any("no matching species" in reason for reason in p["reasons"]) for p in photos[1:])
+    db.subjects.set_choice(bare, region)
+    db.commit()
+    assert ranked()[0]["id"] == bare
+    db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=?", (leaf,))
+    db.commit()
+    assert ranked()[0]["id"] == leaf

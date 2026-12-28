@@ -2,6 +2,9 @@
 
 import math
 
+from background_match import CONFIDENT_DETECTION
+from focus_point import BROAD_FRAME_AREA
+from focus_point import focus_point as camera_focus
 from local_masks import ASPECT_TOLERANCE
 from services import detection_store
 
@@ -54,7 +57,17 @@ def parse_center(raw):
     return (x, y)
 
 
-def focus_point(photo, detections, basis, *, eye_enabled, point=None):
+def prefer_camera_focus(detections):
+    """A hint for visual inspection only. Keep reviewer regions and promoted subjects."""
+    if not detections:
+        return True
+    box = dict(detections[0])
+    return (box["detector_model"] == "megadetector-v6" and not box.get("kept_subject")
+            and (box["detector_confidence"] < CONFIDENT_DETECTION
+                 or box["box_w"] * box["box_h"] >= BROAD_FRAME_AREA))
+
+
+def focus_point(photo, detections, basis, *, eye_enabled, point=None, allow_camera=True):
     """Auto follows the scorer; explicit eye/subject requests remain available.
 
     ``point`` (a parsed ``center``) wins over every basis: the reviewer chose
@@ -68,6 +81,12 @@ def focus_point(photo, detections, basis, *, eye_enabled, point=None):
         if (all(math.isfinite(v) and 0 <= v <= 1 for v in center)
                 and (not detections or point_in_subject(center, detections[0]))):
             return center, "eye"
+    if basis == "autofocus" or (basis == "auto" and allow_camera and prefer_camera_focus(detections)):
+        area = camera_focus(dict(photo).get("exif_data"))
+        if area is not None:
+            return (area.x, area.y), "autofocus"
+        if basis == "autofocus":
+            raise ValueError("No camera focus point recorded for this photo. Place a manual center in the full frame.")
     if basis in {"auto", "subject"}:
         for box in detections:
             if box["category"] != "animal" or box["detector_model"] == "full-image" or not valid_subject_box(box):

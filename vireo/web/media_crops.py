@@ -176,7 +176,7 @@ def _focus_masked_crop(img: Image.Image, window: tuple[int, int, int, int], mask
 def _needs_primary_focus_subject(args: Mapping[str, str], basis: str) -> bool:
     """Manual centers change the window, not the ownership of a requested mask."""
     return args.get("detection_id") is None and (
-        args.get("mask") == "1" or (args.get("center") is None and basis != "frame")
+        args.get("mask") == "1" or (args.get("center") is None and basis not in {"frame", "autofocus"})
     )
 
 
@@ -222,7 +222,7 @@ def _validated_focus_source(
 
 def _focus_geometry_error(img: Image.Image, photo: JsonDict | Row, used: str, args: Mapping[str, str]) -> str | None:
     from focus_crop import validate_raster_geometry
-    if used in {"eye", "subject"} or args.get("mask") == "1":
+    if used in {"eye", "subject", "autofocus"} or args.get("mask") == "1":
         try:
             validate_raster_geometry(img.size, photo)
         except ValueError as exc:
@@ -236,9 +236,16 @@ def _focus_response(img: Image.Image, source: str | None, photo: JsonDict, boxes
                     mask_bytes: bytes | None, bound: bool) -> Response:
     import io
 
+    from burst_evidence import MAX_FOCUS_CROP_SIZE
     from focus_crop import focus_evidence_headers, focus_headers, focus_window, original_scale
     from image_loader import RAW_EXTENSIONS
 
+    if used == "autofocus":
+        # A camera hint can miss by hundreds of pixels. Leave room around
+        # it and never attach evidence measured on the discarded box.
+        if "size" not in request.args:
+            size = MAX_FOCUS_CROP_SIZE
+        boxes, bound = [], False
     window, center = focus_window(img.size, center, size)
     require_frame_id = os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
     crop = _focus_masked_crop(img, window, mask_bytes, require_frame_id)
@@ -298,13 +305,24 @@ def _focus_request() -> tuple[int, str, str, tuple[float, float] | None]:
     size = numeric_query_arg(request.args, "size", DEFAULT_FOCUS_CROP_SIZE,
                              int, MIN_FOCUS_CROP_SIZE, MAX_FOCUS_CROP_SIZE)
     basis = (request.args.get("basis") or "auto").strip().lower()
-    if basis not in {"auto", "head", "eye", "subject", "frame"}:
-        raise ValueError("basis must be auto, head, eye, subject or frame")
+    if basis not in {"auto", "head", "eye", "subject", "frame", "autofocus"}:
+        raise ValueError("basis must be auto, head, eye, subject, autofocus or frame")
+    if basis == "autofocus" and (request.args.get("mask") == "1" or any(
+        key in request.args for key in ("detection_id", "analysis_key", "mask_digest", "center")
+    )):
+        raise ValueError("Camera autofocus requires an unmasked crop without a selected subject or manual center")
     source_choice = (request.args.get("source") or "auto").strip().lower()
     if source_choice not in {"auto", "working", "original"}:
         raise ValueError("source must be auto, working or original")
     point = parse_center(request.args["center"]) if "center" in request.args else None
     return size, basis, source_choice, point
+
+
+def _allow_camera_hint(db: Database, photo_id: int) -> bool:
+    """Only an automatic, unmasked inspection can leave the subject box."""
+    return (request.args.get("mask") != "1"
+            and not any(k in request.args for k in ("detection_id", "analysis_key", "mask_digest", "center"))
+            and db.subjects.choice(photo_id) is None)
 
 
 def _head_selection(
@@ -388,8 +406,11 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
             # own eye keypoint is, and say that is what the crop shows.
             center, used = _photo_eye_center(db, dict(current), detection), "photo_eye"
         if center is None:
-            center, used = focus_point({}, boxes, "subject" if boxes else "frame", eye_enabled=False)
-        if boxes:
+            center, used = focus_point(current, boxes, "auto", eye_enabled=False,
+                                       allow_camera="basis" not in request.args and _allow_camera_hint(db, photo["id"]))
+        if used == "autofocus":
+            bound = False
+        if boxes or used == "autofocus":
             validate_raster_geometry(img.size, photo)
         mask = None
         if request.args.get("mask") == "1":
@@ -579,7 +600,8 @@ class CropRoutes:
             photo = {**dict(photo), "eye_x": None, "eye_y": None, "eye_tenengrad": None}
         img = None
         try:
-            center, used = focus_point(photo, boxes, basis, eye_enabled=eye_enabled, point=point)
+            center, used = focus_point(photo, boxes, basis, eye_enabled=eye_enabled, point=point,
+                                       allow_camera=basis == "auto" and _allow_camera_hint(db, photo_id))
             img, source = _validated_focus_source(self._config, db, photo, request.args, effective, source_choice, boxes, basis)
             mask_bytes = _requested_focus_mask(self._db_path, db, photo_id, selected_analysis, boxes)
         except ValueError as exc:

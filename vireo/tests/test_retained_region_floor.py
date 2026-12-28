@@ -31,6 +31,10 @@ NOT_A_FLOOR = {
         "detector_confidence) >= CONFIDENT_DETECTION":
             "asks whether the detector alone is sure enough to relax the background gate",
     },
+    "focus_crop.py": {
+        'detector_confidence"] < CONFIDENT_DETECTION':
+            "decides whether an inspection crop may follow the camera focus hint; kept regions are excluded",
+    },
     "repositories/candidate_subjects.py": {
         "detector_confidence < 0.20":
             "limits the strongest unretained candidate to the measured iNat21 band",
