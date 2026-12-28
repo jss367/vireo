@@ -311,6 +311,47 @@ def test_recommendation_and_website_reuse_the_local_edit(backlit):
         assert run.overrides([pid])[pid] == recipe
 
 
+def test_virtual_copy_is_scored_previewed_and_invalidated_without_editing_the_original(backlit, monkeypatch):
+    from publication import Version
+    from publication_quality import Appearance
+
+    _, db, pid, directory, _ = backlit
+    entry = {"species": "Blue Jay", "photos": [{"id": pid, "filename": "test.jpg", "quality_score": .8}]}
+    with db.transaction():
+        db.photo_versions.create(pid, {"crop": dict(x=0., y=0., w=.2, h=.2)}, kind="snapshot")
+        db.photo_versions.create(pid, None)
+        copy = db.photo_versions.create(pid, {"crop": dict(x=.1, y=.1, w=.8, h=.8)})
+    assert db.photo_versions.publication_copies([pid]) == {pid: (copy["recipe"],)}
+
+    def prepare():
+        return Publication(db, str(directory), db.effective_config(), cache_dir=directory)
+
+    def original(*args):
+        return Version(Appearance(.33, 500, 0, 1), None, False)
+
+    monkeypatch.setattr(Publication, "_best_render", original)
+    run = prepare()
+    first = run.prepare_for_review(entry, life=True)
+    token = first["publication_token"]
+    assert resolve_preview(db, pid, token, directory) == copy["recipe"]
+    cached = prepare()
+    cached.prepare_recommendation(entry, life=True)
+    assert cached.prepared.hits == {pid}
+    assert cached.overrides([pid]) == {pid: copy["recipe"]}
+    assert not db.get_photo_edit_recipe(pid)
+    assert cached.choose(entry, cover=pid)
+    assert not cached.overrides([pid])
+    # A pinned cover cannot inherit the automatic comparison's copy.
+    pinned = prepare()
+    assert pinned.choose(entry, cover=pid, subjects=WebsiteSubjects(db, pinned.checkpoint))
+    assert not pinned.overrides([pid])
+    with db.transaction():
+        db.photo_versions.delete(pid, copy["id"])
+    assert prepare().prepared.status(entry, entry["photos"])["state"] == "changed"
+    with pytest.raises(ValueError, match="changed"):
+        resolve_preview(db, pid, token, directory)
+
+
 def test_multiple_confirmed_species_prevent_selective_adjustments(backlit):
     _, db, pid, directory, _ = backlit
     for name in ("Blue Jay", "Northern Cardinal"):

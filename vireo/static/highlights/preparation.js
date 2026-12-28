@@ -71,7 +71,8 @@ function showPhotos(button, bucket) {
     const image = document.createElement('img');
     image.src = photoThumbnailUrl(photo);
     image.alt = photo.filename;
-    const label = rec.primary === rec.inat ? 'Website and iNaturalist' : photo.id === rec.inat ? 'iNaturalist' : 'Website';
+    const label = photo.id === rec.alternative ? 'Alternative'
+      : rec.primary === rec.inat ? 'Website and iNaturalist' : photo.id === rec.inat ? 'iNaturalist' : 'Website';
     view.append(image, label);
     view.addEventListener('click', () => openLightbox(photo.id, photo.filename, photos));
     const filename = document.createElement('small');
@@ -101,7 +102,7 @@ function showPhotos(button, bucket) {
   }
   const note = document.createElement('p');
   note.textContent = rec.state === 'review' ? rec.problem || 'This photo needs review.'
-    : rec.primary === rec.inat ? 'The same photo leads for both uses.'
+    : rec.primary === rec.inat && !rec.alternative ? 'The same photo leads for both uses.'
     : rec.reason || 'Select either photo to view it in the lightbox.';
   panel.append(note);
   row.querySelector('.bucket-header')?.after(panel);

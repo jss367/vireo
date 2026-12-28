@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from edit_recipe import normalize_recipe
+from sql_chunks import chunked
 
 
 class VersionConflict(ValueError):
@@ -34,7 +35,6 @@ class PhotoVersionsRepository:
         return json.loads(row[0]) if row else None
 
     def counts(self, photo_ids: list[int]) -> dict[int, int]:
-        from sql_chunks import chunked
         result = {}
         for ids in chunked(photo_ids):
             marks = ",".join("?" for _ in ids)
@@ -43,6 +43,25 @@ class PhotoVersionsRepository:
                 "AND json_extract(value_json, '$.kind') = 'copy' GROUP BY photo_id", ids,
             ):
                 result[row[0]] = row[1]
+        return result
+
+    def publication_copies(self, photo_ids: list[int]) -> dict[int, tuple[dict, ...]]:
+        """Newest distinct edited copies per source, excluding historical snapshots."""
+        result: dict[int, tuple[dict, ...]] = {}
+        for ids in chunked(photo_ids):
+            marks = ",".join("?" for _ in ids)
+            rows = self.conn.execute(
+                f"SELECT photo_id, value_json FROM photo_versions WHERE photo_id IN ({marks}) "
+                "AND json_extract(value_json, '$.kind') = 'copy' "
+                "ORDER BY json_extract(value_json, '$.updated_at') DESC, id", ids,
+            )
+            for pid, raw in rows:
+                copies = result.get(pid, ())
+                if len(copies) == 2:
+                    continue
+                recipe = normalize_recipe(json.loads(raw)["recipe"])
+                if recipe and recipe.keys() - {"version", "disabled"} and recipe not in copies:
+                    result[pid] = (*copies, recipe)
         return result
 
     def put(self, photo_id: int, value: dict[str, Any]) -> dict[str, Any]:

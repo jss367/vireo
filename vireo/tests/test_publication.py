@@ -8,7 +8,7 @@ import pytest
 from edit_quality import measure_edit
 from PIL import Image
 from publication import Candidate, Publication, Version
-from publication_quality import Appearance, framed_subject, measure, native_focus, projected
+from publication_quality import FULL, Appearance, Pose, framed_subject, measure, native_focus, projected
 
 BOX = {"x": .4, "y": .4, "w": .2, "h": .2}
 
@@ -28,7 +28,8 @@ def _fake_run(monkeypatch, *, scores=None):
         return {pid: [{**BOX, "category": "animal", "detector_model": "MDV6"}] for pid in ids}
 
     monkeypatch.setattr(publication.detection_store, "get_detections_for_photos", detections)
-    db = SimpleNamespace(photos=SimpleNamespace(review_rows=rows))
+    db = SimpleNamespace(photos=SimpleNamespace(review_rows=rows),
+                         photo_versions=SimpleNamespace(publication_copies=lambda ids: {}))
     run = Publication(db, "/cache", {})
     monkeypatch.setattr(run, "_focus", lambda *args: None)
     return run
@@ -453,3 +454,108 @@ def test_missing_native_focus_does_not_beat_a_clearer_subject_by_skipping_the_ch
     assert run.choose(_entry(1, 2))[0]["id"] == 2
     monkeypatch.setattr(run, "_focus", lambda c, taxon: 0. if c.pid == 2 else None)
     assert run.choose(_entry(1, 2))[0]["id"] == 1
+
+
+def test_hornero_detail_advantage_cannot_undo_the_reviewed_pose(monkeypatch):
+    run = _fake_run(monkeypatch, scores={1: .8198, 2: .8299})
+    entry = _entry(1, 2)
+    entry.update(best_decision={"agent_selected": True}, taxonomic_class={"name": "Aves"})
+    entry["photos"][0].update(flag="flagged", is_highlighted=True, highlight_rank=1, eye_reliable=True)
+    # The tucked head has more feather texture at native resolution.
+    monkeypatch.setattr(run, "_focus", lambda c, taxon: .2832 if c.pid == 1 else .6256)
+    monkeypatch.setattr(run, "_version", lambda c: _render(.781 if c.pid == 1 else .768))
+    assert run.choose(entry) == entry["photos"][:1]
+    assert not run.alternatives
+
+
+def test_identification_respects_highlight_even_when_both_eyes_are_reliable(monkeypatch):
+    run = _fake_run(monkeypatch, scores={1: .8, 2: .8})
+    entry = _entry(1, 2)
+    entry["best_decision"] = {"agent_selected": True}
+    entry["photos"][0].update(is_highlighted=True, highlight_rank=1, eye_reliable=True)
+    entry["photos"][1].update(eye_reliable=True)
+    monkeypatch.setattr(run, "_version", lambda c: _render(.75 if c.pid == 1 else .83))
+    assert run.choose(entry) == entry["photos"][:1]
+    assert not run.alternatives
+
+
+@pytest.mark.parametrize("missing", ["box", "whole", "eye", "bill"])
+def test_weaker_evidence_does_not_hide_a_good_identification_alternative(missing):
+    def bird(pid, score):
+        return Candidate({"id": pid}, .7, BOX, identification_score=score, pose=Pose.CLEAR_HEAD)
+
+    primary, weak, clear = bird(1, .6), bird(2, .9), bird(3, .8)
+    if missing in ("box", "whole"):
+        weak.box = None if missing == "box" else FULL
+    else:
+        weak.pose = Pose.UNKNOWN if missing == "eye" else Pose.EYE
+    assert publication._identification_pick([primary, weak, clear], False) is clear
+
+
+def test_bananaquit_missing_detection_does_not_earn_maximum_subject_size():
+    import numpy as np
+
+    pixels = np.tile(np.array([55, 55, 180, 180], dtype=np.uint8), (200, 50))
+    with Image.fromarray(pixels) as image:
+        located = measure(image, dict(x=.25, y=.25, w=.5, h=.5))
+        missing = measure(image, projected(None, None))
+        assert missing.usable
+        assert missing.score < located.score
+        assert missing.identification_score < located.identification_score
+        assert measure(image, dict(x=.01, y=.01, w=.98, h=.98)).score <= missing.score
+
+
+def test_bird_landmarks_respect_head_angle_bill_visibility_and_obstructions(monkeypatch):
+    import keypoints
+
+    monkeypatch.setattr(keypoints, "weights_status", lambda _: "ready")
+    eye = {"name": "left_eye", "x": 180, "y": 135, "conf": .9}
+    bill = {"name": "bill", "x": 220, "y": 140, "conf": .9}
+    points = [eye, bill]
+    monkeypatch.setattr(keypoints, "detect_keypoints", lambda *args: points)
+    with Image.new("RGB", (400, 300)) as image, Image.new("L", (200, 150), 255) as mask:
+        def pose():
+            return native_focus(image, BOX, "Aves", {"eye_detect_enabled": True}, mask=mask)[1]
+
+        assert pose() == Pose.CLEAR_HEAD
+        mask.paste(0, (98, 60, 103, 75))
+        assert pose() == Pose.EYE
+        mask.paste(255, (98, 60, 103, 75))
+        bill["conf"] = .2
+        assert pose() == Pose.EYE
+        bill.update(x=184, y=166, conf=.9)
+        assert pose() == Pose.EYE
+        points.append(dict(eye, name="right_eye", x=188))
+        assert pose() == Pose.CLEAR_HEAD
+        mask.paste(0, (80, 60, 96, 75))
+        assert pose() == Pose.UNKNOWN
+
+
+def test_pose_settles_a_close_comparison_only_for_birds(monkeypatch):
+    run = _fake_run(monkeypatch, scores={1: .71, 2: .7})
+    entry = _entry(1, 2)
+    entry["photos"][1]["eye_reliable"] = True
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+    assert run.choose(entry) == entry["photos"][:1]
+    entry["taxonomic_class"] = {"name": "Aves"}
+    assert run.choose(entry) == entry["photos"][1:]
+
+
+def test_edited_oystercatcher_and_saved_edits_reach_a_full_shortlist(monkeypatch):
+    scores = {i: .85 - i / 40 for i in range(12)}
+    run = _fake_run(monkeypatch, scores=scores)
+    entry = _entry(*scores)
+    for pid, p in enumerate(entry["photos"]):
+        p.update(quality_score=scores[pid], timestamp=f"2026-02-{pid+1:02}T10:00:00")
+    entry["photos"][0].update(is_highlighted=True, highlight_rank=1)
+    entry["best_decision"] = {"agent_selected": True}
+    entry["photos"][10]["edit_recipe"] = {"crop": BOX}
+    entry["photos"][11]["quality_score"] = None
+    run.db.photo_versions.publication_copies = lambda ids: {11: ({"crop": BOX},)}
+    render = Mock(side_effect=lambda c: _render(.99 if c.copies else .5))
+    monkeypatch.setattr(run, "_version", render)
+    assert run.choose(entry) == entry["photos"][11:]
+    assert render.call_count == 6
+    assert {0, 10, 11} <= {call.args[0].pid for call in render.call_args_list}
+    assert run.choose(entry, cover=11) == entry["photos"][11:]
+    assert not render.call_args.args[0].copies

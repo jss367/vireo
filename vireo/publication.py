@@ -24,10 +24,19 @@ from highlights_payload import LOW_DETAIL_REASON
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
-from photo_preparation import PreparationCache
+from photo_preparation import PreparationCache, recommendation_ids
 from PIL import Image
 from publication_edits import finish_background, highlight_recovery, snapshot_current, tone_options, trusted_eye
-from publication_quality import Appearance, framed_subject, measure, native_focus, projected, projected_mask
+from publication_quality import (
+    Appearance,
+    Pose,
+    framed_subject,
+    localized,
+    measure,
+    native_focus,
+    projected,
+    projected_mask,
+)
 from publication_species import WebsiteSubjects
 from resource_ledger import ResourceWaitCancelled
 from scoring import DETAIL_SCALE_PX
@@ -50,7 +59,7 @@ _PREVIEWS = URLSafeTimedSerializer(secrets.token_bytes(32), salt="publication-pr
 _STALE = "This photo or its edits changed. Prepare it again before publishing."
 
 
-def _revision(db, pid):
+def _revision(db, pid, *, copies=None):
     """Bind the displayed render to the original, workspace and editing decisions."""
     row = db.photos.review_rows([pid]).get(pid)
     if not row or row["flag"] == "rejected":
@@ -61,9 +70,11 @@ def _revision(db, pid):
     except OSError:
         source = None
     proposal = db.edit_suggestions.get(pid) or {}
+    if copies is None:
+        copies = db.photo_versions.publication_copies([pid]).get(pid, ())
     state = (db.catalog_key, pid, source, row["timestamp"], row["flag"],
              edit_suggestions.fingerprints(db, [pid], publication=True).get(pid), db.get_photo_edit_recipe(pid),
-             proposal.get("revision"), proposal.get("status"))
+             proposal.get("revision"), proposal.get("status"), copies)
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
@@ -98,10 +109,16 @@ class Candidate:
     source: str | None = None
     subject_pixels: float | None = None
     appearance_score: float = 0
+    pose: Pose = Pose.UNKNOWN
+    copies: tuple[dict, ...] = ()
 
     @property
     def pid(self):
         return self.photo["id"]
+
+    @property
+    def has_eye(self):
+        return bool(self.pose or self.photo.get("eye_reliable"))
 
 
 @dataclass
@@ -111,6 +128,7 @@ class Version:
     appearance: Appearance
     recipe: dict | None
     automatic: bool
+    from_copy: bool = False
 
 
 def _animals(regions):
@@ -148,7 +166,7 @@ def _probe(row, boxes, *, floor, identification, retry=None):
 
 def _subject_pixels(row, box):
     """Estimate the native pixels in the subject box, independent of orientation."""
-    if not box or box["w"] * box["h"] >= 1:
+    if not localized(box):
         return None
     if not row.get("width") or not row.get("height"):
         # For older rows the measured long edge is all we know.
@@ -177,14 +195,25 @@ def _shortlist(candidates, limit, *, reconsider=False):
         if reconsider and time:
             days.setdefault(time[:10], candidate)
         moments.setdefault(time[:precision] if time else candidate.pid, candidate)
-    edited = [c for c in ordered if c.photo.get("edit_recipe")]
-    pool = [*leaders, *days.values(), *edited[:2], *moments.values(), *ordered]
+    edited = [c for c in ordered if c.photo.get("edit_recipe") or c.copies]
+    # Reserve room for prior editing decisions even across a long trip.
+    pool = [*leaders[:3], *edited[:2], *leaders[3:], *days.values(), *moments.values(), *ordered]
     unique = {}
     for candidate in pool:
         unique.setdefault(candidate.pid, candidate)
         if len(unique) >= max(6, 2 * limit):
             break
     return list(unique.values())
+
+
+def _improves_highlight(challenger, leader):
+    if (leader.photo.get("flag") == "flagged" and challenger.photo.get("flag") != "flagged"
+            and not challenger.has_eye):
+        return False
+    return (not leader.photo.get("edit_recipe")
+            and (not localized(leader.box) or localized(challenger.box))
+            and challenger.score >= leader.score + .10
+            and challenger.appearance_score >= leader.appearance_score + .06)
 
 
 def _prefer_highlight(ranked):
@@ -198,20 +227,26 @@ def _prefer_highlight(ranked):
     if not leader or ranked[0] is leader:
         return
 
-    def improves(challenger):
-        # A Pick carries more weight than a machine highlight alone. Use
-        # the same stored eye check as Highlights for unpicked challengers.
-        if (leader.photo.get("flag") == "flagged" and challenger.photo.get("flag") != "flagged"
-                and not challenger.photo.get("eye_reliable")):
-            return False
-        return (not leader.photo.get("edit_recipe")
-                and (not leader.box or bool(challenger.box))
-                and challenger.score >= leader.score + .10
-                and challenger.appearance_score >= leader.appearance_score + .06)
-
     # Stable partition: a weakly supported first challenger should not hide
     # a stronger case immediately behind it.
-    ranked.sort(key=lambda c: 0 if improves(c) else 1 if c is leader else 2)
+    ranked.sort(key=lambda c: 0 if _improves_highlight(c, leader) else 1 if c is leader else 2)
+
+
+def _identification_pick(ranked, reconsider):
+    """Compare eligible alternatives only. Detail cannot undo a pose decision."""
+    primary = ranked[0]
+    leader = next((c for c in ranked if c.photo.get("highlight_rank") == 1), None) if reconsider else None
+
+    def eligible(c):
+        if c is primary:
+            return True
+        if (localized(primary.box) and not localized(c.box)) or (primary.has_eye and not c.has_eye):
+            return False
+        if primary.pose == Pose.CLEAR_HEAD and c.pose != Pose.CLEAR_HEAD:
+            return False
+        return leader is None or c is leader or _improves_highlight(c, leader)
+
+    return max((c for c in ranked if eligible(c)), key=lambda c: c.identification_score)
 
 
 def _automatic_photos(entry, selected, cover):
@@ -219,7 +254,7 @@ def _automatic_photos(entry, selected, cover):
     return [p for p in selected if p["id"] != cover and (automatic or not p.get("is_highlighted"))]
 
 
-def _tiers(photos, decision, cover):
+def _tiers(photos, decision, cover, copies=()):
     """Pin covers and manual choices. Compare automated highlights with challengers."""
     pinned = [p for p in photos if p["id"] == cover]
     if pinned:
@@ -231,7 +266,7 @@ def _tiers(photos, decision, cover):
         ready, unscored = [], []
         for p in remaining:
             known = (p.get("is_highlighted") or p.get("quality_score") is not None
-                     or p.get("edit_recipe") or p.get("flag") == "flagged")
+                     or p.get("edit_recipe") or p["id"] in copies or p.get("flag") == "flagged")
             (ready if known else unscored).append(p)
         if unscored and all(p.get("is_highlighted") for p in ready):
             yield remaining, False
@@ -289,6 +324,7 @@ class Publication:
         self.prepared = PreparationCache(self, cache_dir) if cache_dir else None
         self.recommendation = {}
         self.alternatives = {}
+        self.comparisons = {}
         self.reused = 0
         self.reused_edits = {}
         self.unreliable = set()
@@ -370,7 +406,7 @@ class Publication:
             self.reported = current
             self.progress(self.checked, self.skipped, self.candidate_total, filename)
 
-    def _candidates(self, photos, chosen):
+    def _candidates(self, photos, chosen, copies=None):
         ids = [p["id"] for p in photos]
         rows = self.db.photos.review_rows(ids)
         regions = detection_store.get_detections_for_photos(self.db, ids, self.floor)
@@ -391,6 +427,7 @@ class Publication:
                 continue
             boxes = _animals(regions.get(pid, ()))
             box = boxes[0] if boxes else None
+            versions = () if chosen or photo.get("edit_recipe") or not copies else copies.get(pid, ())
             score = photo.get("highlight_score") or row["quality_score"] or 0.
             detected = False
             fixed = chosen and len(photos) == 1
@@ -398,11 +435,11 @@ class Publication:
                 sample = self._sample(row, boxes)
                 if sample:
                     score, box, detected = sample
-                elif not (chosen or photo.get("edit_recipe")):
+                elif not (chosen or photo.get("edit_recipe") or versions):
                     continue
             source = os.path.join(row["folder_path"], row["filename"]) if detected or len(boxes) == 1 else None
             result.append(Candidate(photo, score, box, detected, source=source,
-                                    subject_pixels=_subject_pixels(row, box) if source else None))
+                                    subject_pixels=_subject_pixels(row, box) if source else None, copies=versions))
         return result
 
     def _measure(self, photo, folder, box, recipe, mask=None, eye=None):
@@ -421,44 +458,72 @@ class Publication:
                 return appearance, None
             return appearance, measure_edit(image, region, foreground, eye)
 
+    def _subject_mask(self, candidate, stack):
+        if candidate.box and not candidate.detected:
+            row = self.db.masks_features.active_prompt_detection(candidate.pid, include_eye_source=True)
+            if row and not row["subject_verdict"] and all(
+                abs(row["box_" + k] - candidate.box[k]) < 1e-5 for k in "xywh"
+            ):
+                mask = load_active_mask(self.db, candidate.pid)
+                if mask is not None:
+                    stack.callback(mask.close)
+                    return mask, dict(row)
+        return None, None
+
     def _version(self, candidate):
         pid = candidate.pid
-        if pid in self.versions:
+        # One source can appear in several groups. A pinned placement must
+        # not inherit a copy from an earlier automatic comparison.
+        if pid in self.versions and (candidate.copies or not self.versions[pid].from_copy):
             return self.versions[pid]
         photo = self.db.photos.get(pid, verify_workspace=True)
         if not photo or photo["flag"] == "rejected":
             return None
         self.filenames[pid] = photo["filename"]
-        self.revisions.setdefault(pid, _revision(self.db, pid))
+        self.revisions.setdefault(pid, _revision(self.db, pid, copies=candidate.copies or None))
         folder = self.db.folders.get(photo["folder_id"])
         saved = self.db.get_photo_edit_recipe(pid)
         cached = self.prepared and self.prepared.get(pid, "render")
         if (cached and cached["box"] == candidate.box and cached["detected"] == candidate.detected
+                and cached.get("copies", False) == bool(candidate.copies)
                 and cached["revision"] == self.revisions[pid]
                 and snapshot_current(self.db, pid, cached["override"], self.media_dir)):
             recipe = cached["override"]
-            version = Version(Appearance(**cached["appearance"]), recipe or saved, bool(recipe))
+            version = Version(Appearance(**cached["appearance"]), recipe or saved, bool(recipe), cached.get("from_copy", False))
             self.versions[pid] = version
             return version
         before = len(self.review)
         with ExitStack() as stack:
-            mask = owner = None
-            if candidate.box and not candidate.detected:
-                row = self.db.masks_features.active_prompt_detection(pid, include_eye_source=True)
-                if row and not row["subject_verdict"] and all(
-                    abs(row["box_" + k] - candidate.box[k]) < 1e-5 for k in "xywh"
-                ):
-                    mask = load_active_mask(self.db, pid)
-                    if mask is not None:
-                        stack.callback(mask.close)
-                        owner = dict(row)
+            mask, owner = self._subject_mask(candidate, stack)
             best = self._best_render(candidate, photo, folder, saved, mask, owner)
+            if candidate.copies and not saved:
+                best = self._compare_copies(candidate, photo, folder, mask, best)
         if self.prepared and len(self.review) == before and pid not in self.unreliable:
             self.prepared.put(pid, "render", {
                 "box": candidate.box, "detected": candidate.detected, "revision": self.revisions[pid],
+                "copies": bool(candidate.copies), "from_copy": best.from_copy,
                 "appearance": asdict(best.appearance), "override": best.recipe if best.automatic else None,
             })
         self.versions[pid] = best
+        return best
+
+    def _compare_copies(self, candidate, photo, folder, mask, best):
+        """Compare saved renditions of one source without consuming more frame slots."""
+        for recipe in candidate.copies:
+            self.checkpoint()
+            try:
+                if not snapshot_current(self.db, candidate.pid, recipe, self.media_dir):
+                    continue
+                box = framed_subject(candidate.box, recipe)
+                look, _ = self._measure(photo, folder, box, recipe, mask)
+            except InterruptedError:
+                raise
+            except (OSError, ValueError):
+                self.review.append(f"{photo['filename']} — could not compare a virtual copy")
+                continue
+            if look.usable and (not best.appearance.usable or look.score > best.appearance.score):
+                # A copy is an output override. The original's recipe stays untouched.
+                best = Version(look, recipe, True, from_copy=True)
         return best
 
     def _best_render(self, candidate, photo, folder, saved, mask, owner=None):
@@ -532,11 +597,12 @@ class Publication:
         return best
 
     def _focus(self, candidate, taxon_class):
-        if not candidate.source or not candidate.box:
+        if not candidate.source or not localized(candidate.box):
             return None
         key = f"focus:{taxon_class}"
         cached = self.prepared and self.prepared.get(candidate.pid, key)
         if cached and cached["box"] == candidate.box:
+            candidate.pose = Pose(cached["pose"])
             return cached["score"]
         self.checkpoint()
         try:
@@ -544,12 +610,15 @@ class Publication:
             if image is None:
                 self.unreliable.add(candidate.pid)
                 return None
-            with image:
-                detail, eye = native_focus(image, candidate.box, taxon_class, self.pipeline)
-                self.eyes += int(eye)
+            with image, ExitStack() as stack:
+                mask = None
+                if self.pipeline.get("eye_detect_enabled") and taxon_class in ("Aves", "Mammalia"):
+                    mask, _ = self._subject_mask(candidate, stack)
+                detail, candidate.pose = native_focus(image, candidate.box, taxon_class, self.pipeline, mask=mask)
+                self.eyes += int(bool(candidate.pose))
                 score = float(detail / (detail + 12000))
                 if self.prepared:
-                    self.prepared.put(candidate.pid, key, {"box": candidate.box, "score": score})
+                    self.prepared.put(candidate.pid, key, {"box": candidate.box, "score": score, "pose": candidate.pose})
                 return score
         except (OSError, ValueError):
             self.unreliable.add(candidate.pid)
@@ -560,15 +629,25 @@ class Publication:
         # subject, skipping this weight would effectively give the photo
         # its full appearance score for focus. Use the midpoint instead.
         measured = {c.pid: focus for c in ready if (focus := self._focus(c, taxon_class)) is not None}
-        if not measured:
-            return
+        # A stored eye is still useful when the keypoint model isn't running.
+        # Give a readable head at most four points, enough to settle close
+        # comparisons without requiring a face in every wildlife photograph.
+        if taxon_class == "Aves":
+            for c in ready:
+                if c.has_eye and localized(c.box):
+                    c.pose = max(c.pose, Pose.EYE)
+        compare_pose = taxon_class == "Aves" and len({c.pose for c in ready}) > 1
         for candidate in ready:
-            focus = measured.get(candidate.pid, .5)
-            candidate.score = .78 * candidate.score + .22 * focus
-            candidate.identification_score = .78 * candidate.identification_score + .22 * focus
+            if measured:
+                focus = measured.get(candidate.pid, .5)
+                candidate.score = .78 * candidate.score + .22 * focus
+                candidate.identification_score = .78 * candidate.identification_score + .22 * focus
+            if compare_pose:
+                candidate.score = .96 * candidate.score + .02 * candidate.pose
+                candidate.identification_score = .96 * candidate.identification_score + .02 * candidate.pose
 
-    def _rank(self, photos, limit, chosen, taxon_class, reconsider=False):
-        candidates = self._candidates(photos, chosen)
+    def _rank(self, photos, limit, chosen, taxon_class, reconsider=False, copies=None):
+        candidates = self._candidates(photos, chosen, copies)
         ready = []
         finalists = _shortlist(candidates, limit, reconsider=reconsider)
         compared = {c.pid for c in finalists}
@@ -614,10 +693,17 @@ class Publication:
             _prefer_highlight(ready)
         if ready:
             primary = ready[0]
-            alternate = max(ready, key=lambda c: c.identification_score)
+            alternate = _identification_pick(ready, reconsider)
             gain = alternate.identification_score - primary.identification_score
             if gain >= _IDENTIFICATION_MARGIN:
                 self.alternatives[primary.pid] = (alternate.pid, round(100 * gain, 1))
+            elif reconsider and primary.photo.get("highlight_rank") == 1:
+                # A technically strong alternative can still be worth seeing.
+                # Retain the subject and pose checks even for an opt-in choice.
+                other = _identification_pick(ready, False)
+                gain = other.identification_score - primary.identification_score
+                if localized(other.box) and gain >= _IDENTIFICATION_MARGIN:
+                    self.comparisons[primary.pid] = (other.pid, round(100 * gain, 1))
 
         def tied_at(index):
             left, right = ready[index - 1], ready[index]
@@ -639,10 +725,13 @@ class Publication:
     def _select(self, entry, limit, cover):
         selected = []
         decision = entry.get("best_decision") or {}
-        for tier, chosen in _tiers(entry["photos"], decision, cover):
+        copies = {}
+        if entry.get("species"):
+            copies = self.db.photo_versions.publication_copies([p["id"] for p in entry["photos"]])
+        for tier, chosen in _tiers(entry["photos"], decision, cover, copies):
             taxon_class = (entry.get("taxonomic_class") or {}).get("name")
             ranked, tied = self._rank(tier, limit - len(selected), chosen, taxon_class,
-                                      bool(decision.get("agent_selected")) and not chosen)
+                                      bool(decision.get("agent_selected")) and not chosen, copies)
             selected.extend(c.photo for c in ranked)
             if tied or len(selected) == limit or (chosen and not ranked):
                 break
@@ -730,6 +819,7 @@ class Publication:
         self._compared_ids.clear()
         self._reused_ids.clear()
         self.alternatives.clear()
+        self.comparisons.clear()
         self.held.clear()
         self.tied = False
         self.conflicts = ""
@@ -777,13 +867,22 @@ class Publication:
             self.recommendation = self._held_recommendation(entry)
         else:
             primary = selected[0]["id"]
-            alternate, gain = self.alternatives.get(primary, (primary, 0))
+            optional = primary in self.comparisons
+            choices = self.comparisons if optional else self.alternatives
+            alternate, gain = choices.get(primary, (primary, 0))
             if primary != alternate and subjects:
                 check = next(subjects.check(entry, [alternate], self.overrides([alternate])))[1]
                 if check.conflict:
                     alternate = primary
-            self.recommendation = {"state": "ready", "primary": primary, "inat": alternate}
-            if primary != alternate:
+                else:
+                    self._site_checks.append((entry, [alternate], False))
+            self.recommendation = {"state": "ready", "primary": primary, "inat": primary if optional else alternate}
+            if primary != alternate and optional:
+                self.recommendation.update(alternative=alternate, reason=(
+                    f"The Highlight stays selected. The alternative scores {gain:g} points higher out of 100 "
+                    "for identification, which gives more weight to detail and size."
+                ))
+            elif primary != alternate:
                 self.recommendation["reason"] = (
                     f"The iNaturalist photo scores {gain:g} points higher out of 100 for identification. "
                     "That score gives more weight to detail and size, and less to a clean background."
@@ -835,7 +934,7 @@ class Publication:
         self.choose(entry, life=life, subjects=WebsiteSubjects(self.db, self.checkpoint))
         result = self.recommendation
         # A held pick has no automatic winner but is still offered for review.
-        ids = {result[key] for key in ("primary", "inat") if result.get(key)}
+        ids = recommendation_ids(result)
         self.validate(ids)
         self.checkpoint()
         self.save_preparation()

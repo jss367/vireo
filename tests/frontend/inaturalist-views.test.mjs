@@ -4,6 +4,34 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 import {moduleAsScript} from './module-source.mjs';
 
+test('an optional comparison leaves the reviewed frame selected until the photographer chooses', () => {
+  const choices = [];
+  const panel = {
+    querySelector: () => panel, querySelectorAll: () => choices, addEventListener() {},
+    append: choice => choices.push(choice),
+  };
+  const context = vm.createContext({
+    document: {getElementById: () => null, querySelector: () => panel, createElement: () => ({}), addEventListener() {}},
+    button: (_, click) => ({
+      click,
+      setAttribute(key, value) { this[key] = value; },
+      append(image, label) { this.label = label; },
+    }),
+    thumbnail: p => p.filename, caption: p => p.filename,
+  });
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/inat-comparison/queue.js', 'utf8')), context);
+  const rec = {primary: 2, inat: 2, alternative: 1,
+    photos: [{id: 1, filename: 'other.jpg'}, {id: 2, filename: 'highlight.jpg'}]};
+  let selected = rec.inat;
+  context.appendChoices(panel, rec, selected, id => { selected = id; });
+  assert.deepEqual(choices.map(c => c.label), ['Recommended · highlight.jpg', 'Alternative · other.jpg']);
+  assert.deepEqual(choices.map(c => c['aria-pressed']), ['true', 'false']);
+  choices[1].click();
+  assert.equal(selected, 1);
+  assert.equal(rec.inat, 2);
+  assert.deepEqual(choices.map(c => c['aria-pressed']), ['false', 'true']);
+});
+
 function review() {
   const fields = {
     inatTaxon0:{value:'Woodpecker'}, inatDate0:{value:'2025-05-01'}, inatDesc0:{value:'In a tree'},

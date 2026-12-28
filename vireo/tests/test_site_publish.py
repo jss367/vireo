@@ -1995,7 +1995,7 @@ def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
     assert not _saved_crop_change(None, None)
 
 
-@pytest.mark.parametrize("version", [5, 6])
+@pytest.mark.parametrize("version", [5, 6, 7])
 def test_ranking_change_invalidates_older_publication_results(tmp_path, monkeypatch, version):
     import site_selections
 
@@ -2260,6 +2260,37 @@ def test_distinct_recommendations_keep_their_own_edits_on_review(tmp_path, monke
         headers = {"X-Vireo-Publication": token}
         preview = client.get(f"/api/inat/prepare/{photo_id}", headers=headers)
         assert preview.get_json()["publication_recipe"]["crop"] == crops[photo_id]
+    db.close()
+
+
+def test_highlight_keeps_default_and_offers_checked_alternative_on_reopen(tmp_path, monkeypatch):
+    import publication
+    from highlights_payload import build_life_list_payload
+
+    _, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    [entry] = build_life_list_payload(db, taxon_id=taxon, trip={})["species"]
+    leader = next(p for p in entry["photos"] if p["id"] == 1)
+    leader.update(is_highlighted=True, highlight_rank=1)
+    entry["best_decision"] = {"agent_selected": True}
+
+    def render(self, candidate, *args):
+        score = .80 if candidate.pid == 1 else .82
+        look = publication.Appearance(score, 500, 0, 1, identification_score=.45 if candidate.pid == 1 else .95)
+        return publication.Version(look, None, False)
+
+    monkeypatch.setattr(publication.Publication, "_best_render", render)
+    monkeypatch.setattr(publication.Publication, "_focus", lambda *args: None)
+    for _ in range(2):
+        run = publication.Publication(db, tmp_path, db.effective_config(), cache_dir=tmp_path)
+        result = run.prepare_for_review(entry, life=True)
+        assert result["photo_id"] == 1
+        rec = result["recommendation"]
+        assert rec["primary"] == rec["inat"] == 1
+        assert rec["alternative"] == pid
+        assert {p["id"] for p in rec["photos"] if p["token"]} == {1, pid}
+        saved = run.prepared.status(entry, entry["photos"])
+        assert {p["id"] for p in saved["photos"]} == {1, pid}
+        assert all("token" not in p for p in saved["photos"])
     db.close()
 
 
