@@ -4,6 +4,7 @@ import {button, el, failure, node, results, select} from './controls.js';
 import {lifeExplorer, request} from './shared.js';
 import {compareSpecies} from './compare-species.js';
 import {exportChecklist} from './life-export.js';
+import {abaCell, abaControls, abaCountLine, abaEmptyLine, abaFilter, abaSortOptions} from './aba-codes.js';
 
 /** @typedef {Record<string,any>} Data */
 /** @typedef {(rule:Data)=>void} Browse */
@@ -13,7 +14,7 @@ let order = 'name';
 let names = 'common';
 
 export function lifeOrdering() {
-  return {life_order:order, life_names:names, life_mode:lifeMode()};
+  return {life_order:order, life_names:names, life_mode:lifeMode(), life_aba:abaFilter()};
 }
 
 /** @param {Data} data @param {Data} scope @param {AbortSignal} signal @param {Browse} browse */
@@ -23,7 +24,10 @@ function checklist(data,scope,signal,browse) {
   const head = table.createTHead().insertRow();
   const numbered = order === 'first';
   if (numbered) head.append(node('th','No.'));
-  for (const title of ['Species','Photos','First seen','Last seen','Locations']) head.append(node('th',title));
+  const codes = data.aba_checklist?.installed ? data.aba_checklist : null;
+  for (const title of ['Species',...(codes ? ['ABA code'] : []),'Photos','First seen','Last seen','Locations']) {
+    head.append(node('th',title));
+  }
   const body = table.createTBody();
   wrap.append(table);
   const more = button('Show more species',async () => {
@@ -50,6 +54,7 @@ function checklist(data,scope,signal,browse) {
         field:'species_branch',op:'exact',value:group.identity,label:group.label,workspace_id:null,
       })));
       if (group.scientific_name !== group.label) label.append(node('em',group.scientific_name));
+      if (codes) abaCell(row.insertCell(),group,codes);
       row.insertCell().textContent = group.total.toLocaleString();
       row.insertCell().textContent = group.first_seen?.slice(0,10) || 'Unknown';
       row.insertCell().textContent = group.last_seen?.slice(0,10) || 'Unknown';
@@ -59,7 +64,7 @@ function checklist(data,scope,signal,browse) {
   }
   append(data);
   results.append(wrap,more);
-  if (!pageSize) results.append(node('p','No confirmed species in this view.'));
+  if (!pageSize) results.append(node('p',abaEmptyLine()));
 }
 
 /** @param {Data} scope @param {AbortSignal} signal @param {Browse} browse */
@@ -76,7 +81,8 @@ async function explorer(scope,signal,browse) {
 /** @param {Data} data @param {Data} scope @param {AbortSignal} signal @param {Browse} browse @param {()=>void} refresh */
 export function lifeControls(data,scope,signal,browse,refresh) {
   const summary = el('toolSummary');
-  const count = data.card_total.toLocaleString();
+  // The export and the album comparison read the whole checklist, whatever the code filter shows.
+  const count = (data.species_total ?? data.card_total).toLocaleString();
   const tools = node('div','','lv-life-tools');
   const modes = node('div','','lv-life-modes');
   for (const view of ['Photos','Checklist','Explorer']) {
@@ -97,6 +103,7 @@ export function lifeControls(data,scope,signal,browse,refresh) {
   if (mode !== 'Explorer') {
     const sort = select('Species order',[
       ['name','Common name (A–Z)'],['first','Life order (oldest first)'],['latest','Last seen'],['count','Most photos'],
+      ...abaSortOptions(data.aba_checklist),
     ]);
     sort.value = order;
     sort.addEventListener('change', () => { order = sort.value; refresh(); });
@@ -105,12 +112,12 @@ export function lifeControls(data,scope,signal,browse,refresh) {
     ]);
     labels.value = names;
     labels.addEventListener('change', () => { names = labels.value; refresh(); });
-    tools.append(sort,labels);
+    tools.append(sort,labels,...abaControls(data.aba_checklist,refresh));
   }
   const download = button('Export Life List…',()=>exportChecklist(scope,names,count,signal),'lv-primary');
-  download.disabled = !data.card_total;
+  download.disabled = !(data.species_total ?? data.card_total);
   tools.append(download);
-  summary.append(tools,node('span',count + ' confirmed species in this view'));
+  summary.append(tools,node('span',mode === 'Explorer' ? count + ' confirmed species in this view' : abaCountLine(data)));
   if (mode === 'Explorer') void explorer(scope,signal,browse).catch(failure);
   else if (mode === 'Checklist') checklist(data,scope,signal,browse);
   return mode !== 'Photos';

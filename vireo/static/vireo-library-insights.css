@@ -29,6 +29,11 @@
 #library .lv-checklist td { white-space:nowrap; }
 #library .lv-checklist td:last-child { white-space:normal; min-width:10em; overflow-wrap:anywhere; }
 #library .lv-checklist em { margin-left:8px; color:var(--text-secondary); }
+#library .lv-aba-code {
+  display:inline-block; min-width:1.7em; padding:0 6px; text-align:center; border-radius:999px;
+  border:1px solid var(--border-secondary); color:var(--text-secondary);
+}
+#library .lv-aba-code:is([data-code="3"],[data-code="4"],[data-code="5"]) { color:var(--accent); border-color:var(--accent); }
 #library #tab-explorer .ll-exp { padding:8px 0; }
 #library #tab-explorer .ll-sb-svg { max-width:100%; height:auto; }
 #viewDialog .lv-life-fields {

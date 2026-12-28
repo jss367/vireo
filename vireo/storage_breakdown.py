@@ -30,6 +30,7 @@ def describe_auxiliary_storage(path, db_path):
         "staging": ("Local import originals", "Photos kept locally for review or import recovery; these may be the only remaining copies."),
         "taxonomy": ("Species reference data", "Species names and classification reference data."),
         "taxonomy.json": ("Species reference data", "Species names and classification reference data."),
+        "aba_checklist.json": ("ABA Checklist", "Your copy of the ABA Checklist, which gives the Species checklist its rarity codes. Download it again there."),
         "external-edits": ("External editor files", "Images prepared for or returned from an external editor."),
         "external-dng": ("External editor files", "Converted files saved by earlier versions of Vireo."),
         "edit-masks": ("Editing masks", "Masks used by photo edits."),

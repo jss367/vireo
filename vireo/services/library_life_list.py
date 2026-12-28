@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import aba_checklist
 from ebird_names import add_ebird_names
 from services import library_highlights
 
@@ -27,9 +28,84 @@ def _names(db: Database, rows: list[JsonDict], names: str) -> None:
         row["label"] = row.get(field) or row["label"]
 
 
+ABA_ORDER = "aba"
+# "all" keeps every species, "none" the ones with no code, "3+" a code of 3 or
+# higher, and a digit that code alone.
+ABA_FILTERS = ("all", "none", "3+", "1", "2", "3", "4", "5", "6")
+
+
+def _keeps(choice: str, code: int | None) -> bool:
+    if choice == "all":
+        return True
+    if choice == "none":
+        return code is None
+    if choice == "3+":
+        return code is not None and code >= 3
+    return code == int(choice)
+
+
+def _add_aba_codes(db: Database, rows: list[JsonDict], checklist: aba_checklist.Checklist) -> None:
+    """Give each bird its code and the checklist entry the code was read from.
+
+    Only a bird is looked up, so a plant or insect that shares a scientific
+    name with a bird gets no code.
+    """
+    classes = db.species_curation.get_class_ancestors({row["taxon_id"] for row in rows})
+    for row in rows:
+        bird = (classes.get(row["taxon_id"]) or {}).get("name") == "Aves"
+        entry = checklist.match(row["scientific_name"], (row["label"], row["common_name"])) if bird else None
+        row["aba_code"] = entry.code if entry else None
+        row["aba_entry"] = f"{entry.common_name} ({entry.scientific_name})" if entry else None
+
+
+def _number(rows: list[JsonDict], start: int) -> None:
+    for i, row in enumerate(rows, start=start):
+        row["life_number"] = i
+
+
+def _groups(
+    db: Database, rel: Relation, *, size: int, offset: int, term: str, order: str, aba: str, codes: bool,
+) -> JsonDict:
+    """One page of species rows, in ``order``, kept by the ABA code filter ``aba``.
+
+    SQL orders and pages the rows unless the order or the filter reads a code.
+    Codes are not in the catalog, so those two read every row, add its code,
+    then filter, sort and page here. A life number is a row's place in life
+    order before the code filter, so a filtered list keeps each species' number.
+    """
+    if aba not in ABA_FILTERS:
+        raise ValueError("Unknown ABA code filter")
+    by_code = order == ABA_ORDER or aba != "all"
+    checklist = aba_checklist.installed() if by_code or codes else None
+    if by_code and checklist is None:
+        raise ValueError("Download the ABA Checklist to sort or filter by ABA code.")
+    if not by_code:
+        result = db.library.summary_groups(rel, "life-list", size, offset, term, life_order=order)
+        if order == "first":
+            _number(result["groups"], offset + 1)
+        if checklist is not None:
+            _add_aba_codes(db, result["groups"], checklist)
+        return result
+    assert checklist is not None
+    rows = db.library.summary_groups(
+        rel, "life-list", -1, 0, term, life_order="name" if order == ABA_ORDER else order,
+    )["groups"]
+    if order == "first":
+        _number(rows, 1)
+    _add_aba_codes(db, rows, checklist)
+    kept = [row for row in rows if _keeps(aba, row["aba_code"])]
+    if order == ABA_ORDER:
+        # Rarest first, species with no code last. The sort is stable, so
+        # each code keeps the name order SQL gave it.
+        kept.sort(key=lambda row: (row["aba_code"] is None, -(row["aba_code"] or 0)))
+    shown = kept[offset:offset + size] if size > 0 else kept
+    return {"groups": [dict(row, groups_total=len(kept)) for row in shown],
+            "card_total": len(kept), "species_total": len(rows)}
+
+
 def checklist_groups(db: Database, rel: Relation, *, order: str, names: str) -> list[JsonDict]:
     """The entire confirmed checklist, including species without an available cover."""
-    groups = db.library.summary_groups(rel, "life-list", -1, 0, "", life_order=order)["groups"]
+    groups = _groups(db, rel, size=-1, offset=0, term="", order=order, aba="all", codes=False)["groups"]
     _names(db, groups, names)
     return groups
 
@@ -37,15 +113,21 @@ def checklist_groups(db: Database, rel: Relation, *, order: str, names: str) -> 
 def page(db: Database, rel: Relation, body: JsonDict, size: int, number: int) -> JsonDict:
     """Chronological and count sorts must apply before pagination, including saved views."""
     order = body.get("life_order", "name")
+    aba = body.get("life_aba", "all")
     if not isinstance(order, str):
         raise ValueError("Unknown Life List order")
+    if not isinstance(aba, str):
+        raise ValueError("Unknown ABA code filter")
+    mode = body.get("life_mode")
     offset = (number - 1) * size
-    result = db.library.summary_groups(
-        rel, "life-list", size, offset, str(body.get("term", ""))[:120], life_order=order,
+    result = _groups(
+        db, rel, size=size, offset=offset, term=str(body.get("term", ""))[:120],
+        order=order, aba=aba, codes=mode == "checklist",
     )
     groups = result["groups"]
     _names(db, groups, body.get("life_names", "common"))
-    mode = body.get("life_mode")
+    if mode == "checklist":
+        result["aba_checklist"] = aba_checklist.status()
     if mode in ("checklist", "explorer"):
         # Only the photo views and checklist downloads need ranked covers.
         for row in groups:
@@ -58,9 +140,6 @@ def page(db: Database, rel: Relation, body: JsonDict, size: int, number: int) ->
                 row["locations"] = places[row["identity"]]
     else:
         library_highlights.apply_covers(db, rel, groups)
-    if order == "first":
-        for i, row in enumerate(groups, start=offset + 1):
-            row["life_number"] = i
     return result
 
 
