@@ -360,6 +360,8 @@ POST         /api/duplicates/delete-loser-files
 POST         /api/duplicates/keep
 POST         /api/duplicates/same-shot/review
 POST         /api/duplicates/scan
+POST         /api/ebird/compare
+POST         /api/ebird/mark
 POST         /api/edit-preview/cancel
 POST         /api/edit-suggestions/<int:photo_id>/accept
 POST         /api/edit-suggestions/<int:photo_id>/discard

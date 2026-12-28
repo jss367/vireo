@@ -125,6 +125,10 @@ Adding a folder is optional. Existing imports stay visible and one-time imports 
 
 To make a view spanning multiple folders, expand **Folders** and click the first folder. Command-click each other folder to add it (Ctrl-click on Windows and Linux). Command-click a chosen folder to take it out. With the keyboard, press **Command+Enter** or **Ctrl+Enter** on a folder. To omit a branch, point at a subfolder of a chosen folder, or move focus to its row, and choose **⊘**. Choose **⊘** again to stop excluding it. The line above the folders counts the set, such as “3 folders, 1 excluded”, and **Clear** empties it. A plain click opens that one folder and replaces the set. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
 
+## Compare photos with an eBird checklist
+
+Choose **Species → Checklist → Compare species with… → eBird**. Paste one checklist link and a personal eBird API key to compare the birds you reported with confirmed photos in this view. [Review the matches and export JPEGs for eBird](ebird.md).
+
 ## Compare species with a Google Photos album
 
 Choose **Compare species with… → Google Photos** in the species checklist. Select a Vireo album to see which species in this view are missing, already represented, or have a better photo available. [Review the suggested photos and check current album membership](google-photos.md#find-species-missing-from-an-album) before sending any additions.
