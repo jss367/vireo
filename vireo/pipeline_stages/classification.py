@@ -778,7 +778,9 @@ class _ClassifyPass:
                 allowed = set(repair.allowed(self.thread_db, list(regions)))
                 spec.raw_results[:] = [r for r in spec.raw_results if r["photo"]["id"] in allowed]
             touched = list({r["photo"]["id"] for r in spec.raw_results})
-            preds = self._publish_predictions(spec, touched) if touched else 0
+            # The ordinary pass's burst groups stay, so late groups need
+            # their own id namespace or burst_group_members would merge them.
+            preds = self._publish_predictions(spec, touched, group_scope="late") if touched else 0
         self.late_predictions += preds
         self.total_predictions_stored += preds
         self.rebuilt.update(spec.photos_inferred)
@@ -2065,13 +2067,17 @@ class _ClassifyPass:
             clear_run_keys=False, exclude_detector_model="reviewer-selected",
         )
 
-    def _publish_predictions(self, spec: _SpecPass, photo_ids: list[int] | None = None) -> int:
+    def _publish_predictions(
+        self, spec: _SpecPass, photo_ids: list[int] | None = None, group_scope: str = "",
+    ) -> int:
         thread_db = self.thread_db
+        scope = {"group_scope": group_scope} if group_scope else {}
         group_result = self.classify_job._store_grouped_predictions(
             spec.raw_results, self.run.job["id"], spec.model_name,
             self.grouping_window, self.similarity_threshold, self.tax,
             thread_db,
             labels_fingerprint=spec.fp,
+            **scope,
         )
         # promote_and_publish reads persisted predictions written by
         # _store_grouped_predictions above; running it inside

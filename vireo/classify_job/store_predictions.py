@@ -566,20 +566,20 @@ def _release_stored_classifier_runs(
 def _store_grouped_predictions(
     raw_results: list[RawResult], job_id: str, model_name: str, grouping_window: int,
     similarity_threshold: float, tax: Taxonomy | None, db: Database,
-    labels_fingerprint: str = "legacy",
+    labels_fingerprint: str = "legacy", group_scope: str = "",
 ) -> dict[str, int]:
     """Publish only results still bound to the reviewer region that was read."""
     with detection_store.guard_reviewer_results(db, raw_results):
         return _store_current_predictions(
             raw_results, job_id, model_name, grouping_window,
-            similarity_threshold, tax, db, labels_fingerprint,
+            similarity_threshold, tax, db, labels_fingerprint, group_scope,
         )
 
 
 def _store_current_predictions(
     raw_results: list[RawResult], job_id: str, model_name: str, grouping_window: int,
     similarity_threshold: float, tax: Taxonomy | None, db: Database,
-    labels_fingerprint: str = "legacy",
+    labels_fingerprint: str = "legacy", group_scope: str = "",
 ) -> dict[str, int]:
     """Group results by timestamp/similarity, compute consensus, store to DB.
 
@@ -588,6 +588,11 @@ def _store_current_predictions(
     actually finds them. Defaulting to ``'legacy'`` would make cache
     lookups miss and force reclassification on every pass — callers must
     pass the active fingerprint.
+
+    ``group_scope`` separates burst-group ids of an additional publication
+    for the same job, model and fingerprint (e.g. the late-region pass) so
+    its groups never collide with the ordinary pass's groups, whose rows
+    are kept. Empty keeps the historical namespace.
 
     Returns:
         dict with predictions_stored, burst_groups, already_labeled counts.
@@ -646,8 +651,11 @@ def _store_current_predictions(
                 )
         else:
             group_count += 1
+            namespace_parts = [job_id, model_name, labels_fingerprint]
+            if group_scope:
+                namespace_parts.append(group_scope)
             group_namespace = hashlib.sha256(
-                json.dumps([job_id, model_name, labels_fingerprint]).encode()
+                json.dumps(namespace_parts).encode()
             ).hexdigest()[:16]
             gid = f"g{group_namespace}-{group_count:04d}"
             with db.transaction(immediate=any(r.get("_reviewer_box") is not None for r in group)):  # one burst group, consensus + members
