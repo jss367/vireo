@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from services.visual_scope import VisualScope
 
 
+_CHANGED = "A photo or its storage changed. Preview again."
+
+
 def _state(row: JsonDict, action: str) -> str:
     # A fixed review saves catalog membership only. Recheck the entire catalog
     # row, including storage transitions, without visiting each original twice.
@@ -124,7 +127,13 @@ def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     return {**summary, "token": token, "digest": receipt}
 
 
-def verify(db: Database, token: Any, action: str, *, worker: bool = False) -> tuple[JsonDict, list[int]]:
+def _pinned(
+    db: Database, token: Any, action: str, *, worker: bool = False,
+) -> tuple[JsonDict, dict[int, str], dict[int, JsonDict]]:
+    """Check a preview against the catalog and return its header, saved states and current rows.
+
+    This never opens an original, so it is safe under the writer lock.
+    """
     if not isinstance(token, str):
         raise ValueError("Invalid preview")
     repo = db.library
@@ -151,9 +160,18 @@ def verify(db: Database, token: Any, action: str, *, worker: bool = False) -> tu
     rel = repo.relation([{"field": "photo_ids", "value": ids}])
     if len(repo.identities(rel)) != len(ids):
         raise ValueError("Photo membership changed. Preview again.")
-    if {r["id"]: _state(r, action) for r in repo.targets(rel)} != states:
-        raise ValueError("A photo or its storage changed. Preview again.")
-    return head, ids
+    return head, states, {r["id"]: r for r in repo.targets(rel)}
+
+
+def _check_states(rows: dict[int, JsonDict], states: dict[int, str], action: str) -> None:
+    if {pid: _state(row, action) for pid, row in rows.items()} != states:
+        raise ValueError(_CHANGED)
+
+
+def verify(db: Database, token: Any, action: str, *, worker: bool = False) -> tuple[JsonDict, list[int]]:
+    head, states, rows = _pinned(db, token, action, worker=worker)
+    _check_states(rows, states, action)
+    return head, list(states)
 
 
 def materialize(db: Database, body: JsonDict) -> JsonDict:
@@ -182,8 +200,16 @@ def apply_batch(db: Database, body: JsonDict, action: str) -> list[int]:
 
     if set(body) != {action, "library_manifest"}:
         raise ValueError("The preview already defines the targets")
+    token = body["library_manifest"]
+    # Originals can be on a slow network drive, so check the files before
+    # taking the writer lock. Under the lock, only the catalog rows are reread.
+    _, states, checked = _pinned(db, token, action)
+    _check_states(checked, states, action)
     with db.transaction(immediate=True):
-        head, ids = verify(db, body["library_manifest"], action)
+        head, states, rows = _pinned(db, token, action)
+        if rows != checked:
+            raise ValueError(_CHANGED)
+        ids = list(states)
         review = PhotoReviewService(db)
         if action == "rating":
             updated = review.set_ratings(ids, body["rating"])

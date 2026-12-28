@@ -1,5 +1,8 @@
 """The catalog is a union of grants, never all photos in every referenced folder."""
 
+import contextlib
+import sqlite3
+
 import pytest
 from services import photo_ingest, workspace_folders
 
@@ -612,6 +615,55 @@ def test_local_transition_and_changed_settings_block_actions(shared):
         )
     blocked = client.post("/api/library/preview", json=data).get_json()
     assert blocked["blocked"] and "token" not in blocked
+
+
+def _stat_hook(monkeypatch, hook):
+    """Run ``hook`` each time a batch action checks an original."""
+    from services import library_actions
+
+    real = library_actions.os.stat
+
+    def stat(path, *args, **kwargs):
+        if str(path).startswith("/photos/"):
+            hook()
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(library_actions.os, "stat", stat)
+
+
+@pytest.mark.parametrize("action, value", [("rating", 4), ("flag", "flagged"), ("color_label", "blue")])
+def test_batch_checks_originals_without_blocking_other_writers(shared, monkeypatch, action, value):
+    client, db, _, _, _ = shared
+    preview = client.post("/api/library/preview", json=dict(view=view(), selection=[1, 2, 3], action=action)).json
+    checks = []
+
+    def other_writer():
+        with contextlib.closing(sqlite3.connect(db._db_path, timeout=0)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            other.rollback()
+        checks.append(True)
+
+    _stat_hook(monkeypatch, other_writer)
+    result = client.post(f"/api/batch/{action}", json={"library_manifest": preview["token"], action: value})
+    assert result.status_code == 200, result.json
+    assert result.json["updated"] == 3
+    assert len(checks) == 3
+
+
+def test_batch_refuses_a_photo_changed_during_the_file_check(shared, monkeypatch):
+    client, db, _, _, _ = shared
+    preview = client.post("/api/library/preview", json=dict(view=view(), selection=[1, 2], action="rating")).json
+    before = db.photos.get(1)["rating"]
+
+    def edit():
+        with contextlib.closing(sqlite3.connect(db._db_path)) as other, other:
+            other.execute("UPDATE photos SET file_size = 678 WHERE id = 2")
+
+    _stat_hook(monkeypatch, edit)
+    result = client.post("/api/batch/rating", json={"library_manifest": preview["token"], "rating": before + 1})
+    assert result.status_code == 409
+    assert "changed" in result.json["error"]
+    assert db.photos.get(1)["rating"] == before
 
 
 def test_queued_cancel_releases_manifest_without_running(app_and_db, monkeypatch):
