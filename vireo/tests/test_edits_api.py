@@ -1,5 +1,7 @@
+import contextlib
 import json
 import os
+import sqlite3
 from contextlib import contextmanager
 
 import pytest
@@ -476,6 +478,39 @@ def test_transfer_keeps_review_conflicts_and_file_guards(active_transfer):
         response = client.post(route, json={})
         assert response.status_code == 409
         assert response.get_json()["code"] == "workspace_busy"
+
+
+_LIBRARY = {"version": 1, "source": {"kind": "library"}}
+
+
+_READ_ONLY_POSTS = [
+    ("/api/library/resolve", {"view": _LIBRARY}),
+    ("/api/library/navigation", {"view": _LIBRARY, "section": "folders"}),
+    ("/api/library/inspector", {"view": _LIBRARY, "selection": [1]}),
+    ("/api/browse/species", {}),
+    ("/api/browse/navigation/folders", {}),
+    ("/api/photos/analysis-readiness", {"photo_ids": [1]}),
+    ("/api/pipeline/plan", {}),
+    ("/api/jobs/publish-site/preflight", {"include_life_list": True, "include_highlights": True}),
+]
+
+
+@pytest.mark.parametrize("path, body", _READ_ONLY_POSTS)
+def test_transfer_allows_read_only_posts(active_transfer, path, body):
+    client, _ = active_transfer
+    response = client.post(path, json=body)
+    assert response.status_code == 200, response.get_json()
+
+
+@pytest.mark.parametrize("path, body", _READ_ONLY_POSTS)
+def test_posts_allowed_during_transfer_never_write_the_catalog(app_and_db, path, body):
+    app, db = app_and_db
+    with contextlib.closing(sqlite3.connect(db._db_path)) as observer:
+        # data_version changes when any other connection commits to the catalog.
+        # No transfer runs here, because its own job record is such a commit.
+        before = observer.execute("PRAGMA data_version").fetchone()
+        assert app.test_client().post(path, json=body).status_code == 200
+        assert observer.execute("PRAGMA data_version").fetchone() == before
 
 
 @pytest.mark.parametrize("operation", ["undo", "redo"])

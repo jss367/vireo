@@ -1,6 +1,9 @@
 """Real catalog and export pipeline, with a simulated Google credential store and HTTPS API."""
 
+import contextlib
 import json
+import sqlite3
+import threading
 from urllib.parse import parse_qs, urlsplit
 
 import config
@@ -51,6 +54,34 @@ def send(client, body):
     start = client.post("/api/jobs/google-photos", json={**body, "revision": plan["revision"]})
     assert start.status_code == 200, start.json
     return wait_for_job_via_client(client, start.json["job_id"])
+
+
+def test_preview_stays_available_during_nas_transfer(connected):
+    from testing.waits import synchronization_timeout
+    from wait import wait_for_job_via_runner
+
+    client, db, pid, _, events = connected
+    body = {"photo_ids": [pid], "album": "Birds", "metadata_fields": []}
+    with contextlib.closing(sqlite3.connect(db._db_path)) as observer:
+        before = observer.execute("PRAGMA data_version").fetchone()
+        expected = preview(client, body)
+        assert observer.execute("PRAGMA data_version").fetchone() == before
+    runner = client.application._job_runner
+    release = threading.Event()
+    transfer, _, _ = runner.start_singleton(
+        "send-to-nas", lambda job: release.wait(synchronization_timeout(30)),
+        singleton_key="archive", workspace_id=db.catalog_key, exclusive_workspace=True,
+    )
+    try:
+        assert preview(client, body) == expected
+        # The upload itself still waits for the transfer.
+        blocked = client.post("/api/jobs/google-photos", json={**body, "revision": expected["revision"]})
+        assert blocked.status_code == 409
+        assert blocked.json["code"] == "workspace_busy"
+    finally:
+        release.set()
+        assert wait_for_job_via_runner(runner, transfer)["status"] == "completed"
+    assert events == []
 
 
 def test_review_and_publish_exact_gps(connected, tmp_path):
