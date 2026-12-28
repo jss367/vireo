@@ -127,7 +127,7 @@ export function renderOutcome(job) {
   text += outcomeActions(job);
   if (!text) return '';
   const id = outcomePhoto(job);
-  const preview = id ? '<a class="job-result-photo" href="/browse?photo_id=' + id + '" aria-label="Open photo in Browse">' +
+  const preview = id ? '<a class="job-result-photo" href="/library?photo_id=' + id + '" aria-label="Open photo in Browse">' +
     '<img loading="lazy" src="' + escapeAttr(thumbnail({id})) + '" alt=""></a>' : '';
   return '<div class="job-outcome">' + preview + '<div>' + text + '</div></div>';
 }

@@ -332,7 +332,8 @@ def publication_plan(
         # A local pass on an unprocessed frame supplies geometry, never an ID.
         region = {"id": -1, **{"box_" + k: v for k, v in detected_box.items()}}
         gathered = _Gathered(rules.Evidence(regions=(region,)), False)
-    plan = rules.decide_subject(gathered.evidence)
+    gathered = _Gathered(rules.suggestion_evidence(gathered.evidence), gathered.mask_usable)
+    plan = rules.decide_subject(gathered.evidence, publication=True)
     current = row if row and row["fingerprint"] == fingerprints(db, [pid]).get(pid) else None
     if row and not current and row["fingerprint"] == fingerprints(db, [pid], publication=True).get(pid):
         current = row

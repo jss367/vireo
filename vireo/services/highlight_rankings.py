@@ -148,6 +148,7 @@ def fingerprint() -> str:
     """
     return json.dumps({
         "version": RANKING_VERSION,
+        "measured_region_support": 1,
         "keyword_case": settings_source.get("keyword_case"),
         "detector_confidence": settings_source.get("detector_confidence"),
         # Whether a stored location pick decides which species a subject is

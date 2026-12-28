@@ -11,6 +11,8 @@ import pytest
 from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
 from edit_quality import measure_edit, score_edit
 from export import load_export_image
+from float_image import FloatImage
+from image_edits import apply_recipe
 from PIL import Image
 from publication import Publication, resolve_preview
 from publication_edits import highlight_recovery, tone_options, trusted_eye
@@ -553,6 +555,31 @@ def test_bright_subject_patch_gets_a_recovery_trial_on_the_final_crop(monkeypatc
     assert winner == {**recovery, "crop": crop}
 
 
+@pytest.mark.parametrize("linear", [False, True])
+def test_local_lift_preserves_background_between_open_mandibles(backlit, linear):
+    """A coarse subject mask covers a narrow gap as well as the dark bill."""
+    _, db, pid, directory, _ = backlit
+    photo = db.photos.get(pid)
+    owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
+    pixels, mask = _scene()
+    pixels[mask] //= 3
+    rgb = np.repeat(pixels[:, :, None], 3, axis=2)
+    gap = np.s_[294:306, 220:300]
+    rgb[gap] = (176, 186, 164)
+    plan = PublicationPlan({"adjustments": {"blacks": -15}}, {}, True)
+    image = FloatImage((rgb / 255.0) ** 2.2) if linear else Image.fromarray(rgb)
+    with image, Image.fromarray(mask.astype("uint8") * 255) as bitmap:
+        source = measure_edit(image, BOX, mask)
+        options = tone_options(plan, source, photo, directory, owner)
+        local = next(option for option in options if "local" in option)
+        baseline = apply_recipe(image, {"adjustments": local["adjustments"]})
+        result = apply_recipe(image, local, local_mask=bitmap)
+        with result.convert("RGB") as edited, baseline.convert("RGB") as original:
+            change = np.asarray(edited, dtype=float) - np.asarray(original, dtype=float)
+    assert np.abs(change[gap]).max() <= 2
+    assert change[250:275, 220:300].mean() > 3
+
+
 def test_local_lift_is_gentler_on_dark_feathers_that_still_have_shadow_detail(backlit):
     _, db, pid, directory, _ = backlit
     photo = db.photos.get(pid)
@@ -568,7 +595,7 @@ def test_local_lift_is_gentler_on_dark_feathers_that_still_have_shadow_detail(ba
         local = next(option["local"] for option in options if "local" in option)
         regions = {r["region"]: r["adjustments"] for r in local["regions"]}
         assert regions["background"]["highlights"] == -50
-        return regions["subject"]["exposure"]
+        return local["ranges"][0]["adjustments"]["exposure"]
 
     assert 0 < lift(0.0) < lift(0.1)
 

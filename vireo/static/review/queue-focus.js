@@ -40,15 +40,17 @@ export async function rqLoadCrop() {
   rqClearCrop();
   if (!reviewQueue.current) return;
   var center = rqSubjectCenter();
-  if (!center) {
+  var photoId = reviewQueue.current.id;
+  var item = rqItem(photoId);
+  // Inspection can include weak proposals even when there is no retained subject.
+  if (!center && (item.subject || reviewQueue.subjects.some(function(s) { return s.is_primary; }))) {
     rqElement('rqCropStatus').textContent = 'No usable subject location. Choose another subject or place a manual center in the full frame.';
     return;
   }
   var sequence = reviewQueue.cropSequence;
-  var photoId = reviewQueue.current.id;
-  var item = rqItem(photoId);
-  var url = '/photos/' + photoId + '/focus-crop?size=512&source=' + reviewQueue.source +
-    (item.center ? '&center=' + center.join(',') : '&basis=head&detection_id=' + item.subject);
+  var url = '/photos/' + photoId + '/focus-crop?source=' + reviewQueue.source + (center ? '&size=512' : '') +
+    (item.center ? '&center=' + item.center.join(',') :
+      center ? '&basis=head&detection_id=' + item.subject : '&basis=autofocus');
   rqElement('rqCropStatus').textContent = 'Loading native focus pixels…';
   rqMarkCenter(item.center);
   try {
@@ -76,6 +78,7 @@ export async function rqLoadCrop() {
     var label = basis === 'head' ? 'Centered on estimated head landmarks. Verify visibility in the full frame. ' :
       basis === 'eye' ? 'Eye-centered on the selected animal. ' : basis === 'photo_eye' ? 'Centered on the eye located for this photo. Verify the head is in view. ' : basis === 'point' ? 'Manual center. ' :
         'No verified head location for this source. Showing the subject box center. ';
+    if (basis === 'autofocus') label = 'Camera focus point. Check the full frame for the animal before judging focus. ';
     if (basis === 'subject' && reviewQueue.source === 'working') label += 'Choose Original to check for head landmarks. ';
     var edges = h.get('X-Vireo-Focus-Source-Edges');
     rqElement('rqCropStatus').textContent = label +
@@ -112,7 +115,7 @@ export function rqRenderSubjects() {
     ' Subject choice and manual centering only change this inspection. They do not change the saved primary, rankings, or analysis.' +
     (item.center ? ' Using the saved manual center; verify that the head or eye is visible.' :
       hasBox ? ' Head inspection uses available landmarks for the selected subject.' :
-        ' No usable subject box; place a manual head or eye center.');
+        ' No usable subject box. Check the camera focus point if available or place a manual center.');
   /** @type {HTMLSelectElement} */ (rqElement('rqSource')).value = reviewQueue.source;
 }
 

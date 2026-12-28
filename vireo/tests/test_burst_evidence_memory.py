@@ -13,7 +13,10 @@ import types
 from datetime import datetime
 from pathlib import Path
 
+from background_match import CONFIDENT_DETECTION
 from decoded_frame import DecodedFrame
+from focus_point import BROAD_FRAME_AREA
+from focus_point import focus_point as camera_focus
 from sql_chunks import chunked
 from weak_detections import RescueSequences
 
@@ -265,6 +268,9 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
     )
     helpers = {
         "ASPECT_TOLERANCE": 0.01,
+        "CONFIDENT_DETECTION": CONFIDENT_DETECTION,
+        "BROAD_FRAME_AREA": BROAD_FRAME_AREA,
+        "camera_focus": camera_focus,
         "math": math,
         "detection_store": types.SimpleNamespace(
             get_detections=lambda db, pid: db.get_detections(pid),
@@ -336,6 +342,8 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
         get_detections=lambda pid: boxes if detections is None else detections,
         folders=types.SimpleNamespace(get=lambda fid: {"path": "/invented"}),
         get_effective_config=lambda cfg: cfg,
+        # No reviewer has chosen a subject for the invented photo.
+        subjects=types.SimpleNamespace(choice=lambda pid: None),
         masks_features=types.SimpleNamespace(
             masks_dir="/invented/catalog/masks",
             photo_mask_path=lambda pid: mask_path,
@@ -349,7 +357,8 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
     nested("web/media_common.py", ns, {"_focus_source_image"})
     nested("web/media_crops.py", ns, {"serve_focus_crop", "_serve_focus_crop", "_focus_mask_bytes", "_validated_focus_source", "_focus_geometry_error",
                                           "_needs_primary_focus_subject", "_requested_focus_mask", "_focus_masked_crop",
-                                          "_focus_response", "_head_response", "_focus_request", "_head_selection", "_photo_eye_center", "_eye_in_mask"})
+                                          "_focus_response", "_head_response", "_focus_request", "_head_selection", "_photo_eye_center", "_eye_in_mask",
+                                          "_allow_camera_hint"})
     route = types.SimpleNamespace(_get_db=ns["get_db"], _config=ns["config"], _db_path=ns["db_path"], _json_error=ns["json_error"],
                                   _stalled_response=lambda db, photo: None)
     route._serve_focus_crop = lambda pid: ns["_serve_focus_crop"](route, pid)

@@ -388,6 +388,8 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
     reasons = []
     if p.get("flag") == "flagged":
         reasons.append("picked")
+    if p.get("score_region_unverified"):
+        reasons.append("no matching species prediction in the measured region")
     if rating:
         reasons.append(f"{rating} star")
     if focus_label == LOW_DETAIL_REASON:
@@ -422,7 +424,7 @@ def _sort_highlight_bucket(photos, picked_first):
         # Highlights page ordering: four contiguous regions —
         #   1. picks (flagged): analyzed first (by score desc), then
         #      unanalyzed picks, ordered like region 3;
-        #   2. analyzed non-picks: by highlight_score desc;
+        #   2. analyzed non-picks: unsupported measurements last, then by score;
         #   3. unanalyzed non-picks: those with a located animal first,
         #      then capture order (earliest first). A
         #      photo scored on a background-like region, or one whose
@@ -458,6 +460,7 @@ def _sort_highlight_bucket(photos, picked_first):
                 0,
                 0 if p.get("flag") == "flagged" else 1,
                 0 if analyzed else 2 if p.get("scored_on_other_subject") else 1,
+                bool(analyzed and not _pick_counts(p) and p.get("score_region_unverified")),
                 -(p.get("highlight_score") or 0) if analyzed else 0.0,
                 0 if analyzed or p.get("animal_located") else 1,
                 (ts is None, ts),
@@ -1029,7 +1032,9 @@ def _species_candidates(candidates, confidence_threshold, confirmation_filter, c
                     r, membership.species, canonicalize_species,
                 ),
             )
-            photo["score_region"] = _score_region(r, membership, canonicalize_species, len(memberships))
+            region, unsupported = _score_region(r, membership, canonicalize_species, len(memberships))
+            photo["score_region"] = region
+            photo["score_region_unverified"] = photo["is_analyzed"] and unsupported
             if len(memberships) > 1:
                 photo["species_region_id"] = _species_region_id(
                     r, membership, photo["species_presence"], canonicalize_species,
@@ -1060,34 +1065,39 @@ def sort_highlight_buckets(buckets):
 
 
 def _score_region(row, membership, canonicalize_species, species_count):
-    """Show the active mask prompt separately from a classifier's species guess.
+    """Return the card's region links and whether the score lacks species support.
 
-    A tag can borrow an unrelated prediction. Even a matching name is a
-    suggestion, never a reason to move a highlight or change the subject.
+    A tag can borrow an unrelated prediction. Defer to the user's choice
+    of region, and leave legacy scores with unknown geometry alone.
     """
     if not _has_measurements(row) or row.get("empty_subject_mask"):
-        return None
+        return None, False
     localized = [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
     measured = row.get("measured_detection_id")
+    unsupported = measured is not None and measured != row.get("chosen_detection_id")
     matches = set()
     for subject in localized:
-        if (subject.get("detection_id") is None or subject_is_background_like(subject)
-                or not all((subject.get(k) or 0) > 0 for k in ("box_w", "box_h"))):
+        detection_id = subject.get("detection_id")
+        if detection_id is None:
             continue
         name = subject["species"]
         if canonicalize_species:
             name = canonicalize_species(name) or name
-        if species_match_key(name) == species_match_key(membership.species):
-            matches.add(subject["detection_id"])
+        agrees = species_match_key(name) == species_match_key(membership.species)
+        if detection_id == measured and (agrees or subject_is_chosen(subject)):
+            unsupported = False
+        if (agrees and not subject_is_background_like(subject)
+                and all((subject.get(k) or 0) > 0 for k in ("box_w", "box_h"))):
+            matches.add(detection_id)
     candidate = next(iter(matches)) if len(matches) == 1 else None
     status = "unknown"
     if measured is not None and candidate is not None:
         status = "same" if measured == candidate else "different"
     # A measured detection may have no surviving prediction. Even a single
     # classified region can therefore be a different bird from the one scored.
-    if status != "different" and len(localized) < 2 and species_count < 2:
-        return None
-    return {"measured": measured, "candidate": candidate, "status": status}
+    if not unsupported and status != "different" and len(localized) < 2 and species_count < 2:
+        return None, False
+    return {"measured": measured, "candidate": candidate, "status": status}, unsupported
 
 
 def _species_region_id(row, membership, presence_kind, canonicalize_species=None):

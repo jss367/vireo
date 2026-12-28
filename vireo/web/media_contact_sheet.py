@@ -23,6 +23,7 @@ from services.contact_sheet import (
     MAX_COLUMNS,
     MAX_SHEET_PHOTOS,
     SheetCell,
+    autofocus_pair,
     compose_contact_sheet,
     fit_for_sheet,
     subject_views,
@@ -107,50 +108,45 @@ class ContactSheetRoutes:
         self._json_error = json_error
         self._previews = previews
 
-    def _subject_source(self, db: Database, photo_id: int) -> tuple[JsonDict | None, bytes | None, str, str | None]:
-        """``(animal, frame JPEG, pixels, note)`` for a subject cell.
-
-        ``animal`` is ``None`` when the cell shows the whole preview instead:
-        no animal was detected, or the frame its box is measured on is
-        unavailable. ``note`` then says which.
-        """
-        from subjects import retained
-
-        animals = retained(db, photo_id)
-        if not animals:
-            data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
-            return None, data, "preview", "no animal detected, whole frame" if data else why
+    def _subject_source(self, db: Database, photo_id: int) -> tuple[bytes | None, str, str | None, bool]:
+        """Return pixels, origin, note and whether unedited coordinates apply."""
         recipe = db.get_photo_edit_recipe(photo_id) or {}
         if not any(recipe.get(field) for field in _GEOMETRY_FIELDS):
             data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
-            return animals[0], data, "preview", None if data else why
-        # A cropped or rotated edit: the animal's box is a fraction of the
-        # unedited frame, so the crop is cut from that frame, without edits.
+            return data, "preview", None if data else why, True
+        # Both boxes and autofocus refer to the upright, unedited frame.
         data = self._previews.source_frame_jpeg(photo_id, SHEET_PREVIEW_SIZE)
         if data is not None:
-            return animals[0], data, "unedited_frame", "unedited pixels"
+            return data, "unedited_frame", "unedited pixels", True
         data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
         note = "unedited frame unavailable, edited preview shown whole" if data else why
-        return None, data, "preview", note
+        return data, "preview", note, False
 
     def _cell(self, db: Database, position: int, photo: Row, view: str) -> tuple[SheetCell, JsonDict]:
         """One photo's cell and the facts the response header reports for it."""
+        from focus_point import focus_point
         from subject_framing import frame_subject
+        from subjects import retained
 
         photo_id = photo["id"]
-        animal: JsonDict | None = None
-        pixels, note = "preview", None
-        if view == "subject":
-            animal, data, pixels, note = self._subject_source(db, photo_id)
+        animals = retained(db, photo_id) if view == "subject" else []
+        animal = animals[0] if animals else None
+        focus = focus_point(photo["exif_data"]) if view == "subject" and not animal else None
+        if animal or focus:
+            data, pixels, note, aligned = self._subject_source(db, photo_id)
+            if not aligned:
+                animal = focus = None
         elif view == "source":
             # An edited fallback could hide exactly the pose the reviewer needs.
             data = self._previews.source_frame_jpeg(photo_id, SHEET_PREVIEW_SIZE)
-            pixels = "unedited_frame"
+            pixels, note = "unedited_frame", None
             if data is None:
                 note = "unedited frame unavailable"
         else:
             data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
-            note = None if data else why
+            pixels, note = "preview", None if data else why
+            if data and view == "subject":
+                note = "no animal detected, whole frame"
         facts: JsonDict = {
             "position": position, "photo_id": photo_id, "filename": photo["filename"],
             "status": "unavailable", "shown": None, "pixels": None, "detection_id": None, "note": note,
@@ -167,6 +163,10 @@ class ContactSheetRoutes:
                             note = facts["note"] = "subject box unusable, whole frame"
                     if crop is not None:
                         image, inset = subject_views(frame, crop)
+                    elif focus:
+                        image = autofocus_pair(frame, (focus.x, focus.y))
+                        facts["autofocus"] = [focus.x, focus.y]
+                        note = facts["note"] = "no animal detected, camera focus on right"
                     else:
                         image = fit_for_sheet(frame)
             except OSError:

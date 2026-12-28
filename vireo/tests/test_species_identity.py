@@ -582,6 +582,62 @@ def test_upgrade_repairs_existing_database_once(db, tmp_path):
             upgraded.close()
 
 
+def _parrot_keywords(db):
+    db.conn.execute("DELETE FROM taxa")
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, common_name, rank) VALUES (?, ?, ?, ?, 'species')",
+        [(71, RED["taxon_id"], RED["scientific_name"], "Red-crowned Parrot"),
+         (72, BROWED["taxon_id"], BROWED["scientific_name"], "Red-browed Parrot")],
+    )
+    db.conn.executemany(
+        "INSERT INTO keywords (id, name, type, is_species, taxon_id, source_taxon_id, parent_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(901, "Red-crowned amazon", "taxonomy", 1, 72, None, None),
+         (902, "Red-browed Parrot", "taxonomy", 1, 72, None, None),
+         (903, "Red-crowned Amazon", "taxonomy", 1, 72, BROWED["taxon_id"], 902),
+         (904, "Red-crowned Parrot", "individual", 0, None, None, None)],
+    )
+    db.commit()
+
+
+def _keyword_taxa(db):
+    return dict(db.conn.execute("SELECT id, taxon_id FROM keywords WHERE id > 900").fetchall())
+
+
+def test_upgrade_links_a_corrected_name_to_its_own_species_once(db):
+    from species_identity import resolution_identity
+
+    _parrot_keywords(db)
+    db.meta.set("species_keyword_repair:" + resolution_identity(), "0")
+    db.commit()
+    path = db._db_path
+    db.close()
+
+    db = Database(path)
+    # The tag moves; other species, sourced links and people named alike do not.
+    assert _keyword_taxa(db) == {901: 71, 902: 72, 903: 72, 904: None}
+    assert db.conn.execute("SELECT name FROM keywords WHERE id = 901").fetchone()[0] == "Red-crowned amazon"
+    db.conn.execute("UPDATE keywords SET taxon_id = 72 WHERE id = 901")
+    db.conn.commit()
+    db.close()
+
+    db = Database(path)
+    assert _keyword_taxa(db)[901] == 72
+    db.close()
+
+
+def test_keyword_relink_waits_until_the_catalog_has_the_species(db):
+    from species_identity_repair import relink_keywords_on_upgrade
+
+    db.conn.execute("DELETE FROM taxa")
+    db.commit()
+    assert relink_keywords_on_upgrade(db) == 0
+    _parrot_keywords(db)
+    assert relink_keywords_on_upgrade(db) == 1
+    assert _keyword_taxa(db)[901] == 71
+    assert relink_keywords_on_upgrade(db) == 0
+
+
 @pytest.mark.parametrize("same_species", [True, False])
 def test_burst_grouping_uses_identity_and_keeps_raw_labels(db, tmp_path, taxonomy, same_species):
     from datetime import datetime

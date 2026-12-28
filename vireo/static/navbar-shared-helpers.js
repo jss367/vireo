@@ -210,7 +210,7 @@ export function nativeMenuOpenBrowse() {
     nativeMenuError(disabledHint);
     return false;
   }
-  navigateToPage('/browse?photo_id=' + encodeURIComponent(ids[0]));
+  navigateToPage('/library?photo_id=' + encodeURIComponent(ids[0]));
   return true;
 }
 

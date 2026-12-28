@@ -132,7 +132,7 @@ def test_saved_photos_can_open_while_review_results_refresh(live_server, page):
     page.goto(live_server["url"] + "/pipeline/review", wait_until="domcontentloaded")
     link = page.get_by_role("link", name="bird.NEF")
     expect(link).to_be_visible()
-    expect(link).to_have_attribute("href", f"/browse?photo_id={photo_id}")
+    expect(link).to_have_attribute("href", f"/library?photo_id={photo_id}")
     assert held
     held[0].fulfill(json={"workspace_id": 1, "results": _saved_review(), "workspace_overrides": {}})
     expect(page.locator("#encountersContainer .photo-card")).to_have_count(4)

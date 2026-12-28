@@ -31,6 +31,16 @@ MARGIN = 0.35
 #: Padding when the subject's mask reaches past its detector box: the box
 #: missed part of the animal (a tail), so the mask may have missed more.
 WIDE_MARGIN = 0.5
+#: The same two paddings for a crop published without review.
+PUBLICATION_MARGIN = 0.55
+PUBLICATION_WIDE_MARGIN = 0.75
+#: Padding a published crop needs on a side where it ends at the edge of the
+#: photo: there is nothing more to show there, so the crop took nothing away.
+EDGE_MARGIN = 0.2
+#: Padding around another animal a published crop is widened to hold.
+NEIGHBOR_MARGIN = 0.1
+#: A detection this sure is an animal even when no classifier has read it.
+SURE_REGION = 0.5
 #: How far past the box, as a fraction of the frame, the mask must reach.
 MASK_PAST_BOX = 0.002
 #: A region covering this share of the frame leaves nothing to frame or to
@@ -123,9 +133,8 @@ def _same_class(first: str | None, second: str | None) -> bool:
 def suggestion_evidence(evidence: Evidence) -> Evidence:
     """Keep secondary scene detections out of the proposed framing.
 
-    The primary still has to pass the usual trust checks. Only a proposal
-    the photographer reviews can ignore a scene box. Protect explicit keeps,
-    reviewer regions and any box that spans just one dimension.
+    The primary still has to pass the usual trust checks. Protect explicit
+    keeps, reviewer regions and any box that spans just one dimension.
     """
     regions = evidence.regions
     if len(regions) < 2 or subject_spans_frame(regions[0]):
@@ -155,7 +164,20 @@ def _co_subjects(evidence: Evidence) -> list[Box]:
     return group
 
 
-def decide_subject(evidence: Evidence) -> SubjectPlan:
+def _wrong_animal(evidence: Evidence, publication: bool) -> bool:
+    """True when the region may not be the photo's one confirmed species.
+
+    A region no classifier gave a class has nothing against it. A suggestion
+    still says so for the reviewer to judge; publication, which nobody
+    reviews photo by photo, goes by how sure the detector is.
+    """
+    if evidence.species_count != 1 or _same_class(evidence.confirmed_class, evidence.predicted_class):
+        return False
+    sure = (evidence.regions[0].get("detector_confidence") or 0) >= SURE_REGION
+    return not (publication and evidence.predicted_class is None and sure)
+
+
+def decide_subject(evidence: Evidence, *, publication: bool = False) -> SubjectPlan:
     """Whether to trust the located subject, and the region to frame."""
     if not evidence.regions:
         return SubjectPlan(note=NOTE_NO_SUBJECT)
@@ -163,9 +185,7 @@ def decide_subject(evidence: Evidence) -> SubjectPlan:
     if not evidence.primary_chosen:
         if primary["id"] in evidence.background_like or evidence.nested_focus:
             return SubjectPlan(note=NOTE_UNCERTAIN, primary=primary)
-        if evidence.species_count == 1 and not _same_class(
-            evidence.confirmed_class, evidence.predicted_class,
-        ):
+        if _wrong_animal(evidence, publication):
             return SubjectPlan(note=NOTE_WRONG_ANIMAL, primary=primary)
     if evidence.species_count > 1:
         return SubjectPlan(note=NOTE_SEVERAL_SPECIES, primary=primary)
@@ -194,6 +214,59 @@ def _cuts_through(crop: Box, box: Box) -> bool:
     return overlap_w < box["w"] - 1e-6 or overlap_h < box["h"] - 1e-6
 
 
+def _has_room(box: Box, crop: Box, padding: float) -> bool:
+    """Whether ``box`` keeps ``padding`` of its size on every side of ``crop``.
+
+    A side where the crop ends with the photo needs only ``EDGE_MARGIN``.
+    """
+    for start, size in (("x", "w"), ("y", "h")):
+        end = crop[start] + crop[size]
+        gaps = ((box[start] - crop[start], crop[start] <= 1e-5),
+                (end - box[start] - box[size], end >= 1 - 1e-5))
+        if any(gap < (EDGE_MARGIN if at_edge else padding) * box[size] - 1e-5 for gap, at_edge in gaps):
+            return False
+    return True
+
+
+def _padded(box: Box, margin: float) -> Box:
+    """``box`` with ``margin`` of its size on each side, inside the photo."""
+    left, top = max(0.0, box["x"] - margin * box["w"]), max(0.0, box["y"] - margin * box["h"])
+    right = min(1.0, box["x"] + (1 + margin) * box["w"])
+    bottom = min(1.0, box["y"] + (1 + margin) * box["h"])
+    return {"x": left, "y": top, "w": right - left, "h": bottom - top}
+
+
+def _publication_framing(
+    box: Box, regions: tuple[dict[str, Any], ...], frame: tuple[int, int], padding: float,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """The unattended crop around ``box``, or why the full frame is kept.
+
+    It keeps the photo's own shape and extra room on both axes, because a tall
+    detection can miss a long diagonal tail. A crop that would cut through
+    another animal grows to hold that animal.
+    """
+    # Widen a tight proposal on a distant animal to retain enough source
+    # pixels. At the original aspect, the larger fractional span determines
+    # the crop's fraction on both axes.
+    span = max(box["w"], box["h"])
+    if span <= 0 or max(frame) <= 0:
+        return None, NOTE_NO_FIT
+    minimum = MIN_CROP_LONG_EDGE / max(frame)
+    framing = frame_subject(box, frame, max(padding, (minimum / span - 1) / 2), aspect=frame)
+    if framing["subject_cut"]:
+        return None, NOTE_NO_FIT
+    others = [box_of(region) for region in regions]
+    for _ in others:
+        cut = [other for other in others if _cuts_through(framing["crop"], other)]
+        if not cut:
+            break
+        wider = union([framing["crop"], *(_padded(other, NEIGHBOR_MARGIN) for other in cut)])
+        framing = frame_subject(wider, frame, 0, aspect=frame)
+    if not _has_room(box, framing["crop"], padding):
+        return None, NOTE_ROOM
+    return framing, None
+
+
 def propose_crop(
     plan: SubjectPlan, regions: tuple[dict[str, Any], ...], frame: tuple[int, int],
     mask_bounds: tuple[float, float, float, float] | None = None,
@@ -215,25 +288,19 @@ def propose_crop(
         if _reaches_past(mask_box, box):
             box, margin = union([box, mask_box]), WIDE_MARGIN
     try:
-        # An unattended crop keeps the original orientation and extra room
-        # on both axes. A tall detection can miss a long diagonal tail.
         if publication:
-            # Widen a tight proposal on a distant animal to retain enough
-            # source pixels. At the original aspect, the larger fractional
-            # span determines the crop's fraction on both axes.
-            span = max(box["w"], box["h"])
-            if span <= 0 or max(frame) <= 0:
-                return None, NOTE_NO_FIT
-            minimum = MIN_CROP_LONG_EDGE / max(frame)
-            padding = .75 if margin == WIDE_MARGIN else .55
-            margin = max(margin, padding, (minimum / span - 1) / 2)
-        framing = frame_subject(box, frame, margin, aspect=frame if publication else None)
+            padding = PUBLICATION_WIDE_MARGIN if margin == WIDE_MARGIN else PUBLICATION_MARGIN
+            framing, note = _publication_framing(box, regions, frame, padding)
+            if framing is None:
+                return None, note
+        else:
+            framing = frame_subject(box, frame, margin)
     except ValueError:
         return None, NOTE_NO_FIT
     if framing["subject_cut"]:
         return None, NOTE_NO_FIT
     crop = framing["crop"]
-    if (publication or margin == WIDE_MARGIN) and framing["margin_reduced"]:
+    if not publication and margin == WIDE_MARGIN and framing["margin_reduced"]:
         return None, NOTE_ROOM
     if any(_cuts_through(crop, box_of(region)) for region in regions):
         return None, NOTE_ROOM

@@ -36,7 +36,7 @@ export function getActiveSelection() {
 /** @param {number} photoId */ export function openPhotoInBrowse(photoId) {
   photoId = parseInt(String(photoId), 10);
   if (isNaN(photoId)) return;
-  window.location.href = '/browse?photo_id=' + encodeURIComponent(photoId);
+  window.location.href = '/library?photo_id=' + encodeURIComponent(photoId);
 }
 
 export function compareSelectedMisses() {

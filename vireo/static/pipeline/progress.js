@@ -299,7 +299,7 @@ function personVehicleBrowseHref() {
   var filters = {root: {mode: 'all', rules: [
     {field: 'person_vehicle_region', op: 'in', value: ['not_checked', 'not_recognized']},
   ]}};
-  return '/browse?filters=' + encodeURIComponent(JSON.stringify(filters));
+  return '/library?filters=' + encodeURIComponent(JSON.stringify(filters));
 }
 
 /** @param {string[]} notes raw ``[stage] message`` notes @param {boolean} offerReview */

@@ -9,8 +9,7 @@ import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
   if (path === '/browse') {
     const match = window.location.pathname.match(/^\/edit\/(\d+)\/?$/);
     if (match) {
-      const id = encodeURIComponent(match[1] || '');
-      return document.documentElement.dataset.libraryMode ? '/library?tool=browse&focus=' + id : '/browse?photo_id=' + id;
+      return '/library?tool=browse&focus=' + encodeURIComponent(match[1] || '');
     }
   }
   const tool = document.documentElement.dataset.libraryMode && window.libraryToolForPath(path);
