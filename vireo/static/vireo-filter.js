@@ -862,7 +862,7 @@
       if (epoch !== wouldMatchEpoch || !state.muted) return;
       state.wouldMatch = data.total;
       renderMuteState();
-    }).catch(() => {});
+    }).catch(() => { /* The note then shows no count. */ });
   }
 
   // ---- persistence ------------------------------------------------------
@@ -885,12 +885,12 @@
       };
       // The server JSON-encodes ui_state itself — send the object, or the
       // stored value ends up double-encoded and unreadable on restore.
-      return fetch(`/api/catalog`, {
+      return fetchJson(`/api/catalog`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ui_state: uiState }),
       });
-    }).catch(() => {});
+    }).catch(() => { toast('Could not save these filters for your next visit.'); });
   }
 
   /** @returns {FilterUiState} */
@@ -2860,7 +2860,9 @@
       body: JSON.stringify({ rules, per_page: 1, visual: state.visual || undefined }),
     })).then((data) => {
       preview.textContent = `${Number(data.total).toLocaleString()} matching photo${data.total === 1 ? '' : 's'} — ${expressionSummary()}`;
-    }).catch(() => {});
+    }).catch(() => {
+      preview.textContent = `Could not count the matching photos — ${expressionSummary()}`;
+    });
     /** @type {HTMLInputElement} */ ($('.vf-save-name')).value = '';
     modal.hidden = false;
     backdrop.hidden = false;
@@ -3074,7 +3076,7 @@
           // Deep-link params win; still resolve the library for saves.
           return /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/catalog'))
             .then((ws) => { state.workspaceId = ws.id; })
-            .catch(() => {})
+            .catch(() => { /* The filters still work; this visit does not save them. */ })
             .then(finish);
         }
         return restorePersisted().then(finish);

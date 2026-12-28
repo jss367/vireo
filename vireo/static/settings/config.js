@@ -462,7 +462,13 @@ export function saveConfig() {
   var gen = _nextSaveGen();
   _saveStatusMark('config', 'pending', gen);
   state.saveTimer = setTimeout(function() {
-    _saveConfigNow(gen).catch(function() {});
+    _saveConfigNow(gen).catch(function() {
+      // A sent save marks its own failure. One refused before it was sent
+      // is still pending, and would read "Saving…" for good.
+      if (state.saveStatus.pending.config !== gen) return;
+      _saveStatusMark('config', 'inflight', gen);
+      _saveStatusMark('config', 'error', gen);
+    });
   }, 500);
 }
 

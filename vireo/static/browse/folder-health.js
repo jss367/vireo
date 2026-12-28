@@ -62,7 +62,7 @@ export async function refreshBrowseAfterFolderHealthChange(/** @type {BrowseFold
   // refresh loaded page 1 with the old size: photos are silently skipped
   // or duplicated across the boundary.
   // applyBrowseConfig is idempotent — safe to call again after bootstrap.
-  try { applyBrowseConfig(await _cfgPromise); } catch (e) {}
+  try { applyBrowseConfig(await _cfgPromise); } catch (e) { /* The default page size applies. */ }
   if (seq !== state.folderHealthRefreshSeq) return;
 
   // Refresh the scope controls first. If the selected folder just went

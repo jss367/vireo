@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
@@ -99,6 +100,22 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     expect(privacy).to_contain_text("GPS omitted")
     expect(page.locator("#publishPreflight")).not_to_contain_text("pages")
     assert requests[-1]["include_pages"] is False
+
+
+@pytest.mark.parametrize("deselected, summary", [
+    (["#publishLifeList"], "Will publish"),
+    (["#publishLifeList", "#publishHighlights"], "Select the species checklist, photo gallery, or both."),
+])
+def test_changing_an_option_cancels_the_running_estimate(live_server, page, deselected, summary):
+    held = []
+    page.route("**/api/jobs/publish-site/preflight", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/jobs/publish-site/preflight"):
+        page.goto(f"{live_server['url']}/website")
+    with page.expect_event("requestfailed", lambda request: request.url.endswith("/publish-site/preflight")):
+        # Both boxes change before the page's short wait to estimate again.
+        page.evaluate("ids => ids.forEach(id => document.querySelector(id).click())", deselected)
+    expect(page.locator("#publishPreflight")).to_contain_text(summary)
+    assert len(held) == 1
 
 
 def test_tab_accepts_only_the_empty_site_title(live_server, page):
@@ -580,7 +597,7 @@ def test_site_after_narrowing_a_saved_view(live_server, page, tmp_path):
     expect(page.locator(".lv-card")).to_have_count(5)
     page.locator("#saveView").click()
     page.get_by_label("View name").fill("Public")
-    page.get_by_text("Save new live view").click()
+    page.get_by_role("button", name="Save new live view", exact=True).click()
     expect(page.locator("#navPhotoView option:checked")).to_contain_text("Public")
     page.get_by_test_id("nav-website").press("Enter")
     expect(page.locator("#siteScope")).to_contain_text("5 source photos")
@@ -616,7 +633,7 @@ def test_website_sidebar_filters_the_site_without_changing_browse(live_server, p
     expect(page.locator(".lv-card")).to_have_count(5)
     page.locator("#saveView").click()
     page.get_by_label("View name").fill("All sightings")
-    page.get_by_text("Save new live view").click()
+    page.get_by_role("button", name="Save new live view", exact=True).click()
     expect(page.locator("#navPhotoView option:checked")).to_have_text("All sightings")
     page.get_by_test_id("nav-website").click()
     expect(page.locator("#siteScope")).to_contain_text("5 source photos")

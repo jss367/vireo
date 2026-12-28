@@ -72,6 +72,7 @@ from repositories.prediction_review import (
     prediction_review_join,
     prediction_review_status,
 )
+from repositories.repeated_background import mark_conflicts
 from repositories.retained_regions import retained_region_sql
 from repositories.species_choices import SpeciesChoiceRepository
 from repositories.subject_order import chosen_subject_sql, subject_rank_sql
@@ -861,6 +862,13 @@ class SpeciesCurationRepository:
         # subject_rank is unique within each photo and leads the evidence key.
         for row in rows:
             subjects.setdefault(row["photo_id"], []).append(subject_from_row(row))
+        mark_conflicts(self.conn, ws, self._detector_floor(), subjects)
+        return subjects
+
+    def highlight_subjects(self, rows_by_photo):
+        """Apply the same neighborhood check to single-photo and Confirm reads."""
+        subjects = {pid: [subject_from_row(r) for r in rows] for pid, rows in rows_by_photo.items()}
+        mark_conflicts(self.conn, self.workspace_id, self._detector_floor(), subjects)
         return subjects
 
     def get_life_list_candidates(
@@ -1489,6 +1497,18 @@ class SpeciesCurationRepository:
         by the single-species Life List paging endpoint so incremental
         loads don't scan every species' representatives.
         """
+        return self._representative_lists(eligible_only, species, ranked, include_offline_folders)
+
+    def best_photo_ids_on_page(self, photo_ids: list[int]) -> set[int]:
+        """Keep all competitors for each species on the page so a runner-up
+        never becomes best by paging away from the actual winner.
+        """
+        rankings = self._representative_lists(
+            eligible_only=True, species=None, ranked=True, include_offline_folders=False, for_photos=photo_ids,
+        )
+        return {ids[0] for ids in rankings.values() if ids}.intersection(photo_ids)
+
+    def _representative_lists(self, eligible_only, species, ranked, include_offline_folders, *, for_photos=None):
         if species is not None:
             species = self._keyword_taxa.resolve_species_display(species)
         ws = self.workspace_id
@@ -1500,6 +1520,11 @@ class SpeciesCurationRepository:
         if species:
             species_filter = " AND sr.species = ?"
             params.append(species)
+        if for_photos is not None:
+            species_filter += """ AND sr.species IN (
+                SELECT species FROM species_representatives
+                WHERE photo_id IN (SELECT value FROM json_each(?)))"""
+            params.append(json.dumps(for_photos))
         rows = self.conn.execute(
             f"""SELECT sr.species, sr.photo_id
                FROM species_representatives sr
@@ -1524,7 +1549,7 @@ class SpeciesCurationRepository:
         """Reorder each species' newest-first list by the comparisons."""
         if not any(len(ids) > 1 for ids in lists.values()):
             return
-        comparisons = SpeciesChoiceRepository(self.conn).comparisons_by_species()
+        comparisons = SpeciesChoiceRepository(self.conn).comparisons_by_species(set(lists))
         for name, ids in lists.items():
             lists[name] = list(Preferences(comparisons.get(name, ())).rank(ids, ids).order)
 

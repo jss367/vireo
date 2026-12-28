@@ -122,7 +122,7 @@
         workspace_id: workspaceId
       }),
       keepalive: true
-    }).catch(function() {});
+    }).catch(function() { /* A later check supersedes this one on the server. */ });
   }
 
   /** @type {ReturnType<typeof setTimeout>|null} */ var blockingJobTimer = null;
@@ -634,11 +634,9 @@
 
   function publishFolderStatus() {
     window.vireoLocalFolderData = data;
-    try {
-      window.dispatchEvent(new CustomEvent('vireo:local-folder-status-changed', {
-        detail: {data: data}
-      }));
-    } catch (_error) {}
+    window.dispatchEvent(new CustomEvent('vireo:local-folder-status-changed', {
+      detail: {data: data}
+    }));
   }
 
   /** @param {WorkLocalStarted} result @param {string} type */ function trackStartedJob(result, type) {
@@ -667,11 +665,9 @@
   }
 
   /** @param {string} jobId @param {WorkLocalProgress} progress */ function publishJobProgress(jobId, progress) {
-    try {
-      window.dispatchEvent(new CustomEvent('vireo:local-folder-job-progress', {
-        detail: {jobId: jobId, progress: progress}
-      }));
-    } catch (_error) {}
+    window.dispatchEvent(new CustomEvent('vireo:local-folder-job-progress', {
+      detail: {jobId: jobId, progress: progress}
+    }));
   }
 
   /** @param {WorkLocalWatch} watch @param {WorkLocalStep[]} [steps] */ function rememberCompletedSteps(watch, steps) {
@@ -764,7 +760,7 @@
         if (progress.phase || progress.root_folder_id != null || progress.steps.length) {
           applyJobProgress(watch, progress);
         }
-      }).catch(function() {});
+      }).catch(function() { /* The stream still delivers the next update. */ });
     }, {once: true});
   }
 

@@ -33,12 +33,13 @@ function clusters(L, map) {
 }
 
 /** @param {Record<string,any>} result @param {LibraryMapDetail} detail @param {AbortSignal} signal
- * @param {LibraryMapMedia} media */
-export async function mapView(result,detail,signal,media) {
+ * @param {LibraryMapMedia} media @param {()=>void} missing */
+export async function mapView(result,detail,signal,media,missing) {
   const {points,located,limit} = /** @type {LibraryMapResult} */ (result);
   const status = el('toolSummary');
   status.textContent = located.toLocaleString() + ' with coordinates · ' + points.length.toLocaleString() +
     ' shown · limit ' + limit.toLocaleString();
+  if (result.total > located) status.append(' ',button('Browse photos without coordinates',missing));
   if (!points.length) {
     results.append(node('p','These photos have no coordinates. Choose photos with GPS or assign a location first.'));
     return;

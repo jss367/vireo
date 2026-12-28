@@ -349,7 +349,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_CULL, "Review by species")
+            &MenuItemBuilder::with_id(ids::NAV_CULL, "By species")
                 .accelerator("CmdOrCtrl+6")
                 .build(app)?,
         )
@@ -379,7 +379,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         )
         .item(&MenuItemBuilder::with_id(ids::NAV_STORAGE, "Storage").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::NAV_CARD_CLEANUP, "Card cleanup").build(app)?)
-        .item(&MenuItemBuilder::with_id(ids::NAV_MOVE, "Move").build(app)?)
+        .item(&MenuItemBuilder::with_id(ids::NAV_MOVE, "Organize").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::NAV_AUDIT, "Audit").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::NAV_ID_CONFLICTS, "ID Conflicts").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::NAV_DUPLICATES, "Duplicates").build(app)?)

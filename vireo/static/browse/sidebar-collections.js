@@ -212,7 +212,7 @@ export async function loadCollectionCounts() {
         }
       }
     });
-  } catch(e) {}
+  } catch(e) { /* The last counts stay; the next change asks again. */ }
 }
 
 export function scheduleCollectionCountsRefresh() {

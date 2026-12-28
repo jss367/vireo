@@ -125,6 +125,10 @@ Adding a folder is optional. Existing imports stay visible and one-time imports 
 
 To make a view spanning multiple folders, expand **Folders** and click the first folder. Command-click each other folder to add it (Ctrl-click on Windows and Linux). Command-click a chosen folder to take it out. With the keyboard, press **Command+Enter** or **Ctrl+Enter** on a folder. To omit a branch, point at a subfolder of a chosen folder, or move focus to its row, and choose **⊘**. Choose **⊘** again to stop excluding it. The line above the folders counts the set, such as “3 folders, 1 excluded”, and **Clear** empties it. A plain click opens that one folder and replaces the set. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
 
+## Compare photos with an eBird checklist
+
+Choose **Species → Checklist → Compare species with… → eBird**. Paste one checklist link and a personal eBird API key to compare the birds you reported with confirmed photos in this view. [Review the matches and export JPEGs for eBird](ebird.md).
+
 ## Compare species with a Google Photos album
 
 Choose **Compare species with… → Google Photos** in the species checklist. Select a Vireo album to see which species in this view are missing, already represented, or have a better photo available. [Review the suggested photos and check current album membership](google-photos.md#find-species-missing-from-an-album) before sending any additions.
@@ -169,11 +173,22 @@ You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see p
 
 While you are in a review tool or on the Species page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
 
-Switching between Library tools keeps your view and the photos you checked. The **Actions** badge shows the selection count. Map, Dashboard and Species summarize the current view. Use **Show on map** to restrict Map to a selection. Older bookmarks with `classic=1` still open their original pages.
+The **Actions** badge shows how many photos are checked. Returning in the same tab and library, reloading, or choosing **Refresh** keeps the photos that still belong to the view. If some drop out, check the remaining count. If none remain, select photos again or explicitly preview the entire view. Use **Clear selection** to start over. A new view starts with no checks. Saved views and shared links do not include checkmarks.
+
+Map, Dashboard and Species summarize the current view. Use **Show on map** to restrict Map to a selection. In Map, **Browse photos without coordinates** narrows the current view to photos with no usable position. Older bookmarks with `classic=1` still open their original pages.
+
+### Edit photos and open detailed tools
+
+- Right-click a photo and choose **Edit photo**, or double-click it and choose **Edit photo** in the viewer. Both use the grid order. In the editor, **Back** returns to where you started. **Browse** focuses the current photo in your view. Use **Show in folder** in the viewer to see its neighbors on disk.
+- Choose **Create virtual copy** or **View versions** for one photo. See [Virtual copies and snapshots](photo-versions.md). To combine checked frames, open **Actions** and choose **Create panorama**, **Merge to HDR**, or **Stack focus**. Right-click the selection for external editor choices.
+- For one photo, choose **Species evidence and predictions** or **Place suggestions** in the Inspector. For a batch, choose **Actions → Detailed grid for selection**. The detailed grid checks that the photos still belong to the view before opening them.
+- Under **Library tools**, open **Detection boxes**, **Calendar heatmap**, or **Detailed grid and badges** for the current view. **Manage smart collections** opens the collection list. Right-click a collection to edit its rules. To keep a fixed set instead, use **Actions → Fixed collection** in Browse.
+- In **Folders**, use the menu beside the folder name to rescan, reveal or move that folder and manage local copies. Confirm the folder before making changes. Use **Browse** to return.
+- In **Dashboard**, **Classification inventory** shows the entire library. In **Process**, **Collections, labels and maintenance** opens processing options with their own source controls. Check the source before starting a run.
 
 ### Check photos with Audit
 
-In **Process → Library subject evidence**, open the photos with mismatched measurements in the Library. This filter includes each photo once if its active mask or quality score no longer matches its subject. It omits photos marked as non-wildlife, photos without a retained subject and reviewer boxes that still need confirmation. Review the filtered photos, then choose **Process** to preview the run. Close and reopen **Library subject evidence** after processing to refresh the selection.
+Open **Process → Library subject evidence** to check the whole library. Open the photos with mismatched measurements in Browse. This filter includes each photo once if its active mask or quality score no longer matches its subject. It omits photos marked as non-wildlife, photos without a retained subject and reviewer boxes that still need confirmation. Review the filtered photos, then choose **Process** to preview the run. Close and reopen **Library subject evidence** after processing to refresh the selection.
 
 Choose **Pages → Audit**. In a filtered view, confirm the photo count before opening Audit. Check individual photos first to limit the review to your selection. A fixed review leaves the whole library’s audit summary unchanged.
 

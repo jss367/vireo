@@ -2,6 +2,7 @@ import {button, el, failure, node, select} from './controls.js';
 import {confirmInPage, request} from './shared.js';
 import {keepPosition} from './scroll.js';
 import {layoutPanels} from './sidebar.js';
+import {detailedGrid} from './photo-tools.js';
 import {tagControls} from './inspector-tags.js';
 import {gpsPanel} from './inspector-gps.js';
 import {fileDetails} from './metadata.js';
@@ -162,7 +163,10 @@ function showMetadata(data, save, signal, scope) {
   reviewControls(editor,data,save);
   tagControls(editor,data,save,signal,photo ? gpsPanel(scope,photo.id,data.gps,signal) : null);
   body.append(editor);
-  if (photo) body.append(fileDetails(photo,scope,signal));
+  if (photo) body.append(
+    button('Species evidence and predictions…',()=>detailedGrid(scope,'evidence',[photo.id])),
+    button('Place suggestions…',()=>detailedGrid(scope,'location',[photo.id])),
+    fileDetails(photo,scope,signal));
 }
 
 /** @param {unknown} error @param {()=>void} refresh */

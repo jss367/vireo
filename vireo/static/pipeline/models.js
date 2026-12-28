@@ -10,9 +10,18 @@ models.connect(() => {
   schedulePlanRefresh();
 }, processEditor.markProcessModified);
 
+/** Say why a picker has no choices. A picker that already lists some keeps them.
+ * @param {string} pickerId @param {string} message */
+export function reportPickerFailure(pickerId, message) {
+  var picker = /** @type {HTMLElement} */ (document.getElementById(pickerId));
+  if (!picker.childElementCount) picker.textContent = message;
+}
+
 export async function loadModels() {
   try {
-    models.renderModels(await safeFetch('/api/models', {}, {toast:false}));
+    models.renderModels(await safeFetch('/api/models'));
     updateReadiness();
-  } catch(e) {}
+  } catch(e) {
+    reportPickerFailure('modelPicker', 'Could not load the models. Reload the page to try again.');
+  }
 }

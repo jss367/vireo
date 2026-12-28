@@ -57,7 +57,7 @@ import { fetchHistory, fetchJobs } from './polling.js';
   });
   state.sseSource.addEventListener('complete', function(e) {
     /** @type {Partial<JobsRow>} */ var data = {};
-    try { data = JSON.parse(e.data); } catch(ex) {}
+    try { data = JSON.parse(e.data); } catch(ex) { /* The two refreshes below read the outcome from the server. */ }
     var job = state.activeJobs.find(function(j) { return j.id === jobId; });
     if (job) {
       job.status = data.status || job.status;

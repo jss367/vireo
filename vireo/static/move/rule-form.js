@@ -1,5 +1,6 @@
 // The rule editor form: criteria, preview, and save.
 
+import { readRuleCriteria } from './criteria.js';
 import { state } from './state.js';
 import { loadRules } from './rules.js';
 import { escapeAttr, escapeHtml, safeFetch, showToast } from './shared.js';
@@ -9,7 +10,9 @@ export function showRuleForm(rule) {
   state.editingRuleId = rule ? rule.id : null;
   /** @type {MoveCriteria} */ var criteria = {};
   if (rule) {
-    try { criteria = typeof rule.criteria === 'string' ? JSON.parse(rule.criteria) : (rule.criteria || {}); } catch(e) {}
+    var saved = readRuleCriteria(rule);
+    if (saved) criteria = saved;
+    else showToast('The saved criteria could not be read, so the form starts empty.', 'warning');
   }
 
   var html = '<div class="rule-form">';

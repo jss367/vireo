@@ -185,6 +185,49 @@ def test_route_frame_view_and_columns(app_and_db, tmp_path):
     assert all(cell["shown"] == "frame" and cell["detection_id"] is None for cell in facts["cells"])
 
 
+def test_source_sheet_keeps_wingtips_and_neighboring_pose_despite_saved_crops(app_and_db, tmp_path):
+    app, db = app_and_db
+    first, second = _with_originals(db, tmp_path)[:2]
+    # A detector and a saved crop can both miss the outstretched wings.
+    # The next frame has no detection and a different head position.
+    for pid in (first, second):
+        filename = db.photos.get(pid)["filename"]
+        frame = Image.new("RGB", (1200, 800), BLUE)
+        frame.paste(RED, (120, 370, 1080, 430))
+        if pid == second:
+            frame.paste(GREEN, (780, 240, 900, 370))
+        frame.save(tmp_path / "originals" / filename, "JPEG", quality=95)
+        db.set_photo_edit_recipe(pid, {"crop": {"x": .4, "y": .4, "w": .2, "h": .2}})
+    _animal(db, first, (.46, .45, .08, .1))
+    facts, image = _sheet(app.test_client(), f"photo_ids={first},{second}&view=source&columns=2&labels=0")
+    assert facts["view"] == "source" and facts["unavailable"] == 0
+    assert [c["photo_id"] for c in facts["cells"]] == [first, second]
+    width, height = (image.width - 24) // 2, image.height - 16
+    for index, cell in enumerate(facts["cells"]):
+        assert (cell["shown"], cell["pixels"], cell["detection_id"]) == ("frame", "unedited_frame", None)
+        left = 8 + index * (width + 8)
+        for fraction in (.15, .85):
+            assert _near(image.getpixel((left + int(fraction * width), 8 + height // 2)), RED)
+        assert _near(image.getpixel((left + int(.7 * width), 8 + int(.38 * height))), GREEN if index else BLUE)
+
+
+def test_source_sheet_never_substitutes_an_edited_preview(app_and_db, tmp_path, monkeypatch):
+    from web.media_previews import _PreviewServer
+
+    app, db = app_and_db
+    pid = _with_originals(db, tmp_path)[0]
+    db.set_photo_edit_recipe(pid, {"crop": {"x": 0, "y": 0, "w": .4, "h": .4}})
+    db.commit()
+    client = app.test_client()
+    edited, _ = _sheet(client, f"photo_ids={pid}&view=frame")
+    assert edited["cells"][0]["pixels"] == "preview"
+    monkeypatch.setattr(_PreviewServer, "source_frame_jpeg", lambda *_: None)
+    facts, _ = _sheet(client, f"photo_ids={pid}&view=source")
+    cell = facts["cells"][0]
+    assert (cell["status"], cell["shown"], cell["pixels"]) == ("unavailable", None, None)
+    assert "unedited frame unavailable" in cell["note"]
+
+
 def test_route_cuts_an_edited_photos_subject_from_the_unedited_frame(app_and_db, tmp_path):
     app, db = app_and_db
     pid = _with_originals(db, tmp_path)[0]

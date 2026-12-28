@@ -67,7 +67,7 @@ async function discardSyncChanges(changeIds) {
       body: JSON.stringify({change_ids: changeIds}),
     });
     await _syncRefreshPreviewAfterDiscard();
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 /** @param {number} changeId */

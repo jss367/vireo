@@ -88,9 +88,9 @@ inputs. Retry runs segmentation again. get_photo adds
 analysis_explanation.
 
 Several photos at once: contact_sheet draws up to 12 photos in one labeled
-image (each animal cropped, with the whole frame inset), for narrowing many
-candidates to a few. Read its facts first: a cell whose status is unavailable
-holds words, not a photo. A sheet is a downsized overview, never focus evidence.
+image. Use view="source" to compare unedited frames across encounters and
+neighboring poses. Weigh visible eyes and head angle alongside action,
+behavior and composition. Check cell status and judge focus with focus_crop.
 
 Bursts: list_bursts lists a folder's bursts and burst ranks one burst's frames.
 The ranking is provisional: Vireo names no keeper, so compare the frames with
@@ -102,8 +102,8 @@ can take hours. preview_process says what a run would do and replace, and
 returns a token; tell the user, and call start_process only when they asked for
 the run. Its counts are estimates: report what get_job says happened.
 
-Edits: suggest_crop, suggest_tone and view_edit change nothing. Check crop
-review_reasons against the source. For curated exports compare the proposed
+Edits: suggest_crop, suggest_tone and view_edit change nothing. Check the full
+animal against the source even when review_reasons is empty. Compare the proposed
 edit with the original and a strong alternative using view_edit(compare_with=...).
 Highlights are candidates. save_edit is one Undo step and refuses to replace
 an edit the photo already has. That edit is the user's: export it as it is, or
@@ -1170,17 +1170,18 @@ def _register_sheet_tools(server, client):
         number drawn on it, in the order of ``photo_ids``), ``photo_id``,
         ``status`` (``ok``, or ``unavailable`` when the cell holds words
         because no image could be made), ``shown`` (``subject`` or ``frame``),
-        ``pixels`` (``preview``, or ``unedited_frame`` when a saved edit crops
-        or rotates the photo) and a ``note``.
+        ``pixels`` (``preview`` or ``unedited_frame``) and a ``note``.
 
         ``view`` is ``subject`` (the primary animal cropped from the frame,
         with the whole frame inset in the corner and the crop outlined on it;
         a photo without a detection shows the whole frame with a detail on
-        the right when the camera recorded an autofocus point) or
-        ``frame`` (the whole preview). ``columns`` is 1 to 6; ``labels`` off
-        leaves out the id, filename, flag and rating under each cell. Use it
-        to narrow many candidates, then view_photo and focus_crop on the few
-        that remain."""
+        the right when the camera recorded an autofocus point),
+        ``frame`` (display preview with saved edits) or ``source`` (upright
+        unedited frame, never replaced by an edited preview). Use ``source``
+        to check poses and wingtips before cropping. ``columns`` is 1 to 6.
+        Turning off ``labels`` hides the id, filename, flag and rating under
+        each cell. Use it to narrow many candidates, then view_photo and
+        focus_crop on the finalists."""
         ids = list(dict.fromkeys(photo_ids))
         if not ids:
             raise VireoError("photo_ids must name at least one photo")
@@ -1188,8 +1189,8 @@ def _register_sheet_tools(server, client):
             raise VireoError(
                 f"A contact sheet holds at most {MAX_SHEET_PHOTOS} photos; call it again for the rest."
             )
-        if view not in ("subject", "frame"):
-            raise VireoError("view must be 'subject' or 'frame'")
+        if view not in ("subject", "frame", "source"):
+            raise VireoError("view must be 'subject', 'frame' or 'source'")
         headers, body = client.get_with_headers("/api/v1/photos/contact-sheet", {
             "photo_ids": ",".join(str(pid) for pid in ids),
             "view": view,
@@ -1605,8 +1606,10 @@ def _register_edit_tools(server, client):
         unedited upright frame). ``margin`` is the padding on each side as a
         fraction of the animal's box, ``aspect`` is ``auto`` (prefers 3:2 or 4:5) or
         ``W:H``, and ``detection_id`` picks an animal other than the primary.
-        Check review_reasons against view_photo(view="source") before using
-        the crop. A nested_focus_box means a smaller box covers the camera
+        Check the entire animal against view_photo(view="source") before
+        using any crop. subject_cut only tests the supplied or detected box,
+        which can miss outstretched wings even when review_reasons is empty.
+        A nested_focus_box means a smaller box covers the camera
         focus point too. Inspect focus_candidate for missing tails or wings.
         Pass a corrected subject_box (x, y, w, h) instead of detection_id to
         frame it without changing the detection, mask or tone metering.

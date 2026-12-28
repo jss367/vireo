@@ -32,6 +32,19 @@ const inspector = 'navbar-pipeline-inspector.js';
 const banners = 'navbar-folder-banners.js';
 const helpers = 'navbar-shared-helpers.js';
 
+test('a repeated background warning names the conflicting guesses and escapes them once', () => {
+  const ctx = load(['highlightsRoleText', 'regionDetectorText', 'renderRegionTable'].map(name => fn(inspector, name)), {
+    escapeHtml: value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;'),
+  });
+  const html = ctx.renderRegionTable([{
+    number: 2, detector_confidence: 0.72, top_species: 'Serval', top_confidence: 0.96,
+    highlights_role: 'conflicting_labels', conflicting_labels: ['Serval', 'Wild Boar', 'A & B <test>'], nearby_dismissals: 2,
+  }], 50);
+  assert.match(html, /Possible background.*Serval, Wild Boar, A &amp; B &lt;test>.*Omitted from species suggestions/);
+  assert.match(html, /2 other photos were marked “Not an animal”/);
+  assert.doesNotMatch(html, /<test>|&amp;amp;/);
+});
+
 test('detection-only pipeline describes the crop without claiming classification ran', () => {
   const content = {innerHTML: ''};
   const ctx = load([
@@ -376,6 +389,26 @@ test('safeEventSource toasts a dropped stream unless the caller shows its own me
     assert.equal(handled, 1);
     assert.deepEqual(toasts, expected);
   }
+});
+
+test('safeEventSource logs an error thrown while handling an event', () => {
+  const listeners = {};
+  const logged = [];
+  const ctx = load([fn(helpers, 'safeEventSource')], {
+    EventSource: function() {
+      this.addEventListener = (name, handler) => { listeners[name] = handler; };
+      this.close = () => {};
+    },
+    console: {error: (message, error) => logged.push([message, error.message])},
+  });
+  const fail = () => { throw new Error('no such element'); };
+  ctx.safeEventSource('/s', {onProgress: fail, onComplete: fail});
+  listeners.progress({data: '{}'});
+  listeners.complete({data: '{}'});
+  assert.deepEqual(logged, [
+    ['Could not handle a progress event from /s', 'no such element'],
+    ['Could not handle the complete event from /s', 'no such element'],
+  ]);
 });
 
 test('formatMatchScore renders logits and probabilities at their own precision', () => {

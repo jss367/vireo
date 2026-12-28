@@ -18,8 +18,9 @@ from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, g, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
-from services import export_history, folder_publication, library_actions, library_sources, site_source
+from services import ebird, export_history, folder_publication, library_actions, library_sources, site_source
 from services.photo_versions import export_version_options
+from web.app_hooks import claim_search_lane
 from web.background_jobs import make_background_job
 
 if TYPE_CHECKING:
@@ -501,6 +502,7 @@ def create_export_blueprint(
         try:
             version_options = export_version_options(db, photo_ids, body, media_root(config["THUMB_CACHE_DIR"]))
             version_options.update(folder_publication.overrides(db, body, media_root(config["THUMB_CACHE_DIR"])))
+            version_options.update(ebird.export_options(db, body, photo_ids))
         except ValueError as exc:
             return json_error(str(exc), 409)
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
@@ -605,6 +607,7 @@ def create_export_blueprint(
         try:
             version_options = export_version_options(db, photo_ids, body, media_root(config["THUMB_CACHE_DIR"]))
             version_options.update(folder_publication.overrides(db, body, media_root(config["THUMB_CACHE_DIR"])))
+            version_options.update(ebird.export_options(db, body, photo_ids))
             expected_content = _expected_content(body, photo_ids)
         except ValueError as exc:
             return json_error(str(exc), 409)
@@ -947,6 +950,7 @@ def create_export_blueprint(
         from site_publish import cover_choices, map_points
 
         db = get_db()
+        claim_search_lane(db)
         try:
             summary, members = site_source.resolve(db, request.get_json())
             site_source.bind(db, members)

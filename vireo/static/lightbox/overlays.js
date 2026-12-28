@@ -1,4 +1,5 @@
 import { closeContextMenu } from '../navbar-report-context-menu.js';
+import { safeFetch } from '../navbar-shared-helpers.js';
 import { lbState } from './shared-state.js';
 import {
   _lbEditRecipeByPhoto, _lbPhotoDataByPhoto, vireoLightboxSession, vireoLightboxViewport,
@@ -14,12 +15,12 @@ export function _lbStoredBool(/** @type {string} */ key, /** @type {boolean} */ 
     var value = localStorage.getItem(key);
     if (value === '0') return false;
     if (value === '1') return true;
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; the default applies. */ }
   return fallback;
 }
 
 export function _lbPersistBool(/** @type {string} */ key, /** @type {boolean} */ value) {
-  try { localStorage.setItem(key, value ? '1' : '0'); } catch (e) {}
+  try { localStorage.setItem(key, value ? '1' : '0'); } catch (e) { /* Storage can be disabled; the choice still applies to this page. */ }
 }
 
 export const lbOverlays = {
@@ -377,9 +378,8 @@ export function _lbLoadDetections(/** @type {number} */ photoId) {
     _lbApplyBoxesVisibility();
     return;
   }
-  fetch('/api/detections/' + photoId)
-    .then(function(r) { return r.json(); })
-    .then(function(/** @type {LightboxDetection[]} */ detections) {
+  /** @type {Promise<LightboxDetection[]>} */ (safeFetch('/api/detections/' + photoId, {}, {toast: lbOverlays.boxesVisible}))
+    .then(function(detections) {
       if (!detections || detections.length === 0) return;
       // Only render if still viewing the same photo
       if (vireoLightboxSession.requestedPhotoId() !== photoId) return;
@@ -409,7 +409,7 @@ export function _lbLoadDetections(/** @type {number} */ photoId) {
         container.appendChild(box);
       });
     })
-    .catch(function() {});
+    .catch(function() { /* safeFetch shows the error while the boxes are on. */ });
 }
 
 /* ---- SAM mask overlay ---------------------------------------------------
@@ -629,7 +629,7 @@ export function _lbFlushDeferredOverlayApply() {
   var pending = lbState.deferredOverlayApply;
   lbState.deferredOverlayApply = null;
   if (typeof pending === 'function') {
-    try { pending(); } catch (_) {}
+    try { pending(); } catch (error) { console.error('Could not draw the lightbox overlays', error); }
   }
   _lbApplyMaskVisibility();
 }

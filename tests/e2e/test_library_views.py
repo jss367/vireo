@@ -171,7 +171,7 @@ def test_library_view_across_tools(live_server, page):
     expect(cards).to_have_count(3)
     page.locator("#saveView").click()
     page.get_by_label("View name").fill("March trip")
-    page.get_by_text("Save new live view").click()
+    page.get_by_role("button", name="Save new live view", exact=True).click()
     expect(page.locator("#navPhotoView option:checked")).to_contain_text("March trip")
     link = page.url
     expect(page.get_by_role("combobox", name="Photo view")).to_be_visible()
@@ -326,7 +326,7 @@ def test_stale_saved_view_is_closed_until_refresh(live_server, page):
     expect(page.locator(".lv-card")).to_have_count(5)
     page.locator("#saveView").click()
     page.get_by_label("View name").fill("Watch")
-    page.get_by_text("Save new live view").click()
+    page.get_by_role("button", name="Save new live view", exact=True).click()
     expect(page.locator("#navPhotoView option:checked")).to_contain_text("Watch")
     with db.transaction():
         db.conn.execute("UPDATE library_views SET name='Renamed', revision=revision+1")
@@ -393,7 +393,7 @@ def test_empty_library_starts_with_import(live_server, page):
 def _save_live_view(page, name):
     page.locator("#saveView").click()
     page.get_by_label("View name").fill(name)
-    page.get_by_text("Save new live view").click()
+    page.get_by_role("button", name="Save new live view", exact=True).click()
     expect(page.locator("#navPhotoView option:checked")).to_have_text(name)
 
 
@@ -1104,6 +1104,9 @@ def test_review_tab_offers_a_review_set_when_the_tool_cannot_show_the_whole_libr
         )
     page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
+    # Returning preserves the earlier check. Explicitly request the whole view.
+    expect(page.locator(".lv-card input:checked")).to_have_count(1)
+    page.locator("#clearSelection").click()
     _open_page(page, "ID Conflicts")
     expect(page.get_by_role("button", name="Review these 5 photos in ID Conflicts")).to_be_visible()
     expect(page).to_have_url(url + "/library?tool=id-conflicts")

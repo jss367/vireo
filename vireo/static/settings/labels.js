@@ -87,7 +87,7 @@ export async function updateActiveLabels() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({labels_files: paths}),
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   loadLabels();
 }
 
@@ -101,7 +101,7 @@ export async function updateActiveLabels() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({labels_file: labelsFile}),
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   loadLabels();
 }
 
@@ -116,7 +116,10 @@ export async function loadTaxonGroups() {
         g.name + '</label>';
     });
     /** @type {HTMLElement} */ (document.getElementById('taxonCheckboxes')).innerHTML = html;
-  } catch(e) {}
+  } catch(e) {
+    /** @type {HTMLElement} */ (document.getElementById('taxonCheckboxes')).textContent =
+      'Could not load the wildlife groups. Reload the page to try again.';
+  }
 }
 
 export async function loadObservationFilters() {
@@ -130,7 +133,10 @@ export async function loadObservationFilters() {
         f.name + ' <span style="color:var(--text-faint);">— ' + f.description + '</span></label>';
     });
     /** @type {HTMLElement} */ (document.getElementById('observationFilterRadios')).innerHTML = html;
-  } catch(e) {}
+  } catch(e) {
+    /** @type {HTMLElement} */ (document.getElementById('observationFilterRadios')).textContent =
+      'Could not load the observation filters. Reload the page to try again.';
+  }
 }
 
 export function searchPlacesDebounced() {
@@ -375,12 +381,12 @@ export async function loadTaxonomy() {
 
 export async function downloadTaxonomy() {
   try {
-    var data = await safeFetch('/api/jobs/download-taxonomy', { method: 'POST' }, { toast: false });
+    var data = await safeFetch('/api/jobs/download-taxonomy', { method: 'POST' });
     /** @type {HTMLElement} */ (document.getElementById('taxonomyContent')).innerHTML = '<span style="color:var(--text-dim);font-size:13px;">Downloading... (check Jobs panel for progress)</span>';
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
       onComplete: function() {
         loadTaxonomy();
       }
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }

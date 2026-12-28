@@ -1051,6 +1051,14 @@ def test_contact_sheet_returns_the_facts_then_one_image(mcp, tmp_path):
     assert transport.calls[-1][2]["labels"] == "0" and transport.calls[-1][2]["columns"] == 1
 
 
+def test_contact_sheet_can_compare_uncropped_sources(mcp, tmp_path):
+    server, db, transport = mcp
+    pid, _ = _editable_photo(db, tmp_path)
+    facts, _ = _sheet(server, photo_ids=[pid], view="source")
+    assert transport.calls[-1][2]["view"] == facts["view"] == "source"
+    assert facts["cells"][0]["pixels"] == "unedited_frame"
+
+
 def test_contact_sheet_refuses_what_it_cannot_draw(mcp):
     server, db, transport = mcp
     from services.contact_sheet import MAX_SHEET_PHOTOS

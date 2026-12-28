@@ -27,11 +27,11 @@ byId('logClearBtn').addEventListener('click', function() {
 });
 
 /* ---------- Recent lines, then the live stream ---------- */
-/** @type {Promise<LogRecord[]>} */ (safeFetch('/api/logs/recent?count=500', {}, { toast: false }))
+/** @type {Promise<LogRecord[]>} */ (safeFetch('/api/logs/recent?count=500'))
   .then(function(logs) {
     if (!cleared) logs.forEach(function(l) { addLogLine(l); });
   })
-  .catch(function() {});
+  .catch(function() { /* safeFetch shows the error. */ });
 
 var source = new EventSource('/api/logs/stream');
 source.addEventListener('log', function(e) {

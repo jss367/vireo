@@ -208,7 +208,7 @@ async function stopPipeline() {
     });
     if (!resp.ok) {
       /** @type {{error?: string}} */ var data = {};
-      try { data = await resp.json(); } catch(e) {}
+      try { data = await resp.json(); } catch(e) { /* The message below covers a body that is not JSON. */ }
       throw new Error((data && data.error) || 'Could not stop processing');
     }
     btn.textContent = 'Stopping...';

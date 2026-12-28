@@ -74,7 +74,7 @@ function _grmInitialThumbSize() {
       autoGrid = false;
       return Math.max(100, Math.min(480, stored));
     }
-  } catch(e) {}
+  } catch(e) { /* Storage can be disabled; the default applies. */ }
   return 180;
 }
 
@@ -96,7 +96,7 @@ export function grmSetThumbSize(value, persist) {
   if (label) label.textContent = GRM_CARD_W + 'px';
   if (persist !== false) {
     autoGrid = false;
-    try { window.localStorage.setItem(GRM_THUMB_STORAGE_KEY, String(GRM_CARD_W)); } catch(e) {}
+    try { window.localStorage.setItem(GRM_THUMB_STORAGE_KEY, String(GRM_CARD_W)); } catch(e) { /* Storage can be disabled; the choice still applies to this page. */ }
   }
   document.getElementById('grmAutoSize')?.setAttribute('aria-pressed', String(autoGrid));
   grmApplyCardTransforms();
@@ -104,7 +104,7 @@ export function grmSetThumbSize(value, persist) {
 
 export function grmUseAutoSize() {
   autoGrid = true;
-  try { window.localStorage.removeItem(GRM_THUMB_STORAGE_KEY); } catch(e) {}
+  try { window.localStorage.removeItem(GRM_THUMB_STORAGE_KEY); } catch(e) { /* Storage can be disabled; the choice still applies to this page. */ }
   document.getElementById('grmAutoSize')?.setAttribute('aria-pressed', 'true');
 }
 

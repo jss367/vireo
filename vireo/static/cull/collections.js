@@ -14,7 +14,7 @@ export async function loadCollections() {
   }
   try {
     var options = /** @type {{collections: {id: number, name: string, degraded: boolean, has_visual: boolean}[]}} */ (
-      await safeFetch('/api/dashboard/options', {}, { toast: false }));
+      await safeFetch('/api/dashboard/options'));
     var sel = /** @type {HTMLSelectElement} */ (document.getElementById('cullCollection'));
     options.collections.forEach(function(c) {
       var opt = document.createElement('option');
@@ -45,7 +45,7 @@ export async function loadCollections() {
       if (sel.value !== requested) sel.add(new Option('Collection unavailable', requested, true, true));
     }
     sel.addEventListener('change', onCullCollectionChange);
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 async function onCullCollectionChange() {

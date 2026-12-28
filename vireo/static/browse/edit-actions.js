@@ -2,7 +2,7 @@
    browse/README.md). */
 import { selection } from './selection-state.js';
 import { _noteColorLabelEdits, state } from './state.js';
-import { checkPendingSync, safeFetch } from './shared.js';
+import { checkPendingSync, safeFetch, showToast } from './shared.js';
 import {
   _clearRepresentativeStateAfterKeywordRemoval, _clearRepresentativeStateIfIneligible,
   _keywordNameFromCache, _refreshBatchInspectorIfActive, _refreshBrowseKeywordState,
@@ -53,7 +53,7 @@ export async function setRating(/** @type {number} */ photoId, /** @type {number
     // A, leaving the panel blank.
     if (selection.focusedPhotoId === photoId) loadDetail(photoId);
     refreshPendingSyncBanner();
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 export async function setFlag(/** @type {NonNullable<BrowsePhoto['flag']>} */ flag) {
@@ -84,7 +84,7 @@ export async function setFlag(/** @type {NonNullable<BrowsePhoto['flag']>} */ fl
     refreshExpandedBrowseStackMembers([photoId]);
     if (selection.focusedPhotoId === photoId) updateDetailFlagButtons(flag);
     scheduleCollectionCountsRefresh();
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 export function updateDetailWildlifeExcluded(/** @type {BrowsePhoto | null | undefined} */ photo = undefined) {
@@ -124,7 +124,9 @@ export async function toggleDetailWildlifeExcluded() {
   var current = p ? !!p.wildlife_excluded : false;
   try {
     await setWildlifeExcludedFor(selection.focusedPhotoId, !current);
-  } catch(e) {}
+  } catch(e) {
+    showToast('Could not update wildlife classification: ' + (e instanceof Error ? e.message : 'unknown error'), 'error');
+  }
 }
 
 // Re-ask the server when a write fails. Without this the failed write leaves
@@ -431,7 +433,7 @@ export async function addKeyword(/** @type {BrowseKeywordOption | null} */ keywo
     scheduleCollectionCountsRefresh();
     refreshActiveCollectionAfterMembershipChange([MUTATION_KEYWORD]);
     refreshPendingSyncBanner();
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 export async function removeKeyword(/** @type {number} */ photoId, /** @type {number} */ keywordId) {
@@ -451,7 +453,7 @@ export async function removeKeyword(/** @type {number} */ photoId, /** @type {nu
     scheduleCollectionCountsRefresh();
     refreshActiveCollectionAfterMembershipChange([MUTATION_KEYWORD]);
     refreshPendingSyncBanner();
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 /* ---------- Keyword Type Dropdown ---------- */
@@ -484,7 +486,7 @@ export async function setKeywordType(/** @type {number} */ kwId, /** @type {stri
     );
     if (selection.focusedPhotoId) loadDetail(selection.focusedPhotoId);
     loadKeywords();
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 // Close keyword type dropdowns when clicking outside

@@ -234,7 +234,7 @@ async function _afterLocationMutation(/** @type {number[]} */ photoIds, /** @typ
           if (local) updateCardLocation(local, updated);
         });
       }
-    } catch (e) {}
+    } catch (e) { /* The location is saved; these cards show it after the next load. */ }
     refreshGridCards(idsToRefresh);
     refreshExpandedBrowseStackMembers(idsToRefresh);
   }
@@ -258,7 +258,7 @@ async function bindLocationAutocomplete() {
   // is populated. The user can focus the input before _cfgPromise has
   // resolved on a slow page load — without this await we'd take the
   // empty-key branch permanently.
-  try { await _cfgPromise; } catch(e) {}
+  try { await _cfgPromise; } catch(e) { /* Without the config there is no key, and free text still works. */ }
   if (!state.googleMapsApiKey) return;  // no key -> free-text only
   _locationAutocompleteBound = true;
   var input = /** @type {HTMLInputElement} */ (document.getElementById('locationInput'));

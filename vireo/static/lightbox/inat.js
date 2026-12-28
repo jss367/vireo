@@ -21,7 +21,7 @@ let preparationRequest = 0;
 
 function _closeInatExportStream() {
   if (!_inatExportStream) return;
-  try { _inatExportStream.close(); } catch(e) {}
+  try { _inatExportStream.close(); } catch(e) { /* The stream is closed already. */ }
   _inatExportStream = null;
 }
 
@@ -214,7 +214,7 @@ async function _inatOpenUrl(/** @type {string} */ url) {
     if (typeof openExternal === 'function') {
       return await openExternal(url);
     }
-  } catch(e) {}
+  } catch(e) { /* The caller shows the failure. */ }
   return false;
 }
 
@@ -757,14 +757,14 @@ function _inatWatchExport(/** @type {InatExportRun} */ run, /** @type {number} *
     onComplete: function(/** @type {InatExportCompletion} */ done) {
       var isCurrentStream = _inatExportStream === exportStream;
       if (!isCurrentStream || run.generation !== _inatModalGeneration) return;
-      try { exportStream.close(); } catch(e) {}
+      try { exportStream.close(); } catch(e) { /* The stream is closed already. */ }
       _inatExportStream = null;
       _inatReportExportResult(run, done);
     },
     onError: function() {
       var isCurrentStream = _inatExportStream === exportStream;
       if (!isCurrentStream || run.generation !== _inatModalGeneration) return;
-      try { exportStream.close(); } catch(e) {}
+      try { exportStream.close(); } catch(e) { /* The stream is closed already. */ }
       _inatExportStream = null;
       _inatExportFailed(run, 'Lost the export progress connection.');
     },

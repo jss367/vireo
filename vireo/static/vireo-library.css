@@ -59,6 +59,7 @@
 #library .lv-chosen { margin:4px 0; }
 #library .lv-chosen button { padding:1px 6px; color:var(--accent); }
 /* A folder row's exclude control appears when the row is pointed at or holds focus, and stays while it is on. */
+#library .lv-row .lv-folder-actions { flex:none; font-size:15px; line-height:1; padding:3px 5px; color:var(--text-secondary); }
 #library .lv-row .lv-omit { flex:none; opacity:0; padding:0 5px; color:var(--text-secondary); font-size:15px; line-height:1.2; }
 #library .lv-row:is(:hover,:focus-within) .lv-omit { opacity:1; }
 #library .lv-row .lv-omit[aria-pressed=true] { opacity:1; color:var(--danger); border-color:transparent; background:transparent; }
@@ -107,7 +108,9 @@
 #library .lv-tag-actions button:hover { color:var(--accent); background:var(--accent-dim); }
 #library .lv-card img { display:block; aspect-ratio:1.4; width:100%; object-fit:contain; background:#111; }
 #library .lv-thumbnail { display:block; position:relative; }
-#library .lv-thumbnail span { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
+#library .lv-badges { position:absolute; bottom:4px; left:5px; right:5px; display:flex; gap:3px; flex-wrap:wrap; pointer-events:none; }
+#library .lv-badges b { background:rgba(12,17,23,.82); color:white; font-size:11px; font-weight:500; line-height:1.4; padding:1px 5px; border-radius:4px; }
+#library .lv-thumbnail span:not(.lv-badges) { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
   color:var(--text-secondary); background:var(--bg-tertiary); font-size:12px; }
 #library .lv-card :is(strong,small) { display:block; padding:5px 10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #library .lv-card small { display:flex; align-items:center; flex-wrap:wrap; gap:2px 6px; }

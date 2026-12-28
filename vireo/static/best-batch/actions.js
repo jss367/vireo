@@ -31,7 +31,7 @@ export async function loadBatch(wholeBurst = false) {
     try {
       window.sessionStorage.removeItem('vireo.bestBatchIds');
       window.sessionStorage.removeItem('vireo.bestBatchSeedId');
-    } catch (e) {}
+    } catch (e) { /* Storage can be disabled; there is then nothing to forget. */ }
   }
   var species = /** @type {HTMLInputElement} */ (byId('requestedSpecies')).value.trim();
   var comparison = state.comparisonActive ? {compare_subjects: true, requested_species: species || undefined,

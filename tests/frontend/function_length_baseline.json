@@ -12,7 +12,6 @@
   "vireo/static/jobs/import-retry.js:importResumeTakeover": 180,
   "vireo/static/jobs/steps.js:renderRichStep": 175,
   "vireo/static/location-review/assignment.js:assignCurrentGroup": 125,
-  "vireo/static/misses/scope.js:applyLegacyMissScopes": 114,
   "vireo/static/move/quick-move-preview.js:updateQuickMovePreview": 114,
   "vireo/static/move/quick-move-start.js:startQuickMove": 120,
   "vireo/static/photo-editor/crop-drag.js:initCropDrag": 146,

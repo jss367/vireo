@@ -73,7 +73,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 13
+RANKING_VERSION = 15
 #: More marked photos than this are ranked as a whole library.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
@@ -301,6 +301,8 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
     if state is None or not _usable(state, params):
         return None
     dirty = repo.dirty_photo_ids()
+    if dirty and len(dirty) <= MAX_DIRTY_PHOTOS:
+        dirty = sorted(set(dirty).union(repo.affected_neighbors(dirty)))
     if len(dirty) > MAX_DIRTY_PHOTOS:
         return None
     query = params.query()

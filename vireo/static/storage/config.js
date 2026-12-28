@@ -96,7 +96,7 @@ export function saveStorageConfig() {
       await postAutosaveStorageConfig();
       loadPreviewCacheStatus();
       loadStoragePanel();
-    } catch(e) {}
+    } catch(e) { /* safeFetch shows the error. */ }
   }, 250);
 }
 

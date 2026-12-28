@@ -40,9 +40,9 @@ function pendingCropRatioRecords() {
         if (isValidCropRatioPreference(pending)) {
           records.push({key: key, preference: pending});
         }
-      } catch (_) {}
+      } catch (_) { /* A record that cannot be read holds no choice. */ }
     });
-  } catch (_) {}
+  } catch (_) { /* Storage can be disabled; there are then no records. */ }
   return records;
 }
 
@@ -69,7 +69,7 @@ function readCommittedCropRatioPreference() {
       aspect: preference.aspect === null ? null : Number(preference.aspect),
       revision: preference.revision,
     }));
-  } catch (_) {}
+  } catch (_) { /* Storage can be disabled; the choice still applies to this page. */ }
 }
 
 export function adoptCommittedCropRatioPreference() {
@@ -101,7 +101,7 @@ export function pendingCropRatioPreference() {
   // between this read and removal without having its pending value erased.
   pendingCropRatioRecords().forEach(function(record) {
     if (record.preference.revision <= revision) {
-      try { localStorage.removeItem(record.key); } catch (_) {}
+      try { localStorage.removeItem(record.key); } catch (_) { /* Storage can be disabled; there is then no record. */ }
     }
   });
 }

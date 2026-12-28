@@ -39,12 +39,12 @@ export async function showUndoToast() {
   try {
     var data = await safeFetch('/api/undo/status', {}, { toast: false });
     if (data.available) showToast(data.description + ' — Ctrl+Z to undo', 'success');
-  } catch(e) {}
+  } catch(e) { /* The edit is saved; only this reminder is missing. */ }
 }
 
 /* showToast is now provided globally by _navbar.html */
 
-export async function loadDetail(/** @type {number} */ id) {
+export async function loadDetail(/** @type {number} */ id, tool='') {
   // If a multi-selection is already active, skip this single-photo load — it
   // would strip .batch-mode and rewire the sidebar (rating stars → setRating(id))
   // to the anchor while the user still has N photos selected. Common flow:
@@ -75,7 +75,7 @@ export async function loadDetail(/** @type {number} */ id) {
   }
 
   try {
-    var photo = await safeFetch('/api/photos/' + id, {}, { toast: false });
+    var photo = await safeFetch('/api/photos/' + id);
     // Re-check after the fetch: a Cmd/Ctrl-click landing during the await can
     // promote the selection to multi. The batch inspector is already rendered;
     // don't clobber it with this stale single-photo response.
@@ -87,8 +87,9 @@ export async function loadDetail(/** @type {number} */ id) {
       // enriched rows Review does (nested alternatives, disagreement context)
       // instead of a second, thinner idea of what a prediction is.
       loadDetailPredictions(id);
+      if (tool) revealPhotoTools(tool);
     }
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 // Closing the lightbox on the same photo keeps any unsaved location draft.
@@ -122,7 +123,16 @@ function renderDetailKeywords(/** @type {BrowsePhoto} */ photo) {
   keywordsEl.innerHTML = kwHtml;
   bindBrowseMarkup(keywordsEl);
   renderSpeciesProvenance(photo, keywordsEl);
+}
 
+/** @param {string} tool */
+function revealPhotoTools(tool) {
+  const panel = document.getElementById(tool === 'location' ? 'locationSection' : 'detailKeywords');
+  if (!panel) return;
+  if (tool === 'evidence') {
+    for (const row of panel.querySelectorAll('details.species-provenance')) row.setAttribute('open','');
+  }
+  panel.scrollIntoView({block:'center'});
 }
 
 function renderDetail(/** @type {BrowsePhoto} */ photo) {

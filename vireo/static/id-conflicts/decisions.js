@@ -129,7 +129,7 @@ export function refreshDecisionPhotos(photoIds, scope) {
     }
   });
   // A failed reload must not poison every later refresh in the queue.
-  state.decisionRefreshQueue = refresh.catch(function() {});
+  state.decisionRefreshQueue = refresh.catch(function() { /* The caller gets the failure from the returned promise. */ });
   return refresh;
 }
 

@@ -1,7 +1,7 @@
 // The species-label download modal: place search, filters, and fetch.
 // ES module.
 
-import { getSelectedLabelFiles, updateLabelsPickerState } from './models.js';
+import { getSelectedLabelFiles, reportPickerFailure, updateLabelsPickerState } from './models.js';
 import { schedulePlanRefresh } from './plan.js';
 import { updateReadiness } from './readiness.js';
 import { processEditor, safeEventSource, safeFetch, showToast } from './shared.js';
@@ -327,7 +327,9 @@ export async function fetchPipelineLabels() {
 export async function loadLabels(options) {
   try {
     options = options || {};
-    var data = await safeFetch('/api/labels', {}, { toast: false });
+    var data = await safeFetch('/api/labels');
     processEditor.models.renderLabels(data, options.selectFiles);
-  } catch(e) {}
+  } catch(e) {
+    reportPickerFailure('labelsPicker', 'Could not load the species lists. Reload the page to try again.');
+  }
 }

@@ -359,11 +359,9 @@ function _vireoCommitPairSource(/** @type {number} */ photoId, /** @type {string
       }
     });
   });
-  try {
-    document.dispatchEvent(new CustomEvent('lightbox:renderchanged', {
-      detail: { photoIds: Object.keys(idSet).map(function(id) { return parseInt(id, 10); }) },
-    }));
-  } catch (_) {}
+  document.dispatchEvent(new CustomEvent('lightbox:renderchanged', {
+    detail: { photoIds: Object.keys(idSet).map(function(id) { return parseInt(id, 10); }) },
+  }));
 }
 
 /** @type {LightboxApi['vireoRenderedUrl']} */ export function vireoRenderedUrl(url, photoId, sourceOverride) {

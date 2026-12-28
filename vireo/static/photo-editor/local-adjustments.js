@@ -253,7 +253,7 @@ export function ensureLocalMask() {
       if (state.photoId !== photoId || state.localMaskUpdateSeq !== updateSeq) return;
       rebuildLocalSection();
       markChanged(true);
-    }).catch(function() {});
+    }).catch(function() { /* ensureLocalMask shows the error. */ });
   }
 }
 
@@ -279,7 +279,7 @@ export function ensureLocalMask() {
       if (state.photoId !== photoId || state.localMaskUpdateSeq !== updateSeq) return;
       rebuildLocalSection();
       markChanged(true);
-    }).catch(function() {});
+    }).catch(function() { /* ensureLocalMask shows the error. */ });
   }
 }
 

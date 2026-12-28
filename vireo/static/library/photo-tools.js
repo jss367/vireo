@@ -1,0 +1,91 @@
+import {el,input,node,failure} from './controls.js';
+import {saveViewHistory} from './scroll.js';
+import {browseForFolder,editNavigation,request} from './shared.js';
+
+/** @typedef {Record<string,any>} Data */
+
+/** @param {number} id @param {number[]} order @param {Set<number>} selected
+ * @param {string} [version] @param {Data} [comparison] */
+export function editPhoto(id,order,selected,version='',comparison) {
+  const ids = order.includes(id) ? [...new Set(order)] : [id];
+  editNavigation()?.setList(ids,id);
+  const back = {id, comparison, selected:[...selected], top:el('library').querySelector('main')?.scrollTop,
+    sort:input('viewSort').value, group:input('viewGroup').value, stacks:input('viewStacks').checked};
+  saveViewHistory({...history.state, [comparison ? 'editorReturn' : 'detailsReturn']:back});
+  const url = new URL('/edit/' + id,location.href);
+  if (version) url.searchParams.set('version',version);
+  location.assign(url);
+}
+
+// Marks refer to the visible frame, including on a collapsed stack.
+/** @param {HTMLElement} preview @param {Data} row */
+export function cardBadges(preview,row) {
+  const badges = node('span','','lv-badges');
+  if (row.virtual_copy_count) badges.append(node('b',row.virtual_copy_count === 1
+    ? '1 virtual copy' : row.virtual_copy_count + ' virtual copies'));
+  if (row.inat_submitted) badges.append(node('b','iNaturalist'));
+  if (row.is_species_representative) badges.append(node('b','Best of all time'));
+  if (row.wildlife_excluded) badges.append(node('b','No wildlife'));
+  if (row.companion_path && window.vireoPhotoIsRawJpegPair(row)) {
+    const source = window._vireoPairSource(row.id);
+    const pair = node('b',source === 'raw' ? 'RAW · JPEG pair' : 'JPEG · RAW pair');
+    // Inspect updates these badges when a source switch succeeds.
+    pair.dataset.pairSourceId = row.id;
+    badges.append(pair);
+  }
+  if (row.similarity != null) badges.append(node('b',Math.round(row.similarity * 100) + '% similarity'));
+  if (badges.childElementCount) preview.append(badges);
+}
+
+let copying = false;
+/** @param {Data} scope @param {number} id @param {AbortSignal} signal @param {(version:string)=>void} open */
+export async function createCopy(scope,id,signal,open) {
+  if (copying || signal.aborted) return;
+  copying = true;
+  try {
+    const check = await request('library/resolve',{...scope,selection:[id],check_edits:true},signal);
+    if (!check.editable) throw new Error('This photo is offline or has pending transfers.');
+    if (signal.aborted) return;
+    const data = await request('photos/' + id + '/versions',{kind:'copy'});
+    if (!data.version?.id) throw new Error('Could not create a virtual copy.');
+    if (!signal.aborted) open(data.version.id);
+  } catch (error) { failure(error); }
+  finally { copying = false; }
+}
+
+/** @param {number[]} ids */
+export function composites(ids) {
+  return (/** @type {const} */ ([
+    ['Merge to HDR…','hdr',12], ['Stack focus…','stack',300], ['Create panorama…','panorama',12],
+  ])).map(([label,kind,max]) => ({label,disabled:ids.length < 2 || ids.length > max,
+    disabledHint:'Select 2–' + max + ' photos', onClick:()=>window.openPanoramaModal(ids,kind)}));
+}
+
+export function bindComposites() {
+  el('panoramaBrowse').addEventListener('click',() =>
+    browseForFolder(input('panoramaDestination'),'Choose Output Folder').catch(failure));
+  el('panoramaSubmit').addEventListener('click',()=>window.startPanorama());
+  el('panoramaClose').addEventListener('click',()=>window.closePanoramaModal());
+  document.addEventListener('keydown',event=>{
+    if (event.key !== 'Escape' || !el('panoramaOverlay').classList.contains('open') ||
+        document.querySelector('.folder-browser-overlay.open')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.closePanoramaModal();
+  }, {capture:true});
+}
+
+// The detailed grid resolves this tab's view again, including snapshot
+// membership and offline originals. Never put a photo list in a shared URL.
+/** @param {Data} scope @param {string} action @param {number[]} [ids] */
+export function detailedGrid(scope,action,ids) {
+  if (ids && !ids.length) return;
+  const key = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  try {
+    sessionStorage.setItem('vireo.browse.transfer',JSON.stringify({
+      key,scope,ids,action,sort:input('viewSort').value,group:input('viewGroup').value,
+      stacks:!ids && input('viewStacks').checked,
+    }));
+    location.assign('/browse?library_selection=' + key);
+  } catch { failure('Could not open the detailed grid. Try a smaller selection or allow tab storage.'); }
+}
