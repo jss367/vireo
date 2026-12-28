@@ -169,8 +169,10 @@ def _library_refusal(
         retry += (" Leave out folder_id, collection_id, rules and dates, which cannot be combined with over. "
                   "Only the photos in over are then recorded as beaten.")
     if len(also) + len(rivals) > MAX_CHOICE_OVER:
-        retry += (f" over holds at most {MAX_CHOICE_OVER} ids: send the ids named first here with as many of the "
-                  "others as fit, then make the same choice again over the rest.")
+        # The list may already hold some of the photos the first choice needs.
+        first = ", ".join(str(rival["id"]) for rival in uncompared(db, species, photo_id, ()))
+        retry += (f" over holds at most {MAX_CHOICE_OVER} ids: send {first} first, with as many of the others "
+                  "as fit, then make the same choice again over the rest.")
     return jsonify({
         "error": (
             f"Nothing was saved. A highlight leads {species} across the whole library, and photo {photo_id} "
