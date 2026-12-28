@@ -2,12 +2,14 @@
 
 import cv2
 import numpy as np
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
 
-def test_panorama_selection_folder_picker_and_real_stitch(live_server, page, tmp_path):
+@pytest.mark.parametrize("grid", ["browse", "library"])
+def test_panorama_selection_folder_picker_and_real_stitch(live_server, page, tmp_path, grid):
     db = live_server["db"]
     folder = tmp_path / "Panorama photos"
     folder.mkdir()
@@ -31,17 +33,22 @@ def test_panorama_selection_folder_picker_and_real_stitch(live_server, page, tmp
             )
         )
 
-    page.goto(f"{live_server['url']}/browse")
-    cards = [page.locator(f'.grid-card[data-id="{pid}"]') for pid in ids]
-    cards[0].click(button="right")
-    item = page.locator(".vireo-ctx-menu").get_by_text("Create panorama…", exact=True)
-    expect(item).to_have_count(0)
-    page.keyboard.press("Escape")
-    page.evaluate("pageModules.selection.clearSelection()")
-    for card in cards:
-        card.click(modifiers=["Meta"])
-    page.locator("#batchMoreBtn").click()
-    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Composite images", exact=True).click()
+    page.goto(f"{live_server['url']}/{grid}")
+    if grid == "library":
+        for pid in ids:
+            page.locator(f'.lv-card[data-photo="{pid}"] input').first.check()
+        page.locator("#actionMenu").click()
+    else:
+        cards = [page.locator(f'.grid-card[data-id="{pid}"]') for pid in ids]
+        cards[0].click(button="right")
+        item = page.locator(".vireo-ctx-menu").get_by_text("Create panorama…", exact=True)
+        expect(item).to_have_count(0)
+        page.keyboard.press("Escape")
+        page.evaluate("pageModules.selection.clearSelection()")
+        for card in cards:
+            card.click(modifiers=["Meta"])
+        page.locator("#batchMoreBtn").click()
+        page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Composite images", exact=True).click()
     page.locator(".vireo-ctx-menu").get_by_text("Create panorama…", exact=True).click()
     expect(page.locator("#panoramaSelection")).to_have_text("2 photos selected")
 
@@ -52,7 +59,8 @@ def test_panorama_selection_folder_picker_and_real_stitch(live_server, page, tmp
     expect(page.locator("#folderBrowserPath")).to_have_text(str(folder))
     page.locator("#folderBrowserSelectBtn").click()
     expect(destination).to_have_value(str(folder))
-    expect(page.locator("#exportDest")).to_have_value("")
+    if grid == "browse":
+        expect(page.locator("#exportDest")).to_have_value("")
 
     page.locator("#panoramaFormat").select_option("png")
     expect(page.locator("#panoramaInputSize option")).to_have_count(3)

@@ -11,7 +11,7 @@ import { claimBrowseWindow, observeBrowseWindow } from './window-requests.js';
 import {
   speciesNavigation, VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
   confirmInPage, missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
-  setNativeMenuPhotoIdsOverride, showToast,
+  setNativeMenuPhotoIdsOverride, showToast, localFolderData, pendingArchives,
 } from './shared.js';
 import { loadUntilPhotoRendered } from './anchors.js';
 import {
@@ -21,9 +21,9 @@ import {
 import { hydrateColorLabelsForRenderedPage } from './cards.js';
 import { _cfgPromise, applyBrowseConfig } from './config.js';
 import {
-  copyPhotoPaths, revealPhoto, setColorLabelFor, setFlagFor, setRatingFor,
+  folderMenu, copyPhotoPaths, revealPhoto, setColorLabelFor, setFlagFor, setRatingFor,
 } from './context-menus.js';
-import { loadCalendarData } from './calendar.js';
+import { loadCalendarData, toggleTimelineMode } from './calendar.js';
 import { closeDetail, loadSummary, showGridSummaryCount } from './detail.js';
 import { refreshPendingSyncBanner, setWildlifeExcludedFor } from './edit-actions.js';
 import {
@@ -57,7 +57,7 @@ import {
 import { bindFolderPresentation, renderFolderTree } from './sidebar-folders.js';
 import { renderKeywordTree } from './sidebar-keywords.js';
 import { browseStacksEnabled } from './stacks.js';
-import { updateFilterSummary, updateThumbSize } from './view-controls.js';
+import { updateFilterSummary, updateThumbSize, toggleDetectionBoxes } from './view-controls.js';
 import { bindBrowseHistogram } from './histogram.js';
 
 // The desktop build resolves template includes only, so compose the filter
@@ -488,7 +488,10 @@ async function openLibrarySelection(/** @type {string} */ key) {
   VireoFilter.restore({root:{mode:'all',rules:data.rules}, muted:false, visual:null});
   mountSpeciesNavigation();
   loadSummary();
-  if (await resetAndLoad() !== true || !transfer.ids) return;
+  if (await resetAndLoad() !== true) return;
+  if (transfer.action === 'calendar') toggleTimelineMode();
+  if (transfer.action === 'boxes') toggleDetectionBoxes();
+  if (!transfer.ids) return;
   /** @type {number[]} */
   const ids = transfer.ids;
   if (pagination.underlyingTotal !== ids.length || state.collectionOfflineTotal > 0) {
@@ -498,7 +501,8 @@ async function openLibrarySelection(/** @type {string} */ key) {
   if (ids.length === 1 && ids[0]) {
     const index = state.photos.findIndex(p => p.id === ids[0]);
     if (index < 0) return;
-    selectPhoto({shiftKey:false,metaKey:false,ctrlKey:false}, ids[0], index, {stackAware:false});
+    const tool = ['evidence','location'].includes(transfer.action) ? transfer.action : '';
+    selectPhoto({shiftKey:false,metaKey:false,ctrlKey:false}, ids[0], index, {stackAware:false,tool});
   } else {
     selection.selectBatch(ids, -1);
     refreshCardSelectionVisuals();
@@ -653,6 +657,51 @@ function renderInitSidebars(/** @type {any} */ data) {
   renderFolderTree(data.folders || []);
   renderKeywordTree(data.keywords || []);
   renderCollectionList(data.collections || []);
+  const url = new URL(location.href);
+  const panel = url.searchParams.get('panel');
+  if (panel !== 'folder' && panel !== 'collections') return;
+  url.searchParams.delete('panel');
+  history.replaceState(history.state,'',url);
+  if (panel === 'collections') {
+    document.getElementById('collectionList')?.scrollIntoView({block:'center'});
+    return;
+  }
+  manageLinkedFolder(Number(url.searchParams.get('folder_id')));
+}
+
+// The two storage controllers load alongside the folder tree. Let them
+// choose the right action before opening the menu, especially for imports
+// waiting for transfer. An intervening click cancels the automatic menu.
+/** @param {number} id */
+function manageLinkedFolder(id) {
+  if (localFolderData() && pendingArchives()) return showFolderMenu(id);
+  const controller = new AbortController();
+  const {signal} = controller;
+  const stop = () => { controller.abort(); clearTimeout(timer); };
+  function ready() {
+    if (localFolderData() && pendingArchives()) open();
+  }
+  function open() {
+    stop();
+    if (state.activeFolderId === id) showFolderMenu(id);
+  }
+  const timer = setTimeout(open,1500);
+  window.addEventListener('vireo:local-folder-status-changed',ready,{signal});
+  window.addEventListener('vireo:pending-archives-changed',ready,{signal});
+  window.addEventListener('pointerdown',stop,{signal,capture:true});
+  window.addEventListener('keydown',stop,{signal,capture:true});
+}
+
+/** @param {number} id */
+function showFolderMenu(id) {
+  const row = document.querySelector('#folderTree .tree-item[data-folder-id="' + id + '"]');
+  if (!(row instanceof HTMLElement) || !id || state.activeFolderId !== id) {
+    showToast('Could not find the selected folder. Review the folder list before continuing.','warning');
+    return;
+  }
+  row.scrollIntoView({block:'center'});
+  const rect = row.getBoundingClientRect();
+  folderMenu(row,{clientX:rect.left,clientY:rect.bottom});
 }
 
 /* ---------- Deep-link: scroll to photo_id if present in URL ---------- */

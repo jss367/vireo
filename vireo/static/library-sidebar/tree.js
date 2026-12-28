@@ -1,4 +1,5 @@
 import {node,button,failure} from './controls.js';
+import {request} from './shared.js';
 import {hasDay} from './dates.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id:string|number|number[],exclude?:number[],op:string}} Choice */
@@ -30,6 +31,16 @@ function folderState(selected,rows) {
  * @param {ReturnType<typeof folderState>} state @param {Choice} choice */
 function folderRow({axis,mode,direct,choose},r,pick,row,state,choice) {
   const off = state.excluded.has(r.id);
+  if (document.getElementById('library')) {
+    if (r.activity) pick.append(node('small',r.activity));
+    const manage = () => location.assign('/browse?panel=folder&folder_id=' + encodeURIComponent(r.id));
+    pick.addEventListener('contextmenu',event=>{ event.preventDefault(); manage(); });
+    const more = button('…',manage,'lv-folder-actions');
+    more.dataset.row = 'manage-' + r.id;
+    more.title = 'Manage folder · ' + r.context;
+    more.setAttribute('aria-label','Manage folder ' + r.label);
+    row.append(more);
+  }
   // Tree and List show the name. The path is the tooltip, and Full paths prints it.
   if (mode.value === 'full') pick.append(node('small',r.context));
   else pick.title = r.context;
@@ -170,6 +181,41 @@ export function moveFocus(event) {
     const field = rows[next[/** @type {keyof typeof next} */(event.key)]]?.querySelector('.lv-grow');
     if (field instanceof HTMLButtonElement) field.focus();
   }
+}
+
+// Check storage independently from the folder counts. A slow or unavailable
+// drive must not block opening, filtering or excluding a folder.
+/** @param {AbortSignal} signal */
+export async function folderActivity(signal) {
+  const [local, pending] = await Promise.all([
+    request('catalog/local-folders',undefined,signal).catch(()=>null),
+    request('import/pending-archives',undefined,signal).catch(()=>null),
+  ]);
+  const activity = new Map();
+  const jobs = new Map();
+  for (const job of local?.jobs || []) {
+    for (const id of job.folder_ids || []) jobs.set(Number(id),job.type);
+  }
+  const stages = new Map([
+    ['work-locally-folder-stage','Copying locally'],
+    ['work-locally-folder-sync','Syncing local changes'],
+    ['work-locally-folder-discard','Removing local copy'],
+  ]);
+  for (const item of local?.folders || []) {
+    const root = Number(item.root_folder_id);
+    const id = Number(item.requested_folder_id || root);
+    const stage = stages.get(jobs.get(root) || jobs.get(id));
+    if (stage) activity.set(id,stage);
+    else if (item.state === 'recovery' || item.changes_error) activity.set(id,'Local copy needs attention');
+    else if (item.state === 'staging') activity.set(id,'Copying locally');
+    else if (item.state !== 'remote') activity.set(id,'Working locally');
+  }
+  for (const item of pending?.items || []) {
+    const status = item.error || item.source_available === false ? 'Transfer needs attention' :
+      item.state === 'sending' ? 'Sending to NAS' : 'Waiting for NAS transfer';
+    for (const id of item.folder_ids || []) activity.set(Number(id),status);
+  }
+  return activity;
 }
 
 /** @param {Data[]} items @returns {Data[]} */

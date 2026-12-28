@@ -182,13 +182,14 @@ class ResolvedView:
         self.model = get_active_model()
         self.coverage: JsonDict | None = None
         self.ranked: list[int] | None = None
+        self.similarity: dict[int, float] | None = None
         clause = validate_visual_arg(data.get("visual"))
         if clause:
             if not self.model or self.model.get("model_type") == "timm":
                 raise ValueError("Choose an active visual search model to use this view")
             count = db.library.totals(self.rel, self.model["name"])["total"]
             if count:
-                info, ids, _ = visual.score(
+                info, ids, self.similarity = visual.score(
                     clause, self.model, db.library.embeddings(self.rel, self.model["name"]), count
                 )
                 if ids is None:
@@ -329,6 +330,9 @@ class ResolvedView:
             rows = self.db.library.page([rule], None, self._order(body), 1, size, False)["photos"]
             by_id = {row["id"]: row for row in rows}
             photos = [{**by_id[cover], "members": members} for cover, members in batch]
+            if self.similarity:
+                for photo in photos:
+                    photo["similarity"] = self.similarity.get(photo["id"])
         return {"photos": photos, "page": page, "card_total": len(cards)}
 
     def ordered_ids(self, body: JsonDict) -> list[int]:

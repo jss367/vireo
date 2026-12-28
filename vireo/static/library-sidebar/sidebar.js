@@ -1,5 +1,5 @@
 import {dateRange,dateLabel,tripLabel,changeDays} from './dates.js';
-import {drawRows,holdFocus,moveFocus,folders} from './tree.js';
+import {drawRows,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
 import {el,input,node,button,select,entry} from './controls.js';
 import {bindOrder,groups} from './order.js';
 import {libraryFolders} from './sources.js';
@@ -214,6 +214,38 @@ function dateControls(details,context,rows) {
   };
 }
 
+/** @param {HTMLDetailsElement} details */
+function closeOnEscape(details) {
+  details.addEventListener('keydown',event=>{
+    if (event.key !== 'Escape') return;
+    details.open = false;
+    details.querySelector('summary')?.focus();
+  });
+}
+
+/** @param {HTMLDetailsElement} details */
+function folderBadges(details) {
+  let activity = new Map();
+  let checkedAt = 0;
+  let latest = 0;
+  details.addEventListener('toggle', () => { checkedAt = 0; });
+  /** @param {Data[]} rows @param {AbortSignal} signal @param {()=>void} render */
+  return (rows,signal,render) => {
+    if (!details.open || !document.getElementById('library')) return;
+    const mine = ++latest;
+    for (const row of rows) row.activity = activity.get(row.id);
+    if (Date.now() - checkedAt < 30000) return;
+    void folderActivity(signal).then(status=>{
+      if (signal.aborted || mine !== latest) return;
+      activity = status;
+      checkedAt = Date.now();
+      if (!rows.some(row=>row.activity !== activity.get(row.id))) return;
+      for (const row of rows) row.activity = activity.get(row.id);
+      render();
+    });
+  };
+}
+
 /** @param {string} axis @param {Sidebar} context @param {HTMLDetailsElement} details @param {string} title */
 function section(axis,context,details,title) {
   const {read,labels,sessionKey,choose,chips} = context;
@@ -263,6 +295,7 @@ function section(axis,context,details,title) {
     if (order) rows.sort((a,b) => order.compare(a.id,b.id));
     else if (!['imports','trips'].includes(axis)) rows.sort((a,b) => a.label.localeCompare(b.label));
   }
+  const updateActivity = folderBadges(details);
   const refresh = async () => {
     const current = read();
     if (!current) return;
@@ -279,6 +312,7 @@ function section(axis,context,details,title) {
       if (signal.aborted || mine !== seq) return;
       if (showFolders) direct.checked = choice?.op === 'exact';
       rows = showFolders ? folders(data.folders) : data.nodes;
+      if (showFolders) updateActivity(rows,signal,render);
       if (axis === 'trips') for (const row of rows) row.label = tripLabel(row.id) || row.label;
       const byId = indexRows(rows);
       sortRows();
@@ -300,11 +334,7 @@ function section(axis,context,details,title) {
       }
     }
   };
-  details.addEventListener('keydown',event=>{
-    if (event.key !== 'Escape') return;
-    details.open = false;
-    details.querySelector('summary')?.focus();
-  });
+  closeOnEscape(details);
   details.addEventListener('toggle', () => { if (details.open) refresh(); });
   find.addEventListener('input', render);
   direct.addEventListener('change', () => {

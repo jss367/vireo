@@ -35,6 +35,10 @@
       <summary>Library tools</summary>
       <ul class="lv-menu">
         <li><button type="button" id="reopenReview" disabled>Reopen review…</button></li>
+        <li><a href="/browse?panel=collections#collectionList">Manage smart collections…</a></li>
+        <li><button type="button" id="detailedGrid" title="See copy counts, submitted observations, best photos and RAW or JPEG sources">Detailed grid and badges</button></li>
+        <li><button type="button" id="detectionGrid">Detection boxes</button></li>
+        <li><button type="button" id="calendarGrid">Calendar heatmap</button></li>
         <li><a href="/import">Import photos</a></li>
         <li><a href="/storage">Storage</a></li>
         <li><a href="/library-tools">Folders, local copies and history</a></li>
@@ -107,6 +111,7 @@
 <template id="inatTemplate">
   {% include '_inat_comparison.html' %}
 </template>
+{% include '_panorama_dialog.html' %}
 {% include '_photo_compare.html' %}
 <link rel="stylesheet" href="/static/vireo-browse-compare.css">
 <link rel="stylesheet" href="/static/vireo-batch-edits.css">
@@ -118,6 +123,7 @@
 <script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-thumbnail-queue.js"></script>
 <script defer src="/static/vireo-folder-browser.js"></script>
+<script defer src="/static/vireo-panorama.js"></script>
 <script type="module" src="/static/library/boot.js"></script>
 </body>
 </html>

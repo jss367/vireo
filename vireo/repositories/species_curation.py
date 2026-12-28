@@ -1487,6 +1487,18 @@ class SpeciesCurationRepository:
         by the single-species Life List paging endpoint so incremental
         loads don't scan every species' representatives.
         """
+        return self._representative_lists(eligible_only, species, ranked, include_offline_folders)
+
+    def best_photo_ids_on_page(self, photo_ids: list[int]) -> set[int]:
+        """Keep all competitors for each species on the page so a runner-up
+        never becomes best by paging away from the actual winner.
+        """
+        rankings = self._representative_lists(
+            eligible_only=True, species=None, ranked=True, include_offline_folders=False, for_photos=photo_ids,
+        )
+        return {ids[0] for ids in rankings.values() if ids}.intersection(photo_ids)
+
+    def _representative_lists(self, eligible_only, species, ranked, include_offline_folders, *, for_photos=None):
         if species is not None:
             species = self._keyword_taxa.resolve_species_display(species)
         ws = self.workspace_id
@@ -1498,6 +1510,11 @@ class SpeciesCurationRepository:
         if species:
             species_filter = " AND sr.species = ?"
             params.append(species)
+        if for_photos is not None:
+            species_filter += """ AND sr.species IN (
+                SELECT species FROM species_representatives
+                WHERE photo_id IN (SELECT value FROM json_each(?)))"""
+            params.append(json.dumps(for_photos))
         rows = self.conn.execute(
             f"""SELECT sr.species, sr.photo_id
                FROM species_representatives sr
@@ -1522,7 +1539,7 @@ class SpeciesCurationRepository:
         """Reorder each species' newest-first list by the comparisons."""
         if not any(len(ids) > 1 for ids in lists.values()):
             return
-        comparisons = SpeciesChoiceRepository(self.conn).comparisons_by_species()
+        comparisons = SpeciesChoiceRepository(self.conn).comparisons_by_species(set(lists))
         for name, ids in lists.items():
             lists[name] = list(Preferences(comparisons.get(name, ())).rank(ids, ids).order)
 

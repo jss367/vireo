@@ -76,7 +76,7 @@ export function renderCulling() {
     /** @type {HTMLElement} */ (document.getElementById('cullSummary')).style.display = 'none';
     /** @type {HTMLButtonElement} */ (document.getElementById('applyBtn')).style.display = 'none';
     /** @type {HTMLElement} */ (document.getElementById('cullContent')).innerHTML =
-      '<div class="cull-empty">' + (state.cullSourceResults && hasCullFilters() ? 'No photos match these species and dates. Try changing the filters.' : 'To choose keepers from similar photos, run analysis in <a href="/pipeline">Process</a>, then choose Analyze for Culling.') + '</div>';
+      '<div class="cull-empty">' + (state.cullSourceResults && hasCullFilters() ? 'No photos match these species and dates. Try changing the filters.' : 'Choose Analyze for Culling above to compare similar photos and pick keepers.') + '</div>';
     renderCullScope();
     state.focusedCullGroup = { speciesIdx: null, groupIdx: null };
     return;

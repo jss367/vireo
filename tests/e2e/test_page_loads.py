@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 # /map is excluded: it loads Leaflet from unpkg.com CDN, so network
 # latency would cause CI flakes unrelated to Vireo itself.
 PAGES = [
+    "/library",
     "/browse",
     "/review",
     "/lightroom",

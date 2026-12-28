@@ -50,4 +50,9 @@ export function bindSubjectCounts() {
       result.textContent = 'Could not load subject evidence counts: ' + String(error);
     }
   });
+  const counts = document.getElementById('subjectCounts');
+  if (location.hash === '#subjectCounts' && counts instanceof HTMLDetailsElement) {
+    counts.open = true;
+    counts.scrollIntoView({block:'center'});
+  }
 }

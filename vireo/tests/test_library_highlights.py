@@ -164,3 +164,24 @@ def test_publishing_uses_the_chosen_frame_and_saved_crop(library, tmp_path):
     assert best["id"] == highlights["buckets"][0]["photos"][0]["id"] == 2
     with Image.open(dest / best["image"]) as image:
         assert image.size == (600, 800)
+
+
+def test_grid_badges_use_the_whole_species_ranking_and_only_count_copies(library):
+    client, db, scope = library
+    change(client, scope, 1, "add")
+    change(client, scope, 2, "best")
+    with db.transaction():
+        db.photo_versions.create(1, {})
+        db.photo_versions.create(1, {}, kind="snapshot")
+        db.inat.record_submission(1, 42, "https://example.test/observations/42")
+        db.photo_review.set_wildlife_excluded(3, True)
+
+    def card(pid):
+        return resolve(client, scope, size=1, anchor=pid)["photos"][0]
+
+    one = card(1)
+    assert one["virtual_copy_count"] == 1
+    assert one["inat_submitted"]
+    assert not one.get("is_species_representative")
+    assert card(2)["is_species_representative"]
+    assert card(3)["wildlife_excluded"]
