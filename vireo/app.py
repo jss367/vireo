@@ -1912,6 +1912,9 @@ def main():
     # the plausible number of concurrent streams or page loads queue
     # behind them and the app appears frozen.
     from waitress import serve as waitress_serve
+    from web.request_watch import REQUEST_WATCH
+
+    REQUEST_WATCH.start()
     waitress_serve(app, host="127.0.0.1", port=port, threads=16)
 
 
