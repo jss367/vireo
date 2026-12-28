@@ -21149,3 +21149,53 @@ def test_process_classifies_a_new_burst_crop_instead_of_a_weak_box(tmp_path, mon
     assert region["box_x"] == .23
     assert db.subjects.primary_state(ids[1])["detection_id"] == region["id"]
     assert {r["detection_id"] for r in db.predictions.get_rows(photo_ids=[ids[1]])} == {region["id"]}
+
+
+def test_reclassify_classifies_a_chosen_neighbor_box_instead_of_the_frame(tmp_path, monkeypatch):
+    """A fresh detector pass omits the kept neighbor box. Classification must still crop it."""
+    import classifier
+    import classify_job
+    import detector
+    from classify_job.detection import _stored_detection_list
+    from neighbor_search import MODEL
+
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder = workspace_folders.add_folder(db, str(tmp_path))
+    box = {"x": .22, "y": .3, "w": .12, "h": .17}
+    ids = []
+    for n, score in enumerate((.9, .19, .9)):
+        filename = f"flight-{n}.jpg"
+        _drop_jpeg(str(tmp_path), filename)
+        pid = photo_ingest.add_photo(db, folder, filename, ".jpg", 100, 1.0,
+                                     timestamp=f"2026-01-01T06:00:00.{n}")
+        ids.append(pid)
+        detection_store.write_detection_batch(
+            db, pid, "megadetector-v6", [{"box": box, "confidence": score, "category": "animal"}],
+        )
+    (neighbor,) = detection_store.write_detection_batch(
+        db, ids[1], MODEL, [{"box": dict(box, x=.23), "confidence": .87, "category": "animal"}],
+    )
+    db.subjects.set_choice(ids[1], neighbor)
+    collection = db.collections.add_import("Flight", ids)
+    db.commit()
+    model = _setup_fake_downloaded_model(tmp_path, monkeypatch)
+
+    def detect(batch, folders, runner, job, reclassify, db_, **options):
+        fresh = {pid: [d for d in _stored_detection_list(db_, pid, 0) if d["detector_model"] == "megadetector-v6"]
+                 for pid in ids}
+        return fresh, 3, set(ids)
+
+    def focused(path, predicted):
+        raise AssertionError("a manual choice is not searched again")
+
+    monkeypatch.setattr(classify_job, "_detect_batch", detect)
+    monkeypatch.setattr(detector, "detect_near_neighbors", focused)
+    monkeypatch.setattr(classifier, "Classifier", _RobinClassifier)
+    run_pipeline_job(
+        _make_job(), FakeRunner(), db_path, ws_id,
+        PipelineParams(collection_id=collection, model_ids=[model], reclassify=True,
+                       skip_extract_masks=True, skip_regroup=True),
+    )
+    assert db.subjects.choice(ids[1])["detection_id"] == neighbor
+    assert {r["detection_id"] for r in db.predictions.get_rows(photo_ids=[ids[1]])} == {neighbor}
+    assert not db.detections.get(ids[1], 0, "full-image")

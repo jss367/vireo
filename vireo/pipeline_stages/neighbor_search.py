@@ -12,7 +12,7 @@ from services import detection_store
 from species_memberships import detector_covers_frame
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from classify_job.classify_types import DetectionMap, PhotoRecord
     from db import Database
@@ -75,6 +75,26 @@ def _retry(
     })
     score_kept_region(db, pid, ids[0], floor, stop)
     return True
+
+
+def carry_protected(db: Database, photo_ids: Iterable[int], detections: DetectionMap) -> None:
+    """Hand classification the neighbor boxes a manual decision keeps.
+
+    A fresh detector pass cannot reproduce a neighbor crop, and the purge
+    keeps one the user decided on. Classify that box rather than the frame.
+    """
+    from classify_job.detection import _stored_detection_list
+
+    for pid in detection_store.get_detections_for_photos(db, list(photo_ids), None, MODEL):
+        if not (db.subjects.choice(pid) or db.subjects.rejected_regions(pid)
+                or db.model_runs.detector_run_is_pinned(pid, MODEL)):
+            continue
+        current = detections.setdefault(pid, [])
+        known = {d["id"] for d in current}
+        current.extend(
+            d for d in _stored_detection_list(db, pid)
+            if d["detector_model"] == MODEL and d["id"] not in known
+        )
 
 
 def search_neighbors(

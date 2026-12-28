@@ -351,6 +351,13 @@ class _DetectPass:
             )
 
     def _search_neighbors(self) -> None:
+        from pipeline_stages.neighbor_search import carry_protected
+
+        self._run_neighbor_search()
+        # After the search, so a kept box is never evidence for a new rescue.
+        carry_protected(self.thread_db, self.detect_state["processed_ids"], self.detect_state["detections"])
+
+    def _run_neighbor_search(self) -> None:
         import config as cfg
         from pipeline_stages.neighbor_search import search_neighbors
 
