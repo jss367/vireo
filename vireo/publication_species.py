@@ -181,7 +181,7 @@ class WebsiteSubjects:
 class SelectionReview:
     """Settle disputed photos of a species selection before anything is prepared.
 
-    The website shows the photos Species shows, with one exception: a photo
+    The website shows the photos Highlights shows, with one exception: a photo
     nobody chose by hand, whose animal the saved predictions name as another
     species, gives its place to the next photo whose animal does match. When
     the species has none, the photo stays, because the label is the
