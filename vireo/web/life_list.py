@@ -4,6 +4,8 @@ The ``/api/life-list/*`` routes back the Life List page: the numbered
 species list with each species' curated photos, single-species photo
 pagination, the taxonomy completeness explorer (class tree, genus leaves,
 flat per-rank lists), and the JSON / CSV / text / file-list downloads.
+``/api/life-list/aba-checklist*`` reports, downloads and imports the user's
+copy of the ABA Checklist, which gives the checklist view its rarity codes.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+import aba_checklist
 from ebird_names import add_ebird_names
 from flask import Blueprint, current_app, jsonify, make_response, request
 from highlights_payload import build_life_list_payload
@@ -431,6 +434,34 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
     @blueprint.route("/api/life-list/explorer/rank", methods=["GET", "POST"])
     def api_life_list_explorer_rank() -> ResponseReturnValue:
         return explorer_read("rank")
+
+    @blueprint.route("/api/life-list/aba-checklist")
+    def api_aba_checklist() -> ResponseReturnValue:
+        return jsonify(aba_checklist.status())
+
+    @blueprint.route("/api/life-list/aba-checklist/download", methods=["POST"])
+    def api_aba_checklist_download() -> ResponseReturnValue:
+        try:
+            checklist = aba_checklist.download()
+        except aba_checklist.ChecklistUnavailable as exc:
+            return json_error(str(exc), 502)
+        except aba_checklist.ChecklistError as exc:
+            return json_error(f"Vireo could not read the file aba.org sent. {exc}", 502)
+        return jsonify(checklist.status())
+
+    @blueprint.route("/api/life-list/aba-checklist/import", methods=["POST"])
+    def api_aba_checklist_import() -> ResponseReturnValue:
+        upload = request.files.get("file")
+        if upload is None:
+            return json_error("Choose the ABA Checklist CSV, or the zip file it downloads in.")
+        data = upload.read(aba_checklist.MAX_BYTES + 1)
+        if len(data) > aba_checklist.MAX_BYTES:
+            return json_error("That file is too large to be the ABA Checklist.", 413)
+        try:
+            checklist = aba_checklist.install(data, upload.filename or "a file you chose")
+        except aba_checklist.ChecklistError as exc:
+            return json_error(str(exc))
+        return jsonify(checklist.status())
 
     _LIFE_LIST_EXPORT_FORMATS = {
         "json": "json",

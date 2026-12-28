@@ -122,6 +122,7 @@ GET          /api/library/history
 GET          /api/library/keyword-choices
 GET          /api/library/media/<catalog>/<int:photo_id>/<kind>
 GET          /api/library/views
+GET          /api/life-list/aba-checklist
 GET          /api/location-review/saved-suggestions
 GET          /api/logs/recent
 GET          /api/logs/stream
@@ -477,6 +478,8 @@ POST         /api/library/preview
 POST         /api/library/resolve
 POST         /api/library/species-highlights
 POST         /api/library/views
+POST         /api/life-list/aba-checklist/download
+POST         /api/life-list/aba-checklist/import
 POST         /api/location-review/gpx/<action>
 POST         /api/location-review/pins/<action>
 POST         /api/location-review/preview
