@@ -462,6 +462,72 @@ client reconnects to the original catalog, use `run.reconcile()` to check for
 conflicts. A lost reply can mean the edit committed. Never replay an
 uncertain write.
 
+#### Private regression examples
+
+Use [`vireo.regression_cases`](../vireo/regression_cases.py) with the same
+started `Review` to extend an existing local subject detection suite. Keep
+the suite and review files outside the checkout. The suite folder contains
+`cases.json` (version 1, library and collection IDs, name, minimum overlap
+and targets) and `baseline.json` (saved results by photo ID). The test
+collection must be a dedicated static list matching the manifest.
+
+Record the observation before correcting it. For example, after inspecting
+an original and its neighboring frames, record a missed bird and then
+mark its verified location for inclusion.
+
+```python
+from vireo.regression_cases import record_candidate, sync
+
+record_candidate(
+    run, photo_id, group="Birds behind branches", source=reviewer,
+    observed="The primary box covers the branch.",
+    expected="Keep the bird as the primary subject.", evidence=inspection_notes,
+)
+record_candidate(run, photo_id, bird=[left, top, width, height],
+                 promote=True, verified_by=reviewer)
+preview = sync(run, folder=suite_folder)
+# After inspecting the proposed additions and any earlier regressions
+result = sync(run, folder=suite_folder, apply=True)
+```
+
+`record_candidate` saves the photo identity and evidence in the private
+`regression-candidates.json` journal. Supply nonempty text for the group,
+source, observation, expectation and evidence. Each promotion needs a
+verifier and at least one of the following.
+
+- `bird` gives a target box in normalized left, top, width, height order
+  on the upright original.
+- `background` gives a false detection with a `box` in the same coordinates
+  and a `scene` description. Preserve the original guess and detection ID
+  as `original_guess` and `original_detection` when available.
+- `manual` describes a repeatable visual comparison. It stays separate
+  from automatically scored results.
+
+Applying adds new examples to **Regression test candidates** and verified
+ones to the suite's collection. Both use the running application's
+collection routes. Existing baseline scores and replay inputs are preserved.
+The suite's `reviews` directory holds evidence, backups and receipts. If
+publication stops with `.pending-promotion.json`, resume the same review
+with unchanged evidence, preview again and finish applying. Avoid parallel
+writers and manual membership changes.
+
+Run the [catalog checker](../vireo/regression_check.py) without starting
+Process. It matches retained boxes by intersection over union, reports
+manual dismissals separately and checks file hashes stored in the catalog.
+
+```sh
+python -m vireo.regression_check --suite "$suite" --db "$catalog_path"
+```
+
+Omit `--db` for the default catalog. Add `--no-write` to skip saving
+`latest-catalog.json`. For suites with frozen background and flight inputs,
+add `--vireo "$trusted_checkout"` to run the independent detector replays
+and save `latest-replay.json`. This explicitly loads code from that checkout.
+It requires neighboring-frame detection support, the detector model and
+access to the original flight photos. An ordinary catalog check runs only
+packaged code. Exit status 0 means no previously passing check failed,
+1 means a regression, and 2 indicates an incomplete check.
+
 #### Review snapshots
 
 Send `POST /api/v1/review/photos` with a JSON object like this.

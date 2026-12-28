@@ -54,6 +54,10 @@ RAW_READS = {
     # manually assigned species tags. Review status includes automatic
     # matches, so workspace decisions must not decide the ground truth.
     'repositories/calibration.py:reviewed_examples': 1,
+    # Regression replays rank frozen classifier output in a separate in-memory
+    # database. They measure the model's original guesses, so later workspace
+    # decisions (which the frozen tables do not carry) must not filter them.
+    'repositories/regression_data.py:ranked_predictions': 1,
     'repositories/companion_pairing.py:CompanionPairingRepository.carry_prediction_reviews_to_survivors': 1,
     'repositories/computation_cache.py:ComputationCacheRepository.delete_run_predictions': 1,
     'repositories/computation_cache.py:ComputationCacheRepository.manual_review_exists': 1,
