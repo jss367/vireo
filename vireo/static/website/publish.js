@@ -5,7 +5,7 @@ import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
   createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, pickDirectory, safeEventSource,
-  estimateSuffix, jobLink, safeFetch, showToast,
+  estimateSuffix, jobLink, previewRequest, safeFetch, showToast,
 } from './shared.js';
 
 let selectionToken = '';
@@ -139,6 +139,8 @@ function renderPublishPrivacy() {
   }
 }
 
+const preflightRequest = previewRequest('website-preflight');
+
 export async function refreshPublishPreflight() {
   var sequence = ++state.publishPreflightSequence;
   var preview = /** @type {HTMLElement} */ (document.getElementById('publishPreflight'));
@@ -152,11 +154,11 @@ export async function refreshPublishPreflight() {
   }
   preview.textContent = 'Calculating what will be published…';
   try {
-    /** @type {WebsitePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', {
+    /** @type {WebsitePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', preflightRequest({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({...options, ...sourceRequest(), cover_choices: options.include_pages}),
-    }, { toast: false });
+    }), { toast: false });
     if (sequence !== state.publishPreflightSequence) return;
     renderPublishPreflight(data);
     state.publishPreflightReady = true;

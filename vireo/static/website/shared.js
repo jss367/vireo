@@ -4,6 +4,7 @@ export {el,button,failure} from '../library-sidebar/controls.js';
 
 // Shared navbar, job stream and folder picker APIs.
 export const photoThumbnailUrl = window.photoThumbnailUrl;
+export const {previewRequest} = window.vireoOperations;
 
 /**
  * @template T

@@ -20,6 +20,7 @@ from flask import Blueprint, g, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
 from services import export_history, folder_publication, library_actions, library_sources, site_source
 from services.photo_versions import export_version_options
+from web.app_hooks import claim_search_lane
 from web.background_jobs import make_background_job
 
 if TYPE_CHECKING:
@@ -947,6 +948,7 @@ def create_export_blueprint(
         from site_publish import cover_choices, map_points
 
         db = get_db()
+        claim_search_lane(db)
         try:
             summary, members = site_source.resolve(db, request.get_json())
             site_source.bind(db, members)

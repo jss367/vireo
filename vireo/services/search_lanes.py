@@ -13,6 +13,9 @@ request claims the lane, SQLite work still running for the older one is
 interrupted through a progress handler. So a request is cancelled exactly
 when the page would have discarded its response, and never by another
 window or another loader.
+
+``web.app_hooks`` uses the same interrupt for a read whose client has
+disconnected.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ _LANE_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,96}")
 # Lanes are per page load; old ones are forgotten oldest-first. Forgetting a
 # lane only means a late straggler on it runs to completion.
 MAX_LANES = 1024
-# SQLite VM instructions between supersession checks: well under a
+# SQLite VM instructions between checks: well under a
 # millisecond of work, against a lock-guarded dict lookup per check.
 PROGRESS_INSTRUCTIONS = 20_000
 
@@ -86,26 +89,29 @@ def parse_lane(lane: str | None, seq: str | None) -> tuple[str, int] | None:
     return lane, int(seq)
 
 
-def cancel_when_superseded(
-    conn: Database | sqlite3.Connection, superseded: Callable[[], bool],
+def cancel_when(
+    conn: Database | sqlite3.Connection, *abandoned: Callable[[], bool],
 ) -> None:
-    """Interrupt ``conn``'s running statement once ``superseded()`` is true.
+    """Interrupt ``conn``'s running statement once any of ``abandoned`` is true.
+
+    This replaces the connection's previous checks, because SQLite keeps one
+    progress handler per connection.
 
     ``conn`` is a ``Database`` or a ``sqlite3.Connection``: anything with
     ``set_progress_handler``.
     """
     conn.set_progress_handler(
-        lambda: 1 if superseded() else 0, PROGRESS_INSTRUCTIONS,
+        lambda: 1 if any(check() for check in abandoned) else 0, PROGRESS_INSTRUCTIONS,
     )
 
 
-def is_superseded_interrupt(
-    exc: BaseException, superseded: Callable[[], bool] | None,
+def is_interrupt_for(
+    exc: BaseException, abandoned: Callable[[], bool] | None,
 ) -> bool:
-    """Whether ``exc`` is SQLite abandoning work for a superseded request."""
+    """Whether ``exc`` is SQLite stopping work because ``abandoned()`` is true."""
     return (
-        superseded is not None
+        abandoned is not None
         and isinstance(exc, sqlite3.OperationalError)
         and "interrupted" in str(exc).lower()
-        and superseded()
+        and abandoned()
     )
