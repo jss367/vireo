@@ -232,7 +232,10 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
         rescue_floor,
         rescue_scope_photo_ids,
     )
+    from neighbor_search import MODEL as NEIGHBOR_MODEL
+
     photo_ids = [p["id"] for p in photos]
+    detector_confidence = config_value(effective_cfg, "detector_confidence")
     raw_mdv6_dets = detection_store.get_detections_for_photos(
         db, photo_ids,
         min_conf=min(weak_confidence, FULL_IMAGE_RESCUE_WEAK_FLOOR),
@@ -240,7 +243,7 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
     )
     weak_scope_ids = rescue_scope_photo_ids(rescue_candidate_runs(
         photos, raw_mdv6_dets,
-        detector_confidence=config_value(effective_cfg, "detector_confidence"),
+        detector_confidence=detector_confidence,
         weak_confidence=weak_confidence,
         max_gap=config_value(pipeline_cfg, "burst_time_gap", section="pipeline"),
     ))
@@ -253,10 +256,16 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
     weak_features = load_photo_features(
         db, config=effective_cfg, photo_ids=weak_scope_ids, effective_config=effective_cfg,
     )
+    # A targeted search may have found an ordinary, stronger box. As in
+    # classification, that box supersedes the weak one, so the photo gets
+    # no floor and mask extraction keeps the recovered subject.
+    recovered = detection_store.get_detections_for_photos(
+        db, weak_scope_ids, min_conf=detector_confidence, detector_model=NEIGHBOR_MODEL,
+    )
     return {
         feature["id"]: rescue_floor(feature, weak_confidence)
         for feature in weak_features
-        if feature.get("subject_uncertain")
+        if feature.get("subject_uncertain") and feature["id"] not in recovered
     }
 
 

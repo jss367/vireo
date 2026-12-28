@@ -4305,6 +4305,30 @@ def test_scoped_load_reads_the_rescue_anchors_outside_its_scope(tmp_path, monkey
         db.close()
 
 
+def test_mask_rescue_skips_a_weak_frame_with_a_stronger_neighbor_search_box(tmp_path, monkeypatch):
+    """Classification uses the recovered neighbor-search box instead of the weak
+    one; mask extraction must not pin the photo back to the weak box."""
+    import config as cfg
+    from db import Database
+    from neighbor_search import MODEL
+    from pipeline import find_mask_rescue_floors
+
+    monkeypatch.setattr(cfg, 'CONFIG_PATH', str(tmp_path / 'config.json'))
+    db = Database(str(tmp_path / 'recovered.db'))
+    try:
+        ids, _ = _rescue_burst(db, tmp_path, [.9, .19, .9])
+        rows = [{'id': pid, 'folder_id': db.photos.get(pid)['folder_id'],
+                 'timestamp': f'2026-10-03T09:10:0{i}'} for i, pid in enumerate(ids)]
+        assert ids[1] in find_mask_rescue_floors(db, rows, cfg.DEFAULTS)
+        detection_store.write_detection_batch(db, ids[1], MODEL, [
+            {'box': {'x': .3, 'y': .3, 'w': .2, 'h': .2}, 'confidence': .87, 'category': 'animal'},
+        ])
+        db.commit()
+        assert ids[1] not in find_mask_rescue_floors(db, rows, cfg.DEFAULTS)
+    finally:
+        db.close()
+
+
 def test_full_image_rescue_names_the_catalog_primary(tmp_path, monkeypatch):
     """The rescued frame's subject is the box mask extraction prompts with.
 
