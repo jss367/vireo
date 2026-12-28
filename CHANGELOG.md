@@ -8,6 +8,11 @@ All notable changes to Vireo are documented in this file.
 - **Return to checked photos in Browse.** Refresh and navigation keep the
   photos that still match the view. If all checked photos drop out, confirm
   before previewing an action on the whole view.
+- **Links open the photo, keyword or filter in Browse.** Links on Map, ID
+  Conflicts, Possible misses, Jobs, Audit, Dashboard, Keywords, Life List and
+  Process now open in Browse beside your saved views. Before, they opened an
+  older photo grid. **Show photos with this keyword** lists only photos that
+  have the keyword.
 - **More tools in Browse.** Create virtual copies, combine exposures or focus
   brackets, stitch panoramas and inspect species evidence. Open Library tools
   for smart collections, detection boxes and the calendar heatmap.

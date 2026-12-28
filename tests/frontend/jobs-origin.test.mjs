@@ -156,7 +156,7 @@ test('a single recent observation opens review without putting tokens in markup'
   context.reviewObservation = (...args) => calls.push(args);
   const card = context.renderJobCard(job);
   assert.match(card, /src="\/thumb\/42"/);
-  assert.match(card, /href="\/browse\?photo_id=42"/);
+  assert.match(card, /href="\/library\?photo_id=42"/);
   assert.match(card, /Review observation/);
   assert.doesNotMatch(card, /private|publication_token|birder/);
   assert.equal(calls.length, 0);

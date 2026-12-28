@@ -1024,7 +1024,7 @@ window.loadingPhotos = (function() {
     try {
       /** @type {{photos?:{id:number,label:string}[]}} */
       var result = await safeFetch(url, {}, {toast: false});
-      if (request === generation) show(title, result.photos || [], '/browse');
+      if (request === generation) show(title, result.photos || [], '/library');
     } catch (_) { /* The primary request owns the page's error state. */ }
   }
   return {clear, show, load};

@@ -275,7 +275,8 @@ def _misses_controls(page, url, whole, photo):
     show_all = page.locator("#scopeBanner a", has_text="Show all misses")
     _address_becomes(page, r"/misses\?library_scope=all$", show_all.click)
     # The address "Open in Browse" on a possible miss loads.
-    _address_becomes(page, r"/browse\?photo_id=", lambda: page.goto(f"{url}/browse?photo_id={photo}"))
+    page.goto(f"{url}/library?photo_id={photo}")
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(photo))
     _address_becomes(page, r"/misses\?library_scope=all$", page.go_back)
 
 

@@ -118,9 +118,9 @@ def test_photo_and_lightbox_actions_without_local_writers(live_server, page, pat
 
 
 @pytest.mark.parametrize(("label", "dialog"), [
-    ("Add keyword…", "#batchKeywordModal"),
-    ("Add to collection…", "#batchCollectionModal"),
-    ("Export…", "#exportOverlay"),
+    ("Add keyword…", "Add keyword to 1 photo"),
+    ("Add to collection…", "Add to collection · 1 photo"),
+    ("Export…", "Review targets"),
 ])
 @pytest.mark.parametrize("desktop", [False, True])
 def test_review_opens_browse_dialog_for_clicked_photo(live_server, page, label, dialog, desktop):
@@ -142,15 +142,12 @@ def test_review_opens_browse_dialog_for_clicked_photo(live_server, page, label, 
             menu.get_by_text(label, exact=True).click()
     browse = popup.value
     try:
-        expect(browse.locator(dialog)).to_be_visible()
-        expect(browse).to_have_url(f"{url}/browse?photo_id={pid}")
-        if label == "Export…":
-            assert browse.evaluate("async () => (await import('/static/browse/export.js'))._exportPhotoIds") == [pid]
-        else:
-            assert browse.evaluate("Vireo.pageHook('getActiveSelection')()") == [pid]
+        expect(browse.locator("#viewDialog")).to_contain_text(dialog)
+        expect(browse).to_have_url(f"{url}/library")
+        expect(browse.locator(f'.lv-card[data-photo="{pid}"]')).to_be_attached()
         browse.reload()
-        expect(browse.locator(".grid-card").first).to_be_visible()
-        expect(browse.locator(dialog)).to_be_hidden()
+        expect(browse.locator(".lv-card").first).to_be_visible()
+        expect(browse.locator("#viewDialog")).to_be_hidden()
     finally:
         browse.close()
 

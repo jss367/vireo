@@ -933,7 +933,9 @@
 
   // ---- deep links -------------------------------------------------------
 
-  function applyLegacyParams(/** @type {URLSearchParams} */ params) {
+  /** @returns {FilterRule[]} */
+  function paramRules(/** @type {URLSearchParams} */ params) {
+    /** @type {FilterRule[]} */
     const rules = [];
     if (params.has('keyword_identity')) {
       rules.push({field: 'keyword_identity', op: 'equals', value: params.get('keyword_identity'),
@@ -969,10 +971,39 @@
         rules: keyword.trim().split(/\s+/).filter(Boolean).map((value) =>
           ({ field: 'metadata', op: 'contains', value })) });
     }
-    if (!rules.length) return false;
-    state.root = { mode: 'all', rules };
-    state.muted = false;
-    return true;
+    return rules;
+  }
+
+  /**
+   * The filters an address names, or null when it names none. A present but
+   * unreadable ``filters`` value (truncated address, bad JSON, no
+   * ``root.rules``) throws. Falling through to other parameters or saved
+   * filters would widen the page beyond what the link asked for, and Misses
+   * would then offer its bulk actions on unrelated photos.
+   * @returns {{root: FilterGroup, visual: FilterVisual | null} | null}
+   */
+  function linkedFilters(/** @type {URLSearchParams} */ params) {
+    // ``has`` rather than truthiness: an empty ``?filters=`` still says the
+    // caller meant to constrain the page.
+    if (!params.has('filters')) {
+      const rules = paramRules(params);
+      return rules.length ? { root: { mode: 'all', rules }, visual: null } : null;
+    }
+    let payload;
+    try { payload = JSON.parse(params.get('filters') || ''); }
+    catch (e) { payload = null; }
+    if (!payload || !payload.root || !Array.isArray(payload.root.rules)) {
+      throw new Error('Could not read the filters in this link. Open it again from the page it came from.');
+    }
+    // Rebuild the visual clause from its allowed fields. An unknown strength
+    // or an extra key would make the query endpoint refuse the request.
+    const visual = payload.visual;
+    return {
+      root: payload.root,
+      visual: visual && typeof visual.prompt === 'string' && visual.prompt
+        ? { prompt: visual.prompt, strength: ['broad', 'balanced', 'strict'].includes(visual.strength)
+          ? visual.strength : 'balanced' } : null,
+    };
   }
 
   // ---- quick search -----------------------------------------------------
@@ -2899,7 +2930,7 @@
   }
 
   const HANDOFF_PAGES = /** @type {[string, string, string, string][]} */ ([
-    ['browse', '/browse', 'Browse', 'Library · All available photos'],
+    ['browse', '/library', 'Browse', 'All photos in the library'],
     ['map', '/map', 'Map', 'Adds: plottable locations scope'],
     ['review', '/review', 'Identify', 'Adds: predictions scope'],
     ['duplicates', '/duplicates', 'Duplicates', 'Adds: duplicate groups scope'],
@@ -3017,52 +3048,14 @@
           render();
           return true;
         }
-        const urlParams = new URLSearchParams(window.location.search);
-        let fromUrl = false;
-        // Use ``has`` rather than truthiness: ``/misses?filters=`` (or
-        // ``?filters``) hands back an empty string, which is falsy but
-        // still carries the caller's intent to constrain the page. Falling
-        // through to legacy params or persisted state would silently widen
-        // the destination — on Misses, that re-exposes bulk reject and
-        // recompute to photos outside the intended handoff scope.
-        if (urlParams.has('filters')) {
-          const handoffRaw = urlParams.get('filters');
-          let payload;
-          try { payload = JSON.parse(handoffRaw || ''); }
-          catch (e) { payload = null; }
-          if (payload && payload.root && Array.isArray(payload.root.rules)) {
-            // Strip page-excluded values before adopting the payload so
-            // a Browse expression like ``flag=rejected`` doesn't render
-            // an empty Misses grid when handed off.
-            state.root = sanitizeRoot(payload.root);
-            // Reconstruct the visual clause from the allowed fields
-            // rather than trusting the parsed URL payload — an invalid
-            // ``strength`` (or an unknown extra key) would otherwise
-            // ride through to ``/api/photos/query`` and 500 the request.
-            // Mirrors ``restorePersisted()``.
-            state.visual = (
-              payload.visual && typeof payload.visual.prompt === 'string' && payload.visual.prompt
-            ) ? { prompt: payload.visual.prompt,
-                  strength: ['broad', 'balanced', 'strict'].includes(payload.visual.strength)
-                    ? payload.visual.strength : 'balanced' }
-              : null;
-            fromUrl = true;
-          } else {
-            // A present-but-invalid handoff payload (truncated URL, bad
-            // JSON, missing ``root.rules``) must not fall through to
-            // legacy params or persisted state — that would silently
-            // widen the page beyond the intended handoff scope and, on
-            // Misses, expose bulk reject/recompute to unrelated photos.
-            // Reject init so the destination page can install its
-            // fail-closed banner (see misses.html bootstrap catch).
-            throw new Error('VireoFilter: invalid filters handoff payload');
-          }
+        const linked = linkedFilters(new URLSearchParams(window.location.search));
+        const fromUrl = !!linked || !!options.startEmpty;
+        if (linked) {
+          // Drop page-excluded values, so ``flag=rejected`` from Browse does
+          // not open an empty Misses grid.
+          state.root = sanitizeRoot(linked.root);
+          state.visual = linked.visual;
         }
-        if (!fromUrl) fromUrl = applyLegacyParams(urlParams) || !!options.startEmpty;
-        // ``applyLegacyParams`` builds rules directly from raw URL params
-        // (e.g. ``?flag=rejected`` on Misses) and would otherwise bypass
-        // the excluded-value guard.
-        if (fromUrl) state.root = sanitizeRoot(state.root);
         if (earlySearchEdited && !earlySearchComposing) scheduleQuickSearch();
         const finish = () => {
           state.ready = true;
@@ -3101,6 +3094,7 @@
       render();
       if (state.muted) refreshWouldMatch();
     },
+    linkedFilters,
     getMediaType,
     setVideoTotal(total) {
       state.videoTotal = total;

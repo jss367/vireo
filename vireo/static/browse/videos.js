@@ -293,7 +293,7 @@ element('frameSave').addEventListener('submit', async event => {
     const result = await waitForJob(started.job_id, token);
     if (token !== session || !result) return;
     const link = document.createElement('a');
-    link.href = '/browse?photo_id=' + result.photo_id;
+    link.href = '/library?photo_id=' + result.photo_id;
     link.textContent = 'Open saved photo';
     status.replaceChildren(result.path + ' · ', link);
   } catch (error) {

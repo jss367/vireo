@@ -46,6 +46,7 @@
     "../vireo/static/library/inspector-tags.js",
     "../vireo/static/library/keyboard.js",
     "../vireo/static/library/lightbox.js",
+    "../vireo/static/library/links.js",
     "../vireo/static/library/map.js",
     "../vireo/static/library/photo-actions.js",
     "../vireo/static/library/review-row.js",
