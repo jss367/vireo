@@ -79,7 +79,11 @@ export async function loadSystemInfo() {
       mdDetail.textContent = String(d.megadetector_detail);
     }
     renderPlatformReadiness(d.platform_support || null);
-  } catch(e) {}
+  } catch(e) {
+    ['deviceDetail', 'megadetectorDetail'].forEach(function(id) {
+      /** @type {HTMLElement} */ (document.getElementById(id)).textContent = 'Could not check: ' + settingsErrorMessage(e);
+    });
+  }
   loadExiftoolStatus();
   loadPipelineModels();
 }
@@ -157,7 +161,10 @@ async function loadExiftoolStatus() {
          (broken ? 'reinstall ExifTool' : 'install ExifTool')) +
         ', then restart Vireo.');
     }
-  } catch(e) {}
+  } catch(e) {
+    statusEl.textContent = 'Could not check';
+    detailEl.textContent = settingsErrorMessage(e);
+  }
 }
 
 export async function loadMcpConnectInfo() {

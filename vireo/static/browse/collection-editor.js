@@ -645,7 +645,7 @@ export async function saveCollection() {
     var refresh = loadCollections();
     loadCollectionCounts();
     if (editedId != null) await restoreCollectionRowFocus(editedId, refresh);
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 async function restoreCollectionRowFocus(/** @type {number} */ editedId, /** @type {Promise<unknown>} */ refresh) {

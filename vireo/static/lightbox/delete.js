@@ -506,11 +506,9 @@ export function lightboxDelete() {
       openLightbox(next.id, next.filename, lbState.photoList, navOptions);
     }
 
-    try {
-      document.dispatchEvent(new CustomEvent('lightbox:photodeleted', {
-        detail: { photoId: currentId, result: data || null }
-      }));
-    } catch (_) {}
+    document.dispatchEvent(new CustomEvent('lightbox:photodeleted', {
+      detail: { photoId: currentId, result: data || null }
+    }));
   });
   return true;
 }

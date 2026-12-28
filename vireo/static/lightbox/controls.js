@@ -68,11 +68,9 @@ export function closeLightbox(/** @type {Event | undefined} */ e = undefined) {
   lbState.readOnly = false;
   lbState.readOnlyMessage = 'This lightbox is read-only';
   _lbApplyReadOnlyState();
-  try {
-    document.dispatchEvent(new CustomEvent('lightbox:closed', {
-      detail: { photoId: closedPhotoId }
-    }));
-  } catch(_) {}
+  document.dispatchEvent(new CustomEvent('lightbox:closed', {
+    detail: { photoId: closedPhotoId }
+  }));
   _lbSetFlagStatus(undefined);
   var detContainer = document.getElementById('lightboxDetections');
   if (detContainer) detContainer.innerHTML = '';

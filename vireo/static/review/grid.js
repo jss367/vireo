@@ -311,7 +311,7 @@ export function bindReviewGridClicks() {
         if ((votes[sp] || 0) > bestCount) { bestCount = votes[sp] || 0; best = sp; }
       }
       if (best) return best;
-    } catch(e) {}
+    } catch(e) { /* Votes that cannot be read leave the prediction's own species. */ }
   }
   return pred.species;
 }
@@ -353,7 +353,7 @@ export function bindReviewGridClicks() {
       if (parts.length > 1) {
         voteHtml = '<div class="individual-preds">' + parts.join('') + '</div>';
       }
-    } catch(e) {}
+    } catch(e) { /* Votes that cannot be read leave the breakdown out. */ }
   }
 
   var actionsHtml = reviewPredictionActions(pred, displaySpecies);

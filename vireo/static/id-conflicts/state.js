@@ -26,7 +26,7 @@ function loadConflictThreshold() {
   try {
     var saved = window.localStorage && window.localStorage.getItem(CONFLICT_THRESHOLD_KEY);
     if (saved !== null) return clampConfidence(saved);
-  } catch (_e) {}
+  } catch (_e) { /* Storage can be disabled; the default applies. */ }
   return 0.4;
 }
 

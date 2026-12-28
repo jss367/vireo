@@ -138,7 +138,7 @@ function measureEditorDisplayDimensions() {
     try {
       loadedSize = Number(new URL(img.currentSrc || img.src, window.location.href)
         .searchParams.get('size')) || 0;
-    } catch (_) {}
+    } catch (_) { /* An address that cannot be read counts as size 0. */ }
     // If the complete native tier was delivered, it is the authority for
     // 1:1. For sources above the render safety cap, the capped preview is only
     // the pixel source: keep the metadata long edge below so zoom continues

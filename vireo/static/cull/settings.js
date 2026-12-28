@@ -113,7 +113,7 @@ export function saveGroupingDefaults() {
     body: JSON.stringify({pipeline: getGroupingConfig()}),
   })
   .then(function() { showToast('Saved as defaults', 'success'); })
-  .catch(function() {});
+  .catch(function() { /* safeFetch shows the error. */ });
 }
 
 /** @param {HTMLInputElement} slider */

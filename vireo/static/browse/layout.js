@@ -73,7 +73,7 @@ export function setBrowseSidebarWidth(/** @type {number} */ width, /** @type {bo
   resizer.setAttribute('aria-valuenow', String(nextWidth));
   updateBrowsePanelResizeLimits();
   if (persist) {
-    try { localStorage.setItem(BROWSE_SIDEBAR_STORAGE_KEY, String(nextWidth)); } catch (e) {}
+    try { localStorage.setItem(BROWSE_SIDEBAR_STORAGE_KEY, String(nextWidth)); } catch (e) { /* Storage can be disabled; the choice still applies to this page. */ }
   }
   requestAnimationFrame(updateGridTail);
 }
@@ -84,7 +84,7 @@ function initBrowseSidebarResize() {
   if (!sidebar || !resizer) return;
 
   var storedWidth = BROWSE_SIDEBAR_DEFAULT_WIDTH;
-  try { storedWidth = Number(localStorage.getItem(BROWSE_SIDEBAR_STORAGE_KEY)) || storedWidth; } catch (e) {}
+  try { storedWidth = Number(localStorage.getItem(BROWSE_SIDEBAR_STORAGE_KEY)) || storedWidth; } catch (e) { /* Storage can be disabled; the default applies. */ }
   setBrowseSidebarWidth(storedWidth, false);
 
   resizer.addEventListener('pointerdown', function(e) {
@@ -151,7 +151,7 @@ export function setBrowseDetailPanelWidth(/** @type {number} */ width, /** @type
   resizer.setAttribute('aria-valuenow', String(nextWidth));
   updateBrowsePanelResizeLimits();
   if (persist) {
-    try { localStorage.setItem(BROWSE_DETAIL_PANEL_STORAGE_KEY, String(nextWidth)); } catch (e) {}
+    try { localStorage.setItem(BROWSE_DETAIL_PANEL_STORAGE_KEY, String(nextWidth)); } catch (e) { /* Storage can be disabled; the choice still applies to this page. */ }
   }
   requestAnimationFrame(updateGridTail);
 }
@@ -162,7 +162,7 @@ function initBrowseDetailPanelResize() {
   if (!detailPanel || !resizer) return;
 
   var storedWidth = BROWSE_DETAIL_PANEL_DEFAULT_WIDTH;
-  try { storedWidth = Number(localStorage.getItem(BROWSE_DETAIL_PANEL_STORAGE_KEY)) || storedWidth; } catch (e) {}
+  try { storedWidth = Number(localStorage.getItem(BROWSE_DETAIL_PANEL_STORAGE_KEY)) || storedWidth; } catch (e) { /* Storage can be disabled; the default applies. */ }
   setBrowseDetailPanelWidth(storedWidth, false);
 
   resizer.addEventListener('pointerdown', function(e) {

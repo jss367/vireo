@@ -15,7 +15,7 @@ export async function parseSource() {
   if (params.get('source') === 'selection' && (params.has('collection_id') || params.has('scope'))) return null;
   var collectionId = parseInt(params.get('collection_id') || '', 10);
   if (!isNaN(collectionId)) {
-    try { state.returnUrl = sessionStorage.getItem('vireoLocationReviewReturn') || '/browse'; } catch {}
+    try { state.returnUrl = sessionStorage.getItem('vireoLocationReviewReturn') || '/browse'; } catch { /* The return link then goes to Browse. */ }
     return { collection_id: collectionId };
   }
   if (params.get('scope') === 'all') return {scope: 'all'};

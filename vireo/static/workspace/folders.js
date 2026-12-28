@@ -152,7 +152,7 @@ async function removeFolderFromWs(folderId) {
     danger: true,
   }))) return;
   if (state.foldersById[folderId]?.path !== path) return;
-  try { await safeFetch('/api/catalog/folders/' + folderId, { method: 'DELETE' }); } catch(e) {}
+  try { await safeFetch('/api/catalog/folders/' + folderId, { method: 'DELETE' }); } catch(e) { /* safeFetch shows the error. */ }
   loadWsFolders();
 }
 

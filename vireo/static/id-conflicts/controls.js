@@ -18,7 +18,7 @@ export function goToPage(page) {
   if (page < 1 || page > pages || page === state.comparePage) return;
   state.comparePage = page;
   state.selectedRows.clear();
-  fetchRows({page: page, control: true}).catch(function() {});
+  fetchRows({page: page, control: true}).catch(function() { /* fetchRows shows the failure. */ });
 }
 
 /** @param {string} value */

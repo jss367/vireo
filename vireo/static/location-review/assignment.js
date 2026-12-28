@@ -132,7 +132,7 @@ export async function assignCurrentGroup() {
   // cannot fire lightbox:photodeleted and reset state.assignment while
   // committed chunks are still in flight.
   if (lightboxIsOpen()) {
-    try { closeLightbox(); } catch (_) {}
+    try { closeLightbox(); } catch (error) { console.error('Could not close the lightbox', error); }
   }
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('locationReviewAssign'));
   var choiceKey = candidateKey(choice);

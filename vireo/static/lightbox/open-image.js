@@ -126,11 +126,9 @@ export function commitVisiblePhotoIdentity(/** @type {LightboxOpenContext} */ op
   if (!open.identityCommitted) {
     open.identityCommitted = true;
     vireoLightboxSession.commit(open.token);
-    try {
-      document.dispatchEvent(new CustomEvent('lightbox:photochanged', {
-        detail: { photoId: open.photoId }
-      }));
-    } catch(_) {}
+    document.dispatchEvent(new CustomEvent('lightbox:photochanged', {
+      detail: { photoId: open.photoId }
+    }));
   }
 }
 

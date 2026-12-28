@@ -217,15 +217,13 @@ export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {un
     // superseding clear/flag write later FAILED is still reflected, and rapid
     // same-photo toggling collapses to one correct event instead of a guess.
     if (!provisional && !Object.prototype.hasOwnProperty.call(_lbFlagPendingByPhoto, photoId)) {
-      try {
-        document.dispatchEvent(new CustomEvent('lightbox:flagchanged', {
-          detail: {
-            photoId: photoId,
-            flag: _lbConfirmedFlagFor(photoId),
-            previousFlag: previousFlag,
-          },
-        }));
-      } catch (_) {}
+      document.dispatchEvent(new CustomEvent('lightbox:flagchanged', {
+        detail: {
+          photoId: photoId,
+          flag: _lbConfirmedFlagFor(photoId),
+          previousFlag: previousFlag,
+        },
+      }));
     }
   }
 

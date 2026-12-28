@@ -216,7 +216,7 @@ export async function renderDetection(detected, total) {
         '</div>';
         return;
       }
-    } catch(e) {}
+    } catch(e) { /* The 0% below is still correct; only the setup hint is missing. */ }
   }
   var pct = Math.round((detected / total) * 100);
   var undetected = total - detected;

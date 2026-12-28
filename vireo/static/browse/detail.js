@@ -39,7 +39,7 @@ export async function showUndoToast() {
   try {
     var data = await safeFetch('/api/undo/status', {}, { toast: false });
     if (data.available) showToast(data.description + ' — Ctrl+Z to undo', 'success');
-  } catch(e) {}
+  } catch(e) { /* The edit is saved; only this reminder is missing. */ }
 }
 
 /* showToast is now provided globally by _navbar.html */
@@ -75,7 +75,7 @@ export async function loadDetail(/** @type {number} */ id) {
   }
 
   try {
-    var photo = await safeFetch('/api/photos/' + id, {}, { toast: false });
+    var photo = await safeFetch('/api/photos/' + id);
     // Re-check after the fetch: a Cmd/Ctrl-click landing during the await can
     // promote the selection to multi. The batch inspector is already rendered;
     // don't clobber it with this stale single-photo response.
@@ -88,7 +88,7 @@ export async function loadDetail(/** @type {number} */ id) {
       // instead of a second, thinner idea of what a prediction is.
       loadDetailPredictions(id);
     }
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 // Closing the lightbox on the same photo keeps any unsaved location draft.

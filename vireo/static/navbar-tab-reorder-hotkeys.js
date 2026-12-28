@@ -328,7 +328,7 @@ fetch('/api/config')
     vireoSetNumberedNavigationMode(cfg.numbered_navigation_mode);
     if (!savedInEditor) applyBindings(cfg.keyboard_shortcuts || {});
   })
-  .catch(function() {});
+  .catch(function() { /* The default shortcuts stay in place. */ });
 
 let savedInEditor = false;
 document.addEventListener('vireo:shortcuts-saved', event => {

@@ -64,7 +64,7 @@ function _grmInitialThumbSize() {
   try {
     var stored = parseInt(window.localStorage.getItem(GRM_THUMB_STORAGE_KEY) || '', 10);
     if (stored) return Math.max(100, Math.min(480, stored));
-  } catch(e) {}
+  } catch(e) { /* Storage can be disabled; the default applies. */ }
   return 180;
 }
 
@@ -84,7 +84,7 @@ function _grmInitialThumbSize() {
   var label = /** @type {HTMLElement} */ (document.getElementById('grmThumbSizeVal'));
   if (label) label.textContent = GRM_CARD_W + 'px';
   if (persist !== false) {
-    try { window.localStorage.setItem(GRM_THUMB_STORAGE_KEY, String(GRM_CARD_W)); } catch(e) {}
+    try { window.localStorage.setItem(GRM_THUMB_STORAGE_KEY, String(GRM_CARD_W)); } catch(e) { /* Storage can be disabled; the choice still applies to this page. */ }
   }
   _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
 }

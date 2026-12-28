@@ -99,7 +99,7 @@ async function proceedAfterModel() {
 export async function finishSetup() {
   try {
     await safeFetch('/api/setup/complete', { method: 'POST' });
-  } catch(e) {}
+  } catch(e) { /* The library still opens; setup is offered again at the next launch. */ }
   window.location.href = '/library';
 }
 

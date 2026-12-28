@@ -3,7 +3,7 @@
 
 import { pipelineReviewRenderedCards, renderResults } from './results.js';
 import { photoInReviewScope } from './scope.js';
-import { captureTime, VireoTextSearch } from './shared.js';
+import { captureTime, safeFetch, VireoTextSearch } from './shared.js';
 import {
   currentReviewResults, PIPELINE_ENCOUNTER_SORTS, PIPELINE_REVIEW_FILTERS, PIPELINE_SIDEBAR_STORAGE_KEY,
   PIPELINE_VIEW_STATE_STORAGE_KEY, requireReviewValue, state,
@@ -20,7 +20,7 @@ function setPipelineSidebarCollapsed(collapsed, persist) {
   if (persist !== false) {
     try {
       window.localStorage.setItem(PIPELINE_SIDEBAR_STORAGE_KEY, collapsed ? '1' : '0');
-    } catch (e) {}
+    } catch (e) { /* Storage can be disabled; the choice still applies to this page. */ }
   }
 }
 
@@ -35,7 +35,7 @@ export function initPipelineSidebarState() {
   var collapsed = true;
   try {
     collapsed = window.localStorage.getItem(PIPELINE_SIDEBAR_STORAGE_KEY) !== '0';
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; the default applies. */ }
   setPipelineSidebarCollapsed(collapsed, false);
 }
 
@@ -54,7 +54,7 @@ function persistPipelineReviewViewState() {
         ? /** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value
         : null,
     }));
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; the choice still applies to this page. */ }
 }
 
 export function applyPipelineReviewToolbarState() {
@@ -89,7 +89,7 @@ export function restorePipelineReviewViewState() {
   var saved = null;
   try {
     saved = JSON.parse(window.localStorage.getItem(PIPELINE_VIEW_STATE_STORAGE_KEY) || 'null');
-  } catch (e) {}
+  } catch (e) { /* Storage can be disabled; the default applies. */ }
   if (!saved || typeof saved !== 'object') {
     applyPipelineReviewToolbarState();
     return;
@@ -548,16 +548,15 @@ export function setMinConfidence(val) {
   if (state.speciesFilter) renderResults();
   clearTimeout(_confTimer || undefined);
   _confTimer = setTimeout(function() {
-    fetch('/api/catalog/config')
-      .then(function(r) { return r.json(); })
+    /** @type {Promise<{review_min_confidence?: number}>} */ (safeFetch('/api/catalog/config'))
       .then(function(existing) {
         existing.review_min_confidence = state.minConfidence;
-        return fetch('/api/catalog/config', {
+        return safeFetch('/api/catalog/config', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(existing)
         });
       })
-      .catch(function() {});
+      .catch(function() { /* safeFetch shows the error. */ });
   }, 300);
 }

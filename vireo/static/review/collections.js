@@ -9,7 +9,7 @@ import { state } from './state.js';
 export async function loadCollectionFilter() {
   try {
     /** @type {{collections:{id:number;name:string;degraded:boolean;has_visual:boolean}[]}} */
-    var options = await safeFetch('/api/dashboard/options', {}, {toast:false});
+    var options = await safeFetch('/api/dashboard/options');
     var sel = /** @type {HTMLSelectElement} */ (document.getElementById('collectionFilter'));
     options.collections.forEach(function(c) {
       var opt = document.createElement('option');
@@ -36,7 +36,7 @@ export async function loadCollectionFilter() {
       }
       sel.appendChild(opt);
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 // Bumped by every switchCollection() invocation; late-returning

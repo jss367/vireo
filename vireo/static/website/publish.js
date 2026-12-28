@@ -262,7 +262,7 @@ export function bindPublishFields() {
       await safeFetch(url, {
         method: 'PUT', keepalive: true, headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({workspace_id: workspaceId, destination}),
-      }, {toast: false}).catch(() => {});
+      }).catch(() => { /* safeFetch shows the error. */ });
       return workspaceId;
     });
   }

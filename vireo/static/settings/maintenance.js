@@ -81,7 +81,7 @@ export async function loadEmbeddingMatrix() {
         loadEmbeddingMatrix();
       }
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
 }
 
 /* ---------- Preview Cache ---------- */
@@ -122,7 +122,7 @@ export async function clearPreviewCache() {
   if (btn) if (btn instanceof HTMLButtonElement) btn.disabled = true;
   try {
     await safeFetch('/api/preview-cache/clear', { method: 'POST' });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   if (btn) if (btn instanceof HTMLButtonElement) btn.disabled = false;
   loadPreviewCacheStatus();
 }
@@ -238,7 +238,9 @@ export async function loadEmbeddingCache() {
     if (labels) parts.push(labels.toLocaleString() + ' reusable species labels');
     /** @type {HTMLElement} */ (document.getElementById('embeddingCacheCount')).textContent = String(parts.join(' · ') || 'empty');
     /** @type {HTMLElement} */ (document.getElementById('clearCacheBtn')).style.display = entries.length > 0 ? '' : 'none';
-  } catch(e) {}
+  } catch(e) {
+    /** @type {HTMLElement} */ (document.getElementById('embeddingCacheCount')).textContent = 'could not be read';
+  }
 }
 
 export async function clearEmbeddingCache() {
@@ -250,7 +252,7 @@ export async function clearEmbeddingCache() {
   }))) return;
   try {
     await safeFetch('/api/embedding-cache', { method: 'DELETE' });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   loadEmbeddingCache();
 }
 
@@ -278,7 +280,7 @@ export async function loadScanRoots() {
 
 /** @param {number} index */ export async function removeScanRoot(index) {
   try {
-    /** @type {SettingsConfig} */ var cfg = await safeFetch('/api/config', {}, { toast: false });
+    /** @type {SettingsConfig} */ var cfg = await safeFetch('/api/config');
     var roots = cfg.scan_roots || [];
     roots.splice(index, 1);
     await safeFetch('/api/config', {
@@ -286,7 +288,7 @@ export async function loadScanRoots() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ scan_roots: roots }),
     });
-  } catch(e) {}
+  } catch(e) { /* safeFetch shows the error. */ }
   loadScanRoots();
 }
 

@@ -75,7 +75,7 @@ export function _hideLinkError() {
 
   // Wait for /api/config so state.googleMapsApiKey is populated even
   // on a slow first paint.
-  try { await _cfgPromise; } catch(e) {}
+  try { await _cfgPromise; } catch(e) { /* The missing key is reported below. */ }
 
   if (!state.googleMapsApiKey) {
     _showLinkError(
@@ -170,12 +170,12 @@ export function closeLinkPlaceModal() {
   }
   if (!resp.ok) {
     /** @type {KeywordMutation} */ let body = {};
-    try { body = await resp.json(); } catch(e) {}
+    try { body = await resp.json(); } catch(e) { /* The message below then names the HTTP status. */ }
     _showLinkError(body.message || body.error || ('Failed (HTTP ' + resp.status + ')'));
     return;
   }
   /** @type {KeywordMutation} */ let data = {};
-  try { data = await resp.json(); } catch(e) {}
+  try { data = await resp.json(); } catch(e) { /* The link is saved; the message below uses a general name. */ }
 
   closeLinkPlaceModal();
 

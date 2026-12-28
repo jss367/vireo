@@ -66,11 +66,11 @@ export function onModelConfigChange() {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(newCfg),
-  }, { toast: false }).then(function(data) {
+  }).then(function(data) {
     if (data.status === 'saved') {
       _savedModelConfig = newCfg;
     }
-  }).catch(function() {});
+  }).catch(function() { /* safeFetch shows the error. */ });
 
   updateExtractReadiness();
   schedulePlanRefresh();
