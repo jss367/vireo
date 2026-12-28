@@ -25482,7 +25482,7 @@ def test_registry_declares_mutation_impact_for_every_field():
         return {k for k, s in FILTER_FIELDS.items() if mutation in s["changed_by"]}
 
     assert moved_by(MUTATION_KEYWORD) == {
-        "keyword", "species", "keyword_count", "species_count",
+        "keyword", "species", "keyword_count", "species_count", "taxon",
         "life_list_uncounted", "has_species", "has_subject", "metadata",
         "has_location_keyword", "has_coord_location_keyword",
     }
@@ -25535,6 +25535,8 @@ def test_registry_ops_all_compile(tmp_path):
             value = sample_values[spec["type"]]
             if key == "life_list_uncounted":
                 value = '{"name":"x","taxon_id":null}'
+            if key == "taxon":
+                value = "inat:3"
             if spec["type"] == "enum":
                 value = (spec.get("values") or [".jpg"])[0]
             if op in ("in", "not_in"):

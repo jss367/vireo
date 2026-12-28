@@ -75,7 +75,7 @@ from repositories.photo_sql import (
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
-from repositories.species_navigation import species_condition, species_counts
+from repositories.species_navigation import species_condition, species_counts, taxon_choices, taxon_condition
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
 from sql_chunks import chunked
@@ -1905,6 +1905,9 @@ class CollectionRepository:
                 folder_join, join_clause, where, params, q=q, limit=limit
             )
         limit = max(1, min(int(limit or 20), 50))
+        if field == "taxon":
+            query = f"SELECT DISTINCT p.id FROM photos p {folder_join} {join_clause} {where}"
+            return taxon_choices(self.conn, query, params, q, limit)
         conditions, extra_joins, extra_params, display_expr, group_expr = (
             self._suggest_field_sql(field)
         )
@@ -3647,6 +3650,9 @@ class _RuleQueryBuilder:
             params = []
         return _boolean_predicate(has, op, value, params)
 
+    def _taxon_rule(self, field, op, value, rule):
+        return taxon_condition(op, value)
+
     def _species_rule(self, field, op, value, rule):
         """Confirmed species ride photo_keywords→keywords(→taxa);
         a photo with several species matches when ANY matches
@@ -3736,6 +3742,7 @@ _LEAF_RULE_BUILDERS = {
     "has_edits": _RuleQueryBuilder._has_edits_rule,
     "has_visual_index": _RuleQueryBuilder._has_visual_index_rule,
     "species": _RuleQueryBuilder._species_rule,
+    "taxon": _RuleQueryBuilder._taxon_rule,
 }
 
 # Saved views reuse collection expressions. Keep internal SnapshotMembers

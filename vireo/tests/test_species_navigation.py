@@ -154,3 +154,67 @@ def test_empty_and_malformed_scopes_do_not_broaden(app_and_db):
         assert response.status_code == (404 if path.endswith("/bucket") else 200)
         assert not response.get_json().get("photos")
         assert not response.get_json().get("buckets")
+
+
+def test_taxon_filter_combines_and_excludes_groups(db, catalog):
+    photo, folder, _ = catalog
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)",
+        [(8, 108, "Mammalia", "Mammals", "class", None),
+         (9, 109, "Lynx rufus", "Bobcat", "species", 8)],
+    )
+    db.conn.execute("INSERT INTO keywords (id, name, taxon_id, is_species) VALUES (107, 'Bobcat', 9, 1)")
+    belted, kookaburra, broad = photo("a", 101), photo("b", 105), photo("c", 104)
+    bobcat, both, bare = photo("d", 107), photo("e", 102, 107), photo("f")
+
+    def ids(op, *groups):
+        return db.collections.query_photo_ids([{"field": "taxon", "op": op, "value": list(groups)}], sort="name")
+
+    assert ids("in", "inat:102") == [belted, kookaburra, broad, both]
+    assert ids("in", "inat:103") == [belted, both]
+    assert ids("in", "inat:103", "inat:108") == [belted, bobcat, both]
+    assert ids("not_in", "inat:101") == [bobcat, bare]
+    assert ids("not_in", "inat:103", "inat:108") == [kookaburra, broad, bare]
+    for bad, message in ((["Birds"], "taxonomic groups"), ([102], "taxonomic groups"), ("inat:102", "list value")):
+        with pytest.raises(ValueError, match=message):
+            db.collections.query_photo_ids([{"field": "taxon", "op": "in", "value": bad}])
+
+    def choices(**scope):
+        return db.collections.get_filter_field_values("taxon", **scope)
+
+    # Species have their own filter, and every count is what the choice returns.
+    assert [(c["label"], c["detail"], c["count"]) for c in choices()] == [
+        ("Birds", "Aves, class", 4), ("Kingfishers", "Alcedinidae, family", 4),
+        ("Mammals", "Mammalia, class", 2), ("Megaceryle", "genus", 2), ("Dacelo", "genus", 1),
+    ]
+    assert all(len(ids("in", c["value"])) == c["count"] for c in choices())
+    assert [c["label"] for c in choices(q="alced")] == [c["label"] for c in choices(q="kingf")] == ["Kingfishers"]
+    assert [c["label"] for c in choices(limit=1)] == ["Birds"]
+    only_mammals = [{"field": "species", "op": "is", "value": "Bobcat"}]
+    assert {c["label"]: c["count"] for c in choices(rules=only_mammals)}["Birds"] == 1
+    assert choices(folder_id=folder) == choices()
+
+
+def test_library_view_filters_by_taxonomic_group(app_and_db):
+    app, db = app_and_db
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)",
+        [(901, 3, "Aves", "Birds", "class", None),
+         (902, 9083, "Cardinalis cardinalis", "Northern Cardinal", "species", 901)],
+    )
+    db.conn.execute("UPDATE keywords SET is_species = 1, taxon_id = 902 WHERE name = 'Cardinal'")
+    db.commit()
+    client = app.test_client()
+    rule = {"field": "taxon", "op": "in", "value": ["inat:3"], "value_labels": {"inat:3": "Birds"}}
+    source = {"catalog": db.library.catalog(),
+              "view": {"version": 1, "source": {"kind": "library"}, "rules": [rule]}}
+    facet = client.post("/api/library/resolve", json={
+        **source, "view": {**source["view"], "rules": []}, "facet": {"field": "taxon", "limit": 50}})
+    assert facet.get_json()["values"] == [{"value": "inat:3", "label": "Birds", "detail": "Aves, class", "count": 1}]
+    site = client.post("/api/jobs/publish-site/preflight", json={"library_source": source, "species_preset": "life"})
+    assert site.status_code == 200
+    assert site.get_json()["source_count"] == 1
+    # The names travel with the rule, so a saved view reads "Birds" when reopened.
+    saved = client.post("/api/library/views", json={**source, "action": "create", "name": "Birds"})
+    assert saved.status_code == 200, saved.get_json()
+    assert json.loads(db.library.saved(saved.get_json()["id"])["definition"])["rules"] == [rule]

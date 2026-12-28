@@ -273,6 +273,20 @@
     "answer": "All photos includes the photos you imported, including offline originals. A live view applies its saved filters to the library. A snapshot keeps the original selection. In Website, check the photo view picker and source count before publishing."
   },
   {
+    "question": "How do I show or publish only birds, or another group?",
+    "category": "Library views",
+    "keywords": [
+      "taxonomic group",
+      "taxonomy",
+      "birds only",
+      "family",
+      "order",
+      "website",
+      "filter"
+    ],
+    "answer": "In Browse or on the Website page, open Browse by → Species and choose a group, such as Birds or Kingfishers. To combine groups or leave some out, open Filters in Browse, add Taxonomic group and check the ones you want. Then open Website to publish that view."
+  },
+  {
     "question": "How do I combine folders in a view?",
     "category": "Library views",
     "keywords": [

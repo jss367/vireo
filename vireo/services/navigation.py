@@ -26,7 +26,7 @@ def _catalog_rules(node: Any) -> bool:
     if "field" not in node:
         return _catalog_rules(node.get("rules"))
     return node.get("field") in (
-        "species_branch", "place_branch", "direct_folder", "capture_period", "photo_ids",
+        "species_branch", "taxon", "place_branch", "direct_folder", "capture_period", "photo_ids",
         "rating", "flag", "camera_model", "camera_make", "lens", "has_gps", "has_location_keyword",
     ) or (node.get("field") == "timestamp" and node.get("op") not in ("recent", "recent_days"))
 
