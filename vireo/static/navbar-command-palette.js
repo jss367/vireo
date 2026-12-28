@@ -20,7 +20,7 @@ const pageTasks = {
   id_conflicts: {description: 'Compare species predictions with keywords', aliases: ['compare species predictions', 'compare species', 'review disagreements']},
 };
 
-const videoTask = {id: 'videos', label: 'Manage videos', href: '/browse?panel=videos', aliases: ['video', 'videos', 'clips']};
+const videoTask = {id: 'videos', label: 'Manage videos', href: '/library?panel=videos', aliases: ['video', 'videos', 'clips']};
 
 /** @typedef {NavPage & {panel?: 'history' | 'jobs' | 'logs'}} PaletteItem */
 
@@ -34,7 +34,7 @@ const tasks = [
   {id: 'show_logs', label: 'Show Logs', href: '#bpLogs', panel: 'logs',
     description: 'Open in the bottom panel', aliases: ['logs panel']},
   {id: 'backups', label: 'Catalog backups', href: '/settings#catalogBackupsSection', aliases: ['backup', 'backups', 'restore catalog']},
-  {id: 'sync', label: 'Review pending changes', href: '/browse?panel=sync', aliases: ['sync', 'sync metadata', 'metadata sync'],
+  {id: 'sync', label: 'Review pending changes', href: '/library?panel=sync', aliases: ['sync', 'sync metadata', 'metadata sync'],
     description: 'Preview changes before syncing metadata'},
   {id: 'export', label: 'Export photos', href: '/browse', aliases: ['export', 'export selected photos']},
   {id: 'compare', label: 'Compare in pairs', href: '/browse', aliases: ['compare', 'compare selected photos', 'compare frames', 'side by side']},
@@ -139,10 +139,6 @@ function render(query) {
     list.appendChild(row);
   });
   list.querySelector('.selected')?.scrollIntoView({block: 'nearest'});
-}
-
-export function manageVideos() {
-  navigateTo(videoTask);
 }
 
 /** @param {PaletteItem} page */

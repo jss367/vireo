@@ -3,7 +3,7 @@
    The video dialog loads separately. See browse/README.md. */
 import { openBestBatchForIds } from './best-batch.js';
 import { openSelectedInBurstReview, updateBatchBar } from './batch-bar.js';
-import { videoLibraryUnavailable, videoSpecies } from './media-grid.js';
+import { setGridVideos, videoLibraryUnavailable, videoSpecies } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
@@ -11,7 +11,7 @@ import { claimBrowseWindow, observeBrowseWindow } from './window-requests.js';
 import {
   speciesNavigation, VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
   confirmInPage, missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
-  setNativeMenuPhotoIdsOverride, showToast, localFolderData, pendingArchives,
+  setNativeMenuPhotoIdsOverride, showToast, localFolderData, pendingArchives, videoDialog,
 } from './shared.js';
 import { loadUntilPhotoRendered } from './anchors.js';
 import {
@@ -140,8 +140,16 @@ startBrowseVideos();
 // command issued while the dialog module loads still reaches it.
 function startBrowseVideos() {
   const unavailable = 'Video controls couldn’t load. Reload Browse to try again.';
-  const videos = import('./videos.js').then(module => {
-    module.loadBrowseVideos();
+  const videos = videoDialog().then(module => {
+    module.connectVideos({
+      folders: async () => ({
+        paths: state.browseFolderRows.map(f => f.path),
+        current: state.browseFolderRows.find(f => f.id === state.activeFolderId)?.path || '',
+      }),
+      link: new URLSearchParams(location.search),
+      changed: setGridVideos,
+      unavailable: videoLibraryUnavailable,
+    });
     return module;
   }).catch(error => {
     console.error('Could not start Browse video controls', error);

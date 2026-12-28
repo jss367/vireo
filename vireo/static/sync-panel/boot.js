@@ -1,5 +1,5 @@
-// Startup for the sync panel (_sync_panel.html, on Browse, Review, Location
-// Review and Pipeline Review): registers the native menu's Sync Metadata
+// Startup for the sync panel (_sync_panel.html, on the Library, Browse, Review,
+// Location Review, Pipeline Review and System Health): registers the native menu's Sync Metadata
 // hook, binds the panel's controls, the review dialog's thumbnail clicks, and
 // the lightbox listeners.
 // Classic script; loads after every other sync panel script, and before the

@@ -5,6 +5,9 @@ All notable changes to Vireo are documented in this file.
 ## Unreleased
 
 ### Changed
+- **Manage videos and review pending changes in Browse.** Both now open over
+  your current view. The notifications panel in Browse also shows changes not
+  yet written to XMP files. Before, both opened an older photo grid.
 - **Return to checked photos in Browse.** Refresh and navigation keep the
   photos that still match the view. If all checked photos drop out, confirm
   before previewing an action on the whole view.

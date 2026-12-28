@@ -29,6 +29,7 @@ interface Window {
   doRedo(): Promise<unknown>;
   browseForFolder(input: HTMLInputElement, title: string): Promise<void>;
   openHelpModal(category?: string): void;
+  checkPendingSync(): Promise<unknown>;
   Vireo: VireoPageHookRegistry & VireoInPageDialogs & {api:{searchLaneHeaders(lane:string, sequence:number):Record<string,string>}};
   VireoViewPreferences: {
     read(key: string): string | null;

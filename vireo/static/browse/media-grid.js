@@ -2,9 +2,9 @@
    selection, stack membership, or the server's photo pagination. */
 import { pagination } from './pagination.js';
 import { state } from './state.js';
-import { VireoFilter, VireoTextSearch } from './shared.js';
+import { clipDuration, VireoFilter, VireoTextSearch } from './shared.js';
 
-/** @typedef {import('./videos.js').Clip} Clip */
+/** @typedef {import('../videos/clips.js').Clip} Clip */
 /** @type {Clip[]} */
 let library = [];
 let libraryStatus = 'Loading videos…';
@@ -27,12 +27,6 @@ export function setGridVideos(clips, open) {
   // Species pickers list clip sightings, so recompute them whenever the
   // library changes (first load, rescan, review or sighting edits).
   VireoFilter?.refresh();
-}
-
-/** @param {number | undefined} seconds */
-export function clipDuration(seconds) {
-  if (!seconds) return '';
-  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 }
 
 /** @param {Clip} clip @param {BrowseRule} rule */

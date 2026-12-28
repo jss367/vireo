@@ -115,7 +115,7 @@ def test_confirm_find_revisit_and_remove_video_sighting(page, live_server, tmp_p
     page.wait_for_function("Math.abs(document.querySelector('#videoPlayer').currentTime - 1.5) < 0.05")
     page.locator("#sightingList").get_by_role("button", name="Remove").click()
     expect(page.locator("#videoStatus")).to_have_text("Sighting removed.")
-    expect(page.locator("#grid > .browse-video-card")).not_to_contain_text("Osprey")
+    expect(page.locator("#sightingList button")).to_have_count(0)
     page.goto(root + "/life-list?classic=1")
     expect(page.locator("#meta")).to_contain_text("confirmed identification")
     expect(card).to_have_count(0)

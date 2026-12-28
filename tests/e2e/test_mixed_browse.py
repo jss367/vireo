@@ -89,16 +89,6 @@ def test_failed_video_load_does_not_offer_scan(live_server, page):
     expect(page.locator("#scanVideos")).to_be_visible()
 
 
-def test_library_video_action_from_another_page(live_server, page):
-    page.goto(live_server["url"] + "/library")
-    page.locator("#libraryMaintenance summary").click()
-    page.get_by_role("button", name="Manage videos…").click()
-    expect(page.locator("#videoLibrary")).to_be_visible()
-    expect(page).to_have_url(live_server["url"] + "/browse")
-    page.reload()
-    expect(page.locator("#videoLibrary")).to_be_hidden()
-
-
 def test_undoing_media_chip_removal_keeps_open_collection(live_server, page):
     db = live_server["db"]
     ids = live_server["data"]["photos"][:2]

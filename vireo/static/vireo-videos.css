@@ -1,5 +1,5 @@
 #scanVideos { margin-top: 12px; }
-#openVideos {
+.vf-total + #openVideos {
   color: var(--accent);
   font-size: 12px;
   padding: 4px 0;
@@ -7,7 +7,7 @@
   background: transparent;
   cursor: pointer;
 }
-#openVideos:hover { text-decoration: underline; }
+.vf-total + #openVideos:hover { text-decoration: underline; }
 .browse-video-card {
   display: flex;
   flex-direction: column;

@@ -37,7 +37,7 @@ def test_browse_with_older_video_controls(live_server, page):
 def test_unavailable_video_module_leaves_photos_usable(live_server, context):
     # A plain page avoids the test fixture's automatic import of every module.
     page = context.new_page()
-    page.route("**/static/browse/videos.js", lambda route: route.abort())
+    page.route("**/static/videos/dialog.js", lambda route: route.abort())
     page.goto(live_server["url"] + "/browse")
     expect(page.locator("#grid > .grid-card:visible")).to_have_count(5)
     _select_media(page, "videos")
