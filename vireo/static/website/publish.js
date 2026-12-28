@@ -5,7 +5,7 @@ import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
   createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, pickDirectory, safeEventSource,
-  estimateSuffix, jobLink, previewRequest, safeFetch, showToast,
+  estimateSuffix, jobLink, preflightRequest, safeFetch, showToast,
 } from './shared.js';
 
 let selectionToken = '';
@@ -138,8 +138,6 @@ function renderPublishPrivacy() {
     summary.append(note);
   }
 }
-
-const preflightRequest = previewRequest('website-preflight');
 
 export async function refreshPublishPreflight() {
   var sequence = ++state.publishPreflightSequence;
