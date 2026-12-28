@@ -249,7 +249,9 @@ function highlightsRoleText(r, floorPct) {
     case 'background': return 'Not shown: matched background scenery about as well as any species';
     case 'conflicting_labels':
       return 'Possible background. Nearby photos give conflicting guesses for this area (' +
-        (r.conflicting_labels || []).join(', ') + '). Omitted from species suggestions.';
+        (r.conflicting_labels || []).join(', ') + '). ' +
+        (r.nearby_dismissals ? 'Overlapping boxes in ' + r.nearby_dismissals + ' other photos were marked “Not an animal”. ' : '') +
+        'Omitted from species suggestions.';
     case 'below_floor': return 'Not shown: a second region needs a detector score of at least ' + floorPct + '%';
     case 'spans_frame': return 'Not shown: spans the frame, so it is treated as scenery beside the subject';
     default: return 'Not classified yet';

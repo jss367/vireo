@@ -38,9 +38,10 @@ test('a repeated background warning names the conflicting guesses and escapes th
   });
   const html = ctx.renderRegionTable([{
     number: 2, detector_confidence: 0.72, top_species: 'Serval', top_confidence: 0.96,
-    highlights_role: 'conflicting_labels', conflicting_labels: ['Serval', 'Wild Boar', 'A & B <test>'],
+    highlights_role: 'conflicting_labels', conflicting_labels: ['Serval', 'Wild Boar', 'A & B <test>'], nearby_dismissals: 2,
   }], 50);
   assert.match(html, /Possible background.*Serval, Wild Boar, A &amp; B &lt;test>.*Omitted from species suggestions/);
+  assert.match(html, /2 other photos were marked “Not an animal”/);
   assert.doesNotMatch(html, /<test>|&amp;amp;/);
 });
 

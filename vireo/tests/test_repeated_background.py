@@ -141,6 +141,30 @@ def test_stable_second_species_survives_a_few_stray_guesses(shore):
     assert _names(db, pid) == {BIRD, CAT}
 
 
+def test_repeated_dismissals_count_against_a_majority_without_reusing_rejected_labels(shore):
+    client, db, folder = shore
+    pid, region = _frame(db, folder, 20, CAT)
+    _frame(db, folder, 21, BOAR)
+    _frame(db, folder, 22, DOLPHIN)
+    _frame(db, folder, 23, CAT)
+    _frame(db, folder, 24, CAT)
+    for second in (25, 26):
+        _, dismissed = _frame(db, folder, second, "Ringtail")
+        db.detections.set_subject_verdict(dismissed, "not_animal")
+        db.commit()
+        if second == 25:
+            assert _names(db, pid) == {BIRD, CAT}
+    assert _names(db, pid) == {BIRD}
+    review = client.get("/api/predictions?evidence=1").get_json()["predictions"]
+    evidence = next(r["evidence"] for r in review if r["detection_id"] == region)
+    assert set(evidence["conflicting_labels"]) == {BOAR, DOLPHIN, CAT}
+    assert evidence["nearby_dismissals"] == 2
+    assert any("2 other photos" in r for r in evidence["reasons"])
+    inspector = client.get(f"/api/photos/{pid}/pipeline").get_json()
+    rock = next(r for r in inspector["regions"] if r["detection_id"] == region)
+    assert rock["nearby_dismissals"] == 2
+
+
 def test_single_photo_evidence_keeps_the_region_without_recommending_it(shore, monkeypatch):
     client, db, folder = shore
     monkeypatch.setattr("services.species_review_evidence._label_selection", lambda db: {"fingerprint": "list"})

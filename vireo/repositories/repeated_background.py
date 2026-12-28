@@ -73,6 +73,7 @@ def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[i
 
     A run's best label must still be current and unreviewed. A runner-up
     exposed by a rejection is not an independent vote for a new species.
+    A dismissed box can only contribute the observer's background verdict.
     """
     return conn.execute(f"""
         WITH nearby AS MATERIALIZED (
@@ -82,7 +83,9 @@ def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[i
         )
         SELECT n.id AS photo_id, n.folder_id, n.camera_model, julianday(n.timestamp) AS day,
                d.box_x, d.box_y, d.box_w, d.box_h, d.detector_model,
-               pr.id, pr.classifier_model, pr.labels_fingerprint, pr.species, pr.taxonomy_order
+               pr.id, pr.classifier_model, pr.labels_fingerprint,
+               CASE WHEN d.subject_verdict IS NULL THEN pr.species END AS species,
+               CASE WHEN d.subject_verdict IS NULL THEN pr.taxonomy_order END AS taxonomy_order
         FROM nearby
         JOIN photos n ON n.id = nearby.id
         JOIN detections d ON d.photo_id = n.id
@@ -90,7 +93,7 @@ def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[i
         CROSS JOIN predictions pr ON pr.detection_id = d.id AND pr.classifier_model = m.classifier_model
              AND pr.labels_fingerprint = m.labels_fingerprint AND pr.species = m.top_species
         {prediction_review_join('pr')}
-        WHERE {retained_region_sql('d')} AND d.category = 'animal'
+        WHERE {retained_region_sql('d', include_rejected=True)} AND d.category = 'animal'
           AND d.kept_subject = 0 AND d.detector_model NOT IN ('full-image','reviewer-selected')
           AND m.score_kind = 'cosine' AND m.max_match_score - m.background_score <= ?
           AND pr.confidence >= {MIN_RELATIVE_SCORE} AND pr.labels_fingerprint != 'legacy'
@@ -98,7 +101,8 @@ def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[i
               SELECT latest.labels_fingerprint FROM predictions latest
               WHERE latest.detection_id = d.id AND latest.classifier_model = pr.classifier_model
               ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
-          AND {prediction_review_status()} = 'pending'
+          AND (d.subject_verdict = 'not_animal'
+               OR (d.subject_verdict IS NULL AND {prediction_review_status()} = 'pending'))
           AND NOT EXISTS (SELECT 1 FROM photo_subject_choices c WHERE c.detection_id = d.id AND c.photo_id = n.id)
           AND NOT EXISTS (SELECT 1 FROM detection_evidence_reviews er
                           WHERE er.detection_id = d.id AND er.workspace_id = ? AND er.decision = 'subject_valid')
@@ -106,7 +110,7 @@ def _matches(conn: sqlite3.Connection, workspace: int, floor: float, ids: list[i
         """, (json.dumps(ids), workspace, max(floor, SECONDARY_SUBJECT_FLOOR), MAX_LABEL_LEAD, workspace, workspace, workspace))
 
 
-def _conflict(target: sqlite3.Row, nearby: list[sqlite3.Row]) -> list[str]:
+def _conflict(target: sqlite3.Row, nearby: list[sqlite3.Row]) -> tuple[list[str], int] | None:
     """One vote per frame, from the closest box. Never chain overlapping boxes."""
     box = _box(target)
     votes = {target['photo_id']: (1., target)}
@@ -120,16 +124,24 @@ def _conflict(target: sqlite3.Row, nearby: list[sqlite3.Row]) -> list[str]:
         overlap = iou(box, candidate)
         if pid not in votes or overlap > votes[pid][0]:
             votes[pid] = overlap, other
-    # Require a close repeat as well as disagreement across unrelated
-    # animals. Confusion among similar birds alone should never suffice.
-    if sum(score >= .75 for score, _ in votes.values()) < 2:
-        return []
-    # Two stray guesses in a long sequence must not displace a stable ID.
-    if sum(r['species'] == target['species'] for _, r in votes.values()) > len(votes) / 2:
-        return []
-    labels = {r['species'] for _, r in votes.values()}
-    orders = {r['taxonomy_order'] for _, r in votes.values() if r['taxonomy_order']}
-    return sorted(labels) if len(labels) >= 3 and len(orders) >= 2 else []
+    # Require the pending guesses alone to show a close repeat and
+    # disagreement across unrelated animals. A dismissal never adds a name.
+    pending = [(score, r) for score, r in votes.values() if r['species']]
+    if sum(score >= .75 for score, _ in pending) < 2:
+        return None
+    labels = {r['species'] for _, r in pending}
+    orders = {r['taxonomy_order'] for _, r in pending if r['taxonomy_order']}
+    if len(labels) < 3 or len(orders) < 2:
+        return None
+    # A stable majority outweighs stray guesses. Repeated "Not an animal"
+    # decisions count against a majority, so dismissing other guesses
+    # does not inflate the remaining species' share of matching frames.
+    dismissed = len(votes) - len(pending)
+    if dismissed < 2:
+        dismissed = 0
+    if sum(r['species'] == target['species'] for _, r in pending) > (len(pending) + dismissed) / 2:
+        return None
+    return sorted(labels), dismissed
 
 
 def mark_conflicts(conn: sqlite3.Connection, workspace: int, floor: float,
@@ -159,5 +171,6 @@ def mark_conflicts(conn: sqlite3.Connection, workspace: int, floor: float,
                 continue
             first = bisect_left(times, row['day'] - span)
             last = bisect_right(times, row['day'] + span)
-            if labels := _conflict(row, group[first:last]):
-                targets[row['id']][1]['conflicting_labels'] = labels
+            if conflict := _conflict(row, group[first:last]):
+                subject = targets[row['id']][1]
+                subject['conflicting_labels'], subject['nearby_dismissals'] = conflict

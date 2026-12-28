@@ -485,6 +485,7 @@ interface NavInspectorRegion {
   top_confidence?: number | null;
   highlights_role: string;
   conflicting_labels?: string[] | null;
+  nearby_dismissals?: number;
   highlights_species?: string | null;
   /** The sentence for a species a nearby-species list chose over the best label, else null. */
   location_pick?: string | null;

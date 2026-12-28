@@ -130,6 +130,9 @@ The response contains:
   shows the region and predictions, with a reason to inspect the crop.
   The region contributes no consensus suggestion or `candidate_selections`
   entry. Marking **Animal visible** clears this warning for the region.
+  `evidence.nearby_dismissals` counts other matching frames marked **Not an
+  animal** when at least two contribute to the check, and is zero otherwise.
+  Their predictions never contribute species names.
 - `evidence.geography`: whether iNaturalist has recorded the predicted species
   near where the photo was taken. `state` is `recorded_nearby` (with
   `observation_count`), `not_recorded_nearby` or `unknown`, and `explanation`
@@ -338,7 +341,9 @@ the frame. Vireo also sets aside an unreviewed second species when the
 box is separate from the subject, weakly distinguished from background,
 and given at least three different names across two or more taxonomic
 orders in nearby frames. A species with a majority of the matching frames
-keeps its place. The check uses box positions within 30 seconds of the photo.
+keeps its place. Repeated **Not an animal** decisions count against a
+majority, but the remaining guesses must still disagree on their own.
+The check uses box positions within 30 seconds of the photo.
 It cannot establish that two boxes contain the same object. The original
 predictions, saved identifications, and subject choices are preserved.
 

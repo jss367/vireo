@@ -112,6 +112,8 @@ def _review_reasons(prediction: JsonDict, evidence: JsonDict) -> list[str]:
     if labels := evidence.get('conflicting_labels'):
         reasons.append(f"Possible background. Nearby photos give conflicting guesses for this area "
                        f"({', '.join(labels)}). Check the region before identifying it.")
+        if count := evidence.get('nearby_dismissals'):
+            reasons.append(f'Overlapping boxes in {count} other photos were marked “Not an animal”.')
     if evidence.get('consensus', {}).get('state') == 'uncertain':
         reasons.append('Combined evidence is uncertain — check the subject')
     if evidence['disagreement']:
@@ -300,7 +302,7 @@ def _top_candidates(siblings: list[JsonDict]) -> dict[int, dict[str, JsonDict]]:
 
 
 def _region_conflicts(db: Database, tops: dict[int, dict[str, JsonDict]],
-                      contexts: dict[int, JsonDict]) -> dict[int, list[str]]:
+                      contexts: dict[int, JsonDict]) -> dict[int, JsonDict]:
     """Use the Species page's decision, even on a filtered Review card."""
     counts = Counter(next(iter(models.values()))['photo_id'] for models in tops.values())
     ids = {r['photo_id'] for models in tops.values() for r in models.values()
@@ -309,8 +311,7 @@ def _region_conflicts(db: Database, tops: dict[int, dict[str, JsonDict]],
         return {}
     rows = db.predictions.top_unrejected_by_detection(ids)
     subjects = db.species_curation.highlight_subjects(rows)
-    return {s['detection_id']: s['conflicting_labels'] for group in subjects.values()
-            for s in group if s.get('conflicting_labels')}
+    return {s['detection_id']: s for group in subjects.values() for s in group if s.get('conflicting_labels')}
 
 
 def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config: JsonDict) -> None:
@@ -372,7 +373,8 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
             ),
         }
         if detection in conflicts:
-            evidence['conflicting_labels'] = conflicts[detection]
+            evidence['conflicting_labels'] = conflicts[detection]['conflicting_labels']
+            evidence['nearby_dismissals'] = conflicts[detection]['nearby_dismissals']
         elif detection in combined:
             evidence['consensus'] = combined[detection]
         if comparison is not None:

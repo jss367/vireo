@@ -2155,7 +2155,7 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
     picks = {row["detection_id"]: location_picks.row_sentence(row) for row in rows}
     names = db.photo_species.get_species_for_photos([photo_id]).get(photo_id, [])
     subjects = db.species_curation.highlight_subjects({photo_id: rows})[photo_id]
-    conflicts = {s["detection_id"]: s["conflicting_labels"] for s in subjects if s.get("conflicting_labels")}
+    by_detection = {s["detection_id"]: s for s in subjects}
     roles = explain_subject_roles(
         {"species_names": list(names), "subject_predictions": subjects},
         species_canonicalizer(db),
@@ -2189,7 +2189,8 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
             "top_species": best["species"] if best else None,
             "top_confidence": best["confidence"] if best else None,
             "highlights_role": role,
-            "conflicting_labels": conflicts.get(det["id"]),
+            "conflicting_labels": by_detection.get(det["id"], {}).get("conflicting_labels"),
+            "nearby_dismissals": by_detection.get(det["id"], {}).get("nearby_dismissals", 0),
             "highlights_species": species,
             # Why Highlights names a species other than the best label: a
             # nearby-species list chose it (``services.location_picks``).
