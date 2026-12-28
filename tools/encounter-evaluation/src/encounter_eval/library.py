@@ -170,10 +170,11 @@ class FeatureReader:
         """
         return self
 
-    def get_for_photos(self, photo_ids, min_conf, detector_model=None):
-        return self.get_detections_for_photos(photo_ids, min_conf, detector_model)
+    def get_for_photos(self, photo_ids, min_conf, detector_model=None, *, include_rejected=False):
+        return self.get_detections_for_photos(photo_ids, min_conf, detector_model,
+                                              include_rejected=include_rejected)
 
-    def get_detections_for_photos(self, photo_ids, min_conf, detector_model=None):
+    def get_detections_for_photos(self, photo_ids, min_conf, detector_model=None, *, include_rejected=False):
         """Retained detections at the floor, as ``detection_store.get_detections_for_photos`` reads them.
 
         A region the reviewer rejected as background (``subject_verdict``
@@ -181,6 +182,7 @@ class FeatureReader:
         photo's detection box, rescue a weak detection or carry its
         predictions into the evidence here either. A region the reviewer
         kept (``kept_subject``) is retained even below the floor.
+        ``include_rejected`` mirrors the production repository read.
         """
         from repositories.retained_regions import retained_region_sql
 
@@ -189,7 +191,7 @@ class FeatureReader:
         for start in range(0, len(ids), 400):
             chunk = ids[start:start + 400]
             sql = (f"SELECT * FROM detections WHERE photo_id IN ({','.join('?' for _ in chunk)})"
-                   f" AND {retained_region_sql()}")
+                   f" AND {retained_region_sql(include_rejected=include_rejected)}")
             params = [*chunk, min_conf]
             if detector_model is not None:
                 sql += " AND detector_model = ?"

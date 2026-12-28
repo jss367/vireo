@@ -226,13 +226,13 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
     weak_confidence = config_value(pipeline_cfg, "weak_detection_confidence", section="pipeline")
     if not (pipeline_cfg.get("weak_detection_rescue_enabled", True) and photos):
         return {}
+    from neighbor_search import MODEL as NEIGHBOR_MODEL
     from weak_detections import (
         FULL_IMAGE_RESCUE_WEAK_FLOOR,
         rescue_candidate_runs,
         rescue_floor,
         rescue_scope_photo_ids,
     )
-    from neighbor_search import MODEL as NEIGHBOR_MODEL
 
     photo_ids = [p["id"] for p in photos]
     detector_confidence = config_value(effective_cfg, "detector_confidence")
