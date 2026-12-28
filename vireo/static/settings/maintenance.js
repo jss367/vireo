@@ -238,9 +238,7 @@ export async function loadEmbeddingCache() {
     if (labels) parts.push(labels.toLocaleString() + ' reusable species labels');
     /** @type {HTMLElement} */ (document.getElementById('embeddingCacheCount')).textContent = String(parts.join(' · ') || 'empty');
     /** @type {HTMLElement} */ (document.getElementById('clearCacheBtn')).style.display = entries.length > 0 ? '' : 'none';
-  } catch(e) {
-    /** @type {HTMLElement} */ (document.getElementById('embeddingCacheCount')).textContent = 'could not be read';
-  }
+  } catch(e) { /* This page has no label cache row to fill. */ }
 }
 
 export async function clearEmbeddingCache() {
