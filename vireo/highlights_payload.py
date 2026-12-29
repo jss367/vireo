@@ -419,56 +419,58 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
     return reasons
 
 
+def species_rank_key(p):
+    """Sort key of a scored photo within its species, best first."""
+    # Highlights page ordering: four contiguous regions —
+    #   1. picks (flagged): analyzed first (by score desc), then
+    #      unanalyzed picks, ordered like region 3;
+    #   2. analyzed non-picks: unsupported measurements last, then by score;
+    #   3. unanalyzed non-picks: those with a located animal first,
+    #      then capture order (earliest first). A
+    #      photo scored on a background-like region, or one whose
+    #      subject mask is empty, is unanalyzed here
+    #      (``_measures_subject``): its score describes no subject. The
+    #      photos scored on another of their subjects follow as their
+    #      own run, so the page can say why they have no score;
+    #   4. photos this species is not the subject of
+    #      (``species_presence``): the ones with it in frame first, the
+    #      bird that fills most of the frame leading, then the ones
+    #      whose crop leaves it out; capture order within a tie. A pick
+    #      or a score there describes another bird, so neither orders
+    #      this region.
+    # The analyzed-before-unanalyzed tier separates the groups so the
+    # score term only reorders analyzed rows and the timestamp term only
+    # reorders unanalyzed rows — they never compete. Timestamps are ISO
+    # text, so lexicographic order is chronological; missing timestamps
+    # sort to the end of their group. This is an ascending sort (no
+    # reverse), negating the score to rank analyzed rows high-first.
+    analyzed = _measures_subject(p)
+    ts = p.get("timestamp")
+    if not _species_is_subject(p):
+        return (
+            1,
+            0 if p.get("species_presence") == IN_FRAME else 1,
+            0,
+            -(p.get("species_frame_share") or 0.0),
+            (ts is None, ts),
+            p.get("id", 0),
+        )
+    return (
+        0,
+        0 if p.get("flag") == "flagged" else 1,
+        0 if analyzed else 2 if p.get("scored_on_other_subject") else 1,
+        bool(analyzed and not _pick_counts(p) and p.get("score_region_unverified")),
+        -(p.get("highlight_score") or 0) if analyzed else 0.0,
+        0 if analyzed or p.get("animal_located") else 1,
+        (ts is None, ts),
+        p.get("id", 0),
+    )
+
+
 def _sort_highlight_bucket(photos, picked_first):
     """Order a scored bucket for the Highlights page or the ranked baseline."""
     if picked_first:
-        # Highlights page ordering: four contiguous regions —
-        #   1. picks (flagged): analyzed first (by score desc), then
-        #      unanalyzed picks, ordered like region 3;
-        #   2. analyzed non-picks: unsupported measurements last, then by score;
-        #   3. unanalyzed non-picks: those with a located animal first,
-        #      then capture order (earliest first). A
-        #      photo scored on a background-like region, or one whose
-        #      subject mask is empty, is unanalyzed here
-        #      (``_measures_subject``): its score describes no subject. The
-        #      photos scored on another of their subjects follow as their
-        #      own run, so the page can say why they have no score;
-        #   4. photos this species is not the subject of
-        #      (``species_presence``): the ones with it in frame first, the
-        #      bird that fills most of the frame leading, then the ones
-        #      whose crop leaves it out; capture order within a tie. A pick
-        #      or a score there describes another bird, so neither orders
-        #      this region.
-        # The analyzed-before-unanalyzed tier separates the groups so the
-        # score term only reorders analyzed rows and the timestamp term only
-        # reorders unanalyzed rows — they never compete. Timestamps are ISO
-        # text, so lexicographic order is chronological; missing timestamps
-        # sort to the end of their group. This is an ascending sort (no
-        # reverse), negating the score to rank analyzed rows high-first.
-        def _bucket_sort_key(p):
-            analyzed = _measures_subject(p)
-            ts = p.get("timestamp")
-            if not _species_is_subject(p):
-                return (
-                    1,
-                    0 if p.get("species_presence") == IN_FRAME else 1,
-                    0,
-                    -(p.get("species_frame_share") or 0.0),
-                    (ts is None, ts),
-                    p.get("id", 0),
-                )
-            return (
-                0,
-                0 if p.get("flag") == "flagged" else 1,
-                0 if analyzed else 2 if p.get("scored_on_other_subject") else 1,
-                bool(analyzed and not _pick_counts(p) and p.get("score_region_unverified")),
-                -(p.get("highlight_score") or 0) if analyzed else 0.0,
-                0 if analyzed or p.get("animal_located") else 1,
-                (ts is None, ts),
-                p.get("id", 0),
-            )
-
-        photos.sort(key=_bucket_sort_key)
+        photos.sort(key=species_rank_key)
     else:
         photos.sort(
             key=lambda p: (

@@ -258,6 +258,44 @@ def test_disputed_photo_gives_way_to_the_next_one_that_matches(db, frame):
     assert len(review.kept) == 1
 
 
+def test_the_better_of_a_burst_mate_and_a_later_moment_replaces_a_disputed_photo(db, frame):
+    stump, [bird] = frame("stump.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .8, "one")
+    db.predictions.add(bird, "Mallard", .7, "two")
+    photos = {}
+    for name in ("mate", "later", "last"):
+        photos[name], [bird] = frame(f"{name}.jpg", "Canada Goose")
+        db.predictions.add(bird, "Canada Goose", .9, "one")
+
+    def settled(mate, later, count=1, **last):
+        burst = [stump, dict(photos["mate"], quality_score=.5, highlight_score=mate)]
+        rest = [dict(photos["later"], highlight_score=later, **{"quality_score": .5, **last}),
+                dict(photos["last"], quality_score=.5, highlight_score=.1)]
+        return _settle(db, burst, *rest, count=count)[0]
+
+    assert settled(.5, .7) == ["later.jpg"]
+    assert settled(.7, .5) == ["mate.jpg"]
+    assert settled(.7, .5, count=2) == ["mate.jpg", "later.jpg"]
+    # A rating gives an unmeasured photo a score, but measured ones still rank first.
+    assert settled(.05, .06, quality_score=None) == ["mate.jpg"]
+
+
+def test_a_later_photo_passed_over_once_serves_the_next_dispute(db, frame):
+    disputed = []
+    for name in ("one", "two"):
+        photo, [bird] = frame(f"{name}.jpg", "Canada Goose")
+        db.predictions.add(bird, "Mallard", .8, "a")
+        db.predictions.add(bird, "Mallard", .7, "b")
+        disputed.append(photo)
+    good = []
+    for name, score in (("mate", .7), ("later", .5)):
+        photo, [bird] = frame(f"{name}.jpg", "Canada Goose")
+        db.predictions.add(bird, "Canada Goose", .9, "a")
+        good.append(dict(photo, quality_score=.5, highlight_score=score))
+    chosen, review = _settle(db, [disputed[0], good[0]], disputed[1], good[1], count=2)
+    assert chosen == ["mate.jpg", "later.jpg"] and not review.kept
+
+
 def test_review_leaves_out_names_the_site_does_not_list(db, frame):
     db.conn.execute("INSERT INTO taxa (id, inat_id, name, common_name, rank) "
                     "VALUES (700, 7089, 'Branta canadensis', 'Canada Goose', 'species')")
