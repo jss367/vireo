@@ -126,7 +126,6 @@ declare function isVireoDesktop(): boolean;
 declare function pickDirectory(title: string, options?: {defaultPath?: string}): Promise<string | null>;
 declare function _vireoPairSource(id: number): string | null;
 declare var _vireoPairKnownByPhoto: Record<string, boolean>;
-declare function _lbPhotoData(id: number): BrowsePhoto | null;
 interface BrowseLoadOptions {silent?: boolean; focusPhotoId?: number | null; focusPhotoIds?: number[] | null}
 interface BrowseReloadOptions {preserveScroll?: boolean; preserveAnchor?: boolean; preserveViewport?: boolean; preserveCollection?: boolean; focusAnchor?: boolean}
 interface BrowseLoadState<T> {workspaceId?: number | null; archiveVersion?: number}
@@ -201,7 +200,7 @@ interface BrowseLocationResult {location?: BrowseLocation | null}
 interface BrowseExportRequest {preset_name?:string|null;version_id?:string; version_revision?:string;photo_ids: number[]; destination: string; export_to_subfolder: boolean; subfolder_name: string; naming_template: string; max_size: number | null; format: string; quality?: number; metadata_fields?: string[]; reveal_after_export?: boolean}
 interface BrowseExportPreflight {error?: string; collision_count?: number}
 declare var VireoExportCollisions: {reset(): void; schedule(): void; cancelPending(): void; acknowledged(result: BrowseExportPreflight): boolean};
-declare var VireoExportPresets: {applyBuiltin(preset:string):void; migrateExportCaptureDateTimePreference(): void; selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord): void; markCustom(): void; subfolderName(): string; previewName(template: string, photo: BrowsePhoto): string};
+declare var VireoExportPresets: {applyBuiltin(preset:string):void; migrateExportCaptureDateTimePreference(): void; selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord): void; markCustom(): void; subfolderName(): string};
 declare var VireoExportJob: {watch(id: string): void};
 declare var VireoFolderBrowser: new(options: {overlayId: string; defaultMode: string; modes: Record<string, {title: string; multiple: boolean; showCounts: boolean; startPath(): string; onSelect(path: string): void}>}) => {sequence: number; open(mode: string, options?: {skipInitialBrowse: boolean}): void};
 interface BrowseMenuItem {heading?: string; label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; children?: BrowseMenuItem[]; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string; danger?: boolean}

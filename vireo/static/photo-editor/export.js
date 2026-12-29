@@ -166,12 +166,6 @@ export async function browseForExportDestination() {
   updateExportPreview();
 }
 
-/** @param {string} format */ function exportExtensionForFormat(format) {
-  if (format === 'png') return 'png';
-  if (format === 'tiff') return 'tiff';
-  return 'jpg';
-}
-
 export function updateExportFormatControls() {
   var isJpeg = /** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value === 'jpg';
   /** @type {HTMLElement} */ (document.getElementById('exportQualityLabel')).style.display = isJpeg ? 'block' : 'none';
@@ -189,24 +183,8 @@ export function markExportCustom() {
   /** @type {HTMLSelectElement} */ (document.getElementById('exportPreset')).value = 'custom';
 }
 
-export function updateExportPreview() {
-  // Programmatic control changes (presets, inserted template variables)
-  // repaint through here without firing input events.
-  VireoExportCollisions.schedule();
-  var template = /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).value;
-  var photo = state.photo;
-  if (!template || !photo) {
-    /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent = '';
-    return;
-  }
-  var preview = VireoExportPresets.previewName(template, photo);
-  var extension = exportExtensionForFormat(/** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value);
-  var subPrefix = /** @type {HTMLInputElement} */ (document.getElementById('exportSubfolder')).checked
-    ? VireoExportPresets.subfolderName() + '/'
-    : '';
-  /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent =
-    'Preview: ' + subPrefix + preview + '.' + extension;
-}
+// Presets and inserted template variables change controls without input events.
+export const updateExportPreview = VireoExportCollisions.schedule;
 
 export function selectedExportMetadataFields() {
   return Array.from(document.querySelectorAll(/** @type {'input'} */ ('#exportOverlay .export-metadata-option input:checked')))
@@ -331,18 +309,15 @@ export async function startExport() {
 }
 
 export function bindExportControls() {
-  /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).addEventListener('input', updateExportPreview);
   // The preset dropdown's change handling (built-in and saved presets) lives
   // in the shared vireo-export-presets.js module.
   /** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).addEventListener('change', function() {
     markExportCustom();
     updateExportFormatControls();
-    updateExportPreview();
   });
   /** @type {HTMLSelectElement} */ (document.getElementById('exportResize')).addEventListener('change', function() {
     markExportCustom();
     /** @type {HTMLInputElement} */ (document.getElementById('exportResizeCustom')).style.display = this.value === 'custom' ? 'block' : 'none';
-    updateExportPreview();
   });
   /** @type {HTMLInputElement} */ (document.getElementById('exportQuality')).addEventListener('input', function() {
     markExportCustom();

@@ -34,7 +34,7 @@ import {
   vireoTogglePairSource, vireoUpdatePairSourceControls,
 } from './lightbox/edits.js';
 import { clearLightboxProvisionalFlags, setLightboxProvisionalFlag } from './lightbox/flags.js';
-import { _lbPhotoData, _lbRecipeHasGeometricEdit } from './lightbox/overlays.js';
+import { _lbRecipeHasGeometricEdit } from './lightbox/overlays.js';
 import {
   exitLightboxFullscreen, lightboxNav, openLightbox, requestLightboxFullscreen,
   vireoRefreshEditRecipeCache,
@@ -126,7 +126,6 @@ Object.assign(window, {
   submitToInatBatch: submitToInatBatch,
   buildSpeciesHighlightMenuItems: buildSpeciesHighlightMenuItems,
   buildSpeciesRepresentativeMenuItems: buildSpeciesRepresentativeMenuItems,
-  _lbPhotoData: _lbPhotoData,
   _lbRecipeHasGeometricEdit: _lbRecipeHasGeometricEdit,
 });
 

@@ -79,6 +79,7 @@ interface ExportPreflightResult {
   rename_count: number;
   metadata?: {description: string};
   renames?: {requested_name: string; export_name: string}[];
+  first_output_path: string | null;
   destination_folders?: string[]; destination_folder_count?: number;
   error?: string;
 }

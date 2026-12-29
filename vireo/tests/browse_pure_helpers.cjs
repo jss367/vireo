@@ -272,14 +272,6 @@ test('normalizeGooglePlaceForSubmit flattens a Places result', () => {
   assert.equal(normalizeGooglePlaceForSubmit({place_id: 'p', geometry: {location: {lat: 1, lng: null}}}), null);
 });
 
-test('exportExtensionForFormat defaults to jpg', () => {
-  const {exportExtensionForFormat} = load({'export.js': ['exportExtensionForFormat']});
-  assert.equal(exportExtensionForFormat('png'), 'png');
-  assert.equal(exportExtensionForFormat('tiff'), 'tiff');
-  assert.equal(exportExtensionForFormat('jpeg'), 'jpg');
-  assert.equal(exportExtensionForFormat(undefined), 'jpg');
-});
-
 test('selectionIdsKey is order-independent and leaves its input alone', () => {
   const {selectionIdsKey} = load({'selection.js': ['selectionIdsKey']});
   const ids = [10, 2, 33];

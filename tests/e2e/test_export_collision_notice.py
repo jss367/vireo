@@ -118,16 +118,28 @@ def test_browse_preview_shows_where_files_land(live_server, page, export_photos)
     _open_browse_export(page, live_server, export_photos["ids"])
     location = page.locator("#exportLocation")
 
-    # No custom destination: next to the originals.
-    expect(location).to_have_text(f"Location: {export_photos['folder']}")
+    expect(page.locator("#exportSummaryTitle")).to_have_text("Output preview")
+    expect(page.locator(".export-summary")).not_to_contain_text("Preview:")
+    expect(location).to_have_text(f"Location: {export_photos['folder'] / 'kestrel-a_2.jpg'}")
 
-    _set_destination(page, export_photos["empty"])
-    expect(location).to_have_text(f"Location: {export_photos['empty']}")
+    dest = export_photos["empty"]
+    _set_destination(page, dest)
+    expect(location).to_have_text(f"Location: {dest / 'kestrel-a.jpg'}")
 
-    # The subfolder shows in the filename preview, under the same location.
     page.locator("#exportSubfolder").check()
-    expect(page.locator("#exportPreview")).to_have_text("Preview: exported/kestrel-a.jpg")
-    expect(location).to_have_text(f"Location: {export_photos['empty']}")
+    expect(location).to_have_text(f"Location: {dest / 'exported' / 'kestrel-a.jpg'}")
+    page.locator("#exportTemplate").fill("2026-08-04/{original}")
+    page.locator("#exportFormat").select_option("png")
+    output = dest / "exported" / "2026-08-04" / "kestrel-a.png"
+    expect(location).to_have_text(f"Location: {output}")
+    assert location.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert location.locator(".export-path").evaluate("""el => {
+        const selection = window.getSelection();
+        selection.selectAllChildren(el);
+        const text = selection.toString();
+        selection.removeAllRanges();
+        return text;
+    }""") == str(output)
     Path(".context").mkdir(exist_ok=True)
     page.locator("#exportOverlay .export-summary").screenshot(
         path=".context/export-location.png",
@@ -137,6 +149,15 @@ def test_browse_preview_shows_where_files_land(live_server, page, export_photos)
     expect(location).to_have_text(
         "Location unavailable: destination must be an absolute path",
     )
+
+
+def test_browse_location_uses_first_planned_file_across_folders(live_server, page, export_originals):
+    ids = live_server["data"]["photos"]
+    (export_originals / "park" / "hawk1.jpg").unlink()
+    _open_browse_export(page, live_server, [ids[0], ids[1], ids[3]])
+    location = page.locator("#exportLocation")
+    expect(location.locator(".export-path")).to_have_text(str(export_originals / "park" / "hawk2_2.jpg"))
+    expect(location).to_contain_text("2 original folders")
 
 
 def test_photo_editor_notice_follows_destination(live_server, page, export_photos):
@@ -150,11 +171,11 @@ def test_photo_editor_notice_follows_destination(live_server, page, export_photo
     expect(notice).to_contain_text("1 filename is already taken")
     expect(notice).to_contain_text("kestrel-a.jpg → kestrel-a_2.jpg")
     location = page.locator("#exportLocation")
-    expect(location).to_have_text(f"Location: {export_photos['folder']}")
+    expect(location).to_have_text(f"Location: {export_photos['folder'] / 'kestrel-a_2.jpg'}")
 
     _set_destination(page, export_photos["empty"])
     expect(notice).to_be_hidden()
-    expect(location).to_have_text(f"Location: {export_photos['empty']}")
+    expect(location).to_have_text(f"Location: {export_photos['empty'] / 'kestrel-a.jpg'}")
 
 
 @pytest.mark.parametrize('editor', [False, True], ids=['browse', 'editor'])
@@ -174,16 +195,24 @@ def test_export_review_shows_metadata_selection(live_server, page, export_photos
         page.locator('#exportMetadataLocation').check()
     assert response.value.request.post_data_json['metadata_fields'] == ['location']
     assert response.value.json()['metadata']['requested_fields'] == ['location']
-    expect(summary).to_have_text('Metadata: Location (GPS)')
-    expect(page.locator('#exportPrivacy')).to_contain_text('with GPS')
-    expect(page.locator('#exportPrivacy')).to_contain_text('full GPS coordinates')
-    page.locator('#exportMetadataSpecies').check()
-    expect(summary).to_contain_text('Species keywords')
-    expect(summary).to_contain_text('Location (GPS)')
+    fields = summary.get_by_role('listitem')
+    expect(fields).to_have_text(['Location (GPS)'])
+    counts = page.locator('#exportPrivacy')
+    total = 1 if editor else 2
+    expected_counts = f"0 of {total} with GPS\n0 of {total} with place names"
+    expect(counts).to_have_text(expected_counts)
+    page.locator('#exportMetadataCaptureDate').check()
+    page.locator('#exportMetadataCaptureTime').check()
+    expect(fields).to_have_text(['Capture date', 'Capture time', 'Location (GPS)'])
+    expect(counts).to_have_text(expected_counts)
+    expect(summary.get_by_role('list')).to_have_css('list-style-type', 'disc')
     Path('.context').mkdir(exist_ok=True)
     page.locator('#exportOverlay .export-modal').screenshot(
         path=f".context/export-metadata-{'editor' if editor else 'browse'}.png",
     )
+    page.locator('#exportMetadataLocation').uncheck()
+    expect(fields).to_have_text(['Capture date', 'Capture time'])
+    expect(counts).to_be_hidden()
 
 
 @pytest.mark.parametrize("editor", [False, True], ids=["browse", "editor"])
@@ -208,17 +237,17 @@ def test_export_scientific_name_preview_and_keywords(live_server, page, export_p
     expect(page.locator("#exportSubmitBtn")).to_be_enabled()
     page.locator("#exportTemplate").fill("")
     page.get_by_role("button", name="{scientific_name}", exact=True).click()
-    expect(page.locator("#exportPreview")).to_contain_text("Falco sparverius.jpg")
+    expect(page.locator("#exportLocation")).to_contain_text("Falco sparverius.jpg")
     expect(page.locator("#exportMetadataScientificName")).not_to_be_checked()
     page.locator("#exportMetadataCommonName").check()
     page.locator("#exportMetadataScientificName").check()
-    expect(page.locator("#exportMetadataSummary")).to_contain_text("Common names, Scientific names")
+    expect(page.locator("#exportMetadataSummary li")).to_have_text(["Common names", "Scientific names"])
     page.locator("#exportOverlay [data-export-cancel]").click()
     if editor:
         page.reload()
         page.locator("#exportBtn").click()
     else:
         _open_browse_export(page, live_server, [pid])
-    expect(page.locator("#exportPreview")).to_contain_text("Falco sparverius.jpg")
+    expect(page.locator("#exportLocation")).to_contain_text("Falco sparverius.jpg")
     expect(page.locator("#exportMetadataScientificName")).to_be_checked()
     expect(page.locator("#exportMetadataCommonName")).to_be_checked()

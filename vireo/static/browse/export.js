@@ -3,10 +3,9 @@ import {bindPhotoExport} from './shared.js';
    browse/README.md). */
 import {
   VireoExportCollisions, VireoExportJob, VireoExportPresets, VireoFolderBrowser,
-  VireoViewPreferences, _lbPhotoData, closeLightbox, isTauri, pickDirectory, safeEventSource,
+  VireoViewPreferences, closeLightbox, isTauri, pickDirectory, safeEventSource,
   safeFetch, showToast,
 } from './shared.js';
-import { findBrowsePhoto } from './selection-panel.js';
 import { getActiveSelection } from './selection.js';
 
 /* ---------- Export Modal ---------- */
@@ -55,16 +54,6 @@ export function openExportModal(photoIds, previous) {
     {id:previous.version.id,revision:previous.version_revision} : null;
   const title = /** @type {HTMLElement} */ (document.getElementById('exportTitle'));
   title.textContent = previous ? 'Re-export · ' + (previous.version?.name || 'Current edit') : 'Export Photos';
-  // Drop on-demand preview hydration from the previous open so a rename (or
-  // a photo that has since left the library) can't be previewed from a
-  // stale cache. Requests still in flight are dropped with it: they carry
-  // the superseded generation and are ignored on arrival, so this session
-  // refetches instead of waiting on (and trusting) their payload. Reset both
-  // maps here — before the control resets below, which fire change handlers
-  // that repaint the preview — so a request this session starts is still
-  // tracked afterwards and cannot be issued twice.
-  _exportPreviewPhotos = {};
-  _exportPreviewFetches = {};
   /** @type {HTMLButtonElement} */ (document.getElementById('exportSubmitBtn')).textContent = 'Export ' + activeIds.length + ' photo' + (activeIds.length === 1 ? '' : 's');
   /** @type {HTMLButtonElement} */ (document.getElementById('exportSubmitBtn')).disabled = false;
   /** @type {HTMLSelectElement} */ (document.getElementById('exportPreset')).value = 'original-jpg';
@@ -183,12 +172,6 @@ export function insertTemplateVar(/** @type {string} */ v) {
   updateExportPreview();
 }
 
-function exportExtensionForFormat(/** @type {string} */ format) {
-  if (format === 'png') return 'png';
-  if (format === 'tiff') return 'tiff';
-  return 'jpg';
-}
-
 export function updateExportFormatControls() {
   var isJpeg = /** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value === 'jpg';
   /** @type {HTMLElement} */ (document.getElementById('exportQualityLabel')).style.display = isJpeg ? 'block' : 'none';
@@ -206,103 +189,8 @@ export function markExportCustom() {
   /** @type {HTMLSelectElement} */ (document.getElementById('exportPreset')).value = 'custom';
 }
 
-// Photos fetched on demand for the export preview, keyed by id (null means
-// "asked, and the server could not resolve it"). The preview names the first
-// file the export will write, so when that photo is not in the grid, an
-// expanded stack tray, or the lightbox cache, it has to be resolved rather
-// than substituted. /api/photos/<id> returns the same species-rank keyword
-// list the export worker names files with, so the preview matches the file
-// on disk. Cleared each time the modal opens so a renamed photo cannot show
-// a stale name.
-var _exportPreviewPhotos = /** @type {Record<string, BrowsePhoto | null>} */ ({});
-var _exportPreviewFetches = /** @type {Record<string, Promise<void>>} */ ({});
-
-function hydrateExportPreviewPhoto(/** @type {number} */ photoId) {
-  if (photoId == null) return;
-  var key = String(photoId);
-  if (_exportPreviewFetches[key]) return;
-  // Closing the modal does not cancel a fetch already in flight. Without a
-  // generation stamp, that response lands after the next open and writes the
-  // cache openExportModal just cleared, repainting the reopened modal with
-  // the pre-rename name the clearing existed to drop — and because the
-  // pending entry also survives in _exportPreviewFetches, the new session
-  // would never issue its own request. exportRequestGeneration is the
-  // modal's existing request token (bumped on open, close, and export), so
-  // stamp against it rather than adding a second counter.
-  var generation = exportRequestGeneration;
-  var request = safeFetch('/api/photos/' + photoId, {}, { toast: false })
-    .then(function(photo) {
-      if (generation !== exportRequestGeneration) return;
-      _exportPreviewPhotos[key] = (photo && photo.id != null) ? photo : null;
-    })
-    .catch(function() {
-      if (generation !== exportRequestGeneration) return;
-      _exportPreviewPhotos[key] = null;
-    })
-    .then(function() {
-      // Only clear the in-flight marker this call installed: a superseded
-      // session must not drop the current session's pending request.
-      if (_exportPreviewFetches[key] === request) delete _exportPreviewFetches[key];
-      if (generation !== exportRequestGeneration) return;
-      // Only repaint while the modal is still open; a closed modal has
-      // already dropped _exportPhotoIds and would preview a stale id.
-      if (/** @type {HTMLElement} */ (document.getElementById('exportOverlay')).classList.contains('open')) {
-        updateExportPreview();
-      }
-    });
-  _exportPreviewFetches[key] = request;
-  return request;
-}
-
-export function updateExportPreview() {
-  // Programmatic control changes (presets, inserted template variables)
-  // repaint through here without firing input events.
-  VireoExportCollisions.schedule();
-  var template = /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).value;
-  if (!template) { /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent = ''; return; }
-  // Use first selected photo for preview
-  var firstId = (_exportPhotoIds || getActiveSelection())[0];
-  if (firstId == null) { /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent = ''; return; }
-  var photo = findBrowsePhoto(firstId);
-  // Find Similar and other shared-lightbox entry points can display photos
-  // outside Browse's currently loaded page. Their metadata remains available
-  // through the lightbox cache/list after the viewer closes for this modal.
-  if (!photo) photo = _lbPhotoData(firstId);
-  // Photo detail resolves the highlighted species and its linked name.
-  if (template.includes('{scientific_name}')) photo = null;
-  // Select-all-matching with Stacks enabled puts every underlying member id
-  // in selectedPhotos, but browseStackMembers only carries trays the user
-  // expanded — and the selection spans pages the grid never loaded. So the
-  // first id is often absent from findBrowsePhoto and the lightbox cache.
-  // Resolve that photo from the server rather than previewing a stand-in:
-  // rendering the stack's loaded cover here would assert a filename the
-  // export will never write, which is exactly the kind of plausible-looking
-  // proxy CORE_PHILOSOPHY forbids.
-  if (!photo && Object.prototype.hasOwnProperty.call(_exportPreviewPhotos, String(firstId))) {
-    photo = _exportPreviewPhotos[String(firstId)] || null;
-    if (!photo) {
-      /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent =
-        'Preview unavailable: could not load photo ' + firstId + '.';
-      return;
-    }
-  }
-  if (!photo) {
-    hydrateExportPreviewPhoto(firstId);
-    /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent =
-      'Preview: loading photo ' + firstId + '\u2026';
-    return;
-  }
-  if (!photo.filename) { /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent = ''; return; }
-  var preview = VireoExportPresets.previewName(template, photo);
-  var ext = exportExtensionForFormat(/** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value);
-  var subPrefix = /** @type {HTMLInputElement} */ (document.getElementById('exportSubfolder')).checked
-    ? VireoExportPresets.subfolderName() + '/'
-    : '';
-  /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent =
-    'Preview: ' + subPrefix + preview + '.' + ext;
-}
-
-/** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).addEventListener('input', updateExportPreview);
+// Presets and inserted template variables change controls without input events.
+export const updateExportPreview = VireoExportCollisions.schedule;
 
 // The preset dropdown's change handling (built-in and saved presets) lives
 // in the shared vireo-export-presets.js module.
@@ -310,14 +198,12 @@ export function updateExportPreview() {
 /** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).addEventListener('change', function() {
   markExportCustom();
   updateExportFormatControls();
-  updateExportPreview();
 });
 
 /** @type {HTMLSelectElement} */ (document.getElementById('exportResize')).addEventListener('change', function() {
   markExportCustom();
   /** @type {HTMLInputElement} */ (document.getElementById('exportResizeCustom')).style.display =
     this.value === 'custom' ? 'block' : 'none';
-  updateExportPreview();
 });
 
 /** @type {HTMLInputElement} */ (document.getElementById('exportQuality')).addEventListener('input', function() {
