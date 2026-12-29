@@ -32,7 +32,7 @@ Vireo shows the thumbnail while it loads a preview sized for your window and dis
 
 Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **F** for fullscreen and **G** to return to the grid. **Escape** leaves fullscreen first, then closes the viewer. The last photo you viewed stays in focus.
 
-Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence.
+Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence. At 1:1, the current photo stays in place until the next one is ready. Vireo keeps the previous photo in memory so you can switch back and forth without reloading both originals.
 
 Below the zoom controls, **Pick**, **Reject**, five stars and the color labels show the photo’s current values. Click one to set it, and click the current value again to clear it. Each click is one Undo step and updates the card in the grid, the same as its shortcut. Hover over a control to see that shortcut. The controls are disabled, with the reason, while the photo’s folder has local work or a pending archive change.
 

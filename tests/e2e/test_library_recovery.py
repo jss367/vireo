@@ -528,7 +528,7 @@ def test_histogram_follows_rendered_pixels_and_review_note_clears_on_reflag(live
     original = tmp_path / "bright.jpg"
     Image.new("RGB", (1800, 1200), "white").save(original)
     page.route("**/api/library/media/*/*/preview?*", lambda route: route.fulfill(path=preview))
-    page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=original))
+    page.route("**/api/library/media/*/*/original?v=*", lambda route: route.fulfill(path=original))
     cards = _home(live_server, page)
     cards.first.locator("img").dblclick()
     note = page.locator(".lv-flag-note")

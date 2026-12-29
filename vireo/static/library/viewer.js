@@ -52,15 +52,38 @@ function preload(card, size, signal) {
   signal.addEventListener('abort', () => clearTimeout(timer), {once:true});
 }
 
+// Keep one previous image for 1:1 comparisons. Match the catalog, photo
+// and fresh edit version in the URL. On a quick reversal the requested
+// original can still be the one on screen.
+/** @type {HTMLImageElement|undefined} */
+let lastImage;
+dialog.addEventListener('close', () => { lastImage = undefined; });
+/** @param {string} url */
+function recentOriginal(url) {
+  for (const image of [lastImage, modal.querySelector('img.lv-large')]) {
+    if (image instanceof HTMLImageElement && image.getAttribute('src') === url &&
+        image.complete && image.naturalWidth) return image;
+  }
+}
+
 // Build the next frame offscreen so its title, pixels and controls move
-// together. Arrow keys can still skip ahead while a thumbnail is in flight.
-/** @param {number} id @param {HTMLImageElement} image @param {()=>void} shown @param {HTMLElement[]} elements */
-function present(id, image, shown, ...elements) {
+// together. At locked 1:1 wait for the original instead of a fitted thumbnail.
+/** @param {number} id @param {HTMLImageElement} image @param {boolean} actual
+ * @param {()=>void} shown @param {HTMLElement[]} elements */
+function present(id, image, actual, shown, ...elements) {
   const signal = panelSignal();
   const frame = document.createDocumentFragment();
   frame.append(...elements);
+  const loading = node('small', '', 'lv-switching');
   function reveal() {
     if (signal.aborted || !dialog.open || !frame.firstChild) return;
+    loading.remove();
+    const outgoing = modal.querySelector('img.lv-large');
+    if (!actual) lastImage = undefined;
+    else if (outgoing instanceof HTMLImageElement) {
+      outgoing.remove();
+      lastImage = outgoing;
+    }
     shown();
     dialog.dataset.photoId = String(id);
     modal.inert = false;
@@ -73,11 +96,19 @@ function present(id, image, shown, ...elements) {
     if (stage instanceof HTMLElement && !modal.contains(document.activeElement)) stage.focus({preventScroll:true});
   }
   const previous = modal.querySelector('img.lv-large');
-  if (previous instanceof HTMLImageElement && previous.naturalWidth && !(image.complete && image.naturalWidth)) {
+  if (previous instanceof HTMLImageElement && previous.naturalWidth && (actual || !(image.complete && image.naturalWidth))) {
     modal.inert = true;
-    image.addEventListener('load', reveal, {once:true, signal});
-    image.addEventListener('error', reveal, {once:true, signal});
-    signal.addEventListener('abort', () => { modal.inert = false; }, {once:true});
+    if (actual) {
+      loading.setAttribute('role','status');
+      modal.before(loading);
+      setTimeout(() => {
+        if (loading.isConnected) loading.textContent = image.alt ? 'Loading ' + image.alt + '…' : 'Loading photo…';
+      }, 250);
+    } else {
+      image.addEventListener('load', reveal, {once:true, signal});
+      image.addEventListener('error', reveal, {once:true, signal});
+    }
+    signal.addEventListener('abort', () => { loading.remove(); modal.inert = false; }, {once:true});
   } else reveal();
   return reveal;
 }
@@ -170,6 +201,14 @@ function loadStatus({zoom, pending, failed, slow, load}, shown) {
   return {status, retry, report};
 }
 
+/** @param {HTMLImageElement} image @param {AbortSignal} signal @param {()=>void} slow */
+async function decode(image, signal, slow) {
+  const timer = setTimeout(() => { if (!signal.aborted) slow(); }, 250);
+  const decoded = await image.decode().then(() => true, () => false);
+  clearTimeout(timer);
+  return decoded;
+}
+
 /**
  * @param {{id:number, buttons:HTMLElement, base:string, card:Element|null, filename?:string,
  *   full:boolean, review:import('./keyboard.js').Review, shown:()=>void}} options
@@ -202,30 +241,27 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   /** @param {number} size */
   async function load(size) {
     if (signal.aborted || size <= highest()) return;
-    const url = base + (size === Infinity ? 'original' : 'preview?size=' + size);
-    const next = take(url,key) || new Image();
+    const url = base + (size === Infinity ? 'original?v=' + encodeURIComponent(key) : 'preview?size=' + size);
+    const oneToOne = size === Infinity && zoom.factor() === Infinity;
+    const cached = oneToOne && recentOriginal(url);
+    const next = cached || take(url,key) || new Image();
     pending.set(size, next);
     next.alt = image.alt;
     next.className = image.className;
     if (!next.src) next.src = url;
     // At 1:1 the image on screen is a stand-in until the original arrives.
-    if (size === Infinity && zoom.factor() === Infinity) slow.add(size);
-    report();
-    const timer = setTimeout(() => {
-      if (signal.aborted) return;
-      slow.add(size);
-      report();
-    }, 250);
-    const decoded = await next.decode().then(() => true, () => false);
-    clearTimeout(timer);
+    if (oneToOne) slow.add(size);
+    if (!cached) report();
+    const decoded = !!cached || await decode(next, signal, () => { slow.add(size); report(); });
     pending.delete(size);
     slow.delete(size);
     if (signal.aborted || displayed >= size) return;
     if (decoded) {
-      if (!displayed && !offline && sizes[0]) preload(card,sizes[0],signal);
+      if (!cached && !displayed && !offline && sizes[0]) preload(card,sizes[0],signal);
       image.replaceWith(next);
       image = next;
       displayed = size;
+      reveal();
       zoom.paint();
       failed.delete(size);
       report();
@@ -233,6 +269,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     }
     if (size < highest()) return;
     failed.add(size);
+    reveal();
     const fallback = sizes[0];
     if (!highest() && fallback && size !== fallback) return load(fallback);
     report();
@@ -251,7 +288,8 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   const thumb = card?.querySelector('img');
   const url = thumb?.dataset.thumbnailSrc;
   if (url) image.src = thumb.naturalWidth ? thumb.currentSrc : url;
-  const reveal = present(id, image, shown, title, stage, buttons, histogram(stage,signal));
+  const actual = zoom.factor() === Infinity;
+  const reveal = present(id, image, actual, shown, title, stage, buttons, histogram(stage,signal));
   viewerKeys(id, buttons, full, review, zoom.key);
 
   // The grid can supply the first frame. Only the detail response knows
@@ -265,7 +303,12 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     known = true;
     const source = base + 'thumbnail?v=' + encodeURIComponent(renderKey);
     if (source !== url) image.src = source;
-    else fit();
+    if (actual) {
+      const size = offline ? sizes.at(-1) : Infinity;
+      if (size) return void load(size);
+      reveal();
+    }
+    if (source === url || actual) fit();
   }
   return {title, status, reveal, resolve};
 }
