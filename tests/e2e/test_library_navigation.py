@@ -293,7 +293,7 @@ def test_browse_section_order_preserves_filters_and_selection(live_server, page)
     groups = page.locator("#viewAxes h3")
     defaults = ["Dates", "Folders", "Species", "Places", "Trips", "Predicted species", "Imports", "Cameras", "Lenses"]
     expect(sections).to_have_text(defaults)
-    expect(groups).to_have_text(["Find photos", "Manage photos", "Equipment"])
+    expect(groups).to_have_text(["Manage photos", "Equipment"])
     sections.first.click()
     page.get_by_label("Dates display").select_option("list")
     page.locator('#viewAxes [data-row="2024-03-10"]').click()
@@ -325,7 +325,14 @@ def test_browse_section_order_preserves_filters_and_selection(live_server, page)
     toggle.click()
     page.reload()
     expect(sections).to_have_text(defaults)
-    expect(groups).to_have_count(3)
+    expect(groups).to_have_text(["Manage photos", "Equipment"])
+
+    # Moving Imports above Dates must not put Dates under Manage photos.
+    toggle.click()
+    rows.nth(6).drag_to(rows.first)
+    toggle.click()
+    expect(sections.first).to_have_text("Imports")
+    expect(groups).to_have_count(0)
 
 
 def test_website_keeps_browse_only_section_when_reordering(live_server, page):
@@ -340,6 +347,7 @@ def test_website_keeps_browse_only_section_when_reordering(live_server, page):
     page.get_by_role("button", name="Move Dates down").press("Space")
     page.locator("#reorderSections").click()
     expect(sections.first).to_have_text("Folders")
+    expect(page.locator("#viewAxes h3")).to_have_text(["Manage photos", "Equipment"])
     page.goto(url + "/library")
     expect(sections).to_have_text([
         "Folders", "Dates", "Species", "Places", "Predicted species", "Trips", "Imports", "Cameras", "Lenses",

@@ -32,7 +32,6 @@
 #library .lv-range label { display:grid; grid-template-columns:4.5em minmax(0,1fr); align-items:center; }
 #viewAxes h2 { margin:14px 0; font-size:14px; font-weight:600; }
 #browseSections h3 { margin:16px 0 0; }
-#browseSections h3:first-child { margin-top:0; }
 /* Keep the headings interactive but hide the previous view's controls until the new source is known. */
 #browseSections .lv-source-status:empty,
 #browseSections .lv-source-status:not(:empty) ~ * { display:none; }
