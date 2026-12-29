@@ -14,7 +14,9 @@
 #library button:disabled { opacity:.5; cursor:default; }
 #library :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 #library :is(button.lv-primary,button[aria-pressed=true]):not(:where(.vf-bar *)) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
-#library :is(.lv-title,.lv-search,form,#refinements,.lv-loading,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+#library :is(.lv-title,.lv-view-controls,form,#refinements,.lv-loading,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+#library .lv-search { display:flex; gap:6px; align-items:flex-start; }
+#library .lv-view-controls { min-width:0; }
 #library .lv-title { margin-bottom:12px; }
 #library .lv-home { position:sticky; top:-18px; z-index:1; padding-block:8px; margin-top:-8px; background:var(--bg-secondary); font-weight:600; }
 #library #allPhotos { display:flex; align-items:center; gap:7px; }
@@ -309,8 +311,11 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
   font-size:10.5px; line-height:15px; font-weight:700; font-variant-numeric:tabular-nums;
   background:var(--accent); color:var(--accent-text,#111); }
 #library #actionMenu[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
-#library #toggleInspector { display:inline-flex; align-items:center; gap:6px; margin-left:auto; }
-#library #toggleInspector[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
+#library #toggleInspector { display:grid; place-items:center; flex:none; margin-left:auto; width:calc(1lh + 12px); aspect-ratio:1;
+  padding:0; border-color:transparent; background:transparent; }
+#library #toggleInspector[aria-expanded=true] { background:color-mix(in srgb,var(--accent) 18%,var(--bg-primary)); }
+#library #toggleInspector[aria-expanded=true] path { fill:currentColor; }
+#library #toggleInspector:hover { background:color-mix(in srgb,var(--accent) 28%,var(--bg-primary)); }
 #inspectorDivider { cursor:col-resize; touch-action:none; user-select:none; }
 #inspectorDivider:is(:focus-visible,:hover,:active) { background:var(--accent); }
 #library:has(#inspectorDivider:active) { user-select:none; }
