@@ -25,7 +25,7 @@ from subject_readiness import (
     subject_analysis_readiness,
 )
 
-BOX = {"x": 0.7, "y": 0.8, "w": 0.1, "h": 0.1}
+BOX = {"x": 0.3, "y": 0.4, "w": 0.5, "h": 0.5}
 MEASURED = MaskQuality(
     subject_size=0.15, subject_tenengrad=500.0, bg_tenengrad=50.0, crop_complete=0.95,
     subject_clip_high=0.0, subject_clip_low=0.0, subject_y_median=115.0, bg_separation=10.0,
