@@ -400,6 +400,17 @@ body {
 }
 #previewSource { flex-shrink: 0; max-width: 34%; }
 #previewStatus { flex: 0 0 28em; min-width: max-content; text-align: right; }
+#previewStatus.rendering { color: var(--info); font-weight: 600; }
+#previewStatus.rendering::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 #previewSource.degraded { color: var(--warning); }
 .editor-panel,
 .history-panel {
