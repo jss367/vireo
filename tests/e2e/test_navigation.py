@@ -541,7 +541,7 @@ def test_pages_menu_exposes_destinations(live_server, page):
     toggle = page.get_by_role("button", name="Pages")
     toggle.click()
     menu = page.locator("#navOverflowMenu")
-    for name in ["Map", "Dashboard", "Library tools", "Audit", "Duplicates"]:
+    for name in ["Map", "Dashboard", "Folders and history", "Audit", "Duplicates"]:
         expect(menu.get_by_role("button", name=name, exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     expect(toggle).to_be_focused()

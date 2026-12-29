@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       large_queue: ${{ steps.filter.outputs.large_queue }}
+      windows_queue: ${{ steps.filter.outputs.windows_queue }}
       windows_times: ${{ steps.times.outputs.cache-matched-key }}
       local: ${{ steps.filter.outputs.local }}
       verifier: ${{ steps.filter.outputs.verifier }}
@@ -118,8 +119,9 @@ jobs:
             // full-suite runs and dependency changes entirely on GitHub.
             const local = python && !full && pr.user.login === "jss367" &&
               pr.head.repo?.full_name === "jss367/vireo" && !paths.includes("pyproject.toml");
-            // Alternate consecutive workflow runs. Reruns keep the same number.
+            // Rotate consecutive workflow runs. Reruns keep the same number.
             core.setOutput("large_queue", context.runNumber % 2 === 0 ? "large" : "large-2");
+            core.setOutput("windows_queue", ["large", "large-2", "large-3"][context.runNumber % 3]);
             core.setOutput("local", String(local));
             core.setOutput("qa", String(qa));
             core.setOutput("python", String(python));
@@ -269,10 +271,11 @@ jobs:
     name: ${{ matrix.os == 'windows-latest' && format('unit-windows ({0})', matrix.shard) || format('unit ({0})', matrix.shard) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # Two slots per OS and shard. Keep the original group for one slot
-    # so older workflows still share it. Small selections stay independent.
+    # Two slots per shard on Linux and three on Windows, where runs take
+    # longest. Keep the original group for one slot so older workflows still
+    # share it. Small selections stay independent.
     concurrency:
-      group: pr-unit-${{ matrix.os }}-${{ matrix.shard }}-${{ needs.changes.outputs.shards == '4' && (needs.changes.outputs.large_queue || 'large') || github.run_id }}
+      group: pr-unit-${{ matrix.os }}-${{ matrix.shard }}-${{ needs.changes.outputs.shards == '4' && (matrix.os == 'windows-latest' && needs.changes.outputs.windows_queue || needs.changes.outputs.large_queue || 'large') || github.run_id }}
       queue: max
     strategy:
       fail-fast: false

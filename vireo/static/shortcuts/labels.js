@@ -17,7 +17,7 @@ export const SHORTCUT_LABELS = {
     storage: 'Go to Storage',
     audit: 'Go to Audit',
     id_conflicts: 'Go to ID Conflicts',
-    library_tools: 'Go to Library tools',
+    library_tools: 'Go to Folders and history',
     shortcuts: 'Go to Shortcuts',
     settings: 'Go to Settings',
     keywords: 'Go to Keywords',

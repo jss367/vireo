@@ -84,7 +84,8 @@ export var NAV_ALL_PAGES = [
   {id: 'id_conflicts',    label: 'ID Conflicts',    href: '/id-conflicts',
    keywords: 'compare conflict prediction model disagreement species keyword classify review'},
   {id: 'settings',        label: 'Settings',        href: '/settings'},
-  {id: 'library_tools',   label: 'Library tools',   href: '/library-tools'},
+  {id: 'library_tools',   label: 'Folders and history', href: '/library-tools',
+   keywords: 'library tools folders local copies imported history work locally'},
   {id: 'lightroom',       label: 'Lightroom',       href: '/lightroom'},
   {id: 'shortcuts',       label: 'Shortcuts',       href: '/shortcuts'},
   {id: 'keywords',        label: 'Keywords',        href: '/keywords'},
@@ -472,7 +473,7 @@ function unpinTab(navId) {
         (nextId && pageById[nextId]?.href) || '/browse'
       );
     }
-    // Library tools switch in place without a page load, so the strip
+    // Tools on /library switch in place without a page load, so the strip
     // must reload the pinned tabs itself.
     return fetchAndRender();
   });

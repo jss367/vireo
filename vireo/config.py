@@ -415,7 +415,7 @@ def migrate_keyboard_shortcuts(shortcuts):
         return
     navigation = shortcuts.get("navigation")
     if isinstance(navigation, dict) and "workspace" in navigation:
-        # Library tools replaces the Workspace page, so its binding moves there.
+        # Folders and history replaces the Workspace page, so its binding moves there.
         old = navigation.pop("workspace")
         navigation.setdefault("library_tools", old)
     review = shortcuts.get("review")

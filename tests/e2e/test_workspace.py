@@ -358,7 +358,7 @@ def test_open_work_locally_dialog_disables_when_processing_starts(
 
 def test_library_tools_only_shows_catalog_controls(live_server, page):
     page.goto(f"{live_server['url']}/library-tools", timeout=5000)
-    expect(page.get_by_role("heading", name="Library tools")).to_be_visible()
+    expect(page.get_by_role("heading", name="Folders and history")).to_be_visible()
     expect(page.locator("#workspacesContent")).to_have_count(0)
     expect(page.get_by_role("link", name="Manage library folders and automatic imports")).to_be_visible()
 

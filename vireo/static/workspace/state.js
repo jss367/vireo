@@ -1,4 +1,4 @@
-// Library tools page state. ES module: the page's other modules import `state`
+// Folders and history page state. ES module: the page's other modules import `state`
 // and read and write its fields; nothing here is a global.
 
 import { safeFetch } from './shared.js';

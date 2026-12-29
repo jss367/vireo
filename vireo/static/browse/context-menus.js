@@ -564,7 +564,7 @@ function localFolderAction(fid) {
   var hasCopy = status || (item && item.state !== 'remote');
   if (hasCopy || !local || !item || local.busy()) {
     return {
-      label: hasCopy ? 'Manage local copy…' : 'View local storage in Library tools…',
+      label: hasCopy ? 'Manage local copy…' : 'View local storage in Folders and history…',
       onClick: function() { window.location.href = '/library-tools#work-locally'; },
     };
   }

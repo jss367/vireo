@@ -256,7 +256,7 @@ Vireo combines the photos you could see in any workspace into **All photos**. A 
 
 - Open **Imported views** to find snapshots of earlier photo sets. Existing saved views keep their names, links and filters. Live views created during the earlier upgrade continue to follow their rules. A snapshot keeps the same photos as you add new ones.
 - In **Website**, select a saved destination to reopen its photo source. Destinations that used an earlier workspace keep that selection. Choose a live view and a new destination if you want future imports to join a site automatically.
-- Vireo uses the settings and tabs from the most recently opened workspace. **Library tools → Imported history** shows the old selections, review counts and any conflicting decisions. Where decisions differ, the most recently opened set takes precedence when it has a decision. A completed prediction review takes precedence over a pending one.
+- Vireo uses the settings and tabs from the most recently opened workspace. **Library tools → Folders and history → Imported history** shows the old selections, review counts and any conflicting decisions. Where decisions differ, the most recently opened set takes precedence when it has a decision. A completed prediction review takes precedence over a pending one.
 - If several workspaces were combined, prior edits remain in the history for reference. Undo and Redo start with changes made in the combined library. Your import reviews, pending metadata changes and jobs stay in the catalog.
 
 If you have multiple whole-library local copies in progress, finish syncing them in the previous version before upgrading. Folder monitoring remains opt-in.

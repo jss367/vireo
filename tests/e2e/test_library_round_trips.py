@@ -70,7 +70,7 @@ def _assert_targets(page, ids, label="Export…"):
     ("Edit", "/edit"),
     ("Import", "/import"),
     ("Jobs", "/jobs"),
-    ("Library tools", "/library-tools"),
+    ("Folders and history", "/library-tools"),
     ("Lightroom", "/lightroom"),
     ("Logs", "/logs"),
     ("Organize", "/move"),

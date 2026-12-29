@@ -9123,7 +9123,7 @@ def test_get_active_subject_types_workspace_override_wins(app_and_db, tmp_path, 
 
 
 def test_library_tools_page_no_scan_button(app_and_db):
-    """Library tools should not expose the retired Scan & Add action."""
+    """Folders and history should not expose the retired Scan & Add action."""
     app, _ = app_and_db
     with app.test_client() as c:
         resp = c.get('/library-tools')
@@ -9134,7 +9134,7 @@ def test_library_tools_page_no_scan_button(app_and_db):
 
 
 def test_library_tools_page_has_import_photos_link(app_and_db):
-    """Library tools should send users to Import when they need photos."""
+    """Folders and history should send users to Import when they need photos."""
     app, _ = app_and_db
     with app.test_client() as c:
         resp = c.get('/library-tools')

@@ -1,4 +1,4 @@
-// The Library tools page's boundary with shared code: the navbar (safeFetch,
+// The Folders and history page's boundary with shared code: the navbar (safeFetch,
 // showToast, formatDuration, formatJobType and edit-navigation
 // cursors), vireo-utils.js, and vireo-work-locally.js (the Work Locally panel
 // and the per-folder local-copy state, `window.vireoLocalFolders`). Page

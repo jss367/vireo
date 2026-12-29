@@ -1442,7 +1442,7 @@ def status(db: Database, workspace_id: int, vireo_dir: str) -> JsonDict:
 def _change_summary(manifest: JsonDict | None, manifest_error: str | None) -> JsonDict:
     """Compute change counts, degrading to an explanation instead of failing.
 
-    Library tools must keep rendering (and keep Discard reachable) even
+    Folders and history must keep rendering (and keep Discard reachable) even
     when the local tree contains something sync would refuse — an escaping
     symlink, a special file, or a missing/corrupt manifest.
     """

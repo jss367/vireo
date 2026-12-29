@@ -371,7 +371,7 @@ def test_library_tools_do_not_offer_a_workspace_switcher(live_server, page):
     expect(page.locator(".lv-card")).to_have_count(5)
     expect(page.locator("#previousTools, #wsDropdown, #createWsModal")).to_have_count(0)
     page.locator("#libraryMaintenance summary").click()
-    page.get_by_role("link", name="Folders, local copies and history").click()
+    page.get_by_role("link", name="Folders and history").click()
     expect(page).to_have_url(url + "/library-tools")
     expect(page.locator("#wsFoldersContent")).to_contain_text("park")
     expect(page.get_by_text("New Workspace")).to_have_count(0)

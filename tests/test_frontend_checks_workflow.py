@@ -211,6 +211,7 @@ def test_delegation_requires_both_pinned_checks_and_a_fresh_head(pr_jobs):
             await classify(core, context, github);
             if (messages[0] !== "vireo-plan-v1 2 "+sha+" "+context.sha+" true false false") throw Error("plan");
             if (outputs.large_queue !== (runNumber === 9 ? "large-2" : "large")) throw Error("queue");
+            if (outputs.windows_queue !== {8:"large-3", 9:"large", 10:"large-2"}[runNumber]) throw Error("windows queue");
             return outputs.verifier === true;
         }
         (async()=>{
