@@ -12,7 +12,7 @@ import {binding, shortcutText} from './shared.js';
 
 const colors = ['red','yellow','green','blue','purple'];
 const fields = /** @type {const} */ (['rating','flag','color_label']);
-export const readOnlyReason = 'Finish local work or pending archive changes before editing this photo.';
+export const readOnlyReason = 'Finish Work Locally on this folder before editing this photo.';
 
 /** @type {WeakMap<Element, ReviewRow>} */
 const rows = new WeakMap();

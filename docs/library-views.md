@@ -52,7 +52,7 @@ Press **F** from the grid, viewer or Inspect, or choose **Fullscreen** in the vi
 
 Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence. At 1:1, the current photo stays in place until the next one is ready. Vireo keeps the previous photo in memory so you can switch back and forth without reloading both originals.
 
-Below the zoom controls, **Pick**, **Reject**, five stars and the color labels show the photo’s current values. Click one to set it, and click the current value again to clear it. Each click is one Undo step and updates the card in the grid, the same as its shortcut. Hover over a control to see that shortcut. The controls are disabled, with the reason, while the photo’s folder has local work or a pending archive change.
+Below the zoom controls, **Pick**, **Reject**, five stars and the color labels show the photo’s current values. Click one to set it, and click the current value again to clear it. Each click is one Undo step and updates the card in the grid, the same as its shortcut. Hover over a control to see that shortcut. The controls are disabled, with the reason, while the photo’s folder is in **Work Locally**.
 
 Under the review controls, Vireo lists the capture time in your **Time format**, the camera, the lens, the folder and the tags.
 
@@ -124,7 +124,7 @@ With no photos checked, the panel summarizes the current view, including its mos
 - To use a place you haven’t saved yet, type its name under **Location** and choose **Search Google Maps**. Pick a result, check the name and area shown below the field, then choose **Set**. Vireo saves the place with its position. Your text goes to Google only when you choose the search button. This needs a Google Maps API key in **Settings**.
 - Type in **Add keyword** to choose an existing tag or enter a new one. **Add to** fills in a tag on the photos missing it. The **×** beside a tag asks before removing it from the checked photos that have it.
 - Check **No wildlife** to exclude the selected photos from wildlife detection and classification. For mixed selections the Inspector shows how many are excluded. **Include all** clears the exclusion.
-- If any selected photo is offline or has a pending transfer, you can read the selection’s metadata. Uncheck those photos to edit the others. Use **Undo** to reverse an edit.
+- If any selected photo is offline or in a **Work Locally** folder, you can read the selection’s metadata. Uncheck those photos to edit the others. Use **Undo** to reverse an edit.
 
 When you add or remove keywords, photos that no longer match your filters leave the grid. You can keep scrolling during the update. Vireo keeps a nearby matching photo in place.
 
@@ -373,4 +373,4 @@ Choose **Actions → Export** to select or save a preset and review the destinat
 
 Choose **Actions → Process** to choose or save a process, select stages and models, and configure advanced settings. Use **Review plan** to check what will run. Both tools identify offline skips. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
 
-A selection can span previous photo sets. You can rate, flag, export, process or open a fixed collection from the current view. Local work and pending archive transfers must finish before the library viewer can start an action on those files. Import, backup, storage and recovery continue to use their own destinations and scope.
+A selection can span previous photo sets. You can rate, flag, export, process or open a fixed collection from the current view. Finish **Work Locally** on a folder before you start an action on its photos. Photos from an import that is waiting for **Send to NAS** work like any others: choose **Review photos** in the transfer panel to open them in Browse. While the transfer runs, you can still rate and flag photos anywhere in the library. Vireo refuses other changes until it finishes. Import, backup, storage and recovery continue to use their own destinations and scope.

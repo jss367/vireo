@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import DIALOG, accept_dialog, dismiss_dialog
 from e2e.library_filters import add_filter, add_rating_filter
+from e2e.local_copy_seed import work_locally
 
 
 def _home(live_server, page, count=5):
@@ -673,13 +674,11 @@ def test_inspector_removes_only_the_visible_catalog_record_and_recounts(live_ser
     expect(page.locator("#coverage")).to_contain_text("4 photos")
 
 
-def test_inspector_blocks_flag_keys_for_pending_archive(live_server, page):
+def test_inspector_blocks_flag_keys_in_a_work_locally_folder(live_server, page):
     _pictures(page)
     db = live_server["db"]
     pid = live_server["data"]["photos"][-1]
-    folder = db.folders.get(db.photos.get(pid)["folder_id"])
-    with db.transaction():
-        db.pending_archives.register("move", "/safe", folder["path"], {})
+    work_locally(db, pid)
     cards = _home(live_server, page)
     before = db.photos.get(pid)["flag"]
     cards.first.locator("button").press("i")
@@ -690,7 +689,7 @@ def test_inspector_blocks_flag_keys_for_pending_archive(live_server, page):
     page.on("request", lambda r: writes.append(r.url) if r.url.endswith("/flag") else None)
     for key in ("x", "p", "u"):
         page.keyboard.press(key)
-    expect(page.get_by_text("Finish local work or pending archive changes first.", exact=True).first).to_be_visible()
+    expect(page.get_by_text("Finish Work Locally on this folder first.", exact=True).first).to_be_visible()
     page.keyboard.press("Escape")
     expect(cards.first.locator("button")).to_be_focused()
     assert not writes
@@ -698,7 +697,7 @@ def test_inspector_blocks_flag_keys_for_pending_archive(live_server, page):
 
 
 @pytest.mark.parametrize("action", ["rating", "color_label"])
-def test_inspector_refuses_edits_when_archiving_starts_after_open(live_server, page, action):
+def test_inspector_refuses_edits_when_local_work_starts_after_open(live_server, page, action):
     _pictures(page)
     db = live_server["db"]
     cards = _home(live_server, page)
@@ -707,9 +706,7 @@ def test_inspector_refuses_edits_when_archiving_starts_after_open(live_server, p
     expect(page.locator("#lightboxImg")).to_be_visible()
     star = page.locator("#lightboxRating button").last
     expect(star).to_be_enabled()
-    folder = db.folders.get(db.photos.get(pid)["folder_id"])
-    with db.transaction():
-        db.pending_archives.register("move", "/safe", folder["path"], {})
+    work_locally(db, pid)
     history = db.edit_history.list_recent()
     changes = db.pending_changes.list_all()
     with page.expect_response(f"**/api/batch/{action}") as response:

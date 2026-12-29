@@ -85,7 +85,7 @@ def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
         rows = [r for r in rows if r["status"] in ("ok", "partial")]
     ids = [r["id"] for r in rows]
     owner = db.catalog_key
-    blocked = any(r["local_state"] or r["staged"] for r in rows)
+    blocked = any(r["local_state"] for r in rows)
     summary: JsonDict = dict(count=len(ids), offline=offline, blocked=blocked)
     if not ids or blocked:
         return summary

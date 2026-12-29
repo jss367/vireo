@@ -36,7 +36,7 @@ function started(name,id) {
 async function tag(scope,ids,signal,place) {
   const data = await request('library/inspector',{...scope,selection:ids},signal);
   if (signal.aborted) return;
-  if (!data.editable || data.count !== ids.length) throw new Error('Some photos are offline or have pending transfers.');
+  if (!data.editable || data.count !== ids.length) throw new Error('Some photos are offline or in a Work Locally folder.');
   // A link from another page opens this form before the grid shows the photo.
   if (data.photo) modal.append(node('p',data.photo.filename));
   const form = addForm(data,async (action,body,confirmation)=>{
@@ -92,7 +92,7 @@ export async function runAction(scope,ids,action,viewSignal,create) {
   async function verify() {
     const data = await request('library/resolve',{...target,check_edits:true},signal);
     if (!data.editable && action !== 'collection' && action !== 'delete') {
-      throw new Error('Some photos are offline or have pending transfers.');
+      throw new Error('Some photos are offline or in a Work Locally folder.');
     }
   }
   if (action === 'keyword' || action === 'location') return tag(scope,ids,signal,action === 'location');
