@@ -33,6 +33,13 @@
 #viewAxes h2 { margin:14px 0; font-size:14px; font-weight:600; }
 #browseSections h3 { margin:16px 0 0; }
 #browseSections h3:first-child { margin-top:0; }
+/* Keep the headings interactive but hide the previous view's controls until the new source is known. */
+#browseSections .lv-source-status:empty,
+#browseSections .lv-source-status:not(:empty) ~ * { display:none; }
+/* Leave the list's height and scroll position intact while replacing its rows. */
+#browseSections > details { position:relative; }
+#browseSections .lv-list-status { position:absolute; }
+#browseSections .lv-list[aria-busy=true] { visibility:hidden; }
 #sectionRows { margin:8px 0; }
 #sectionRows .lv-row { padding:3px 0; border-bottom:1px solid var(--border-secondary); }
 #sectionRows .lv-grow { cursor:grab; touch-action:none; user-select:none; padding:6px 0; }

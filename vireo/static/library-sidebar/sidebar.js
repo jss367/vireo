@@ -44,20 +44,26 @@ function bindListHeight(details,axis,title) {
 /** @param {Sidebar} context @param {(details:HTMLDetailsElement)=>()=>Promise<void>} [predictions] */
 export function bindAxes(context, predictions) {
   const sections = new Map();
-  /** @type {Array<()=>Promise<void>>} */
+  /** @type {Array<(message:string)=>void>} */
   const reload = [];
   for (const axis of groups.keys()) {
     if (axis === 'predictions' && !predictions) continue;
     const title = axis === 'predictions' ? 'Predicted species' : axis.charAt(0).toUpperCase() + axis.slice(1);
     const details = node('details');
-    details.append(node('summary', title));
+    const status = node('small','','lv-source-status');
+    status.setAttribute('role','status');
+    details.append(node('summary', title),status);
     sections.set(axis, details);
-    reload.push(axis === 'predictions' && predictions ? predictions(details) : section(axis,context,details,title));
+    const refresh = axis === 'predictions' && predictions ? predictions(details) : section(axis,context,details,title);
+    reload.push(message => {
+      status.textContent = message;
+      if (!message) void refresh();
+    });
     bindListHeight(details,axis,title);
   }
   bindOrder(sections);
   el('libraryHelp').addEventListener('click', () => openHelp('Library views'));
-  return () => { for (const refresh of reload) void refresh(); };
+  return (message = '') => { for (const refresh of reload) refresh(message); };
 }
 
 /** @param {string} axis @param {string} title */
@@ -283,6 +289,23 @@ function folderBadges(details) {
   };
 }
 
+/** Keep the loading message outside the inert rows so screen readers can announce it.
+ * @param {HTMLDetailsElement} details @param {string} axis */
+function sectionList(details,axis) {
+  const list = node('div','','lv-list');
+  const status = node('small','','lv-list-status');
+  status.setAttribute('role','status');
+  details.append(status,list);
+  /** @param {boolean} busy */
+  function setBusy(busy) {
+    list.inert = busy;
+    if (busy) list.setAttribute('aria-busy','true');
+    else list.removeAttribute('aria-busy');
+    status.textContent = busy ? 'Loading ' + axis + '…' : '';
+  }
+  return {list,setBusy};
+}
+
 /** @param {string} axis @param {Sidebar} context @param {HTMLDetailsElement} details @param {string} title */
 function section(axis,context,details,title) {
   const {read,labels,sessionKey,choose,chips} = context;
@@ -290,7 +313,6 @@ function section(axis,context,details,title) {
   const find = entry('Find ' + axis);
   find.type = 'search';
   const mode = displayMode(axis, title);
-  const list = node('div', '', 'lv-list');
   const direct = node('input');
   direct.type = 'checkbox';
   tools.append(find, mode);
@@ -298,11 +320,11 @@ function section(axis,context,details,title) {
   const showFolders = axis === 'folders' ? folderControls(tools,details,direct,context) : null;
   /** @type {Data[]} */ let rows = [];
   const dates = axis === 'dates' ? dateControls(details,context,() => rows) : null;
-  details.append(list);
+  const {list,setBusy} = sectionList(details,axis);
   let seq = 0;
   let last = '';
   let opened = new Set(/** @type {string[]} */ ([]));
-  // A changed folder set reloads the page's photos and this list, and the sidebar is inert meanwhile.
+  // Only this list loses focus while its rows refresh.
   let refocus = () => {};
   const expandKey = () => sessionKey() + '.' + (read()?.scope.view.source.id || 'all') + '.' + axis;
   list.addEventListener('keydown',moveFocus);
@@ -316,7 +338,7 @@ function section(axis,context,details,title) {
       choose:(key,next,label,action) => {
         // Building a set takes several steps, so focus returns to the row. Opening a row leaves
         // focus free for the photo grid's keys.
-        refocus = action === 'open' ? () => {} : holdFocus(list);
+        refocus = action === 'open' ? () => {} : holdFocus(list,next,action);
         if (showFolders) pickFolder(context,next,label,action,rows);
         else if (dates) dates.pick(next,label,action);
         else choose(key,next,label);
@@ -341,8 +363,7 @@ function section(axis,context,details,title) {
     const named = dates?.show(choice);
     if (!details.open && (!choice || named)) return;
     const mine = ++seq;
-    list.inert = true;
-    list.setAttribute('aria-busy','true');
+    setBusy(true);
     try {
       const data = await request('library/navigation', {...scope,section:axis}, signal,
         window.Vireo.api.searchLaneHeaders('library-' + axis, mine));
@@ -364,8 +385,7 @@ function section(axis,context,details,title) {
       if (!signal.aborted && mine === seq) list.replaceChildren(node('p',String(error)),button('Retry',refresh));
     } finally {
       if (mine === seq) {
-        list.inert = false;
-        list.removeAttribute('aria-busy');
+        setBusy(false);
         refocus();
         refocus = () => {};
       }

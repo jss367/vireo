@@ -69,7 +69,7 @@ const selected = new Set(/** @type {number[]} */ ([]));
 /** @type {Data} */ let result;
 /** @type {Scope} */ let scope;
 /** @type {Map<string, string>} */ const labels = new Map();
-/** @type {() => void} */ let reloadAxes;
+/** @type {(message?:string) => void} */ let reloadAxes;
 // Every way out of the Library to a tool page goes through leaveFor. It saves
 // Library mode and this tab's view first, so the tool keeps the Library's tabs
 // and Library returns to the view. The address then states the photos outright:
@@ -254,7 +254,8 @@ async function openSaved(id, push = true) {
   returnCard = null;
   gridActions = undefined;
   cancel = new AbortController();
-  setViewInert(true);
+  setActionsInert(true);
+  reloadAxes('Opening view…');
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
   dialog.close();
   results.replaceChildren();
@@ -275,6 +276,7 @@ async function openSaved(id, push = true) {
   } catch (e) {
     if (generation !== seq) return;
     showView(undefined, 'View unavailable');
+    reloadAxes('View unavailable');
     failure(e);
     errorBox.append(button('Refresh', () => openSaved(id)), button('All photos', () => reset()));
   }
@@ -319,8 +321,13 @@ function openLibraryTool(next) {
   if (scope) relax();
 }
 /** @param {boolean} inert */
-function setViewInert(inert) {
-  for (const id of ['actionMenu','clearSelection','saveView','viewAxes']) el(id).inert = inert;
+function setActionsInert(inert) {
+  for (const id of ['actionMenu','clearSelection','saveView']) el(id).inert = inert;
+}
+// Navigation can start as soon as we know the view definition. Until a
+// saved view or collection opens, scope holds the old view or a placeholder.
+function readSidebar() {
+  return scope && !opening && !scope.collection_id ? {scope,signal:cancel.signal} : null;
 }
 function toolbar() {
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
@@ -462,8 +469,9 @@ function predictions(section) {
   let revision = 0;
   async function refresh() {
     const seq = ++revision;
-    if (!ready || !section.open) return;
-    const signal = cancel.signal;
+    const current = readSidebar();
+    if (!current || !section.open) return;
+    const {scope,signal} = current;
     list.textContent = 'Counting predictions…';
     try {
       const data = await request('library/resolve',{...scope,predicted_species:true},signal);
@@ -1277,8 +1285,9 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').textContent = 'Loading photos…';
-  setViewInert(true);
+  setActionsInert(true);
   toolbar();
+  reloadAxes(scope.collection_id ? 'Opening collection…' : '');
   try {
     let data = initial || await readPage(within ? {...scope,retain:within} : scope, page, anchor);
     if (gen !== generation) return;
@@ -1306,6 +1315,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
       scope = {view:data.view};
       restoreBar(scope.view);
       remember();
+      reloadAxes();
     }
     if (data.page && data.page !== page) { page = data.page; remember(); }
     result = data;
@@ -1318,10 +1328,9 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     ready = true;
     el('reopenReview').removeAttribute('disabled');
     render(position);
-    reloadAxes();
     results.inert = false;
     results.setAttribute('aria-busy','false');
-    setViewInert(false);
+    setActionsInert(false);
     if (anchor && data.photos) {
       const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
       const card = target && results.querySelector('[data-photo="' + target.id + '"]');
@@ -1341,6 +1350,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   } catch (error) {
     if (gen !== generation) return;
     el('libraryFilters').inert = false;
+    if (scope.collection_id) reloadAxes('Collection unavailable');
     el('coverage').textContent = 'Results unavailable · previous results may be stale';
     failure(error);
     errorBox.append(button('Retry',refresh),button('Clear view',()=>reset()));
@@ -1569,7 +1579,7 @@ async function start() {
   await catalogInfo();
   reloadAxes = bindAxes({
     manageFolder:(id,path,anchor,filter)=>folderMenu(id,path,anchor,filter,()=>reset(),cancel.signal).catch(failure),
-    read: () => ready ? {scope,signal:cancel.signal} : null, choose, labels, chips, sessionKey,
+    read:readSidebar, choose, labels, chips, sessionKey,
   }, predictions);
   const stored = sessionStorage.getItem(sessionKey());
   let position;
