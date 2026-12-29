@@ -109,7 +109,7 @@ function batchResult(ready, reviews) {
   }
   if (reviews.length) return reviews.length + ' species need your attention. Select “Needs review” to check each one.';
   if (ready < shown.length) return 'Some comparisons are still pending. Select “Prepare all” to finish them.';
-  return 'Preparation complete. Review each observation before sending.';
+  return 'Preparation complete.';
 }
 
 function updateBatch() {

@@ -242,7 +242,7 @@ export function buildPipelineMetadataHtml(photo) {
       formatSpeciesConfidence(speciesConflict.alternativeSupport) + ', while the current suggestion ' +
       escapeHtml(speciesConflict.expectedSpecies) + ' averages ' +
       formatSpeciesConfidence(speciesConflict.expectedSupport) +
-      '. Review the burst before changing its grouping or species.</span></span></div>';
+      '.</span></span></div>';
   }
 
   // Species predictions: this photo, then the consensus for the burst being

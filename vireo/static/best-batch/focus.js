@@ -116,7 +116,7 @@ async function loadFocus(url) {
     if (current !== sequence) return;
     markCenter(null);
     eyeUrl = null;
-    byId('focusEvidenceStatus').textContent = 'Eye evidence unavailable. Inspect the intended head in the full frame or place a manual center before rejecting the photo.';
+    byId('focusEvidenceStatus').textContent = 'Eye evidence unavailable.';
     byId('focusRasterStatus').textContent = error instanceof Error ? error.message : String(error);
   } finally {
     if (current === sequence) /** @type {HTMLButtonElement} */ (byId('headFocusBtn')).disabled = false;
@@ -133,8 +133,8 @@ export function renderFocus(card) {
   markCenter(null);
   var box = card.subject?.candidates.find(function(c) { return c.detection_id === card.subject?.detection_id; })?.box;
   markSubject(box ? [box.x, box.y, box.w, box.h] : undefined);
-  byId('focusEvidenceStatus').textContent = 'Eye evidence has not been verified for this inspection. Inspect the head in the full frame before rejecting the photo.';
-  byId('focusSelectionStatus').textContent = 'Full frame uses upright source coordinates before saved crop or rotation. Boxes are model suggestions; verify the animal.';
+  byId('focusEvidenceStatus').textContent = 'Eye evidence has not been verified for this inspection.';
+  byId('focusSelectionStatus').textContent = 'Full frame uses upright source coordinates before saved crop or rotation.';
   if (card.subject && !card.focus_crop_url) {
     sequence++;
     if (controller) controller.abort();

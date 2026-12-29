@@ -377,7 +377,7 @@ def test_review_row_explains_the_problem_and_offers_the_held_pick(live_server, p
         detail: {login: 'birder', id: 30, url: 'https://www.inaturalist.org/observations/1'}
     }))""")
     expect(counts).to_contain_text("2 of 2 species ready")
-    expect(progress).to_have_text("Preparation complete. Review each observation before sending.")
+    expect(progress).to_have_text("Preparation complete.")
 
 
 def test_review_row_with_two_picks_sends_the_selected_photo(live_server, page):

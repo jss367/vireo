@@ -115,7 +115,7 @@ def _review_reasons(prediction: JsonDict, evidence: JsonDict) -> list[str]:
         if count := evidence.get('nearby_dismissals'):
             reasons.append(f'Overlapping boxes in {count} other photos were marked “Not an animal”.')
     if evidence.get('consensus', {}).get('state') == 'uncertain':
-        reasons.append('Combined evidence is uncertain — check the subject')
+        reasons.append('Combined evidence is uncertain')
     if evidence['disagreement']:
         reasons.append('Models propose different species for this region')
     if prediction.get('effective_category') == 'disagreement':

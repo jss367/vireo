@@ -253,7 +253,7 @@ window.VireoBatchEdits = (function() {
     try { defs = await fields(); } finally { opening = false; }
     var modal = dialog('Edit ' + ids.length.toLocaleString() + ' selected photos');
     activeDialog = modal;
-    element('p', 'Changes save to this selection when you release a slider or finish entering a value. Each change can be undone from Edit History. Other settings stay unchanged.', modal);
+    element('p', 'Changes save to this selection when you release a slider or finish entering a value. Each change can be undone from Edit History.', modal);
     var preview = selectionPreview(ids, modal);
     var {controls, setting, mode, note, slider, number} = adjustmentControls(modal, defs);
     var presetUi = presetControls(modal);

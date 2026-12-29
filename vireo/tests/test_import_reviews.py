@@ -291,11 +291,15 @@ def test_resume_whole_bursts_and_scope_changes(batch):
     assert first["counts"]["affected_frames"] == 2
     group, = first["groups"]
     assert group["missing_subject_ids"] == [a]
+    assert "missing subjects" in group["next_action"]
     assert group["inspectable_subject_ids"] == [b]
     assert group["photo_ids"] == [a, b]
     assert queue(client, scope, cursor=first["next_cursor"])["groups"][0]["photo_ids"] == [c]
     assert queue(client, scope, show="blocked")["groups"] == [group]
-    assert queue(client, scope, show="ready")["groups"][0]["photo_ids"] == [c]
+    for task in ("quality", "species"):
+        ready, = queue(client, scope, task, show="ready")["groups"]
+        assert ready["photo_ids"] == [c]
+        assert ready["next_action"] == ""
     queue(client, scope, "species", cursor=first["next_cursor"], status=409)
     queue(client, scope, show="all", cursor=first["next_cursor"], status=409)
     post(client, ACTIVITY, event(scope, [a, b], 0, "defer"))

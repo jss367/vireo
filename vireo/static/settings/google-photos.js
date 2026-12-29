@@ -70,7 +70,7 @@ async function reviewRule(connection) {
     if (!await confirmInPage({title:'Enable automatic uploads?',
       message:plan.name + ' → ' + plan.account + ' · ' + (body.album || 'Library only'),
       details:[scope, body.preset + ' · JPEG ' + plan.quality + ' · ' + (plan.max_size ? plan.max_size + ' px' : 'Full size'),
-        'Metadata · ' + plan.metadata, 'Uploads use Google storage. People with album access may see new photos.'],
+        'Metadata · ' + plan.metadata],
       confirmLabel:'Enable uploads'})) return;
     await post('rules',{...body,revision:plan.revision});
     await refresh();

@@ -74,8 +74,7 @@ function focusCardHtml(card) {
       '<img src="' + escapeAttr(card.focus_crop_url || card.crop_url || previewUrl(card.id, 1920)) + '" alt="' + escapeAttr(card.filename || '') + '" loading="lazy">' +
     '</div>' +
     '<div class="focus-meta">' +
-      '<div class="score">' + (card.focus_crop_url ? 'Native crop · inspect head placement below' :
-        'Context preview · inspect focus below') + '</div>' +
+      '<div class="score">' + (card.focus_crop_url ? 'Native crop' : 'Context preview') + '</div>' +
       '<div class="role ' + escapeAttr(card.role || '') + '">' + escapeHtml(rankLabel(card)) + '</div>' +
       '<div class="filename" title="' + escapeAttr(card.filename || '') + '">' + escapeHtml(card.filename || '') + '</div>' +
       '<div class="score">' + escapeHtml(scoreText(card)) + '</div>' +
@@ -108,10 +107,10 @@ export function renderBatch(data) {
   }
 
   var notice = byId('comparisonNotice');
-  notice.hidden = !data.comparison;
   var unresolved = cards.filter(function(c) { return c.evidence_status !== 'ready'; }).length;
   notice.textContent = data.unscored_reason || (unresolved ? unresolved + ' frames need a subject choice or analysis. Ranking covers the ready subjects.' :
-    !data.ranked_candidate_id && !data.best_photo_id && data.scored ? 'No frame is available as a ranked candidate.' : 'Inspect the selected subject and full-frame context before deciding.');
+    !data.ranked_candidate_id && !data.best_photo_id && data.scored ? 'No frame is available as a ranked candidate.' : '');
+  notice.hidden = !data.comparison || !notice.textContent;
   byId('bestStatus').style.display = 'none';
   byId('bestContent').style.display = '';
   var expand = /** @type {HTMLButtonElement} */ (byId('wholeBurstBtn'));

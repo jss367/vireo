@@ -260,7 +260,7 @@ export function assignCullFavorites(sg) {
         if (pass === 1 && bursts.has(p.burst_id)) return;
         if (p.ranked_candidate) {
           p.decision_source = 'suggestion';
-          p.suggestion_reason = 'Shortlisted by quality and variety. Check focus before keeping.';
+          p.suggestion_reason = 'Shortlisted by quality and variety.';
           p.suggested_action = 'keep';
         }
         p.favorite = true;

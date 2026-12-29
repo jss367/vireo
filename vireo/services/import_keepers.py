@@ -135,7 +135,7 @@ def propose_keepers(frames: list[JsonDict], comparison: JsonDict) -> JsonDict:
         box = _box(frame)
         visual = box.get("visual") or {}
         if visual.get("eye_on_mask") is False:
-            concerns.append({"photo_id": pid, "reason": "The eye could not be verified on the mask. Check the face."})
+            concerns.append({"photo_id": pid, "reason": "The eye could not be verified on the mask."})
         if (not visual.get("generation") or not visual.get("mask_shape") or len(frame["regions"]) != 1
                 or box is not frame["regions"][0] or not box.get("id")
                 or frame.get("selection_eligible") is not True or frame.get("flag_confirmation_status") == "confirmed"
@@ -151,7 +151,7 @@ def propose_keepers(frames: list[JsonDict], comparison: JsonDict) -> JsonDict:
                                                  values["subject_y_median"]),
                       "crop_complete": values["crop_complete"], "subject_size": values["subject_size"]})
         if max(_number(values.get(k)) for k in ("subject_clip_high", "subject_clip_low")) > .5:
-            concerns.append({"photo_id": pid, "reason": "More than half the subject is clipped. Inspect the original."})
+            concerns.append({"photo_id": pid, "reason": "More than half the subject is clipped."})
     alternatives = rank(valid)
     ranked = {item["photo_id"] for item in alternatives}
     result = {"recipe": RECIPE, "control_id": comparison["ranked_candidate_id"],

@@ -237,7 +237,7 @@ function cullDetailComparison(a, b) {
   if (!a || !b || a.scale_px !== b.scale_px) return '';
   const high = Math.max(a.detail, b.detail);
   if (Math.abs(a.detail - b.detail) <= high * 0.1) {
-    return 'Whole-animal measurements are within 10% of each other. Compare eye detail, wing position and behavior.';
+    return 'Whole-animal measurements are within 10% of each other.';
   }
-  return (a.detail > b.detail ? 'A' : 'B') + ' has higher measured whole-animal detail. Check the intended animal and the moment in both frames.';
+  return (a.detail > b.detail ? 'A' : 'B') + ' has higher measured whole-animal detail.';
 }

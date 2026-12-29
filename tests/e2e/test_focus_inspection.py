@@ -39,7 +39,7 @@ def test_manual_focus_center_and_subject_inspection_preserve_decisions(page, liv
     expect(page.locator('#focusRasterStatus')).to_contain_text('Selected subject evidence is unavailable')
     page.locator('#headFocusBtn').click()
     expect(page.locator('#focusSelectionStatus')).to_contain_text('head-centered view')
-    expect(page.locator('#focusEvidenceStatus')).to_contain_text('before rejecting the photo')
+    expect(page.locator('#focusEvidenceStatus')).to_have_text('Eye evidence has not been verified for this inspection.')
     bounds = page.locator('#inspectImg').bounding_box()
     assert abs(bounds['width'] / bounds['height'] - image_size[0] / image_size[1]) < .01
     page.locator('#inspectImg').click(position={'x': bounds['width'] * .75, 'y': bounds['height'] * .25})
