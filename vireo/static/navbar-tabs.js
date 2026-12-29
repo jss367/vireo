@@ -232,6 +232,8 @@ function saveStripScroll() {
 // after rendering (hotkey hints, job count, or a font finishing loading).
 /** @type {ResizeObserver | undefined} */
 let tabSizeObserver;
+// The strip's widths when fitTabs() last ran.
+let fittedLayout = '';
 
 function updateTabVisibility() {
   const strip = STRIP();
@@ -278,14 +280,28 @@ function fitTabs() {
       else if (active.right > bounds.right) strip.scrollLeft += Math.ceil(active.right - bounds.right);
     }
   }
+  fittedLayout = stripLayout();
   updateTabVisibility();
+}
+
+function stripLayout() {
+  const {clientWidth, scrollWidth} = STRIP();
+  return clientWidth + '/' + scrollWidth;
+}
+
+// Scroll events arrive before resize observations in a frame. When the strip
+// or its tabs changed width after fitTabs() scrolled, the late event is not
+// the user scrolling the active tab away, so fit again before hiding tabs.
+function onStripScroll() {
+  if (stripLayout() === fittedLayout) updateTabVisibility();
+  else fitTabs();
 }
 
 function watchStripOverflow() {
   const strip = STRIP();
   if (!tabSizeObserver) {
     tabSizeObserver = new ResizeObserver(fitTabs);
-    strip.addEventListener('scroll', updateTabVisibility, {passive: true});
+    strip.addEventListener('scroll', onStripScroll, {passive: true});
     strip.addEventListener('wheel', scrollStripWithWheel, {passive: false});
     strip.addEventListener('focusin', event => {
       const tab = event.target;

@@ -621,6 +621,29 @@ def test_pin_a_library_tool_and_return_from_jobs_in_a_narrow_window(live_server,
     expect(pinned).to_have_css("opacity", "1")
 
 
+def test_active_tab_stays_visible_when_the_strip_shrinks_during_a_scroll(live_server, page):
+    page.set_default_timeout(6000)
+    page.set_viewport_size({"width": 900, "height": 720})
+    page.goto(live_server["url"] + "/library?tool=dashboard")
+    expect(page.locator("#navPhotoView option:checked")).to_have_count(1)
+    active = page.locator("#navTabStrip .nav-tab.active")
+    expect(active).to_have_attribute("data-nav-id", "dashboard")
+    expect(active).to_have_css("opacity", "1")
+    # The view picker takes width from the strip between a scroll and its
+    # event. Shrinking the strip in the same task gives the same order.
+    page.evaluate("""() => new Promise(resolve => {
+      const strip = document.getElementById('navTabStrip');
+      strip.scrollLeft -= 1;
+      strip.style.maxWidth = (strip.clientWidth - 126) + 'px';
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    })""")
+    expect(active).to_have_css("opacity", "1")
+    expect(active).to_be_in_viewport(ratio=0.99)
+    # A scroll the user makes still hides the active tab.
+    page.locator("#navTabStrip").evaluate("strip => { strip.scrollLeft = 0; }")
+    expect(active).to_have_css("opacity", "0")
+
+
 def test_library_folders_preview_before_enabling_checks(live_server, page, tmp_path):
     from PIL import Image
 

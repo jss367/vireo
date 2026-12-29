@@ -169,6 +169,8 @@ All notable changes to Vireo are documented in this file.
   paths on hover.
 
 ### Fixed
+- **The current tab stays visible in a narrow window.** Opening a tool in
+  Browse could leave its tab blank once the photo view picker appeared.
 - **Recentered focus crops retain the subject mask.** Requesting a mask with a
   manual focus center now shades the new window using the validated subject
   mask. Missing or stale masks report an error instead of silently returning a
