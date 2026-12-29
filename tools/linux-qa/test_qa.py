@@ -41,6 +41,28 @@ class ControllerTests(unittest.TestCase):
                 if function:
                     self.assertIn("def " + function + "(", source)
 
+    def test_viewer_performance_saves_browser_metrics_and_reports_changes(self):
+        name, args, env = next(job for job in qa.jobs("performance", 0) if job[0] == "viewer")
+        self.assertIn("tests/e2e/test_library_viewer_performance.py", args)
+        self.assertIn("-s", args)
+        rows = []
+        for run, median, p95 in [("before", 30, 50), ("after", 25, 60)]:
+            rows.append({"run": run})
+            metrics = dict(browser="chromium", switches=30, median_ms=median, p95_ms=p95)
+
+            def browser_check(*args, stdout, result=metrics, **kwargs):
+                stdout.write("Server started\n" + json.dumps(result) + "\n.\n1 passed\n")
+                return qa.subprocess.CompletedProcess(args, 0)
+
+            folder = self.runs / run / name
+            with patch.object(qa.subprocess, "run", browser_check):
+                self.assertEqual(qa.check(self.root, folder, name, args, env), [])
+            self.assertEqual(json.loads((folder / "metrics.json").read_text()), metrics)
+        summary = report.trends(rows)
+        self.assertEqual(len(summary), 1)
+        self.assertIn("median 25 (-5) ms", summary[0])
+        self.assertIn("95th percentile 60 (+10) ms", summary[0])
+
     def test_retry_uses_fresh_source_and_identical_seed(self):
         name, args, env = next(qa.jobs("stress", 510))
         with patch.object(qa, "materialize") as extract, patch.object(qa, "check", side_effect=[["test_a"], []]) as check:

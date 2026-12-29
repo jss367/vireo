@@ -43,6 +43,9 @@ case "$1" in
     ;;
   *) exit 2 ;;
 esac
+# Measure warm navigation alone, without tracing, retries or competing workers.
+PYTEST_ADDOPTS='' python -m pytest -o addopts='' -q -s tests/e2e/test_library_viewer_performance.py \
+  --browser "$1" --timeout=90 --timeout-method=thread
 python -m pytest -o addopts='' -q "${tests[@]}" "${common[@]}" --browser "$1" \
   --timeout=90 --timeout-method=thread \
   --tracing=retain-on-failure --screenshot=only-on-failure --reruns 2 --reruns-delay 1
