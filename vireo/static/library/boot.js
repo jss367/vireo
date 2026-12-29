@@ -1379,9 +1379,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').replaceChildren();
-  if (!initial) viewProgress.start(results.childElementCount ? 'Loading photos… Previous results are dimmed.' : 'Loading photos…', {
-    hint:scope.collection_id ? '' : 'You can choose a date in the sidebar while photos load.',
-  });
+  if (!initial) viewProgress.start('Loading photos…');
   setActionsInert(true);
   toolbar();
   reloadAxes(scope.collection_id ? 'Opening collection…' : '');
