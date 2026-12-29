@@ -70,7 +70,8 @@ def catalog_inputs(db, ids, rows=None, copies=None):
     return {pid: _digest((rows[pid], evidence[pid], copies.get(pid))) for pid in ids}
 
 
-def _candidate_inputs(run, ids):
+def candidate_inputs(run, ids):
+    """Fingerprint each photo's catalog rows and files, and register them for reuse."""
     rows = run.db.photos.publication_inputs(ids)
     copies = run.db.photo_versions.publication_copies(ids)
     catalog = catalog_inputs(run.db, ids, rows, copies)
@@ -109,7 +110,7 @@ def selection_key(run, entry, candidates, limit, cover, life):
     inputs = []
     for ids in chunked([p["id"] for p in candidates], 128):
         run.checkpoint()
-        batch = _candidate_inputs(run, ids)
+        batch = candidate_inputs(run, ids)
         if batch is None:
             if run.prepared:
                 run.prepared.complete = False

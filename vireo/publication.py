@@ -42,7 +42,7 @@ from resource_ledger import ResourceWaitCancelled
 from scoring import DETAIL_SCALE_PX
 from services import detection_store, edit_suggestions
 from services.subject_masks import load_active_mask
-from site_selections import SiteSelections, selection_key
+from site_selections import SiteSelections, candidate_inputs, selection_key
 
 log = logging.getLogger(__name__)
 # Above a 1,600 × 1,600 subject box, prefer composition and focus over more pixels.
@@ -58,6 +58,8 @@ _MIN_CROP_GAIN = .03
 _IDENTIFICATION_MARGIN = .03
 _NO_SUBJECT = "Could not locate the animal reliably"
 _PREVIEWS = URLSafeTimedSerializer(secrets.token_bytes(32), salt="publication-preview")
+# Preparing a chosen photo takes seconds. Losing the app costs at most this many.
+_SAVE_EVERY = 20
 _STALE = "This photo or its edits changed. Prepare it again before publishing."
 
 
@@ -1003,6 +1005,8 @@ class Publication:
         if not photo:
             return None
         photo["edit_recipe"] = self.db.get_photo_edit_recipe(pid)
+        if self.prepared:
+            candidate_inputs(self, [pid])
         candidates = self._candidates([photo], True)
         return self._version(candidates[0]) if candidates else None
 
@@ -1124,6 +1128,26 @@ def _check_prepared(run, subjects, entry, photos, cover, noted):
         run._site_checks.append((entry, agreed, False))
 
 
+def _prepare_each(run, ids):
+    """Prepare photos one by one and return the unavailable ones.
+
+    Finished photos are saved along the way, so a run that is cancelled, fails
+    or loses the app does not have to prepare them again.
+    """
+    unavailable = []
+    try:
+        for count, pid in enumerate(ids, 1):
+            run.checkpoint()
+            if run.explicit(pid) is None:
+                unavailable.append(pid)
+            if run.prepared and count % _SAVE_EVERY == 0:
+                run.prepared.save()
+    finally:
+        if run.prepared:
+            run.prepared.save()
+    return unavailable
+
+
 def _prepare_species_selection(run, groups, cover):
     """Prepare each selected file once, keeping the selection the preview showed.
 
@@ -1134,14 +1158,13 @@ def _prepare_species_selection(run, groups, cover):
     """
     photos = {p["id"]: p for entry in groups for p in entry["photos"]}
     run.candidate_total = run.placements = len(photos)
+    if run.prepared:
+        run.prepared.begin_selection(groups)
     rows = run.db.photos.review_rows(list(photos))
     doubtful = {pid for pid in photos if pid not in rows or rows[pid]["flag"] == "rejected"}
     for batch in ([pid for pid in photos if pid in doubtful], [pid for pid in photos if pid not in doubtful]):
-        problems = []
-        for pid in batch:
-            run.checkpoint()
-            if run.explicit(pid) is None:
-                problems.append(f"{photos[pid]['filename']} is unavailable. Review the species selection.")
+        problems = [f"{photos[pid]['filename']} is unavailable. Review the species selection."
+                    for pid in _prepare_each(run, batch)]
         if problems:
             raise ReviewNeeded(problems)
     subjects = WebsiteSubjects(run.db, run.checkpoint)

@@ -2,6 +2,7 @@
 
 import pytest
 from highlights_payload import species_site_payloads
+from photo_preparation import PreparationCache
 from publication import Publication, ReviewNeeded, Version, _prepare_species_selection, prepare_site
 from publication_quality import Appearance
 from publication_species import SelectionReview, WebsiteSubjects
@@ -424,3 +425,93 @@ def test_unusable_photos_stop_a_site_together_before_others_are_prepared(db, fra
     assert stopped.value.problems == [
         f"{name}.jpg is unavailable. Review the species selection." for name in ("rejected", "gone")]
     assert photos[0]["id"] not in prepared
+
+
+@pytest.fixture
+def chosen_site(db, frame, tmp_path, monkeypatch):
+    """Four chosen photos, and a function that publishes them and returns what it had to edit."""
+    rows = [_goose_row(frame(f"goose{i}.jpg", "Canada Goose")[0]) for i in range(4)]
+    for i in range(4):
+        (tmp_path / f"goose{i}.jpg").write_bytes(b"original")
+    edited = []
+
+    def render(self, candidate, *args):
+        edited.append(candidate.pid)
+        return Version(Appearance(.9, 500, 0, 1), {"version": 1, "adjustments": {"exposure": .5}}, True)
+
+    monkeypatch.setattr(Publication, "_best_render", render)
+
+    def publish(entries=rows, **kwargs):
+        edited.clear()
+        run = Publication(db, str(tmp_path), db.effective_config(), cache_dir=tmp_path / "cache", **kwargs)
+        try:
+            _prepare_species_selection(run, entries, None)
+        finally:
+            publish.edited = list(edited)
+        return run
+
+    return rows, publish
+
+
+def test_publishing_chosen_photos_again_reuses_their_edits(db, chosen_site, tmp_path):
+    rows, publish = chosen_site
+    ids = [row["photos"][0]["id"] for row in rows]
+    first = publish()
+    assert publish.edited == ids and len(first.overrides(ids)) == 4
+    again = publish()
+    assert publish.edited == [] and again.overrides(ids) == first.overrides(ids)
+    assert again.summary(ids)["measurements_reused"] == 4
+    again.validate(ids)
+    # A smaller site reuses its share, and leaves the larger one's edits in place.
+    publish(rows[:1])
+    assert publish.edited == []
+    # Only photos whose file or catalog entry changed are edited again.
+    (tmp_path / "goose1.jpg").write_bytes(b"another original")
+    with db.transaction():
+        db.edits.set_photo_recipe(ids[2], {"crop": {"x": .1, "y": .1, "w": .8, "h": .8}})
+    changed = publish()
+    assert publish.edited == [ids[1], ids[2]]
+    assert ids[0] in changed.overrides(ids)
+
+
+def test_an_interrupted_publish_keeps_the_edits_it_finished(chosen_site, monkeypatch):
+    rows, publish = chosen_site
+    ids = [row["photos"][0]["id"] for row in rows]
+    explicit = Publication.explicit
+
+    def cancelled(self, pid):
+        if pid == ids[2]:
+            raise InterruptedError
+        return explicit(self, pid)
+
+    monkeypatch.setattr(Publication, "explicit", cancelled)
+    with pytest.raises(InterruptedError):
+        publish()
+    assert publish.edited == ids[:2]
+    monkeypatch.setattr(Publication, "explicit", explicit)
+    publish()
+    assert publish.edited == ids[2:]
+
+
+def test_finished_edits_are_saved_before_the_run_ends(chosen_site, monkeypatch):
+    rows, publish = chosen_site
+    monkeypatch.setattr("publication._SAVE_EVERY", 2)
+    saved = []
+    save = PreparationCache.save
+
+    def count(self):
+        saved.append(sum(len(changes["photos"]) for changes in self.pending.values()))
+        save(self)
+
+    monkeypatch.setattr(PreparationCache, "save", count)
+    publish()
+    assert saved == [0, 2, 2, 0]
+
+
+def test_a_site_reuses_an_edit_prepared_in_highlights(db, chosen_site, tmp_path):
+    rows, publish = chosen_site
+    [photo] = rows[0]["photos"]
+    run = Publication(db, str(tmp_path), db.effective_config(), cache_dir=tmp_path / "cache")
+    assert run.prepare_recommendation(rows[0], life=False) == {photo["id"]}
+    publish(rows[:1])
+    assert publish.edited == []

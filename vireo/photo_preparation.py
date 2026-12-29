@@ -206,6 +206,23 @@ class PreparationCache:
         self.complete = True
         self.records = _read(self.path).get("photos", {}) if self.path else {}
 
+    def begin_selection(self, entries):
+        """Reuse and keep the edits of exact photos chosen across species.
+
+        Nothing is compared, so each photo stands alone: one that its own
+        species already measured needs no second look. Save as often as you
+        like, because an interrupted run leaves only finished photos behind.
+        """
+        self.path = self.root / "selection.json"
+        self.inputs = {}
+        self.stamps = {}
+        self.records = {}
+        species = dict.fromkeys(self._path(e["species"]) for e in entries if e.get("species"))
+        for path in (*species, self.path):
+            self.records.update(_read(path).get("photos", {}))
+        ids = sorted({p["id"] for e in entries for p in e["photos"]})
+        self._pending()["groups"][_digest(ids)] = {"ids": ids}
+
     def register(self, pid, catalog, source, recipe):
         self.inputs[str(pid)] = catalog
         self.stamps[pid] = _digest((self.settings, catalog, source))
