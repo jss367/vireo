@@ -953,6 +953,55 @@ def test_visual_ranking_streams_vectors_and_keeps_one_global_order(monkeypatch):
     assert len(batches) > 1
 
 
+def test_visual_search_uses_an_installed_index_without_switching_classifiers(shared, monkeypatch):
+    import models
+    import numpy as np
+    import text_encoder
+
+    client, db, _, _, hidden = shared
+    classifier = {"name": "iNat21", "model_type": "timm", "downloaded": True, "id": models.DEFAULT_MODEL_ID}
+    clip = {"name": "BioCLIP", "model_str": "clip", "weights_path": "/clip", "downloaded": True, "id": "clip"}
+    newer = {**clip, "name": "BioCLIP-2.5", "id": "bioclip-2.5-vith14"}
+    missing = {**clip, "name": "Removed", "id": "removed", "downloaded": False}
+    monkeypatch.setattr(models, "get_models", lambda: [missing, newer, classifier, clip])
+    vector = np.array([1.0, 0.0], dtype=np.float32)
+
+    def encode(query, model_str, pretrained_str):
+        assert (query, model_str, pretrained_str) == ("bird", "clip", "/clip")
+        return vector
+
+    monkeypatch.setattr(text_encoder, "encode_text", encode)
+    with db.transaction():
+        for pid, model, variant in [
+            (1, "BioCLIP", ""), (2, "BioCLIP", "crop"), (2, "Removed", ""),
+            (3, "BioCLIP-2.5", "crop"), (hidden, "BioCLIP-2.5", ""),
+        ]:
+            db.masks_features.upsert_embedding(pid, model, vector.tobytes(), variant)
+
+    summary = post(client, view=view())
+    assert summary["visual_search"] and summary["model"] == "BioCLIP"
+    assert (summary["indexed"], summary["total"]) == (1, 4)
+    rules = [{"field": "has_visual_index", "op": "is", "value": 1}]
+    assert post(client, view=view(rules=rules), ids_only=True)["ids"] == [1]
+    query = {"prompt": "bird"}
+    data = post(client, view=view(visual=query))
+    assert data["coverage"]["model"] == "BioCLIP"
+    assert [row["id"] for row in data["photos"]] == [1]
+    filtered = client.post("/api/photos/query", json={"visual": query, "rules": rules}).json
+    assert filtered["visual"]["model"] == "BioCLIP"
+    assert [row["id"] for row in filtered["photos"]] == [1]
+    direct = client.get("/api/photos/search?q=bird&ids_only=1").json
+    assert direct["model_used"] == "BioCLIP" and direct["photo_ids"] == [1]
+    assert models.get_active_model() == classifier
+
+    models.set_active_model(newer["id"])
+    summary = post(client, view=view())
+    assert summary["model"] == newer["name"] and summary["indexed"] == 0
+    empty = client.post("/api/library/resolve", json={"view": view(visual=query)})
+    assert empty.status_code == 400
+    assert empty.json["code"] == "visual_setup_required"
+
+
 def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared, monkeypatch):
     import sys
     from types import SimpleNamespace

@@ -77,7 +77,7 @@ from render_source import (
 from services import browse_queries, workspace_config, workspace_folders
 from services.photo_deletion import permanent_delete_error
 from services.photo_review import flag_note
-from services.visual_scope import inject_active_visual_model, validate_visual_arg
+from services.visual_scope import inject_active_visual_model, validate_visual_arg, visual_search_model
 from sidecar_identity import SidecarCleanup, trash_orphaned_sidecars
 from web.app_hooks import claim_search_lane
 from web.background_jobs import make_background_job
@@ -1002,7 +1002,7 @@ def create_photos_blueprint(
         if err is not None:
             return err
         try:
-            rules = request_rules_arg()
+            rules = request_rules_arg(db)
             visual = request_visual_arg()
             rules, _visual_info = visual_scope.apply_to_rules(
                 db, rules, visual,
@@ -1379,20 +1379,11 @@ def create_photos_blueprint(
             if not isinstance(body, dict):
                 raise ValueError("request body must be a JSON object")
             selection_ids = _map_selection_ids(body.get("photo_ids"))
-            rules = body.get("rules") or None
+            rules = inject_active_visual_model(db, body.get("rules") or None)
             visual = validate_visual_arg(body.get("visual"))
         else:
-            rules = request_rules_arg()
+            rules = request_rules_arg(db)
             visual = request_visual_arg()
-        # Fill in the active visual model on any UI-emitted
-        # ``has_visual_index`` rule that omits it. Without this a Map
-        # filter for "has index" (rule sent without a ``model`` key)
-        # would match any embedding row, so a workspace with stale
-        # embeddings from an inactive model would surface photos that
-        # are not indexed for the currently-active visual search —
-        # /api/photos/query already injects here (line 5691), so the
-        # Map path must match to stay consistent.
-        rules = inject_active_visual_model(rules)
         # Restrict the visual candidate set to plottable photos so a
         # workspace whose only embeddings live on non-plottable photos
         # doesn't return ``status: ok`` with ids that
@@ -1871,23 +1862,15 @@ def create_photos_blueprint(
         if err is not None:
             return err
 
-        # Determine current model
-        from models import get_active_model
-        active_model = get_active_model()
-        if not active_model:
-            return jsonify({"results": [], "total_matches": 0, "model_used": None,
-                            "reason": "no_model"})
-
+        active_model, reason = visual_search_model(db)
+        if reason or not active_model:
+            return jsonify({"results": [], "total_matches": 0,
+                            "model_used": active_model["name"] if active_model else None,
+                            "reason": reason})
         model_name = active_model["name"]
-        model_type = active_model.get("model_type", "bioclip")
-
-        # timm models don't produce CLIP embeddings — text search unsupported
-        if model_type == "timm":
-            return jsonify({"results": [], "total_matches": 0, "model_used": model_name,
-                            "reason": "model_no_text_search"})
 
         try:
-            scope_rules = request_rules_arg()
+            scope_rules = request_rules_arg(db)
         except ValueError as e:
             return json_error(str(e), 400)
 
@@ -1924,9 +1907,9 @@ def create_photos_blueprint(
             })
 
         # Load embeddings for current model
-        emb_pairs = db.masks_features.photos_with_embedding(
-            model_name, photo_ids=candidate_photo_ids
-        )
+        emb_pairs = list(db.masks_features.iter_embeddings(
+            model_name, variant=None, photo_ids=candidate_photo_ids,
+        ))
         if not emb_pairs:
             return jsonify({"results": [], "total_matches": 0, "model_used": model_name,
                             "reason": "no_embeddings"})
@@ -2149,7 +2132,7 @@ class _PhotosQuery:
         return None
 
     def read_visual(self) -> ErrorResponse | None:
-        self.rules = inject_active_visual_model(self.rules)
+        self.rules = inject_active_visual_model(self.db, self.rules)
         try:
             self.visual = validate_visual_arg(self.payload.get("visual"))
         except ValueError as exc:

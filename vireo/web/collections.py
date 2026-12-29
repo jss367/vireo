@@ -272,12 +272,12 @@ def create_collections_blueprint(
         if not name:
             return json_error("name required")
         try:
-            # Pin ``has_visual_index`` leaves to the active model before
+            # Pin ``has_visual_index`` leaves to the visual search model before
             # counting/persisting so the sidebar count on reopen matches
             # what the save-time preview counter showed — otherwise a
             # library with embeddings from multiple models silently
             # widens the collection to "any embedding exists".
-            rules = inject_active_visual_model(rules)
+            rules = inject_active_visual_model(db, rules)
             db.collections.count_photos_for_rules(rules)
             # The visual clause is saved alongside rules — a collection
             # saved from an expression with a visual component must
@@ -358,7 +358,7 @@ def create_collections_blueprint(
             try:
                 # Same active-model pinning as POST so the persisted
                 # rules match what the save-time preview counted.
-                rules = inject_active_visual_model(rules)
+                rules = inject_active_visual_model(db, rules)
                 db.collections.count_photos_for_rules(rules)
             except ValueError as e:
                 return json_error(str(e), 400)

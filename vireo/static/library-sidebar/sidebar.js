@@ -1,4 +1,4 @@
-import {dateRange,dateLabel,tripLabel,changeDays,auditLegend} from './dates.js';
+import {dateRange,dateLabel,tripLabel,changeDays,auditLegend,dateSpan} from './dates.js';
 import {drawRows,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
 import {el,input,node,button,select,entry,bindDivider} from './controls.js';
 import {bindOrder,groups} from './order.js';
@@ -12,7 +12,7 @@ export {markAudit} from './dates.js';
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
 /** @typedef {{read:()=>{scope:Data,signal:AbortSignal}|null, labels:Map<string,string>, chips:()=>void,
- *   manageFolder?:(id:number,path:string,anchor:HTMLElement,filter:()=>void)=>void,
+ *   dateSource?:()=>string, manageFolder?:(id:number,path:string,anchor:HTMLElement,filter:()=>void)=>void,
  *   sessionKey:()=>string, choose:(axis:string,choice:Choice|null,label?:string)=>void}} Sidebar */
 
 /** @param {HTMLDetailsElement} details @param {string} axis @param {string} title */
@@ -297,18 +297,17 @@ function sectionList(details,axis) {
   status.setAttribute('role','status');
   details.append(status,list);
   /** @param {boolean} busy */
-  function setBusy(busy) {
+  function setBusy(busy,caption = '') {
     list.inert = busy;
     if (busy) list.setAttribute('aria-busy','true');
     else list.removeAttribute('aria-busy');
-    status.textContent = busy ? 'Loading ' + axis + '…' : '';
+    status.textContent = busy ? 'Loading ' + axis + '…' : caption;
   }
   return {list,setBusy};
 }
 
-/** @param {string} axis @param {Sidebar} context @param {HTMLDetailsElement} details @param {string} title */
-function section(axis,context,details,title) {
-  const {read,labels,sessionKey,choose,chips} = context;
+/** @param {HTMLDetailsElement} details @param {string} axis @param {string} title */
+function sectionTools(details,axis,title) {
   const tools = node('div', '', 'lv-tools');
   const find = entry('Find ' + axis);
   find.type = 'search';
@@ -317,10 +316,19 @@ function section(axis,context,details,title) {
   direct.type = 'checkbox';
   tools.append(find, mode);
   details.append(tools);
+  return {tools,find,mode,direct};
+}
+
+/** @param {string} axis @param {Sidebar} context @param {HTMLDetailsElement} details @param {string} title */
+function section(axis,context,details,title) {
+  const {read,labels,sessionKey,choose,chips} = context;
+  const {tools,find,mode,direct} = sectionTools(details,axis,title);
   const showFolders = axis === 'folders' ? folderControls(tools,details,direct,context) : null;
   /** @type {Data[]} */ let rows = [];
   const dates = axis === 'dates' ? dateControls(details,context,() => rows) : null;
   const {list,setBusy} = sectionList(details,axis);
+  // Search and display changes must not redraw the old rows after a failed refresh.
+  let loaded = false;
   let seq = 0;
   let last = '';
   let opened = new Set(/** @type {string[]} */ ([]));
@@ -330,7 +338,7 @@ function section(axis,context,details,title) {
   list.addEventListener('keydown',moveFocus);
   const render = () => {
     const current = read();
-    if (!current || !details.open) return;
+    if (!current || !details.open || !loaded) return;
     const selected = current.scope.view.choices[axis];
     showFolders?.(selected);
     drawRows({axis,rows,opened,keyName:expandKey(),find,mode,list,direct,selected,
@@ -363,6 +371,7 @@ function section(axis,context,details,title) {
     const named = dates?.show(choice);
     if (!details.open && (!choice || named)) return;
     const mine = ++seq;
+    loaded = false;
     setBusy(true);
     try {
       const data = await request('library/navigation', {...scope,section:axis}, signal,
@@ -380,12 +389,15 @@ function section(axis,context,details,title) {
       }
       const name = showFolders && nameFolderSet(choice,rows,byId,opened) || nameCurrentBranch(choice,byId,opened);
       if (name) { labels.set(axis,name); chips(); }
+      loaded = true;
       render();
     } catch (error) {
-      if (!signal.aborted && mine === seq) list.replaceChildren(node('p',String(error)),button('Retry',refresh));
+      if (signal.aborted || mine !== seq) return;
+      loaded = false;
+      list.replaceChildren(node('p',String(error)),button('Retry',refresh));
     } finally {
       if (mine === seq) {
-        setBusy(false);
+        setBusy(false, dates && loaded && context.dateSource ? dateSpan(rows,context.dateSource()) : '');
         refocus();
         refocus = () => {};
       }

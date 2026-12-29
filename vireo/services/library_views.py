@@ -14,7 +14,7 @@ from services import library_highlights, library_life_list
 from services.library_sections import extra_rules, section_nodes
 from services.navigation import date_navigation, place_navigation
 from services.species_navigation import species_navigation
-from services.visual_scope import inject_active_visual_model, validate_visual_arg
+from services.visual_scope import inject_active_visual_model, validate_visual_arg, visual_search_model
 
 if TYPE_CHECKING:
     from sqlite3 import Row
@@ -150,10 +150,12 @@ def selection_metadata(db: Database, ids: list[int]) -> tuple[str, list[JsonDict
     return revision, keywords, unlocated, sum(wildlife.values())
 
 
+class VisualSetupRequired(ValueError):
+    """The requested search needs an encoder or indexed photos."""
+
+
 class ResolvedView:
     def __init__(self, db: Database, body: JsonDict, visual: VisualScope, skip: str = "") -> None:
-        from models import get_active_model
-
         self.db = db
         if body.get("catalog", db.library.catalog()) != db.library.catalog():
             raise ValueError("The catalog changed")
@@ -176,26 +178,28 @@ class ResolvedView:
             if not name:
                 raise ValueError("The original source is unavailable")
             self.name = name
-        self.rules = inject_active_visual_model([*self.view.rules(skip), *extra_rules(db, self.view, skip)])
+        self.rules = inject_active_visual_model(db, [*self.view.rules(skip), *extra_rules(db, self.view, skip)])
         if self.saved and self.saved["snapshot"]:
             self.rules.append(SnapshotMembers(self.saved["id"]))
         self.folder = self.view.folder(skip)
         self.rel = db.library.relation(self.rules, self.folder)
-        self.model = get_active_model()
+        self.model, self.visual_error = visual_search_model(db)
         self.coverage: JsonDict | None = None
         self.ranked: list[int] | None = None
         self.similarity: dict[int, float] | None = None
         clause = validate_visual_arg(data.get("visual"))
         if clause:
-            if not self.model or self.model.get("model_type") == "timm":
-                raise ValueError("Choose an active visual search model to use this view")
+            if not self.model or self.visual_error:
+                raise VisualSetupRequired("Set up visual search to find photos by description.")
             count = db.library.totals(self.rel, self.model["name"])["total"]
             if count:
                 info, ids, self.similarity = visual.score(
                     clause, self.model, db.library.embeddings(self.rel, self.model["name"]), count
                 )
+                if info["status"] == "no_embeddings":
+                    raise VisualSetupRequired(f"These photos have no visual search data for {self.model['name']}.")
                 if ids is None:
-                    raise ValueError("Visual search could not resolve this view. Check index coverage.")
+                    raise ValueError("Visual search could not encode the description.")
                 self.coverage = info
                 self.ranked = ids
                 self.rules.append({"field": "photo_ids", "value": ids})
@@ -222,8 +226,7 @@ class ResolvedView:
             "latest_import": self.db.library.latest_import(),
             "coverage": self.coverage,
             "model": self.model["name"] if self.model else None,
-            # Only a model with a text encoder can rank photos by a description.
-            "visual_search": bool(self.model and self.model.get("model_type") != "timm"),
+            "visual_search": self.visual_error is None,
             "view": self.view.data,
             "default_sort": self.view.default_sort(),
             "fingerprint": digest(self.view.data),

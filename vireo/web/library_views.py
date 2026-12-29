@@ -20,7 +20,7 @@ from photo_payload import (
 )
 from preview_cache import lightbox_fit_preview_sizes
 from services import library_actions, library_highlights
-from services.library_views import ResolvedView, edit_saved
+from services.library_views import ResolvedView, VisualSetupRequired, edit_saved
 from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
 from services.photo_review import flag_note
@@ -87,6 +87,8 @@ def create_library_blueprint(
 
     @bp.errorhandler(ValueError)
     def invalid(exc: ValueError) -> ResponseReturnValue:
+        if isinstance(exc, VisualSetupRequired):
+            return jsonify(error=str(exc), code="visual_setup_required"), 400
         return jsonify(error=str(exc)), 400
 
     @bp.get("/api/library/history")

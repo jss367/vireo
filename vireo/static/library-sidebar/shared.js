@@ -10,7 +10,7 @@ export async function request(path, body, signal, headers) {
     method:'POST', headers:{'Content-Type':'application/json', ...headers}, body:JSON.stringify(body),
   } : {})});
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request failed');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Request failed'), {code:data.code});
   return data;
 }
 

@@ -258,6 +258,70 @@ def test_dates_can_narrow_cull_while_the_first_grid_is_loading(live_server, page
     held["resolve"].abort()
 
 
+def test_all_photos_dates_replace_folder_dates_before_the_grid(live_server, page):
+    db = live_server["db"]
+    park, yard = live_server["data"]["folders"]
+    db.conn.execute("UPDATE photos SET timestamp='2026-06-15T10:00:00' WHERE folder_id=?", (yard,))
+    db.commit()
+    page.clock.install()
+    page.add_init_script("localStorage.setItem('vireo.library.viewStacks', 'true')")
+    page.goto(live_server["url"] + f"/library?folder_id={park}")
+    expect(page.locator("#coverage")).to_contain_text("3 photos")
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    old = page.locator('#library-list-dates [data-row="2024-03-10"]')
+    expect(old).to_be_visible()
+    status = page.locator(".lv-list-status:has(+ #library-list-dates)")
+    expect(status).to_have_text("Filtered by folder · 2024")
+
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.locator("#allPhotos").click()
+    expect(status).to_have_text("All photos · 2024–2026")
+    recent = page.locator('#library-list-dates [data-row="2026-06-15"]')
+    expect(recent).to_be_visible()
+    expect(old).to_be_visible()
+
+    page.clock.fast_forward(1000)
+    page.clock.fast_forward(5000)
+    grid = page.locator("#viewResults")
+    progress = page.locator("#viewLoading")
+    expect(grid).to_have_attribute("data-vireo-stale", "true")
+    expect(grid).to_have_js_property("inert", True)
+    expect(progress).to_contain_text("Previous results are dimmed")
+    expect(progress.locator(".vireo-loading-status-hint")).to_be_visible()
+    expect(progress.locator(".vireo-loading-status-elapsed")).to_have_text(re.compile(r"\d+s"))
+
+    recent.click()
+    expect(page.locator("#coverage")).to_contain_text("2 photos")
+    expect(progress).to_be_hidden()
+    expect(grid).not_to_have_attribute("data-vireo-stale", "true")
+    expect(recent).to_have_attribute("aria-pressed", "true")
+    # Selecting a day leaves all the alternatives in Dates.
+    expect(status).to_have_text("All photos · 2024–2026")
+    held[0].abort()
+
+
+def test_date_search_cannot_restore_previous_rows_after_an_error(live_server, page):
+    park = live_server["data"]["folders"][0]
+    page.goto(live_server["url"] + f"/library?folder_id={park}")
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    dates = page.locator("#library-list-dates")
+    expect(dates.locator(".lv-grow")).to_have_count(1)
+    page.route("**/api/library/navigation", lambda route: route.fulfill(
+        status=500, json={"error": "Dates unavailable"}), times=1)
+    page.locator("#allPhotos").click()
+    retry = dates.get_by_role("button", name="Retry")
+    expect(retry).to_be_visible()
+    page.get_by_label("Find dates").fill("March 10")
+    page.get_by_label("Dates display").select_option("list")
+    expect(dates.locator(".lv-grow")).to_have_count(0)
+    retry.click()
+    expect(dates.locator(".lv-grow")).to_have_count(1)
+    page.get_by_label("Find dates").clear()
+    expect(dates.locator(".lv-grow")).to_have_count(2)
+
+
 def test_dates_wait_for_the_new_saved_view_without_showing_the_old_days(live_server, page):
     url = live_server["url"]
     catalog = page.request.get(url + "/api/library/views").json()["catalog"]
@@ -272,6 +336,8 @@ def test_dates_wait_for_the_new_saved_view_without_showing_the_old_days(live_ser
     page.get_by_label("Dates display").select_option("list")
     days = page.locator("#library-list-dates .lv-grow")
     expect(days).to_have_count(2)
+    caption = page.get_by_text("All photos · 2024", exact=True)
+    expect(caption).to_be_visible()
     dates.click()
 
     held = []
@@ -281,10 +347,12 @@ def test_dates_wait_for_the_new_saved_view_without_showing_the_old_days(live_ser
     dates.click()
     expect(page.locator("#browseSections > details[open]").get_by_text("Opening view…")).to_be_visible()
     expect(days.first).to_be_hidden()
+    expect(caption).to_be_hidden()
     held[0].continue_()
     expect(days).to_have_count(1)
     expect(days).to_have_attribute("data-row", "2024-03-10")
     expect(days).to_be_visible()
+    expect(page.get_by_text("Hawks · 2024", exact=True)).to_be_visible()
 
 
 def test_browse_section_order_preserves_filters_and_selection(live_server, page):

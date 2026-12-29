@@ -116,6 +116,40 @@ def test_upgrade_preserves_selections_imports_history_and_sites(earlier_catalog)
         assert _selection(db, {"saved_id": 1}) == {photo, picked}
 
 
+@pytest.mark.parametrize(("version", "outcome"), [(78, "linked"), (79, "pending")])
+def test_upgrade_reuses_the_linked_workspace_view(earlier_catalog, version, outcome):
+    path, (_, other), (photo, _, picked) = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute(f"PRAGMA user_version={version}")
+        conn.execute("UPDATE library_views SET name='My trip', pin_order=1 WHERE id=1")
+        conn.execute("INSERT INTO library_transition(workspace_id,outcome,view_id) VALUES (?,?,1)",
+                     (other, outcome))
+
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        saved = db.library.list_saved()
+        assert {row["name"] for row in saved} == {"Default", "My trip"}
+        original = db.library.saved(1)
+        assert original["name"] == "My trip" and original["pin_order"] == 1
+        assert _selection(db, {"saved_id": 1}) == {photo, picked}
+
+
+def test_upgrade_preserves_original_selection_when_link_was_filtered(earlier_catalog):
+    path, (_, other), (photo, _, picked) = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO library_transition(workspace_id,outcome,view_id) VALUES (?, 'pending', 1)",
+                     (other,))
+        definition = json.loads(conn.execute("SELECT definition FROM library_views WHERE id=1").fetchone()[0])
+        definition["rules"] = [{"field": "photo_ids", "value": [picked]}]
+        conn.execute("UPDATE library_views SET definition=? WHERE id=1", (json.dumps(definition),))
+
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        selections = {row["name"]: _selection(db, {"saved_id": row["id"]}) for row in db.library.list_saved()}
+        assert selections["Travel"] == {picked}
+        assert selections["Travel (2)"] == {photo, picked}
+
+
 @pytest.mark.parametrize("version", [78, 79])
 def test_upgrade_detaches_legacy_cascades_without_losing_analysis(earlier_catalog, version):
     path, (first, survivor), (photo, second, _) = earlier_catalog

@@ -622,6 +622,22 @@ def build_self_heal_redownloader(model_dir):
     return None
 
 
+def supports_text_search(model):
+    """Custom Tree of Life installs can classify without a text encoder."""
+    if model.get("model_type", "bioclip") != "bioclip":
+        return False
+    if model.get("source") != "custom":
+        return True  # Both files are required by the bundled BioCLIP manifests.
+    for name in ("text_encoder.onnx", "tokenizer.json"):
+        try:
+            info = os.stat(os.path.join(model["weights_path"], name))
+        except OSError:
+            return False
+        if not stat.S_ISREG(info.st_mode) or not info.st_size:
+            return False
+    return True
+
+
 def get_active_model():
     """Return the currently active model config, or the default when unset.
 

@@ -55,9 +55,9 @@ def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, 
           "coverage": {"status": "ok", "indexed": 3, "candidates": 5, "matched": 5}},
          "visual search compared 3 of 5 photos", "Compared by visual search"),
         ({"model": "classifier", "visual_search": False, "indexed": 5, "coverage": None},
-         "visual search unavailable: the active model cannot search by description", None),
+         "Set up visual search", None),
         ({"model": None, "visual_search": False, "indexed": 0, "coverage": None},
-         "visual search unavailable: no active model", None),
+         "Set up visual search", None),
     ],
 )
 def test_count_line_says_what_visual_search_can_reach(live_server, page, summary, line, stat):
@@ -73,6 +73,10 @@ def test_count_line_says_what_visual_search_can_reach(live_server, page, summary
     coverage = page.locator("#coverage")
     expect(coverage).to_have_text("5 photos · 5 available · 0 offline · " + line)
     expect(coverage).not_to_contain_text("indexed")
+    hint = coverage.get_attribute("title")
+    if stat:
+        assert "Visual search uses demo" in hint
+    expect(coverage.get_by_role("button")).to_be_visible()
     inspector = page.locator("#inspectorBody")
     expect(inspector).to_contain_text("Photos")
     expect(inspector).not_to_contain_text("Indexed")
@@ -88,3 +92,58 @@ def test_cards_show_species_and_capture_time_by_default(live_server, page):
     expect(cards).to_have_count(5)
     expect(page.locator("#viewResults")).not_to_contain_text("No coordinates")
     expect(cards.filter(has_text="Red-tailed Hawk").first.locator("time")).to_be_visible()
+
+
+def test_description_setup_waits_for_one_click_then_retries_the_same_search(live_server, page):
+    plan = {"model": "BioCLIP", "download_mb": 605, "pending": 5, "offline": 0}
+    starts = []
+    searches = []
+    finished = False
+
+    def resolve(route):
+        body = route.request.post_data_json
+        visual = body.get("view", {}).get("visual")
+        if not visual:
+            route.continue_()
+            return
+        searches.append(visual["prompt"])
+        if not finished:
+            route.fulfill(status=400, json={"code": "visual_setup_required", "error": "Set up visual search."})
+            return
+        del body["view"]["visual"]
+        response = route.fetch(post_data=body)
+        data = response.json()
+        data.update(visual_search=True, model="BioCLIP", indexed=5,
+                    coverage={"status": "ok", "candidates": 5, "indexed": 5, "matched": 5})
+        route.fulfill(response=response, json=data)
+
+    def start(route):
+        starts.append(route.request.post_data_json)
+        route.fulfill(json={"job_id": "visual-index-test"})
+
+    def progress(route):
+        if finished:
+            route.fulfill(json={"status": "completed", "result": {"indexed": 5}})
+        else:
+            route.fulfill(json={"status": "running", "progress": {
+                "phase": "Indexing photos", "current": 2, "total": 5, "unit": "photos",
+            }})
+
+    page.route("**/api/library/resolve", resolve)
+    page.route("**/api/visual-search/setup", lambda route: route.fulfill(json=plan))
+    page.route("**/api/jobs/visual-index", start)
+    page.route("**/api/jobs/visual-index-test", progress)
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator("#coverage")).to_contain_text("5 photos")
+    page.locator("#findPhotos").fill("owl at dusk")
+    page.locator("#libraryFilters [data-search-kind=visual]").click()
+    dialog = page.locator("#viewDialog")
+    expect(dialog).to_contain_text("605 MB")
+    expect(dialog).to_contain_text("5 photos across your entire library")
+    assert not starts
+    dialog.get_by_role("button", name="Download and index photos").click()
+    expect(dialog).to_contain_text("2 of 5 photos")
+    finished = True
+    expect(page.locator("#coverage")).to_contain_text("visual search compared 5 of 5 photos")
+    assert starts == [plan]
+    assert len(searches) >= 2 and set(searches) == {"owl at dusk"}

@@ -152,6 +152,8 @@ def test_space_and_enter_leave_an_open_photo_open(live_server, page):
 
 def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, page):
     cards = _open(live_server, page)
+    # Exercise a scrollbar that takes up space even on systems with overlay scrollbars.
+    page.add_style_tag(content="#viewDialog::-webkit-scrollbar { width: 17px; }")
     thumbnail = cards.nth(1).locator("img")
     expect(thumbnail).to_have_js_property("naturalWidth", 100)
     cards.first.locator("img").dblclick()
