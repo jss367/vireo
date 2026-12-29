@@ -812,12 +812,19 @@ def test_a_faint_region_away_from_the_focus_point_keeps_the_full_frame(pick):
     focus_at(.15)
     crop, review = published()
     assert crop and not review
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    client = app.test_client()
+    earlier = _status(client, pid)["photos"][str(pid)]["revision"]
+    # A later metadata read can move the focus point, which puts the suggestion out of date.
     focus_at(.7)
+    assert _status(client, pid)["missing"] == [pid]
+    stale = client.post(f"/api/edit-suggestions/{pid}/accept", json={"revision": earlier})
+    assert stale.status_code == 409
     crop, review = published()
     assert not crop
     assert len(review) == 1 and "focus point" in review[0]
     assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
-    entry = _status(app.test_client(), pid)["photos"][str(pid)]
+    entry = _status(client, pid)["photos"][str(pid)]
     assert not entry["crop"] and any("focus point" in note for note in entry["notes"])
 
     # The reviewer's own choice of subject settles it.
