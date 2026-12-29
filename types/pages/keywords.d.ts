@@ -14,7 +14,13 @@ interface KeywordLeaflet {map(element:HTMLElement,options:{attributionControl:bo
 interface KeywordGooglePlace {place_id?:string;name?:string;formatted_address?:string;types?:string[];geometry?:{location?:{lat:number|(()=>number);lng:number|(()=>number)}};address_components?:Array<{long_name?:string;name?:string;short_name?:string;types?:string[]}>}
 interface KeywordPlaceSubmission {place_id:string;name:string;types:string[];lat:number;lng:number;address_components:Array<{name:string;short_name:string;types:string[]}>}
 interface KeywordAutocomplete {addListener(name:'place_changed',listener:()=>void):void;getPlace():KeywordGooglePlace}
-interface KeywordGoogle {maps:{places:{Autocomplete:new(input:HTMLInputElement,options:{types:string[];fields:string[]})=>KeywordAutocomplete}}}
+interface KeywordPrediction {place_id:string;structured_formatting:{main_text:string;secondary_text?:string}}
+interface KeywordGoogle {maps:{places:{
+  Autocomplete:new(input:HTMLInputElement,options:{types:string[];fields:string[]})=>KeywordAutocomplete;
+  AutocompleteSessionToken:new()=>object;
+  AutocompleteService:new()=>{getPlacePredictions(request:{input:string;sessionToken:object},done:(matches:KeywordPrediction[]|null,status:string)=>void):void};
+  PlacesService:new(attributions:HTMLElement)=>{getDetails(request:{placeId:string;sessionToken:object;fields:string[]},done:(place:KeywordGooglePlace|null,status:string)=>void):void};
+}}}
 type ShowKeywordPhotos = (identity:string, label:string) => void;
 interface KeywordMenuItem {label?:string;title?:string;disabled?:boolean;disabledHint?:string;onClick?:()=>void;separator?:boolean;chips?:KeywordMenuItem[]}
 // The shared globals the page's shared.js reads, and the Maps callback name

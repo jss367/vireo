@@ -38,10 +38,6 @@ export const TYPES = ['general','taxonomy','individual','location','genre'];
  * @property {KeywordLeafletLayer|null} mergeMapLayer
  * @property {KeywordMergeOptions|null} mergeFieldOptions
  *   Latest option set, read by the once-registered delegated handlers.
- * @property {string} googleMapsApiKey
- *   From /api/config (link-place.js); empty means no key.
- * @property {boolean} googleMapsPreferEnglish
- * @property {Promise<KeywordGoogle|undefined>|null} gmapsLoadPromise
  * @property {KeywordAutocomplete|null} activeLinkAutocomplete
  * @property {number|null} activeLinkKeywordId
  */
@@ -68,9 +64,6 @@ export const state = {
   mergeMap: null,
   mergeMapLayer: null,
   mergeFieldOptions: null,
-  googleMapsApiKey: '',
-  googleMapsPreferEnglish: true,
-  gmapsLoadPromise: null,
   activeLinkAutocomplete: null,
   activeLinkKeywordId: null,
 };

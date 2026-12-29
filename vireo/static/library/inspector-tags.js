@@ -1,7 +1,9 @@
 import {button, entry, node} from './controls.js';
+import {placeSearch} from './place-search.js';
 import {placeEditor, request} from './shared.js';
 
 /** @typedef {KeywordRecord & {type:string, count:number, parent?:string}} Tag */
+/** @typedef {{name:string, change:Record<string,unknown>}} Choice */
 /** @typedef {{keywords:Tag[], count:number, unlocated:number}} Selection */
 /** @typedef {(action:string, body:Record<string,unknown>, confirmation?:VireoConfirmOptions)=>Promise<void>} Save */
 
@@ -61,9 +63,20 @@ function describe(tag) {
 /** @param {HTMLInputElement} input @param {boolean} place @param {AbortSignal} signal */
 function suggestions(input, place, signal) {
   const list = node('div','','li-choices');
-  /** @type {Tag|undefined} */ let chosen;
+  /** @type {Promise<Choice>|undefined} */ let chosen;
   /** @type {Promise<Tag[]>|undefined} */ let matches;
   let timer = 0;
+  // Counts edits and picks. Two places can share a name, so the text alone
+  // cannot show that a waiting submission is out of date.
+  let revision = 0;
+  const google = place ? placeSearch(input,choice => {
+    revision++;
+    clearTimeout(timer);
+    list.replaceChildren();
+    chosen = choice;
+    // After a failed load, Set uses the text in the field again.
+    choice.catch(() => { if (chosen === choice) chosen = undefined; });
+  },signal) : undefined;
   signal.addEventListener('abort',() => clearTimeout(timer),{once:true});
   /** @returns {Promise<Tag[]>} */
   function lookup() {
@@ -79,40 +92,51 @@ function suggestions(input, place, signal) {
       if (!signal.aborted && pending === matches) list.textContent = 'Could not load saved tags. Try typing again.';
     });
   }
+  /** @param {Tag} tag @returns {Choice} */
+  function saved(tag) { return {name:tag.name, change:{keyword_id:tag.id}}; }
   /** @param {Tag} tag */
   function choose(tag) {
-    chosen = tag;
+    revision++;
+    chosen = Promise.resolve(saved(tag));
+    google?.reset();
     input.value = tag.name;
     list.replaceChildren();
     input.focus();
   }
   input.addEventListener('input', () => {
+    revision++;
     chosen = undefined;
     list.replaceChildren();
     clearTimeout(timer);
     matches = undefined;
-    if (input.value.trim()) timer = window.setTimeout(show,150);
+    google?.reset();
+    if (!input.value.trim()) return;
+    timer = window.setTimeout(show,150);
+    google?.offer();
   });
   input.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       clearTimeout(timer);
       matches = undefined;
       list.replaceChildren();
+      if (!chosen) google?.reset();
     }
-    if (event.key === 'ArrowDown' && list.firstChild) {
+    const first = list.querySelector('button') || google?.panel.querySelector('button');
+    if (event.key === 'ArrowDown' && first) {
       event.preventDefault();
-      list.querySelector('button')?.focus();
+      first.focus();
     }
   });
+  /** @returns {Promise<Choice|undefined>} */
   async function exact() {
     if (chosen) return chosen;
     clearTimeout(timer);
     if (!matches) show();
     const same = (await lookup()).filter(tag => tag.name.toLowerCase() === input.value.trim().toLowerCase());
     if (same.length > 1) throw new Error('Several tags have this name. Choose one from the suggestions.');
-    return same[0];
+    return same[0] && saved(same[0]);
   }
-  return {list, exact};
+  return {lists:google ? [list,google.panel] : [list], exact, revision:() => revision};
 }
 
 /** @param {Selection} data @param {Save} save @param {AbortSignal} signal @param {boolean} place */
@@ -128,20 +152,21 @@ export function addForm(data, save, signal, place) {
   error.setAttribute('role','alert');
   form.append(input,apply);
   if (place && data.unlocated && data.unlocated < data.count) form.append(fill);
-  form.append(choices.list,error);
+  form.append(...choices.lists,error);
 
   /** @param {boolean} missing */
   async function submit(missing) {
     const name = input.value.trim();
     if (!name) return;
-    const tag = await choices.exact();
-    if (signal.aborted || input.value.trim() !== name) return;
-    const body = tag ? {keyword_id:tag.id} : {name};
+    const revision = choices.revision();
+    const choice = await choices.exact();
+    if (signal.aborted || choices.revision() !== revision) return;
+    const body = choice?.change || {name};
     if (!place) return save('keyword',body);
     const replace = data.count - data.unlocated;
-    return save(tag ? 'location' : 'location/text',missing ? {...body,only_unlocated:true} : body,
+    return save(choice ? 'location' : 'location/text',missing ? {...body,only_unlocated:true} : body,
       !missing && replace ? {
-        title:'Set “' + name + '” on ' + (data.count === 1 ? 'this photo' : 'all ' + data.count + ' photos') + '?',
+        title:'Set “' + (choice?.name || name) + '” on ' + (data.count === 1 ? 'this photo' : 'all ' + data.count + ' photos') + '?',
         message:(replace === 1 ? '1 photo has' : replace + ' photos have') +
           ' an assigned location. Any different location will be replaced.',
         confirmLabel:'Set location',

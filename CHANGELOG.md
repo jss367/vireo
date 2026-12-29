@@ -25,6 +25,9 @@ All notable changes to Vireo are documented in this file.
   Process now open in Browse beside your saved views. Before, they opened an
   older photo grid. **Show photos with this keyword** lists only photos that
   have the keyword.
+- **Search Google Maps for a place in Browse.** Type a name under **Location**
+  in the Inspector or the batch location form and choose **Search Google
+  Maps**. Before, this needed the older photo grid.
 - **More tools in Browse.** Create virtual copies, combine exposures or focus
   brackets, stitch panoramas and inspect species evidence. Open Library tools
   for smart collections, detection boxes and the calendar heatmap.

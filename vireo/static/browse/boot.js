@@ -508,7 +508,7 @@ async function openLibrarySelection(/** @type {string} */ key) {
   if (ids.length === 1 && ids[0]) {
     const index = state.photos.findIndex(p => p.id === ids[0]);
     if (index < 0) return;
-    const tool = ['evidence','location'].includes(transfer.action) ? transfer.action : '';
+    const tool = transfer.action === 'evidence' ? transfer.action : '';
     selectPhoto({shiftKey:false,metaKey:false,ctrlKey:false}, ids[0], index, {stackAware:false,tool});
   } else {
     selection.selectBatch(ids, -1);
