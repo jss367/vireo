@@ -74,7 +74,7 @@ def summarize(rows, now):
 
 def trends(rows):
     lines = []
-    for check in ("predictions", "library-100000", "library-1000000", "views"):
+    for check in ("predictions", "library-100000", "library-1000000", "views", "viewer"):
         samples = []
         for row in reversed(rows):
             file = STORE / "runs" / row["run"] / check / "metrics.json"
@@ -95,7 +95,10 @@ def trends(rows):
             delta = value - previous.get(key, value)
             return f"{value:g}" + (f" ({delta:+.3g})" if delta else "")
 
-        if check == "predictions":
+        if check == "viewer":
+            lines.append(f"Warm 1:1 photo switches · median {score('median_ms')} ms, "
+                         f"95th percentile {score('p95_ms')} ms.")
+        elif check == "predictions":
             lines.extend([
                 f"Species tags · first match {score('species_first')} of {latest['species_examples']}, "
                 f"top five {score('species_top_five')}.",
