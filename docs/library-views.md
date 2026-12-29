@@ -6,7 +6,7 @@ Scroll through the grid to load more photos. Checked photos stay selected as you
 
 By default, the grid shows the assigned place name below each thumbnail, even when the photo has no GPS coordinates. If you’ve customized your cards, turn on **Place tag** under **Settings → Browse Grid → Card overlay fields**. The separate **Coordinate source** option shows where the map coordinates came from or whether they’re missing.
 
-Browse checks for catalog changes about every 20 seconds and when you return to the window. It picks up imports and edits from other windows, Process jobs and connected agents. Updates wait while a photo or dialog is open or photos are checked. Folder availability can still update while photos are checked. A snapshot keeps its original membership.
+You can keep browsing while Vireo checks for imports and edits from other windows, Process jobs and connected agents. Browse checks when you return to the window and waits 20 seconds between checks. Updates wait while a photo, stack or dialog is open or photos are checked. Folder availability can still update while photos are checked. A snapshot keeps its original membership.
 
 Choose **Customize** beside **Browse by** to show or hide sections. Drag a section or use the arrows to reorder it. **Collapse all** closes the lists. **Restore defaults** shows every section in its original order with the lists closed. Choose **Done** to return to your photos. Browse and Website share the order, visibility and open sections on this device.
 

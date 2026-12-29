@@ -776,6 +776,8 @@ function cardInfo(row) {
   return info;
 }
 
+// A review can update the displayed rows without starting a new load.
+let reviewRevision = 0;
 /** @type {import('./keyboard.js').Review} */
 function review(ids, edit, {toggle = true} = {}) {
   const signal = cancel.signal;
@@ -792,6 +794,7 @@ function review(ids, edit, {toggle = true} = {}) {
   saveReview(scope, ids, edit, () => {
     void checkPendingSync();
     if (JSON.stringify(scope) !== view) return;
+    reviewRevision++;
     const targets = new Set(ids);
     // A reload started by an earlier queued edit replaces these cards. Skip the
     // in-place update, but still reconcile below so the grid reflects this write.
@@ -1342,6 +1345,15 @@ async function readEditedPage(target) {
   return data;
 }
 
+// A flag or rating can remove the last match on this page. Group queries
+// may only know their full count when at least one card was returned.
+/** @param {Data} data @param {number} index */
+function fallbackPage(data, index) {
+  const current = data.page || index;
+  if (current <= 1 || (data.photos || data.groups)?.length !== 0) return 0;
+  return Math.max(1, Math.min(current - 1, Math.ceil((data.card_total ?? data.total) / size)));
+}
+
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition|'live'} [position] */
 async function load(anchor=0, initial=null, position=undefined, expand=false, focus=true) {
   const gen = ++generation;
@@ -1367,7 +1379,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').replaceChildren();
-  viewProgress.start(results.childElementCount ? 'Loading photos… Previous results are dimmed.' : 'Loading photos…', {
+  if (!initial) viewProgress.start(results.childElementCount ? 'Loading photos… Previous results are dimmed.' : 'Loading photos…', {
     hint:scope.collection_id ? '' : 'You can choose a date in the sidebar while photos load.',
   });
   setActionsInert(true);
@@ -1389,10 +1401,8 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
           ' selected photos still match this view.', 'warning');
       }
     }
-    // A flag or rating can remove the last match on this page. Group queries
-    // may only know their full count when at least one card was returned.
-    while ((data.page || page) > 1 && (data.photos || data.groups)?.length === 0) {
-      page = Math.max(1, Math.min((data.page || page) - 1, Math.ceil((data.card_total ?? data.total) / size)));
+    for (let earlier = fallbackPage(data,page); earlier; earlier = fallbackPage(data,page)) {
+      page = earlier;
       remember();
       data = await readPage(scope, page);
       if (gen !== generation) return;
@@ -1435,19 +1445,35 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
     offerVisualSetup(error,refresh);
   }
 }
+// Ignore the commit token and the one-time selection check when comparing
+// snapshots. A background job can write to the catalog without changing a card.
+/** @param {Data} data */
+function gridSnapshot(data) {
+  return JSON.stringify({...data, catalog_revision:undefined, retained:undefined});
+}
+
+function refreshTarget() {
+  const position = grid ? savePosition() : undefined;
+  // Ignore a focused photo the user has scrolled away from.
+  const active = document.activeElement?.closest('[data-photo]');
+  const focused = onScreen(active) ? active : null;
+  const anchor = Number(focused?.getAttribute('data-photo') || position?.photo || 0);
+  return {position, focused, anchor, page};
+}
+
 /** @param {boolean} [automatic] */
 async function refresh(automatic = false) {
   const gen = generation;
   const data = await request('library/views');
   if (gen !== generation || (automatic && !idleBrowse())) return;
-  applyCatalog(data);
+  if (!automatic) applyCatalog(data);
   if (opening) return openSaved(opening, false);
-  const position = grid ? savePosition() : undefined;
   if (selected.size) dirty = true;
   if (scope?.saved_id) {
     const id = scope.saved_id;
-    const row = catalog.saved.find(/** @param {Data} r */ r => r.id === id);
+    const row = data.saved.find(/** @param {Data} r */ r => r.id === id);
     if (!row || row.deleted || row.revision !== scope.revision) {
+      if (automatic) applyCatalog(data);
       if (automatic && (pausedBar() || savedCopy !== JSON.stringify(scope.view))) {
         failure(new Error('This saved view changed. Reopening it will clear your temporary filters.'));
         errorBox.append(button('Reopen view', refresh));
@@ -1456,12 +1482,34 @@ async function refresh(automatic = false) {
       return openSaved(id,false);
     }
   }
-  // A focused photo the user has scrolled away from must not pull the grid
-  // back to it; anchor on the saved visible position instead.
-  const active = document.activeElement?.closest('[data-photo]');
-  const focused = onScreen(active) ? active : null;
-  const anchor = Number(focused?.getAttribute('data-photo') || position?.photo || 0);
-  await load(anchor, null, position, false, !!focused);
+  const target = refreshTarget();
+  if (!automatic) return load(target.anchor, null, target.position, false, !!target.focused);
+
+  // Keep the current grid interactive until the replacement is ready. An edit,
+  // selection, dialog or scroll during the read takes precedence over the poll.
+  const revision = reviewRevision;
+  let index = target.page;
+  let next = await readPage(scope,index,target.anchor);
+  const currentView = () => gen === generation && idleBrowse() && revision === reviewRevision;
+  for (let earlier = fallbackPage(next,index); earlier; earlier = fallbackPage(next,index)) {
+    if (!currentView()) return;
+    index = earlier;
+    next = await readPage(scope,index);
+  }
+  if (!currentView()) return;
+  const current = refreshTarget();
+  if (current.page !== target.page || current.focused !== target.focused ||
+      current.position?.photo !== target.position?.photo) return;
+  const fieldsChanged = JSON.stringify(catalog.card_fields) !== JSON.stringify(data.card_fields);
+  applyCatalog(data);
+  if (!fieldsChanged && next.photos.length === result.photos.length && gridSnapshot(next) === gridSnapshot(result)) {
+    result.catalog_revision = next.catalog_revision;
+    // Counts outside the grid can change even when the cards match.
+    reloadAxes();
+    updateInspector();
+    return;
+  }
+  await load(current.anchor, next, current.position, false, !!current.focused);
 }
 
 
@@ -1718,6 +1766,7 @@ async function start() {
 }
 function idleBrowse() {
   return ready && tool === 'browse' && !document.hidden && !inspecting() && !selected.size &&
+    !gridActions?.pending() && canChangeHistory() && !results.querySelector('.lv-stack[open]') &&
     el('keywordManager').hidden && !document.querySelector('dialog[open]');
 }
 
@@ -1734,18 +1783,21 @@ async function followCatalog() {
   if (changed || state.latest !== result.latest_import) await refresh(true);
 }
 let checkingCatalog = false;
+let catalogTimer = window.setTimeout(checkCatalog,20000);
 async function checkCatalog() {
   if (checkingCatalog) return;
   checkingCatalog = true;
+  window.clearTimeout(catalogTimer);
   try {
     await followCatalog();
   } catch {
     // The next check retries.
   } finally {
     checkingCatalog = false;
+    // Leave the sidebar and Inspector a full interval after a slow read.
+    catalogTimer = window.setTimeout(checkCatalog,20000);
   }
 }
-window.setInterval(checkCatalog,20000);
 document.addEventListener('visibilitychange',checkCatalog);
 window.addEventListener('focus',checkCatalog);
 window.addEventListener('popstate',event=>{
