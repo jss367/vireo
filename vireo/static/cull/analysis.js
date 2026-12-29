@@ -71,9 +71,9 @@ export function updateCullApplyButton() {
       status.textContent = 'Review paused. Check your selection and retry analysis.';
     } else if (pending) {
       status.textContent = pending + (pending === 1 ? ' unsaved choice' : ' unsaved choices') +
-        ' across this selection. Saving updates flags only. No files will be deleted.';
+        ' across this selection. Saving updates flags only.';
     } else if (suggestions && state.cullView !== 'review') {
-      status.textContent = 'Accept suggestions individually or together, then save flags. No files will be deleted.';
+      status.textContent = 'Accept suggestions individually or together, then save flags.';
     } else if (data.total_photos && data.total_photos === data.suggested_reviews && !data.confirmed_count) {
       status.textContent = 'No suggestions for this selection. Choose favorites or reject photos below.';
     } else if (state.cullView === 'review' && data.suggested_reviews) {

@@ -21,7 +21,6 @@
 #library #libraryExtraction #cfgProxy { max-width:80%; }
 #library #exportOverlay .export-metadata-options { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
 #library #exportOverlay .export-metadata-option { font-size:12px; display:flex; align-items:center; cursor:pointer; }
-#library #exportOverlay .export-metadata-help { font-size:11px; color:var(--text-muted); }
 #library #exportOverlay .export-var-pill { font-size:11px; padding:2px 6px; }
 #library #exportOverlay #exportPreset { margin:0; }
 #library .lv-job-review { overflow-wrap:anywhere; }

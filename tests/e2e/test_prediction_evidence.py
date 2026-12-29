@@ -186,8 +186,7 @@ def test_comparison_box_says_what_the_list_holds_for_each_models_species(page, l
         expect(card.locator('.location-comparison')).to_have_text(
             'Nearby observations tell these candidates apart. Rufous-backed Robin (iNat21) has 37 '
             "research-grade observations on iNaturalist near this photo's location. American Robin "
-            "(BioCLIP-2) is not on iNaturalist's list for that location. That is context, not a verdict: "
-            'check the photo.')
+            "(BioCLIP-2) is not on iNaturalist's list for that location.")
         expect(card).to_contain_text(
             'Nearby means research-grade iNaturalist observations within 50 km of this photo’s location '
             'rounded to a half-degree grid. A species missing from that list is not ruled out.')

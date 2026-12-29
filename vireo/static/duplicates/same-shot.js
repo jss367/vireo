@@ -75,7 +75,6 @@ export function renderSameShotResults(result) {
   var html = '<div class="section-header"><div><h2>Possible same-shot copies</h2>' +
     '<p class="section-sub">Showing ' + shownLikely + ' of ' + likely.length + ' likely ' + groupsWord(likely.length) +
     '. Camera body serial and shutter count match; catalog file hashes differ. ' +
-    'Review the images, dates and edits before deciding what to keep. ' +
     'These candidates are never automatically rejected or included in duplicate cleanup.</p>' +
     '<p class="section-sub">Checked ' + (result.same_shot_eligible_photos || 0).toLocaleString() +
     ' non-rejected photos with saved file hashes, camera identity and shutter count. ' +

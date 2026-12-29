@@ -125,9 +125,6 @@ NOT_RECORDED_REASON = "Not on iNaturalist's list of species recorded near this p
 #: The most same-genus species a ``NOT_RECORDED`` result names.
 MAX_RELATIVES = 5
 
-#: The last sentence of a comparison between model candidates.
-NOT_A_VERDICT = "That is context, not a verdict: check the photo."
-
 
 def taxon_group(taxonomy_class: object, taxonomy_kingdom: object) -> str | None:
     """The ``taxon_groups.json`` key a class or kingdom belongs to, or None."""
@@ -479,14 +476,13 @@ def _and(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def explain_comparison(candidates: Sequence[Candidate], ending: str = NOT_A_VERDICT) -> str:
+def explain_comparison(candidates: Sequence[Candidate], ending: str | None = None) -> str:
     """The sentences for a region whose models name species the lists tell apart.
 
     The caller passes candidates of which at least one is recorded and
     another, a different species, is not. A candidate with no result is
-    named as having none. ``ending`` is the last sentence: that this is
-    context, or what a pick did with it (``comparison_pick_sentence``,
-    ``comparison_withheld_sentence``).
+    named as having none. An optional last sentence explains a stored
+    location pick or a pick withheld by the score floor.
     """
     sentences = ["Nearby observations tell these candidates apart."]
     for candidate in candidates:
@@ -504,7 +500,9 @@ def explain_comparison(candidates: Sequence[Candidate], ending: str = NOT_A_VERD
     unknown = [candidate.label for candidate in candidates if candidate.state == UNKNOWN]
     if unknown:
         sentences.append(f"Vireo has no nearby-species result for {_and(unknown)}.")
-    return " ".join([*sentences, ending])
+    if ending:
+        sentences.append(ending)
+    return " ".join(sentences)
 
 
 @dataclass(frozen=True)
@@ -619,8 +617,7 @@ def explain_pick(chosen: PickGuess, displaced: PickGuess) -> str:
         f"Shown as {_guess(chosen.species, chosen.model, chosen.score)} instead of "
         f"{_guess(displaced.species, displaced.model, displaced.score)}, {standing}, because "
         f"iNaturalist's list of species recorded near this photo's location has {chosen.species} "
-        f"and not {displaced.species}. Vireo chose between two models' guesses and identified "
-        f"nothing, so check the photo. "
+        f"and not {displaced.species}. "
         f"\u201c{PICK_SETTING_NAME}\u201d in Settings turns this off."
     )
 
@@ -629,7 +626,7 @@ def comparison_pick_sentence(chosen: str, displaced: str) -> str:
     """The last sentence of a comparison whose region has a pick in force."""
     return (
         f"Because of that, Highlights, the lightbox caption and the iNaturalist prefill name this "
-        f"subject {chosen} instead of {displaced}. Check the photo."
+        f"subject {chosen} instead of {displaced}."
     )
 
 
@@ -638,7 +635,7 @@ def comparison_withheld_sentence(chosen: PickGuess, displaced: str, min_score: f
     return (
         f"{chosen.species}'s score from {chosen.model} ({_percent(chosen.score)}) is below the "
         f"{_percent(min_score)} that Settings requires before nearby observations decide between "
-        f"models, so Vireo still shows {displaced}. Check the photo."
+        f"models, so Vireo still shows {displaced}."
     )
 
 

@@ -16,7 +16,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import nearby_species
 import pytest
 import subjects
 from canonical_schema import LOCATION_PICK_POSITION_COLUMNS, location_pick_triggers
@@ -45,8 +44,8 @@ LISTED = (CORMORANT, GULL, SICKS)
 SENTENCE = (
     "Shown as Sick's Swift (iNat21, 45%) instead of Chimney Swift (BioCLIP-2.5, 97%), which "
     "scored higher, because iNaturalist's list of species recorded near this photo's location has "
-    "Sick's Swift and not Chimney Swift. Vireo chose between two models' guesses and identified "
-    "nothing, so check the photo. \u201cLet nearby observations decide between models\u201d "
+    "Sick's Swift and not Chimney Swift. "
+    "\u201cLet nearby observations decide between models\u201d "
     "in Settings turns this off."
 )
 
@@ -180,7 +179,7 @@ def test_a_near_certain_guess_keeps_its_place_against_a_guess_under_the_floor(ap
     (comparison,) = {row["evidence"]["location_comparison"]["sentence"] for row in _rows(app)}
     assert comparison.endswith(
         "Sick's Swift's score from iNat21 (1%) is below the 30% that Settings requires before "
-        "nearby observations decide between models, so Vireo still shows Chimney Swift. Check the photo."
+        "nearby observations decide between models, so Vireo still shows Chimney Swift."
     )
     assert all("location_pick" not in row["evidence"] for row in _rows(app))
     # The floor is the user's: at 0 the same region is decided.
@@ -530,16 +529,17 @@ def test_review_says_what_the_pick_did_on_both_predictions(picked):
         sentence = rows[species]["location_comparison"]["sentence"]
         assert sentence.endswith(
             "Because of that, Highlights, the lightbox caption and the iNaturalist prefill name this "
-            "subject Sick's Swift instead of Chimney Swift. Check the photo."
+            "subject Sick's Swift instead of Chimney Swift."
         )
-        assert nearby_species.NOT_A_VERDICT not in sentence
 
 
-def test_review_calls_the_comparison_context_until_a_run_decides(disagreement):
+def test_review_shows_only_the_comparison_until_a_run_decides(disagreement):
     """The rule would choose, but nothing is stored yet: Review claims nothing about Highlights."""
     app, _db, _photo_id = disagreement
     for row in _rows(app):
-        assert row["evidence"]["location_comparison"]["sentence"].endswith(nearby_species.NOT_A_VERDICT)
+        assert row["evidence"]["location_comparison"]["sentence"].endswith(
+            "Chimney Swift (BioCLIP-2.5) is not on iNaturalist's list for that location."
+        )
         assert "location_pick" not in row["evidence"]
 
 
@@ -547,7 +547,9 @@ def test_review_says_nothing_of_a_stored_pick_with_the_setting_off(picked):
     app, db, _photo_id = picked
     _override(db, species_location_picks=False)
     for row in _rows(app):
-        assert row["evidence"]["location_comparison"]["sentence"].endswith(nearby_species.NOT_A_VERDICT)
+        assert row["evidence"]["location_comparison"]["sentence"].endswith(
+            "Chimney Swift (BioCLIP-2.5) is not on iNaturalist's list for that location."
+        )
         assert "location_pick" not in row["evidence"]
 
 

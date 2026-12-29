@@ -137,7 +137,7 @@ function show(list,data,source,signal,browse) {
     if (!clear) for (const row of ready) choose(row);
     draw();
   });
-  const note = node('p','Check the birds, times and locations before exporting. One photo can represent only one primary species. Upload marks are local and apply to this checklist.');
+  const note = node('p','One photo can represent only one primary species. Upload marks are local and apply to this checklist.');
   /** @param {Data} row */
   function visible(row) {
     return !filter.value || filter.value === (row.mark ? 'marked' : row.state);
@@ -222,7 +222,7 @@ async function reviewExport(source,info,photos) {
   const data = await request('library/preview',targets,panelSignal());
   if (seq !== dialogGeneration || !dialog.open) return;
   if (data.blocked || !data.token || data.count !== photos.length) throw new Error('Refresh the checklist before exporting.');
-  modal.append(node('p',info.checklist + ' · Local JPEGs only. Quality may be lowered to stay under 20 MB. Review location metadata before sharing.'),
+  modal.append(node('p',info.checklist + ' · Local JPEGs only. Quality may be lowered to stay under 20 MB.'),
     node('p',photos.map(p=>p.label).join(' · ')));
   return jobSettings('export',data,undefined,targets,{ebird:{...info,photos}});
 }

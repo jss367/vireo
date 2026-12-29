@@ -67,9 +67,9 @@ test('automatic crop exposes the actual subject and missing eye evidence, then o
   const {ctx, byId, requests} = focusHarness();
   ctx.bindFocusControls();
   await ctx.loadFocus('/photos/1/focus-crop?size=512');
-  assert.match(byId('focusEvidenceStatus').textContent, /Subject-box-centered.*head or eye may be outside/);
-  assert.match(byId('focusEvidenceStatus').textContent, /Outlined model subject.*confidence 5%.*No subject-bound eye evidence/);
-  assert.match(byId('focusEvidenceStatus').textContent, /before rejecting the photo/);
+  assert.equal(byId('focusEvidenceStatus').textContent,
+    'Subject-box-centered window; the head or eye may be outside this crop. ' +
+    'Outlined model subject · detector confidence 5%. No subject-bound eye evidence.');
   assert.equal(byId('focusSubjectBox').style.left, '10%');
   assert.equal(byId('focusSubjectBox').style.height, '40%');
   byId('headFocusBtn').handlers.click();

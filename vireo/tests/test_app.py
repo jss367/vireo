@@ -128,7 +128,7 @@ def test_browse_export_offers_embedded_metadata_checkboxes(app_and_db):
     assert 'value="capture_time"' in html
     assert "metadata_fields: selectedExportMetadataFields()," in html
     assert 'id="exportMetadataSummary"' in html
-    assert "Unchecked details are left out." in html
+    assert 'id="exportPrivacy"' in html
 
 
 def test_browse_export_warns_before_numbering_collision_names(app_and_db):

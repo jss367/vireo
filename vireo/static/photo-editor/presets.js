@@ -118,7 +118,7 @@ export async function saveCurrentAsPreset() {
   try {
     var fields = await VireoBatchEdits.selectFields({
       title: 'Save preset “' + name + '”', action: 'Save preset',
-      hint: 'Choose the settings this preset will change. Unchecked settings stay untouched when applying it. Subject and background settings use each photo’s own mask. Presets skip painted ranges.',
+      hint: 'Choose the settings this preset will change. Subject and background settings use each photo’s own mask. Presets skip painted ranges.',
     });
     if (!fields) return;
     /** @type {{preset:EditorPreset}} */ var data = await safeFetch('/api/edit-presets', {

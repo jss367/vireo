@@ -169,7 +169,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     const names = (current.full_image_predictions || []).map(p => p.species).join(', ');
     status.textContent = (current.rejected.length ? 'Every detected region was rejected as not an animal. Restore one to review it again. ' : '')
       + (current.person_vehicle_regions?.length ? 'The detector found only a person or vehicle here. If one of those regions holds an animal, choose "This is an animal". ' : '')
-      + 'No localized subject region. This does not establish animal absence. '
+      + 'No localized subject region. '
       + (names ? 'Full-image classification only: ' + names + '. ' : '')
       + (current.selection_explanation ? current.selection_explanation + ' ' : '')
       + 'Draw a subject box to measure the visible animal.';

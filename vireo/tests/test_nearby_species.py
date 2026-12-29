@@ -353,7 +353,7 @@ def test_a_candidate_summary_says_what_the_list_holds_in_a_few_words():
     assert nearby_species.summarize(UNKNOWN) == ""
 
 
-def test_the_comparison_sentence_names_each_candidate_and_is_not_a_verdict():
+def test_the_comparison_sentence_names_each_candidate_and_its_nearby_result():
     Candidate = nearby_species.Candidate
     assert nearby_species.explain_comparison([
         Candidate("Sick's Swift (BioCLIP-2.5)", RECORDED, 212),
@@ -361,8 +361,7 @@ def test_the_comparison_sentence_names_each_candidate_and_is_not_a_verdict():
     ]) == (
         "Nearby observations tell these candidates apart. "
         "Sick's Swift (BioCLIP-2.5) has 212 research-grade observations on iNaturalist near this photo's location. "
-        "Vaux's Swift (iNat21) is not on iNaturalist's list for that location. "
-        "That is context, not a verdict: check the photo."
+        "Vaux's Swift (iNat21) is not on iNaturalist's list for that location."
     )
     several = nearby_species.explain_comparison([
         Candidate("Vaux's Swift (iNat21)", NOT_RECORDED),
@@ -375,8 +374,7 @@ def test_the_comparison_sentence_names_each_candidate_and_is_not_a_verdict():
         "Redpoll (A, B) has 1 research-grade observation on iNaturalist near this photo's location "
         "(the count is for its species). "
         "Vaux's Swift (iNat21) and Chimney Swift (C) are not on iNaturalist's list for that location. "
-        "Vireo has no nearby-species result for Swift sp. (D). "
-        "That is context, not a verdict: check the photo."
+        "Vireo has no nearby-species result for Swift sp. (D)."
     )
 
 
@@ -490,8 +488,8 @@ def test_the_pick_sentence_names_both_guesses_the_fact_and_the_way_out():
     assert sentence == (
         "Shown as Sick's Swift (iNat21, 45%) instead of Chimney Swift (BioCLIP-2.5, 97%), which "
         "scored higher, because iNaturalist's list of species recorded near this photo's location has "
-        "Sick's Swift and not Chimney Swift. Vireo chose between two models' guesses and identified "
-        "nothing, so check the photo. \u201cLet nearby observations decide between models\u201d "
+        "Sick's Swift and not Chimney Swift. "
+        "\u201cLet nearby observations decide between models\u201d "
         "in Settings turns this off."
     )
     # The setting is named as the settings page labels it.
@@ -515,20 +513,20 @@ def test_a_comparison_ends_with_what_a_pick_did():
         nearby_species.Candidate("Sick's Swift (iNat21)", RECORDED, 412),
     ]
     plain = nearby_species.explain_comparison(candidates)
-    assert plain.endswith(nearby_species.NOT_A_VERDICT)
+    assert plain.endswith("Chimney Swift (BioCLIP-2.5) is not on iNaturalist's list for that location.")
     in_force = nearby_species.comparison_pick_sentence("Sick's Swift", "Chimney Swift")
     assert in_force == (
         "Because of that, Highlights, the lightbox caption and the iNaturalist prefill name this "
-        "subject Sick's Swift instead of Chimney Swift. Check the photo."
+        "subject Sick's Swift instead of Chimney Swift."
     )
     decided = nearby_species.explain_comparison(candidates, in_force)
-    assert decided.endswith(in_force) and nearby_species.NOT_A_VERDICT not in decided
+    assert decided == f"{plain} {in_force}"
     withheld = nearby_species.comparison_withheld_sentence(
         nearby_species.PickGuess("Sick's Swift", "iNat21", 0.12), "Chimney Swift", 0.3,
     )
     assert withheld == (
         "Sick's Swift's score from iNat21 (12%) is below the 30% that Settings requires before "
-        "nearby observations decide between models, so Vireo still shows Chimney Swift. Check the photo."
+        "nearby observations decide between models, so Vireo still shows Chimney Swift."
     )
 
 

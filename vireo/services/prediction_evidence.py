@@ -164,16 +164,15 @@ def _candidate_geography(nearby: NearbySpecies, candidate: JsonDict) -> JsonDict
 
 
 def _location_comparison(
-    candidates: list[JsonDict], keys: list[str], ending: Callable[[], str] = lambda: nearby_species.NOT_A_VERDICT,
+    candidates: list[JsonDict], keys: list[str], ending: Callable[[], str | None] = lambda: None,
 ) -> JsonDict | None:
     """What the stored lists say when the models of a region name different species.
 
     ``candidates`` are the region's ``model_candidates`` and ``keys`` their
     species identities. There is a comparison only when one species is
     recorded nearby and a different one is not. Models that name one species
-    share an entry, in the order the candidates are listed. ``ending`` gives
-    the last sentence, read only when there is a comparison: that it is
-    context, or what a location pick did with it (``_LocationPicks.ending``).
+    share an entry, in the order the candidates are listed. Only a comparison
+    needs to look up the outcome of a location pick.
     """
     grouped: dict[tuple[str, str], JsonDict] = {}
     for candidate, key in zip(candidates, keys, strict=True):
@@ -208,7 +207,7 @@ def _location_comparison(
 
 def _region_candidates(
     candidates: Iterable[JsonDict], nearby: NearbySpecies, resolver: SpeciesResolver,
-    ending: Callable[[], str] = lambda: nearby_species.NOT_A_VERDICT,
+    ending: Callable[[], str | None],
 ) -> tuple[list[JsonDict], bool, JsonDict | None]:
     """A region's ``model_candidates``, whether they disagree, and their location comparison."""
     rows = list(candidates)
@@ -245,8 +244,8 @@ class _LocationPicks:
         self.stored = db.location_picks.for_detections(db.catalog_key, shown)
         self._undecided = {p['photo_id'] for p in predictions if p['detection_id'] not in self.stored}
 
-    def ending(self, detection_id: int) -> str:
-        """The last sentence of the region's comparison."""
+    def ending(self, detection_id: int) -> str | None:
+        """Describe a stored or withheld pick, if any."""
         pick = self.stored.get(detection_id)
         if pick is not None:
             return nearby_species.comparison_pick_sentence(pick['species'], pick['displaced_species'])
@@ -259,7 +258,7 @@ class _LocationPicks:
             return nearby_species.comparison_withheld_sentence(
                 held['chosen'], held['displaced'].species, held['min_score'],
             )
-        return nearby_species.NOT_A_VERDICT
+        return None
 
     def evidence(self, prediction: JsonDict) -> JsonDict | None:
         """``evidence['location_pick']`` for the two predictions of a pick in force, else None.
