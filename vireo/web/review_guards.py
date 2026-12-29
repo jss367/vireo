@@ -101,7 +101,7 @@ def check_editable(db: Database, ids: list[int]) -> None:
     """Recheck the whole Library selection under the writer lock before saving."""
     if db.photo_visibility.visible_photo_ids(ids) != ids or not db.library.can_edit(ids):
         raise ReviewConflict(
-            "All selected photos must be visible, online and outside Work Locally folders. No changes saved.",
+            "All selected photos must be visible and online. No changes saved.",
             "photos_unavailable", ids,
         )
 

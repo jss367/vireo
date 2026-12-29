@@ -1,7 +1,7 @@
 // All entry points (including native menus and Compare) supply explicit IDs.
 // Checking a selection must never fall back to acting on the whole view.
 import {button, dialog, el, modal, node, panel, panelSignal, select} from './controls.js';
-import {confirmInPage,request} from './shared.js';
+import {confirmInPage,filesMoving,request} from './shared.js';
 import {manageOriginals} from './originals.js';
 import {captureTime} from './capture-time.js';
 import {openPhotoPins} from './inspector-gps.js';
@@ -36,7 +36,7 @@ function started(name,id) {
 async function tag(scope,ids,signal,place) {
   const data = await request('library/inspector',{...scope,selection:ids},signal);
   if (signal.aborted) return;
-  if (!data.editable || data.count !== ids.length) throw new Error('Some photos are offline or in a Work Locally folder.');
+  if (!data.editable || data.count !== ids.length) throw new Error('Some photos are offline or no longer in this view.');
   // A link from another page opens this form before the grid shows the photo.
   if (data.photo) modal.append(node('p',data.photo.filename));
   const form = addForm(data,async (action,body,confirmation)=>{
@@ -92,8 +92,10 @@ export async function runAction(scope,ids,action,viewSignal,create) {
   async function verify() {
     const data = await request('library/resolve',{...target,check_edits:true},signal);
     if (!data.editable && action !== 'collection' && action !== 'delete') {
-      throw new Error('Some photos are offline or in a Work Locally folder.');
+      throw new Error('Some photos are offline.');
     }
+    // Capture time is written into the originals.
+    if (action === 'time' && data.files_moving) throw new Error(filesMoving);
   }
   if (action === 'keyword' || action === 'location') return tag(scope,ids,signal,action === 'location');
   if (action === 'collection') return collection(ids,signal,verify,create);
