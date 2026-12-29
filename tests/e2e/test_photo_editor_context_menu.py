@@ -374,26 +374,31 @@ def test_photo_editor_inaturalist_requires_saved_changes_but_export_saves_them(
     expect(inat_item).to_have_attribute("title", re.compile("Save changes"))
 
     menu.get_by_text("Save and export…", exact=True).click()
-    page.get_by_role("button", name="Save and export", exact=True).click()
     expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
     page.wait_for_function("() => !pageModules.state.isEditorDirty()")
 
 
-def test_editor_copy_identifies_draft_and_native_export_waits_for_confirmation(live_server, page):
+def test_editor_copy_identifies_draft_and_native_export_saves_it(live_server, page):
     _open_editor(live_server, page)
     page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     page.locator("#copySettingsBtn").click()
     page.wait_for_function("vireoEditNav.getCopiedRecipe()?.unsaved === true")
     copied = page.evaluate("vireoEditNav.getCopiedRecipe()")
     assert copied["source"] == page.locator("#editorFilename").text_content()
-    page.evaluate("() => { void window.handleNativeMenuCommand('export_selected'); }")
-    expect(page.locator("#vireoConfirmDialog")).to_be_visible()
-    page.locator("#vireoConfirmDialog [data-vireo-confirm=cancel]").click()
-    expect(page.locator("#exportOverlay")).to_be_hidden()
-    expect(page.locator("#saveBtn")).to_be_enabled()
-    page.route("**/api/photos/*/edit-recipe", lambda route: route.fulfill(status=409, json={"error": "Conflict"}))
+    page.evaluate("() => window.handleNativeMenuCommand('export_selected')")
+    expect(page.locator("#exportOverlay")).to_be_visible()
+    expect(page.locator("#saveBtn")).to_be_disabled()
+
+
+def test_editor_export_stays_closed_when_saving_fails(live_server, page):
+    _open_editor(live_server, page)
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
+    page.route(
+        "**/api/photos/*/edit-recipe",
+        lambda route: route.fulfill(status=409, json={"error": "Conflict"}),
+    )
     page.locator("#exportBtn").click()
-    page.get_by_role("button", name="Save and export", exact=True).click()
+    expect(page.locator("#editorStatus")).to_contain_text("Conflict")
     expect(page.locator("#exportBtn")).to_be_enabled()
     expect(page.locator("#exportOverlay")).to_be_hidden()
     expect(page.locator("#saveBtn")).to_be_enabled()
