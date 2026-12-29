@@ -380,14 +380,19 @@ def test_coverage_migration_requires_a_complete_known_review_scope(app_and_db):
     with db.transaction():
         db.conn.execute("DROP TABLE photo_audit_coverage")
         db.conn.execute("PRAGMA user_version=89")
-        for job, scope, steps, count in [
-            ("combined", first, [*checks, "integrity"], 2),
-            ("recent", second, checks, 1),
-            ("incomplete", first, checks[:-1], 2),
-            ("skipped", first, checks, 1),
-            ("whole", None, checks, 3),
+        for job, scope, steps, count, considered in [
+            ("combined", first, [*checks, "integrity"], 2, 2),
+            ("recent", second, checks, 1, 1),
+            ("incomplete", first, checks[:-1], 2, 2),
+            ("skipped", first, checks, 1, 1),
+            ("whole", None, checks, 3, 3),
+            # Drift saw both photos, but Orphans skipped an offline folder,
+            # so its step kept no progress.
+            ("offline", first, checks, 2, None),
         ]:
-            tree = json.dumps([{"id": "drift", "progress": {"total": count}}])
+            orphans = {"current": considered, "total": considered} if considered is not None else {}
+            tree = json.dumps([{"id": "drift", "progress": {"total": count, "current": count}},
+                               {"id": "orphans", "progress": orphans}])
             db.conn.execute("INSERT INTO job_history(id, tree) VALUES (?, ?)", (job, tree))
             for step in steps:
                 payload = zlib.compress(b'{"checked":2,"unreadable":0,"cancelled":false}') if step == "integrity" else b""

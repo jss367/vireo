@@ -1132,8 +1132,10 @@ def _add_photo_audit_coverage(conn: sqlite3.Connection) -> None:
     """Recover completed fixed reviews whose recorded scope covers every member.
 
     Old whole-library jobs have no membership snapshot. A fixed review can
-    include offline photos, so require the number scanned. Combined jobs can
-    retain the small verification report after their job history expires.
+    include offline photos, so require the number the Orphans check actually
+    considered. Drift counts offline folders too, but the Orphans step keeps
+    its progress only when it reached every photo. Combined jobs can retain
+    the small verification report after their job history expires.
     """
     import json
     import zlib
@@ -1148,8 +1150,11 @@ def _add_photo_audit_coverage(conn: sqlite3.Connection) -> None:
         )
         SELECT r.collection_id, c.ran_at,
                (SELECT COUNT(*) FROM library_review_members m WHERE m.collection_id=r.collection_id),
-               COALESCE(CASE WHEN json_valid(j.tree) THEN json_extract(j.tree, '$[0].progress.total') END,
-                        CASE WHEN json_valid(j.result) THEN json_extract(j.result, '$.audit_timing.units') END),
+               (SELECT json_extract(s.value, '$.progress.total')
+                FROM json_each(CASE WHEN json_valid(j.tree) THEN j.tree ELSE '[]' END) s
+                WHERE json_extract(s.value, '$.id')='orphans'
+                  AND json_extract(s.value, '$.progress.current')=json_extract(s.value, '$.progress.total')
+                LIMIT 1),
                i.payload
         FROM completed c JOIN library_reviews r ON r.token=c.review
         LEFT JOIN job_history j ON j.id=c.job_id
