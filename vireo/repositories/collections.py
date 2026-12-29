@@ -38,6 +38,8 @@ import sqlite3
 from typing import TypedDict
 
 from metadata_search import (
+    WORD_SEARCH_OPS,
+    SearchTerm,
     has_metadata_rule,
     photo_metadata_predicates,
     prediction_search_values,
@@ -2888,27 +2890,29 @@ class _RuleQueryBuilder:
         )
 
     def _metadata_rule(self, field, op, value, rule):
-        if op not in ("contains", "not_contains") or not isinstance(value, str) or not value.strip():
-            raise ValueError("metadata search requires contains/not_contains and a nonempty string")
+        if op not in ("contains", "not_contains", *WORD_SEARCH_OPS):
+            raise ValueError("metadata search requires contains/not_contains, word, word_prefix or phrase")
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("metadata search requires a nonempty string")
         if len(value) > 4096:
             raise ValueError("metadata search is limited to 4,096 characters")
-        like = f"%{escape_like(value)}%"
+        term = SearchTerm(value, op)
         # Include the displayed species spelling even on a hierarchy leaf.
-        species = _species_name_matches("{name_col} LIKE ? ESCAPE '\\'")
-        parts, params = photo_metadata_predicates(like, value, species, [like] * 4)
+        species = _species_name_matches(term.text_sql("{name_col}"))
+        parts, params = photo_metadata_predicates(term, species, term.text_params * 4)
         parts.append(
             "EXISTS (SELECT 1 FROM photo_color_labels search_color "
             "WHERE search_color.photo_id = p.id AND search_color.workspace_id = ? "
-            "AND search_color.color LIKE ? ESCAPE '\\')"
+            f"AND {term.text_sql('search_color.color')})"
         )
-        params.extend([self._repo.workspace_id, like])
+        params.extend([self._repo.workspace_id, *term.text_params])
         if self._repo.workspace_id is None:
             condition = "(" + " OR ".join(parts) + ")"
             return (f"NOT {condition}" if op == "not_contains" else condition), params
         prediction_sql, prediction_params = self._prediction_exists(
-            values_contain(prediction_search_values("pred")
+            values_contain(term, prediction_search_values("pred")
                            + [prediction_review_status('prv')]),
-            term_binds(like, value),
+            term_binds(term),
         )
         # Once a photo has a species, search matches what the user said it
         # is, not what a classifier guessed: a Wood duck photo must not
@@ -3047,6 +3051,11 @@ class _RuleQueryBuilder:
         )
 
     def _keyword_rule(self, field, op, value, rule):
+        if op in WORD_SEARCH_OPS:
+            if not isinstance(value, str) or not value.strip() or len(value) > 4096:
+                raise ValueError("keyword search requires 1 to 4,096 characters")
+            term = SearchTerm(value, op)
+            return _keyword_exists(term.text_sql("k.name"), term.text_params)
         if op == "contains":
             # Escape LIKE metacharacters so ``%``/``_`` in the value
             # stay literal — otherwise ``keyword contains "%"`` would

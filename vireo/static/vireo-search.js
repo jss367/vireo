@@ -2,13 +2,23 @@
 (function (root) {
   'use strict';
 
+  // Only unquoted terms interpret stars. Pass a literal value to the
+  // rule engine, so a saved search never needs to be parsed a second time.
+  /** @param {string} field @param {string} value @returns {SearchRule} */
+  function wordRule(field, value) {
+    if (!value.includes('*')) return { field, op: 'word', value };
+    const wildcard = /^(\*)?([^*]+)\*$/.exec(value);
+    if (!wildcard?.[2]) throw new Error('Use tern* for a word prefix or *tern* for a partial match. Quote literal stars.');
+    return { field, op: wildcard[1] ? 'contains' : 'word_prefix', value: wildcard[2] };
+  }
+
   // ``options.field`` picks what each term matches: 'metadata' (default,
   // every searchable value) or 'keyword' (keyword names only).
   /** @param {string} text @param {{field?: string}} [options] @returns {SearchRule} */
   function parse(text, options) {
     const field = (options && options.field) || 'metadata';
     if (text.length > 4096) throw new Error('Search is limited to 4,096 characters.');
-    /** @type {{kind: string, value?: string}[]} */
+    /** @type {{kind: string, value?: string, quoted?: boolean}[]} */
     const tokens = [];
     let i = 0;
     while (i < text.length) {
@@ -25,7 +35,7 @@
         if (i === text.length) throw new Error('Close the quoted phrase with a double quote.');
         i++;
         if (!value.trim()) throw new Error('Quoted phrases cannot be empty.');
-        tokens.push({ kind: 'term', value });
+        tokens.push({ kind: 'term', value, quoted: true });
       } else {
         const start = i;
         while (i < text.length && !/[\s()"]/.test(text.charAt(i))) i++;
@@ -55,7 +65,7 @@
       if (peek() !== 'term') throw new Error('Expected a word or quoted phrase.');
       const term = tokens[pos++];
       if (!term || term.value === undefined) throw new Error('Expected a word or quoted phrase.');
-      return { field, op: 'contains', value: term.value };
+      return term.quoted ? { field, op: 'phrase', value: term.value } : wordRule(field, term.value);
     }
     /** @param {number} depth @returns {SearchRule} */
     function conjunction(depth) {

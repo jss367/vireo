@@ -1,9 +1,13 @@
-"""SQL predicates for literal search across photo metadata values.
+"""SQL predicates for word and literal searches across photo metadata values.
 
 Keep values separate: a phrase must occur in one value, not across adjacent
 fields or JSON syntax. Read the catalog directly so scans, renames and edits
 are searchable in the same transaction.
 """
+
+from dataclasses import dataclass
+
+from repositories.folder_subtrees import escape_like
 
 # Values a person reads and might type. Byte counts, the content hash, burst
 # ids and computed scores are left out: nobody searches for them, and their
@@ -36,12 +40,42 @@ LAYOUT_TAGS = (
 )
 
 
-def value_matches(value, value_type, number_text=False):
+WORD_SEARCH_OPS = ("word", "word_prefix", "phrase")
+
+
+@dataclass(frozen=True)
+class SearchTerm:
+    """One literal from the search parser or a saved contains rule."""
+
+    value: str
+    op: str
+
+    @property
+    def like(self) -> str:
+        return f"%{escape_like(self.value)}%"
+
+    def text_sql(self, column: str) -> str:
+        """Use SQLite's fast substring scan to skip nonmatches before checking
+        boundaries. Lower both operands with SQLite's own LIKE case rules.
+        """
+        candidate = f"{column} LIKE ? ESCAPE '\\'"
+        if self.op not in WORD_SEARCH_OPS:
+            return candidate
+        prefix = int(self.op == "word_prefix")
+        return (f"CASE WHEN {candidate} THEN "
+                f"vireo_search_word(lower({column}), lower(?), {prefix}) ELSE 0 END")
+
+    @property
+    def text_params(self) -> list[str]:
+        if self.op not in WORD_SEARCH_OPS:
+            return [self.like]
+        return [self.like, self.value]
+
+
+def value_matches(term, value, value_type, number_text=False):
     """Whether one rendered value matches the term; binds ``term_binds``.
 
-    Text matches anywhere, so ``7688`` finds ``_D857688.NEF`` and a folder
-    named ``20240712`` answers ``0712``. A number matches only where it
-    starts with the term: ``7688`` finds file number 7688, not shutter count
+    A number matches from the start. ``7688`` finds file number 7688, not shutter count
     157688 or a coefficient of 0.0029115676880. With ``number_text``, file
     tags written as text made only of numbers ("2.86 0.177", "180 600 5.6
     6.3") count as numbers too, matching where any of them starts. Scalar
@@ -56,14 +90,14 @@ def value_matches(value, value_type, number_text=False):
         f"THEN lower({value}) GLOB ? "
         f"OR ({scalar_number} AND lower(ltrim({value}, '+-')) GLOB ?) "
         f"OR ({number_text_like} AND lower({value}) GLOB ?) "
-        f"ELSE {value} LIKE ? ESCAPE '\\' END)"
+        f"ELSE {term.text_sql(value)} END)"
     )
 
 
-def term_binds(like, term):
-    """The binds for one ``value_matches``: number-start GLOBs, then LIKE."""
-    glob = "".join(f"[{ch}]" if ch in "*?[" else ch for ch in term.lower())
-    return [f"{glob}*", f"{glob}*", f"*[^0-9.]{glob}*", like]
+def term_binds(term):
+    """The binds for one ``value_matches``: number-start GLOBs, then text."""
+    glob = "".join(f"[{ch}]" if ch in "*?[" else ch for ch in term.value.lower())
+    return [f"{glob}*", f"{glob}*", f"*[^0-9.]{glob}*", *term.text_params]
 
 
 def prediction_search_values(alias):
@@ -85,13 +119,13 @@ def prediction_search_values(alias):
     ]
 
 
-def values_contain(columns):
+def values_contain(term, columns):
     """Columns are trusted SQL expressions, never user input. Binds ``term_binds``."""
     return (
         "EXISTS (SELECT 1 FROM json_each(json_array("
         + ", ".join(columns)
         + ")) search_value WHERE "
-        + value_matches("CAST(search_value.atom AS TEXT)", "search_value.type")
+        + value_matches(term, "CAST(search_value.atom AS TEXT)", "search_value.type")
         + ")"
     )
 
@@ -193,20 +227,29 @@ def has_metadata_rule(node):
     return has_metadata_rule(node.get("rules"))
 
 
-def photo_values_contain(like, term):
+def photo_values_contain(term):
     """Probe the covering index without fetching a photo's overflow pages."""
-    if raw_text_rules_out(term):
+    # A bare fragment may start anywhere in a camera filename. Quoting it
+    # or asking for a prefix explicitly requires a word boundary there too.
+    tests, params = [], []
+    text_columns = PHOTO_TEXT_COLUMNS
+    if term.op == "word":
+        tests.append("m.filename LIKE ? ESCAPE '\\'")
+        params.append(term.like)
+        text_columns = tuple(c for c in text_columns if c != "filename")
+    if raw_text_rules_out(term.value):
         # SQLite can store nonnumeric text even in a REAL or INTEGER column.
         # Check those exceptions without formatting every number as JSON.
-        tests = [f"m.{column} LIKE ? ESCAPE '\\'" for column in PHOTO_TEXT_COLUMNS]
+        tests.extend(term.text_sql(f"m.{column}") for column in text_columns)
         tests.extend(
-            f"(typeof(m.{column}) = 'text' AND m.{column} LIKE ? ESCAPE '\\')"
+            f"(typeof(m.{column}) = 'text' AND {term.text_sql(f'm.{column}')})"
             for column in PHOTO_NUMBER_COLUMNS
         )
-        condition, params = " OR ".join(tests), [like] * len(tests)
+        params.extend(term.text_params * (len(text_columns) + len(PHOTO_NUMBER_COLUMNS)))
     else:
-        condition = values_contain([f"m.{column}" for column in PHOTO_COLUMNS])
-        params = term_binds(like, term)
+        tests.append(values_contain(term, [f"m.{c}" for c in text_columns + PHOTO_NUMBER_COLUMNS]))
+        params.extend(term_binds(term))
+    condition = " OR ".join(tests)
     return (
         "EXISTS (SELECT 1 FROM photos m INDEXED BY idx_photos_metadata "
         f"WHERE m.id = p.id AND ({condition}))",
@@ -214,54 +257,60 @@ def photo_values_contain(like, term):
     )
 
 
-def photo_metadata_predicates(like, term, species_condition, species_params):
+def photo_metadata_predicates(term, species_condition, species_params):
     """Check each shared folder and keyword once, then look up its photos."""
-    photo, photo_params = photo_values_contain(like, term)
+    photo, photo_params = photo_values_contain(term)
     folder = (
         "p.folder_id IN (SELECT search_folder.id FROM folders search_folder WHERE "
-        + values_contain(["search_folder.path", "search_folder.name"])
+        + values_contain(term, ["search_folder.path", "search_folder.name"])
         + ")"
     )
     keyword = (
         "p.id IN (SELECT photo_id FROM photo_keywords WHERE photo_id IS NOT NULL AND keyword_id IN ("
         "SELECT k.id FROM keywords k "
         "LEFT JOIN taxa t ON t.id = k.taxon_id WHERE "
-        + values_contain([
+        + values_contain(term, [
             "k.name", "k.latitude", "k.longitude",
             "t.name", "t.common_name", "t.rank", "t.kingdom",
         ])
         + f" OR ({species_condition})))"
     )
-    binds = term_binds(like, term)
-    tags, tag_params = exif_predicate(like, term)
+    binds = term_binds(term)
+    tags, tag_params = exif_predicate(term)
     return [photo, folder, keyword, tags], [*photo_params, *binds, *binds, *species_params, *tag_params]
 
 
-def exif_predicate(like, term):
+def exif_predicate(term):
     """Read the full photo row only when its individual tags need checking."""
+    # A word cannot match a number or cross the separator between indexed
+    # values. Check its boundaries directly in the index. For numbers, keep
+    # the broader LIKE prefilter so a numeric prefix still reaches the walk.
+    value = term.value
+    check_raw_text = raw_text_rules_out(value)
+    definitive = (check_raw_text and "\x1f" not in value
+                  and any(ch not in "0123456789 .,+-" for ch in value))
+    test = term.text_sql("search_text.value_text") if definitive else "search_text.value_text LIKE ? ESCAPE '\\'"
     indexed = (
-        f"(SELECT search_text.value_text LIKE ? ESCAPE '\\' "
+        f"(SELECT {test} "
         f"FROM {EXIF_SEARCH_TEXT_TABLE} search_text WHERE search_text.photo_id = p.id)"
     )
-    raw_check, params = "", []
-    if raw_text_rules_out(term):
+    params = term.text_params if definitive else [term.like]
+    raw_check = ""
+    if check_raw_text:
         raw_check = (
             "AND (typeof(source.exif_data) != 'text' OR source.exif_data LIKE ? ESCAPE '\\' "
             "OR instr(source.exif_data, char(92)) > 0) "
         )
-        params = [like]
+        params.append(term.like)
     walk = (
         "EXISTS (SELECT 1 FROM photos source WHERE source.id = p.id "
         f"{raw_check}AND EXISTS (SELECT 1 FROM "
         + exif_tags("source.exif_data")
         + " AND "
-        + value_matches(TAG_VALUE, "search_tag.type", number_text=True)
+        + value_matches(term, TAG_VALUE, "search_tag.type", number_text=True)
         + "))"
     )
-    binds = [like, *params, *term_binds(like, term)]
-    # A word cannot match a number or cross the separator between indexed
-    # values. A hit is definitive, even for a tag common to every photo.
-    # Without a stored row, fall back to the JSON walk as during backfill.
-    if raw_text_rules_out(term) and "\x1f" not in term and any(ch not in "0123456789 .,+-" for ch in term):
+    binds = [*params, *term_binds(term)]
+    if definitive:
         return f"COALESCE({indexed}, {walk})", binds
     return f"(COALESCE({indexed}, 1) AND {walk})", binds

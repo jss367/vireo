@@ -82,12 +82,74 @@ def test_boolean_search_matches_catalog(catalog):
         ('"Alice Bob"', set()),  # phrases never cross metadata values
         ("purple OR (owl NOT Perched)", {"robin"}),
         ("hawk or owl", set()),  # lowercase words remain literal
-        ('"OR"', {"hawk"}),  # literal substring of "morning"
+        ('"OR"', set()),  # the operator is literal, but not embedded in "morning"
+        ("*OR*", {"hawk"}),
         ("", {"hawk", "owl", "robin", "empty"}),
     ]
     for (query, expected), parsed in zip(cases, parse_queries([q for q, _ in cases]), strict=True):
         assert "error" not in parsed, (query, parsed)
         assert set(db.collections.query_photo_ids(parsed["rules"])) == {ids[name] for name in expected}, query
+
+
+@pytest.mark.parametrize("field", ["metadata", "keyword"])
+def test_search_word_boundaries_wildcards_and_phrases(catalog, field):
+    db, ids = catalog
+    for name, species in [
+        ("hawk", "Common Tern"), ("owl", "Western cattle egret"),
+        ("robin", "Uncommon ternlet"), ("empty", "Eastern yellow wagtail"),
+    ]:
+        keyword_tagging.tag_photo(db, ids[name], db.keywords.add(species, is_species=True))
+    db.commit()
+    cases = [
+        ("tern", {"hawk"}),
+        ("TERN*", {"hawk", "robin"}),
+        ("*tern*", set(ids)),
+        ('"common tern"', {"hawk"}),
+        ('"common ternlet"', set()),
+        ('"uncommon tern"', set()),
+        ('"tern*"', set()),  # stars inside quotes are literal
+        ("(tern* OR Eastern) NOT common", {"robin", "empty"}),
+        ("NOT *tern*", set()),
+    ]
+    results = parse_queries([q for q, _ in cases], {"field": field})
+    for (query, expected), parsed in zip(cases, results, strict=True):
+        assert set(db.collections.query_photo_ids(parsed["rules"])) == {ids[n] for n in expected}, query
+
+    # Explicit contains filters and saved searches keep their original meaning.
+    rule = {"field": field, "op": "contains", "value": "tern"}
+    assert set(db.collections.query_photo_ids([rule])) == set(ids.values())
+
+
+@pytest.mark.parametrize("indexed", [True, False])
+def test_search_checks_boundaries_in_tag_values_and_across_metadata(catalog, indexed):
+    db, ids = catalog
+    for name, caption in [("hawk", "Western"), ("owl", "terns"), ("robin", "Étern_tern.")]:
+        db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?",
+                        (json.dumps({"Caption": caption}), ids[name]))
+    if not indexed:
+        db.conn.execute("DELETE FROM photo_exif_search_text")
+    db.conn.execute("UPDATE photos SET lens='Western' WHERE id=?", (ids["empty"],))
+    db.conn.execute("UPDATE photos SET camera_model='Tern-2' WHERE id=?", (ids["owl"],))
+    db.conn.execute("UPDATE folders SET name='Eastern wetlands'")
+    db.commit()
+    cases = [
+        ("tern", {"robin", "owl"}), ("tern*", {"robin", "owl"}), ("*tern*", set(ids)),
+        ("terns", {"owl"}), ("wet", set()), ("wet*", set(ids)),
+        ("purp", set()), ("purp*", {"robin"}), ("NOT tern", {"hawk", "empty"}),
+    ]
+    for (query, expected), parsed in zip(cases, parse_queries([q for q, _ in cases]), strict=True):
+        assert set(db.collections.query_photo_ids(parsed["rules"])) == {ids[n] for n in expected}, query
+
+
+def test_bare_search_still_finds_filename_fragments(catalog):
+    db, ids = catalog
+    db.conn.execute("UPDATE photos SET filename='DSC_2716.NEF' WHERE id=?", (ids["hawk"],))
+    db.conn.execute("UPDATE photos SET filename='ABC27169.JPG' WHERE id=?", (ids["owl"],))
+    db.commit()
+    queries = ["2716", "c271", '"2716"', "2716*"]
+    expected = [{"hawk", "owl"}, {"owl"}, {"hawk"}, {"hawk"}]
+    for parsed, names in zip(parse_queries(queries), expected, strict=True):
+        assert set(db.collections.query_photo_ids(parsed["rules"])) == {ids[n] for n in names}
 
 
 @pytest.mark.parametrize("term, names", [
@@ -115,7 +177,7 @@ def test_metadata_values_and_negative_complement(catalog, term, names):
 def test_invalid_search_syntax():
     queries = [
         "hawk OR", "AND hawk", "NOT", "hawk AND OR owl", "()", "(hawk", "hawk)",
-        '"hawk', '""', "(" * 18 + "hawk" + ")" * 18, "NOT " * 18 + "hawk", "x" * 4097,
+        "*", "**", "te*rn", "*tern", "tern**", '"hawk', '""', "(" * 18 + "hawk" + ")" * 18, "NOT " * 18 + "hawk", "x" * 4097,
     ]
     assert all(result.get("error") for result in parse_queries(queries))
 
@@ -467,7 +529,7 @@ def test_search_runs_once_per_page_and_keeps_the_original_rules(app_and_db, monk
     db.conn.execute("UPDATE photos SET camera_model='Hummingbird' WHERE id IN (1,2)")
     db.conn.execute("UPDATE photos SET lens='Swallow' WHERE id IN (2,3)")
     db.commit()
-    rules = parse_queries(["humming swallo"])[0]["rules"]
+    rules = parse_queries(["humming* swallo*"])[0]["rules"]
     statements = []
     original = Database.__init__
 

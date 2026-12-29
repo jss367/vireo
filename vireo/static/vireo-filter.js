@@ -17,6 +17,9 @@
 
   const OP_LABELS = /** @type {Record<string, string>} */ ({
     'contains': 'contains',
+    'word': 'matches the word',
+    'word_prefix': 'has a word starting with',
+    'phrase': 'contains the phrase',
     'not_contains': "doesn't contain",
     'is': 'is',
     'is not': 'is not',
@@ -120,6 +123,7 @@
   // pending library restore can finish applying saved rules/mute/visual
   // state without stomping on the user's forward-looking scope choice.
   const SEARCH_SCOPE_KEY = 'vireo.filter.searchScope';
+  const SEARCH_VERSION = 3;
   let searchScope = readSearchScope();
   let scopeExplicit = false;
 
@@ -1012,7 +1016,7 @@
   function buildQuickSearchGroup(/** @type {string} */ text) {
     const keywordOnly = searchScope === 'keyword';
     const group = /** @type {FilterGroup} */ ({
-      mode: 'all', _qs: true, _qs_text: text, _qs_version: 2,
+      mode: 'all', _qs: true, _qs_text: text, _qs_version: SEARCH_VERSION,
       rules: [window.VireoSearch.parse(text, { field: keywordOnly ? 'keyword' : 'metadata' })],
     });
     if (keywordOnly) group._qs_scope = 'keyword';
@@ -1060,7 +1064,7 @@
     setSearchError('');
     const current = quickSearchGroup();
     if ((!value && !current) ||
-        (value && current && current._qs_text === value && current._qs_version === 2 &&
+        (value && current && current._qs_text === value && current._qs_version === SEARCH_VERSION &&
          groupScope(current) === searchScope && !state.visual)) return;
     // A cleared quick search widens the result set, so the previously
     // selected/open photo is expected to reappear. Flag it so the page can
@@ -1109,6 +1113,12 @@
     if (drop) drop.hidden = true;
   }
 
+  function searchHelp() {
+    const scope = searchScope === 'keyword' ? 'Search whole words in keyword names.'
+      : 'Search whole words in metadata or any part of a filename.';
+    return scope + ' Use tern* for a word prefix, *tern* for any part of a word, or "common tern" for a phrase. Combine terms with AND, OR, NOT and parentheses.';
+  }
+
   function showSearchSuggest() {
     const drop = /** @type {HTMLElement} */ ($('.vf-search-suggest'));
     const input = /** @type {HTMLInputElement} */ ($('.vf-search input'));
@@ -1117,7 +1127,7 @@
     if (!q) { drop.hidden = true; return; }
     const keywordOnly = searchScope === 'keyword';
     drop.innerHTML = `
-      <p class="vf-search-help">${keywordOnly ? 'Search keyword names only' : 'Search all metadata'}. Use AND, OR, NOT, parentheses, or &quot;quoted phrases&quot;.</p>
+      <p class="vf-search-help">${escapeHtml(searchHelp())}</p>
       <button type="button" data-search-kind="text"><span>⌕</span><span>${keywordOnly ? 'Keyword' : 'Text'} matches for “${escapeHtml(q)}”</span><em>Live</em></button>
       <button type="button" data-search-kind="visual" class="vf-suggest-visual"><span>✦</span><span>Visually similar to “${escapeHtml(q)}”</span><em></em></button>`;
     drop.hidden = false;
@@ -1169,7 +1179,7 @@
       ? 'Matching keyword names only. Click to search all metadata.'
       : 'Searching all metadata. Click to match keyword names only.';
     input.placeholder = keywordOnly ? 'Search keywords…' : 'Search photos…';
-    input.title = `${keywordOnly ? 'Search keyword names only' : 'Search all metadata'}. Use AND, OR, NOT, parentheses, or "quoted phrases".`;
+    input.title = searchHelp();
   }
 
   function toggleSearchScope() {

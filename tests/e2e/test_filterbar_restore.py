@@ -102,6 +102,10 @@ def test_untouched_search_restores_saved_filters(page):
     }''')
     expect(search).to_have_value('kingf')
     assert page.evaluate('VireoFilter.getUserRules().rules[0]._qs_text') == 'kingf'
+    assert page.evaluate('VireoFilter.getUserRules().rules[0].rules[0].op') == 'contains'
+    # Reapplying the same text explicitly opts into whole-word matching.
+    search.press('Enter')
+    assert page.evaluate('VireoFilter.getUserRules().rules[0].rules[0].op') == 'word'
 
 
 @pytest.mark.parametrize('delayed_endpoint', [
