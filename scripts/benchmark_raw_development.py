@@ -18,6 +18,7 @@ from camera_denoise import resolve_profile  # noqa: E402
 from image_edits import EDIT_MATH_VERSION, apply_recipe_to_loaded_image  # noqa: E402
 from image_loader import RAW_DECODE_ALIGNED, RAW_DECODE_LINEAR, load_image  # noqa: E402
 from local_masks import snapshot_pixels  # noqa: E402
+from publication_detail import refine_detail  # noqa: E402
 
 
 def _patch(image, point, size):
@@ -66,6 +67,10 @@ def _measure(image, case, prefix):
         flat = _patch(image, case["smooth"], 128)
         Image.fromarray(flat).save(f"{prefix}-smooth.png")
         result["chroma_rms"] = chroma_residual(flat)
+    for name, point in case.get("inspection", {}).items():
+        if not name.isidentifier():
+            raise ValueError("Use a simple name for each inspection patch")
+        Image.fromarray(_patch(image, point, 384)).save(f"{prefix}-{name}.png")
     return result, rgb
 
 
@@ -78,6 +83,54 @@ def _render(case, src, mask, metadata, amount):
     )
 
 
+def _publication(case, root, out, index, path, profile, result):
+    """Replay the actual automatic detail decision, keeping framing and tone fixed."""
+    if case.get("sha256", result["sha256"]) != result["sha256"]:
+        raise ValueError(f"Original changed for case {index}")
+    snapshot = case["snapshot"]
+    path_mask = root / case["mask"]
+    if hashlib.sha1(path_mask.read_bytes()).hexdigest()[:12] != snapshot["ref"]:
+        raise ValueError(f"Mask changed for case {index}")
+    with Image.open(path_mask) as saved:
+        mask = snapshot_pixels(saved)
+    before = case["recipe"]
+    failures = []
+    src = load_image(path, max_size=None, raw_decode=RAW_DECODE_LINEAR)
+    _check_source(src, False)
+    with src, mask:
+        automatic = refine_detail(src, before, profile, mask, lambda: snapshot)
+        result["recipe"] = automatic
+        if case.get("unchanged") and automatic != before:
+            failures.append("Unexpected change to a clean photo")
+        variants = {"before": before, "automatic": automatic}
+        if "approved" in case:
+            variants["approved"] = case["approved"]
+        for label, recipe in variants.items():
+            if recipe.get("crop") != before.get("crop"):
+                raise ValueError("Use identical framing for all detail comparisons")
+            if recipe.get("local", {}).get("mask", snapshot)["ref"] != snapshot["ref"]:
+                raise ValueError("Local adjustment uses another mask")
+            with apply_recipe_to_loaded_image(
+                src, recipe, local_mask=mask, camera_metadata=profile, native_size=src.size,
+            ) as rendered:
+                if "size" in case and list(rendered.size) != case["size"]:
+                    raise ValueError(f"Framing changed for case {index}")
+                row, detail = _measure(rendered, case, out / f"{index:02}-{label}")
+            result[label] = row
+            if label == "before":
+                reference = detail
+                continue
+            ratio = row["edge_ratio"] = edge_ratio(reference, detail)
+            if "min_edge_ratio" in case and (ratio is None or ratio < case["min_edge_ratio"]):
+                failures.append(f"{label} lost edge contrast")
+            if "max_chroma_ratio" in case:
+                base = result["before"]["chroma_rms"]
+                if not base or row["chroma_rms"] > case["max_chroma_ratio"] * base:
+                    failures.append(f"{label} left excess color noise")
+    result["failures"] = failures
+    return result
+
+
 def benchmark(case, root, out, index):
     path = (root / case["source"]).resolve()
     exif, = json.loads(subprocess.check_output(
@@ -88,6 +141,8 @@ def benchmark(case, root, out, index):
         raise ValueError(f"Missing ISO on case {index}")
     result = {"case": index, "iso": profile["iso"], "model": profile["camera_model"],
               "profile": profile["match"], "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    if "snapshot" in case:
+        return _publication(case, root, out, index, path, profile, result)
     mask = None
     local = case.get("recipe", {}).get("local")
     if local:
@@ -132,6 +187,9 @@ def main():
         print(json.dumps(row), flush=True)
         report["results"].append(row)
     (args.output / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    if any(row.get("failures") for row in report["results"]):
+        raise SystemExit("RAW detail regression. Inspect results.json and the native crops.")
 
 
 if __name__ == "__main__":

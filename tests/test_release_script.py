@@ -359,6 +359,7 @@ def release_repo(tmp_path):
         **os.environ,
         "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
         "GATES_LOG": str(gates),
+        "VIREO_RAW_REGRESSION_DIR": str(tmp_path / "private checks"),
         "REMOTE_WRITER": str(writer),
     }
     return repo, remote, writer, gates, env
@@ -370,6 +371,20 @@ def _run_release(fixture, version="patch", **overrides):
         ["bash", "scripts/release.sh", version, "--publish"], cwd=repo,
         env={**env, **overrides}, capture_output=True, text=True, timeout=15,
     )
+
+
+def test_private_raw_regression_stops_publish_before_version_change(release_repo):
+    repo, _, _, gates, env = release_repo
+    python = Path(env["VIREO_RAW_REGRESSION_DIR"]) / "venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/bin/bash\n[[ "$2" == "scripts/benchmark_raw_development.py" ]] || exit 42\nexit 34\n')
+    python.chmod(0o755)
+    head = _git(repo, "rev-parse", "HEAD")
+    result = _run_release(release_repo)
+    assert result.returncode == 34, result.stdout + result.stderr
+    assert gates.read_text().splitlines() == ["exiftool --check"]
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert not _git(repo, "status", "--porcelain")
 
 
 def test_release_syncs_remote_source_before_testing_and_publishes_both_refs(release_repo):

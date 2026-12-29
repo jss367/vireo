@@ -71,3 +71,33 @@ def test_benchmark_rejects_reduced_preview_after_failed_demosaic(tmp_path, monke
     with pytest.raises(ValueError, match="near-full"):
         bench.benchmark({"source": path.name, "detail": [.5, .5]}, tmp_path, tmp_path, 1)
     assert not list(tmp_path.glob("*.png"))
+
+
+def test_publication_replays_local_reference_and_reports_failed_gate(tmp_path, monkeypatch):
+    import hashlib
+
+    from float_image import FloatImage
+
+    (tmp_path / "sample.nef").touch()
+    mask = Image.new("L", (420, 420))
+    mask.paste(255, (100, 100, 320, 320))
+    mask.save(tmp_path / "mask.png")
+    ref = hashlib.sha1((tmp_path / "mask.png").read_bytes()).hexdigest()[:12]
+    snapshot = {"ref": ref, "source_digest": "sha1:" + "a" * 40}
+    pixels = np.random.default_rng(1).normal(.25, .015, (420, 420, 3))
+    pixels[200:] += .15
+    case = {"source": "sample.nef", "detail": [.5, .5], "smooth": [.5, .24],
+            "recipe": {"version": 1, "adjustments": {"denoise_mode": "camera", "noise_reduction": 30}},
+            "mask": "mask.png", "snapshot": snapshot, "min_edge_ratio": .97, "max_chroma_ratio": .4}
+    case["approved"] = {"adjustments": {"denoise_mode": "camera", "noise_reduction": 90},
+                        "local": {"mask": snapshot,
+                                  "regions": [{"region": "background", "adjustments": {"noise_reduction": 10}}]}}
+    monkeypatch.setattr(bench, "load_image", lambda *a, **kwargs: FloatImage(pixels))
+    monkeypatch.setattr(bench.subprocess, "check_output", lambda _: b'[{"ISO":5600}]')
+    result = bench.benchmark(case, tmp_path, tmp_path, 1)
+    assert result["automatic"]["edge_ratio"] == 1
+    assert "automatic left excess color noise" in result["failures"]
+    assert result["approved"]["chroma_rms"] < result["before"]["chroma_rms"]
+    (tmp_path / "mask.png").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="Mask changed"):
+        bench.benchmark(case, tmp_path, tmp_path, 1)

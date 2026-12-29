@@ -154,6 +154,17 @@ if $PUBLISH; then
     echo ""
 fi
 
+# Optional, local-only photographic checks. Never put a private manifest,
+# rendering or report in the checkout or the public build artifacts.
+RAW_CHECKS="${VIREO_RAW_REGRESSION_DIR:-$HOME/.config/vireo/raw-regression}"
+if $PUBLISH && [[ -d "$RAW_CHECKS" ]]; then
+    echo "==> Checking private RAW photographs..."
+    RAW_OUTPUT=$(mktemp -d "$RAW_CHECKS/run-XXXXXXXX")
+    echo "    Local report: $RAW_OUTPUT/results"
+    "$RAW_CHECKS/venv/bin/python" -IB scripts/benchmark_raw_development.py \
+        "$RAW_CHECKS/corpus/cases.json" "$RAW_OUTPUT/results" > "$RAW_OUTPUT/measurements.log"
+fi
+
 # Use the same dependencies as the CI browser suite. The caller's Python
 # may have competing OpenCV wheels or be missing a newly required package.
 # Local builds keep their own environment with the custom RAW decoder.
