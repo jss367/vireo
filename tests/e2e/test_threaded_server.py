@@ -3,12 +3,13 @@
 No browser involved — these pin the two properties the fixtures depend on:
 requests run concurrently, and teardown still waits for them.
 """
+import http.client
 import threading
 import time
 import urllib.request
 
 import pytest
-from flask import Flask
+from flask import Flask, request
 
 from e2e.threaded_server import DrainingWSGIServer, start_server, stop_server
 
@@ -203,3 +204,60 @@ def test_stop_server_gives_up_on_a_wedged_handler():
         assert time.monotonic() - started < 10.0
     finally:
         release.set()
+
+
+@pytest.fixture()
+def connection():
+    """An HTTP connection to a small app, and the server's in-flight count."""
+    app = Flask(__name__)
+    app.add_url_rule("/x", view_func=lambda: "x", endpoint="x")
+    app.add_url_rule("/save", view_func=lambda: request.get_data(), endpoint="save", methods=["POST"])
+    app.add_url_rule("/stream", view_func=lambda: (part for part in ("a", "b")), endpoint="stream")
+    app.add_url_rule("/fails", view_func=lambda: 1 / 0, endpoint="fails")
+    server, thread, url = start_server(app)
+    client = http.client.HTTPConnection(url.removeprefix("http://"), timeout=30)
+    client.server = server
+    client.stop = lambda: stop_server(server, thread)
+    yield client
+    client.close()
+    if thread.is_alive():
+        client.stop()
+
+
+def _fetch(client, method, path, body=None):
+    client.request(method, path, body)
+    response = client.getresponse()
+    return response.status, response.read()
+
+
+def test_page_requests_share_one_connection(connection):
+    """A connection per module would use up the machine's ports."""
+    assert _fetch(connection, "GET", "/x") == (200, b"x")
+    opened = connection.sock
+    assert opened is not None
+    assert _fetch(connection, "GET", "/x") == (200, b"x")
+    assert _fetch(connection, "GET", "/missing")[0] == 404
+    assert _fetch(connection, "GET", "/fails")[0] == 500
+    assert connection.sock is opened
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "expected"),
+    [("POST", "/save", b"sent", b"sent"), ("GET", "/stream", None, b"ab")],
+)
+def test_requests_with_a_body_and_streams_close_their_connection(connection, method, path, body, expected):
+    """The server cannot find where these end on a connection it keeps."""
+    assert _fetch(connection, method, path, body) == (200, expected)
+    assert connection.sock is None
+    assert _fetch(connection, "GET", "/x") == (200, b"x")
+
+
+def test_stop_server_closes_an_idle_connection_without_waiting(connection, recwarn):
+    """A browser keeps its connections open after the last request."""
+    assert _fetch(connection, "GET", "/x") == (200, b"x")
+    started = time.monotonic()
+    connection.stop()
+    assert time.monotonic() - started < 5.0
+    assert not [w for w in recwarn if "request handler" in str(w.message)]
+    assert connection.server.in_flight_count() == 0
+    assert connection.sock.recv(1) == b""

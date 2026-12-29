@@ -61,6 +61,10 @@ browser journeys with two pytest workers per runner. Linux runs photo
 comparisons serially first. The hosted Windows browser job expands the
 dynamic IPv4 TCP range to ports 16384–65535 on its temporary runner. This
 gives Chromium more ports for short-lived connections to local test servers.
+The test server in `tests/e2e/threaded_server.py` keeps connections open between
+page requests, so a page's modules share a few ports. If a run still reports
+`net::ERR_ADDRESS_INVALID`, the machine is out of ports. Check for another
+browser run with `netstat -an -p tcp | grep -c TIME_WAIT`.
 To reproduce a parallel run locally, use
 `PYTEST_ADDOPTS='-n 2' bash scripts/browser_smoke.sh chromium` or substitute `webkit`.
 

@@ -19,22 +19,103 @@ POST to ``/api/files/reveal`` is observed, while the handler can still spend
 up to five seconds inside ``subprocess.run(..., timeout=5)``. Without a drain
 the fixture tears the app down underneath that handler and the next test
 starts while it is still running.
+
+Connections stay open between requests, as they do under waitress. A page
+loads a couple of hundred modules, and a closed connection holds its client
+port for 30 seconds on macOS, so a connection per request lets one busy suite
+use every port on the machine. An open connection with no request running does
+not count as in flight, and the drain closes it.
 """
+import contextlib
+import socket
 import threading
 import time
 import warnings
 
-from werkzeug.serving import ThreadedWSGIServer
+from werkzeug.serving import ThreadedWSGIServer, WSGIRequestHandler
+
+
+class KeepAliveRequestHandler(WSGIRequestHandler):
+    """Reuse a connection after a GET whose response has a known length.
+
+    Werkzeug closes the connection after every response because it cannot tell
+    unread request body from the next request. A GET without a body has nothing
+    unread. Every other request, and a stream without a length such as SSE,
+    still closes its connection.
+    """
+
+    protocol_version = "HTTP/1.1"
+    # A small response must not wait for the client to acknowledge its headers.
+    disable_nagle_algorithm = True
+    _between_requests = False
+
+    def handle(self):
+        with contextlib.suppress(ConnectionError, TimeoutError):
+            self.close_connection = True
+            self.handle_one_request()
+            while not self.close_connection and self.server.wait_for_next_request(self.connection):
+                self._between_requests = True
+                self.handle_one_request()
+
+    def parse_request(self):
+        # The request line has arrived, so the connection is in use again.
+        if self._between_requests:
+            self._between_requests = False
+            if not self.server.next_request_started(self.connection):
+                self.close_connection = True
+                return False
+        return super().parse_request()
+
+    def run_wsgi(self):
+        has_body = "Transfer-Encoding" in self.headers or self.headers.get("Content-Length", "0") != "0"
+        if self.command != "GET" or has_body:
+            super().run_wsgi()
+            self.close_connection = True
+            return
+        started = []
+
+        def start_response(status, headers, exc_info=None):
+            started[:] = [status, headers]
+
+        # Flask turns an exception in a view into a 500 response.
+        body = self.server.app(self.make_environ(), start_response)
+        try:
+            chunks = iter(body)
+            # A generator may call start_response as late as its first chunk.
+            first = next(chunks, b"")
+            status, headers = started
+            code, _, message = status.partition(" ")
+            self.send_response(int(code), message)
+            for name, value in headers:
+                self.send_header(name, value)
+            known_length = int(code) in {204, 304} or any(name.lower() == "content-length" for name, _ in headers)
+            if not known_length:
+                self.close_connection = True
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(first)
+            for chunk in chunks:
+                self.wfile.write(chunk)
+        except BaseException:
+            self.close_connection = True
+            raise
+        finally:
+            if hasattr(body, "close"):
+                body.close()
 
 
 class DrainingWSGIServer(ThreadedWSGIServer):
-    """``ThreadedWSGIServer`` that can wait for its handler threads."""
+    """``ThreadedWSGIServer`` that can wait for its running requests."""
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, host, port, app, handler=KeepAliveRequestHandler, **kwargs):
+        super().__init__(host, port, app, handler, **kwargs)
         self._in_flight_cond = threading.Condition()
         self._in_flight = 0
         self._live_threads = set()
+        # Open connections with no request running.
+        self._idle = set()
+        self._draining = False
 
     def process_request(self, request, client_address):
         # Count the request here, on the accept loop, *before* ThreadingMixIn
@@ -49,7 +130,7 @@ class DrainingWSGIServer(ThreadedWSGIServer):
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self._finish()
+            self._finish(request)
             raise
 
     def process_request_thread(self, request, client_address):
@@ -59,14 +140,38 @@ class DrainingWSGIServer(ThreadedWSGIServer):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._finish(current)
+            self._finish(request)
 
-    def _finish(self, thread=None):
+    def _finish(self, request):
         with self._in_flight_cond:
-            self._live_threads.discard(thread)
-            self._in_flight -= 1
-            if self._in_flight <= 0:
-                self._in_flight_cond.notify_all()
+            if request in self._idle:
+                self._idle.discard(request)
+            else:
+                self._request_done()
+
+    def _request_done(self):
+        """Uncount this thread's request. The caller holds the condition."""
+        self._live_threads.discard(threading.current_thread())
+        self._in_flight -= 1
+        if self._in_flight <= 0:
+            self._in_flight_cond.notify_all()
+
+    def wait_for_next_request(self, connection):
+        """Mark an open connection idle. False when it should close instead."""
+        with self._in_flight_cond:
+            if self._draining:
+                return False
+            self._idle.add(connection)
+            self._request_done()
+            return True
+
+    def next_request_started(self, connection):
+        """Count a reused connection's request. False once draining began."""
+        with self._in_flight_cond:
+            self._idle.discard(connection)
+            self._live_threads.add(threading.current_thread())
+            self._in_flight += 1
+            return not self._draining
 
     def in_flight_count(self):
         with self._in_flight_cond:
@@ -81,6 +186,10 @@ class DrainingWSGIServer(ThreadedWSGIServer):
         """
         deadline = time.monotonic() + timeout
         with self._in_flight_cond:
+            self._draining = True
+            for connection in self._idle:
+                with contextlib.suppress(OSError):
+                    connection.shutdown(socket.SHUT_RDWR)
             while self._in_flight > 0:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
