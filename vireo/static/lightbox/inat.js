@@ -197,7 +197,6 @@ function _inatQuickOptions(item, idx) {
       Date <span>${escapeHtml(dateText)}</span></label>
     <label><input id="inatIncludeLocation${idx}" type="checkbox"${hasLocation ? ' checked' : ' disabled'}>
       Location <span>${escapeHtml(locationText)}</span></label>
-    <div class="inat-hint">Anyone with the JPEG or upload link can read the coordinates.</div>
     <label><input id="inatIncludeDescription${idx}" type="checkbox"> Description</label>
     <textarea id="inatQuickDescription${idx}" aria-label="Description" placeholder="Optional" rows="2"></textarea>
   </fieldset>

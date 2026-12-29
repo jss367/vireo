@@ -98,7 +98,8 @@ export function render() {
         '</div>' +
       '</div>' +
       '<div class="misses-section-body">' +
-        (cat === 'oof' ? '<p>Heuristic review candidates based on image gradients; absolute defocus is unvalidated. Exposure, texture and the selected region can affect these measurements. Inspect before rejecting.</p>' : '') +
+        (cat === 'oof' && count ? '<details><summary>How focus review works</summary>' +
+          '<p>Vireo checks for low subject detail and a low ratio of subject to background detail. Either can flag a burst frame. Other photos must meet both conditions.</p></details>' : '') +
         bodyHtml +
       '</div>' +
     '</section>'

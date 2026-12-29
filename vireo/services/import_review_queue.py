@@ -247,7 +247,7 @@ def _comparison(db: Database, ids: list[int], effective: JsonDict, blocked: bool
                   or any(card.get("selection_eligible") is False for card in cards.values()))
     return {
         "incomplete": incomplete, "ranking_status": pack.get("ranking_status", "unscored"),
-        "reason": pack.get("unscored_reason") or ("Comparison incomplete." if incomplete else pack.get("keep_review_message")),
+        "reason": pack.get("unscored_reason") or ("Comparison incomplete." if incomplete else None),
         "ranked_candidate_id": None if incomplete else pack.get("ranked_candidate_id"),
         "ambiguity": pack["ambiguity"],
         "scoring": pack["scoring"],

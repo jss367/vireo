@@ -11,7 +11,7 @@ export function reviewEncounterSpecies(initial) {
     dialog.id = 'speciesConfirmationPreview';
     dialog.setAttribute('aria-label', 'Preview species confirmation');
     dialog.innerHTML = '<h2>Preview species confirmation</h2>' +
-      '<p>Inspect every frame and subject before applying. ' + (initial.group_changes ? 'This confirmation also saves the staged Group Review pick, reject and removal decisions together. Cancel saves no changes. ' : 'Existing flags are preserved. ') + 'Stored model evidence includes historical label sets and low-confidence detections; it is not a confirmation.</p>' +
+      (initial.group_changes ? '<p>This confirmation also saves the staged Group Review pick, reject and removal decisions together.</p>' : '<p>Existing flags are preserved.</p>') +
       '<label>Species action <select class="species-preview-mode"><option value="add">Add species; preserve existing species</option>' +
       '<option value="replace">Replace the named species only</option></select></label> ' +
       '<label>Species to replace <select class="species-preview-previous" disabled></select></label>' +

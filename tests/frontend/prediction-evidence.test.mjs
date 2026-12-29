@@ -203,12 +203,11 @@ test('the comparison box shows each model\'s nearby result beside its species an
   assert.ok(mixed.includes('<li>Third: Swift sp. · 20.00% relative score</li>'));
   assert.doesNotMatch(mixed, /location-comparison/);
   assert.match(mixed, /Nearby means/);
-  // With no result at all (or the checks off) the box is what it was before the lists existed.
+  // Without a nearby result the box ends after the scores.
   const off = {state: 'unknown', reason: 'checks_off'};
   const plain = box([{...vaux, geography: off}, {...sicks, geography: off}]);
   assert.equal(plain, '<div class="species-evidence"><strong>Models disagree on this region</strong><ul>' +
-    '<li>iNat21: Vaux\'s Swift · 91.00% relative score</li><li>BioCLIP-2.5: Sick\'s Swift · 40.00% relative score</li></ul>' +
-    '<small>Each score uses its own model and candidate list; compare the names, not the numbers.</small></div>');
+    '<li>iNat21: Vaux\'s Swift · 91.00% relative score</li><li>BioCLIP-2.5: Sick\'s Swift · 40.00% relative score</li></ul></div>');
   assert.equal(box([{...vaux, geography: undefined}, {...sicks, geography: undefined}]), plain);
   assert.equal(box([sicks]), '');
   // The sentence is the server's text, escaped like any other.

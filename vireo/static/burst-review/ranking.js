@@ -50,8 +50,7 @@ async function fetchRanks(ids, signal) {
   if (!cards.length || !cards.every(card => available.delete(card.id))) {
     throw new Error('No matching rankings for this selection.');
   }
-  const message = result.keep_review_message || 'Relative scores only. Inspect focus before choosing a keeper.';
-  return {cards, message};
+  return cards;
 }
 
 /** @param {() => number[]} currentIds @param {(id:number) => void} inspect */
@@ -95,9 +94,9 @@ export function bindRanking(currentIds, inspect) {
     subjects.href = '/best-batch?photo_id=' + ids[0] + '#photos=' + selection;
     status.textContent = 'Ranking ' + ids.length + ' frames…';
     try {
-      const {cards, message} = await fetchRanks(ids, signal);
+      const cards = await fetchRanks(ids, signal);
       if (signal.aborted) return;
-      status.textContent = cards.length + ' of ' + ids.length + ' frames · ' + message;
+      status.textContent = cards.length + ' of ' + ids.length + ' frames';
       list.replaceChildren(...cards.map(card => rankingRow(card, inspect)));
       highlight();
       panel.scrollTop = 0;

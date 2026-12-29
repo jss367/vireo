@@ -107,10 +107,9 @@ export function renderExportPlan(review,plan,body) {
     .filter(Boolean).join(' / ');
   review.append(node('p',image),node('p',path),
     node('p',info.photo_count + (info.photo_count === 1 ? ' file' : ' files') + ' · ' + plan.rename_count + ' renamed'),
-    node('p','Metadata · ' + plan.metadata.description),
-    node('p',info.gps_count + ' with GPS available · ' + info.place_count + ' with places available'));
-  if (!body.metadata_fields.includes('location')) {
-    review.append(node('p','Location is unchecked. No GPS or place names will be included.'));
+    node('p','Metadata · ' + plan.metadata.description));
+  if (body.metadata_fields.includes('location')) {
+    review.append(node('p',info.gps_count + ' with GPS available · ' + info.place_count + ' with places available'));
   }
   if (plan.rename_count) {
     const renames = node('ul');

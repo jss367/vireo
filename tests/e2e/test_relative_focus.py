@@ -59,19 +59,21 @@ def test_focus_evidence_is_visible_in_group_and_legacy_inspectors(live_server, p
     page.evaluate("id => pageModules.inspection.openInspect(id)", ids[0])
     evidence = page.locator(".relative-focus-evidence")
     expect(evidence).to_be_visible()
-    expect(evidence).to_contain_text("Absolute sharpness: unvalidated")
-    expect(evidence).to_contain_text("exposure", ignore_case=True)
     if basis == "legacy":
         expect(evidence).to_contain_text("comparison group were not recorded")
-        expect(page.locator("#inspectPanel")).to_contain_text("absolute defocus was not validated")
+        expect(page.locator("#inspectPanel")).to_contain_text("Rerun scoring to refresh this saved focus suggestion.")
     else:
         expect(evidence).to_contain_text("12.50% among 4 photos")
         expect(evidence).to_contain_text("Eye window" if basis == "eye" else "Subject mask (multiple scales)")
         expect(evidence).to_contain_text("1229.57" if basis == "eye" else "32813.38")
+        method = evidence.get_by_text("Rank depends on the comparison group.", exact=False)
+        expect(method).to_be_hidden()
+        evidence.get_by_text("How to read focus scores").click()
+        expect(method).to_be_visible()
         if basis == "subject":
             expect(evidence).to_contain_text("70% subject percentile + 30%")
             expect(evidence).to_contain_text("6057.47")
-        evidence.locator("summary").click()
+        evidence.locator("summary", has_text="Comparison group").click()
         expect(evidence).to_contain_text("hawk1.jpg")
         expect(evidence).to_contain_text("robin1.jpg")  # Cohort covers the encounter, not just the burst.
 
@@ -85,5 +87,8 @@ def test_misses_focus_category_explains_uncalibrated_review_evidence(live_server
     page.goto(f"{live_server['url']}/misses")
     section = page.locator("#missesSection-oof")
     expect(section).to_contain_text("Focus needs review")
-    expect(section).to_contain_text("absolute defocus is unvalidated")
     expect(section).to_contain_text("Subject/background gradients: 0.25")
+    explanation = section.get_by_text("Either can flag a burst frame.", exact=False)
+    expect(explanation).to_be_hidden()
+    section.get_by_text("How focus review works").click()
+    expect(explanation).to_be_visible()
