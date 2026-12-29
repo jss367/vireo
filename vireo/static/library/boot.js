@@ -817,8 +817,8 @@ function photoOrder(id) {
 }
 // The grid only retains the batches it has rendered. Ask for ordered IDs,
 // without fetching thumbnails or metadata for the rest of the shoot.
-/** @param {number} id @param {AbortSignal} signal @param {string} [version] @param {Data} [comparison] */
-async function editFromView(id,signal,version='',comparison) {
+/** @param {number} id @param {AbortSignal} signal @param {import('./photo-tools.js').EditorOptions} options */
+async function editFromView(id,signal,options) {
   if (!ready || signal.aborted) return;
   const rows = photoOrder(id);
   const partial = rows === result.photos && rows.length < (result.card_total ?? result.total);
@@ -828,7 +828,7 @@ async function editFromView(id,signal,version='',comparison) {
       {...scope,...ordering(),ids_only:true,covers_only:true},signal)).ids : rows.map(row=>row.id);
     if (signal.aborted || gen !== generation) return;
     if (partial && !ids.includes(id)) throw new Error('This photo left the view. Refresh before editing.');
-    editPhoto(id,ids,selected,version,comparison);
+    editPhoto(id,ids,selected,options);
   } catch (error) {
     if (!signal.aborted && gen === generation) failure(error);
   }
@@ -914,7 +914,7 @@ async function detail(id, row={}, full=false) {
   marksRow.fill(data);
   for (const member of current?.members || []) view.status.before(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
-  const heading = photoHeading(data, version => editFromView(id,signal,version,highlights.comparison()),
+  const heading = photoHeading(data, version => editFromView(id,signal,{version,comparison:highlights.comparison()}),
     version => previewAction('export', [id], version));
   // Undo and redo reopen this photo through afterHistoryChange. Keep the
   // chosen species and comparison, and the stack row a member came from.
@@ -1060,10 +1060,10 @@ function card(row) {
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
       const signal = cancel.signal;
-      const edit = (version='') => editFromView(row.id,signal,version);
+      const edit = (version='') => editFromView(row.id,signal,{version});
       photoMenu(event, ids, row, {
         evidence:()=>ids.length > 1 ? selectionPredictions(scope,ids).catch(failure) : evidence(scope,row.id),
-        edit:()=>edit(), copy:()=>createCopy(scope,row.id,signal,edit),
+        edit:()=>edit(), versions:()=>editFromView(row.id,signal,{showVersions:true}), copy:()=>createCopy(scope,row.id,signal,edit),
         open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
@@ -1525,8 +1525,8 @@ el('actionMenu').addEventListener('click', () => {
   const single = ids[0];
   if (ids.length === 1 && single && result.photos) {
     const signal = cancel.signal;
-    const edit = (version='')=>editFromView(single,signal,version);
-    commands.push(['Create virtual copy',()=>createCopy(scope,single,signal,edit)],['View versions',()=>edit()]);
+    const edit = (version='')=>editFromView(single,signal,{version});
+    commands.push(['Create virtual copy',()=>createCopy(scope,single,signal,edit)],['View versions',()=>editFromView(single,signal,{showVersions:true})]);
   }
   if (ids.length > 1) commands.push(['Compare in pairs',()=>compare(ids)],['Review as a burst',()=>burst(ids)]);
   if (ids.length) commands.push([ids.length > 1 ? 'Rank these photos' : 'Rank this burst',()=>rank(ids)],

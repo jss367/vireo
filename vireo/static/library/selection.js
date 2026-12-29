@@ -71,8 +71,8 @@ export function mapHint(ids, rows) {
 
 /** @param {MouseEvent} event @param {number[]} ids @param {Data} row
  * @param {{open:()=>void, map:()=>void, mapHint?:string, paste:()=>Promise<boolean>, details:(action?:string)=>void, exportPhotos:()=>void,
- *   edit:()=>void, copy:()=>void, evidence:()=>void, review:import('./keyboard.js').Review, narrow:()=>void}} handlers */
-export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,exportPhotos,edit,copy,evidence,review,narrow}) {
+ *   edit:()=>void, versions:()=>void, copy:()=>void, evidence:()=>void, review:import('./keyboard.js').Review, narrow:()=>void}} handlers */
+export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,exportPhotos,edit,versions,copy,evidence,review,narrow}) {
   event.preventDefault();
   const menu = window.buildPhotoMenu(ids, {
     here:'browse', filename:row.filename,
@@ -84,7 +84,7 @@ export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,expor
     editBatch:() => details('edit'),
   });
   if (ids.length === 1) {
-    menu.push({label:'Create virtual copy',onClick:copy}, {label:'View versions',onClick:edit},
+    menu.push({label:'Create virtual copy',onClick:copy}, {label:'View versions',onClick:versions},
       {label:'Species evidence and predictions…',onClick:evidence});
   } else menu.push({label:'Review predictions…',onClick:evidence},...composites(ids));
   menu.push(...window.buildOpenInEditorMenuItems(ids));

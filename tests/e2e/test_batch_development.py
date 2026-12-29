@@ -125,6 +125,7 @@ def test_geometry_preset_merges_with_unsaved_edits(live_server, page, batch_phot
     page.goto(live_server['url'] + f'/edit/{pid}')
     page.wait_for_function('!editorState.loading')
     page.locator('#exposureRange').evaluate("el => {el.value='2.3'; el.dispatchEvent(new Event('input'));}")
+    page.locator('.editor-presets summary').click()
     page.locator('#presetSelect').select_option(str(preset_id))
     page.locator('#applyPresetBtn').click()
     picker = page.get_by_role('dialog')

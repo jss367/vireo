@@ -77,6 +77,7 @@ import { updateEditorZoomControl } from './zoom.js';
   if (copyBtn) copyBtn.disabled = !!loading;
   var exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('exportBtn'));
   if (exportBtn) exportBtn.disabled = !!loading || !state.photoId;
+  setButtonDisabled('publicationHistoryBtn', !!loading || !state.photoId);
   updateEditorZoomControl();
   updateAspectButtons();
   renderHistoryControls();

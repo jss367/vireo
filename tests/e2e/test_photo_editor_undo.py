@@ -169,6 +169,7 @@ def test_presets_color_and_geometry_are_individual_steps(page, editor_photo):
         }}];
         pageModules.presets.renderPresetOptions();
     }""")
+    page.locator('.editor-presets summary').click()
     page.locator('#presetSelect').select_option('1')
     page.locator('#applyPresetBtn').click()
     page.get_by_role('dialog').get_by_role('button', name='Apply selected settings').click()
