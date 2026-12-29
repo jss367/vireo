@@ -63,6 +63,7 @@ from canonical_schema import (
     create_subject_mask_reviews,
     create_subject_observations,
     create_subject_ranking_analysis,
+    create_versioned_audits,
     create_video_sightings,
     create_videos,
     job_history_columns,
@@ -1179,6 +1180,16 @@ def _add_photo_audit_coverage(conn: sqlite3.Connection) -> None:
             """, (ran_at, collection))
 
 
+def _version_audits(conn):
+    # A date alone cannot establish which rules ran. Keep those dates as
+    # legacy history, and leave old run and report versions unknown.
+    for table in ("audit_reports", "audit_runs"):
+        columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if columns and "version" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN version INTEGER")
+    create_versioned_audits(conn)
+
+
 MIGRATIONS = (
     Migration(
         13, "companion_identities_file_mtime",
@@ -1315,6 +1326,7 @@ MIGRATIONS = (
     Migration(88, "publications", create_publications),
     Migration(89, "highlight_neighbors", partial(create_highlight_ranking_triggers, replace=True)),
     Migration(90, "photo_audit_coverage", _add_photo_audit_coverage),
+    Migration(91, "versioned_audits", _version_audits),
 )
 
 

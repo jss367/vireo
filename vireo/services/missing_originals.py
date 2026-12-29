@@ -296,6 +296,7 @@ def get_missing_photos(
     cancel_callback: Callable[[], object] | None = None,
     listing_pass: dir_listing_cache.ListingPass | None = None,
     unchecked_folders: list[str] | None = None,
+    targeted: bool = False,
 ) -> list[Any]:
     """Return photos whose source file is missing from disk.
 
@@ -350,6 +351,11 @@ def get_missing_photos(
     subtree_clause = missing_photos_subtree_clause(db, folder_id, params)
     if subtree_clause is None:
         return []
+    folder_clause = subtree_clause
+    if targeted:
+        # The missing-folder query only has a folder in its outer scope.
+        folder_clause += " AND f.id IN (SELECT folder_id FROM temp.audit_targets)"
+        subtree_clause += " AND p.id IN (SELECT id FROM temp.audit_targets)"
     check_cancelled()
     if listing_pass is not None:
         # Folders marked missing stay in the rows: mapped ones are read over
@@ -367,7 +373,7 @@ def get_missing_photos(
         # leave a folder out of both lists. Release the snapshot before I/O.
         with db.transaction(join=True):
             db.hold_read_snapshot()
-            unchecked_folders.extend(db.folders.missing_photo_folder_paths(subtree_clause, params))
+            unchecked_folders.extend(db.folders.missing_photo_folder_paths(folder_clause, params))
             rows = db.folders.photos_in_present_folders(subtree_clause, params)
     check_cancelled()
     return _scan_missing_photos(

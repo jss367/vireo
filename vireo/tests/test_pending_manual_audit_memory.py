@@ -117,7 +117,7 @@ def _drift(snapshot, *, stat_error=None):
     logger = SimpleNamespace(info=Mock(), warning=Mock())
     stat = Mock(side_effect=stat_error)
     paths = SimpleNamespace(splitext=posixpath.splitext, join=posixpath.join, exists=lambda path: True)
-    db = SimpleNamespace(audit=SimpleNamespace(file_rows=lambda: rows),
+    db = SimpleNamespace(audit=SimpleNamespace(file_rows=lambda *, targeted=False: rows),
                          photo_keywords=SimpleNamespace(get_for_photo=lambda pid: keywords))
     import audit
 

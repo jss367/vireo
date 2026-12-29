@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
+from repositories.audit_coverage import AuditCoverage, version
 from repositories.photo_row_deletion import photo_row_deletion
 from repositories.photo_sql import CAMERA_SERIAL_SQL, CAPTURE_TIME_STATE_SQL, CLOCK_PLACE_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
@@ -26,29 +27,31 @@ class AuditRepository:
         self.conn = conn
         self.workspace_id_fn = workspace_id_fn
         self.chunk_size = chunk_size
+        self.coverage = AuditCoverage(conn, workspace_id_fn)
 
     # -- audit runs ----------------------------------------------------------
 
-    def record_run(self, check_name: str, problem_count: int) -> None:
+    def record_run(self, check_name: str, problem_count: int) -> str:
         """Record that an audit check ran now and what it found.
 
         Each check replaces its previous result for this library. The audit summary reads these to decide whether the
         archive can honestly be called intact.
         """
         workspace_id = self.workspace_id_fn()
+        ran_at = datetime.now().isoformat()
         self.conn.execute(
             "INSERT OR REPLACE INTO audit_runs "
-            "(workspace_id, check_name, ran_at, problem_count) "
-            "VALUES (?, ?, ?, ?)",
-            (workspace_id, check_name, datetime.now().isoformat(),
-             int(problem_count)),
+            "(workspace_id, check_name, ran_at, problem_count, version) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (workspace_id, check_name, ran_at, int(problem_count), version(check_name)),
         )
+        return ran_at
 
     def get_runs(self) -> dict[str, dict[str, Any]]:
-        """Return {check_name: {ran_at, problem_count}} for this library."""
+        """Library verdicts, with the rule version for each photo check."""
         workspace_id = self.workspace_id_fn()
         rows = self.conn.execute(
-            "SELECT check_name, ran_at, problem_count FROM audit_runs "
+            "SELECT check_name, ran_at, problem_count, version FROM audit_runs "
             "WHERE workspace_id = ?",
             (workspace_id,),
         ).fetchall()
@@ -56,31 +59,10 @@ class AuditRepository:
             r["check_name"]: {
                 "ran_at": r["ran_at"],
                 "problem_count": r["problem_count"],
+                **({"version": r["version"]} if version(r["check_name"]) else {}),
             }
             for r in rows
         }
-
-    def stage_photo_checks(self) -> None:
-        """Freeze eligible identities before the first check on the job's private connection."""
-        self.conn.execute("""
-            CREATE TEMP TABLE audit_scope AS
-            SELECT p.id, p.folder_id, p.filename FROM photo_workspace_visibility v
-            JOIN photos p ON p.id=v.photo_id JOIN folders f ON f.id=p.folder_id
-            WHERE v.workspace_id=? AND f.status IN ('ok','partial')
-        """, (self.workspace_id_fn(),))
-
-    def complete_photo_checks(self, ran_at: str, unchecked: list[str]) -> None:
-        """Skip unavailable folders and photos removed or replaced during the run."""
-        self.conn.execute("""
-            INSERT INTO photo_audit_coverage(photo_id, ran_at)
-            SELECT s.id, ? FROM temp.audit_scope s
-            JOIN photos p ON p.id=s.id AND p.folder_id=s.folder_id AND p.filename=s.filename
-            JOIN folders f ON f.id=p.folder_id
-            WHERE f.status IN ('ok','partial') AND f.path NOT IN (SELECT value FROM json_each(?))
-            ON CONFLICT(photo_id) DO UPDATE SET ran_at=MAX(ran_at, excluded.ran_at)
-        """, (ran_at, json.dumps(unchecked)))
-        # A combined job can keep this connection open for hours to read originals.
-        self.conn.execute("DROP TABLE temp.audit_scope")
 
     def save_report(self, job_id: str, review: str | None, check: str, count: int, payload: bytes) -> str:
         """Store one completed check. The runner replaces its history row at finish,
@@ -93,15 +75,15 @@ class AuditRepository:
                 AND NOT EXISTS (SELECT 1 FROM job_history WHERE id=audit_reports.job_id)
         """, (ws, job_id))
         self.conn.execute("""
-            INSERT OR REPLACE INTO audit_reports(workspace_id, review, job_id, check_name, ran_at, problem_count, payload)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (ws, review, job_id, check, ran_at, count, payload))
+            INSERT OR REPLACE INTO audit_reports(workspace_id, review, job_id, check_name, ran_at, problem_count, payload, version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (ws, review, job_id, check, ran_at, count, payload, version(check)))
         return ran_at
 
     def reports(self, review: str | None, job_id: str | None = None) -> dict[str, dict[str, Any]]:
         """The most recent completed result of each check in this scope."""
         rows = self.conn.execute("""
-            SELECT job_id, check_name, ran_at, problem_count FROM audit_reports
+            SELECT job_id, check_name, ran_at, problem_count, version FROM audit_reports
             WHERE workspace_id=? AND review IS ? AND (? IS NULL OR job_id=?)
             ORDER BY ran_at DESC
         """, (self.workspace_id_fn(), review, job_id, job_id))
@@ -135,13 +117,14 @@ class AuditRepository:
         """, (self.workspace_id_fn(), review, job_id, check)).fetchone()
         return row[0] if row else None
 
-    def file_rows(self) -> list[sqlite3.Row]:
+    def file_rows(self, *, targeted: bool = False) -> list[sqlite3.Row]:
         """Only the fields needed for a file walk, without a Browse page limit."""
-        return self.conn.execute("""
+        restriction = " AND p.id IN (SELECT id FROM temp.audit_targets)" if targeted else ""
+        return self.conn.execute(f"""
             SELECT p.id, p.filename, f.path AS folder_path
             FROM photo_workspace_visibility v JOIN photos p ON p.id=v.photo_id
             JOIN folders f ON f.id=p.folder_id
-            WHERE v.workspace_id=? AND f.status IN ('ok','partial')
+            WHERE v.workspace_id=? AND f.status IN ('ok','partial'){restriction}
             ORDER BY p.folder_id, p.filename
         """, (self.workspace_id_fn(),)).fetchall()
 
@@ -331,7 +314,7 @@ class AuditRepository:
 
     # -- camera clocks ---------------------------------------------------------
 
-    def camera_clock_rows(self, folder_id: int | None = None) -> list[sqlite3.Row]:
+    def camera_clock_rows(self, folder_id: int | None = None, *, targeted: bool = False) -> list[sqlite3.Row]:
         """Each library photo's clock evidence, read from its stored metadata.
 
         One row per photo in a reachable folder whose metadata parses as JSON:
@@ -346,6 +329,8 @@ class AuditRepository:
         """
         workspace_id = self.workspace_id_fn()
         folder_filter = " AND p.folder_id = ?" if folder_id is not None else ""
+        if targeted:
+            folder_filter += " AND p.folder_id IN (SELECT folder_id FROM temp.audit_targets)"
         params = (workspace_id, folder_id) if folder_id is not None else (workspace_id,)
         return self.conn.execute(
             f"""SELECT p.id, p.filename, p.folder_id, f.path AS folder_path,
@@ -386,8 +371,10 @@ class AuditRepository:
             params,
         ).fetchall()
 
-    def saved_gps_reviews(self, folder_id=None):
+    def saved_gps_reviews(self, folder_id=None, *, targeted=False):
         folder_filter = " AND p.folder_id=?" if folder_id is not None else ""
+        if targeted:
+            folder_filter += " AND p.folder_id IN (SELECT folder_id FROM temp.audit_targets)"
         params = (self.workspace_id_fn(),) if folder_id is None else (self.workspace_id_fn(), folder_id)
         return self.conn.execute("""
             SELECT g.*, p.filename, p.folder_id, f.path AS folder

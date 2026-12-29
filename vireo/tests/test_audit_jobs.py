@@ -4,6 +4,7 @@ from threading import Event
 
 import audit
 import pytest
+from repositories.audit_coverage import RULES
 from testing.waits import synchronization_timeout
 from wait import wait_for_job_via_client
 
@@ -28,7 +29,10 @@ def _start(client, check, review=None):
 
 
 def _coverage(db):
-    return dict(db.conn.execute("SELECT photo_id, ran_at FROM photo_audit_coverage"))
+    return dict(db.conn.execute("""
+        SELECT photo_id, MAX(ran_at) FROM photo_audit_checks
+        GROUP BY photo_id, scope HAVING COUNT(*)=?
+    """, (len(RULES),)))
 
 
 @pytest.mark.parametrize("fixed", [False, True])
@@ -80,7 +84,8 @@ def test_photo_checks_and_verification_are_separate_actions(app_and_db, tmp_path
     assert second["integrity"]["checked"] == total
     run("gps")
     assert summary()["actions"] == second["actions"]
-    assert _coverage(db) == coverage
+    gps_time = db.audit.reports(review)["gps"]["ran_at"]
+    assert _coverage(db) == dict.fromkeys(coverage, gps_time)
     run("photos")
     assert _coverage(db) == dict.fromkeys(coverage, summary()["actions"]["photos"]["ran_at"])
     assert summary()["actions"]["integrity"] == second["actions"]["integrity"]
@@ -236,8 +241,10 @@ def test_bad_scope_cannot_start_whole_audit(app_and_db, body):
     assert client.get("/api/audit/reports").json["active"] is None
 
 
-def test_pause_join_cancel_and_keep_completed_checks(app_and_db, monkeypatch):
+def test_pause_join_cancel_and_keep_completed_checks(app_and_db, monkeypatch, tmp_path):
     app, db = app_and_db
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(tmp_path),))
     client = app.test_client()
     entered, proceed = Event(), Event()
     original = audit.check_orphans
@@ -270,6 +277,7 @@ def test_pause_join_cancel_and_keep_completed_checks(app_and_db, monkeypatch):
     assert list(db.audit.get_runs()) == ["drift"]
     assert list(db.audit.reports(None)) == ["drift"]
     assert not _coverage(db)
+    assert db.audit.coverage.summary(None)["drift"]["current"] == 2
 
 
 def test_camera_and_gps_reports_only_use_evidence_in_the_review(app_and_db, monkeypatch):
@@ -428,4 +436,7 @@ def test_coverage_migration_requires_a_complete_known_review_scope(app_and_db):
         db.conn.execute("UPDATE audit_reports SET ran_at='2025-10-02' WHERE job_id='combined'")
         db.conn.execute("UPDATE audit_reports SET ran_at='2025-10-03' WHERE job_id='recent'")
     schema._apply_pending(db.conn)
-    assert _coverage(db) == {1: "2025-10-02", 2: "2025-10-03"}
+    assert dict(db.conn.execute("SELECT * FROM photo_audit_coverage")) == {1: "2025-10-02", 2: "2025-10-03"}
+    assert not _coverage(db)
+    for status in db.audit.coverage.summary(None).values():
+        assert (status["legacy"], status["never"], status["current"]) == (2, 1, 0)

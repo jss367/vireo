@@ -29,6 +29,7 @@ GET          /api/audit/drift
 GET          /api/audit/gps-jumps
 GET          /api/audit/integrity
 GET          /api/audit/orphans
+GET          /api/audit/outstanding/<check>
 GET          /api/audit/reports
 GET          /api/audit/reports/<job_id>/<check>
 GET          /api/audit/sidecars

@@ -4,6 +4,8 @@ import json
 import re
 from datetime import date
 
+from repositories.audit_coverage import date_coverage, subject_settings
+
 # Capture days use the camera's local calendar, even with a UTC offset.
 # Validate the date portion separately so SQLite cannot shift it across midnight.
 _DAY = """CASE WHEN date(substr(p.timestamp, 1, 10), '+0 days') = substr(p.timestamp, 1, 10)
@@ -153,7 +155,7 @@ def folder_condition(op, value):
     return "p.folder_id = ?", [value]
 
 
-def date_counts(conn, query, params):
+def date_counts(conn, query, params, config):
     # Validate each distinct local day once. The outer grouping also merges
     # missing and malformed prefixes into the single Unknown date bucket.
     return conn.execute(f"""
@@ -161,11 +163,11 @@ def date_counts(conn, query, params):
                substr(MAX(latest), 1, 10) AS last_audit
         FROM (
             SELECT substr(s.timestamp, 1, 10) AS timestamp, COUNT(*) AS n,
-                   COUNT(a.photo_id) AS audited, MAX(a.ran_at) AS latest
-            FROM ({query}) s LEFT JOIN photo_audit_coverage a ON a.photo_id=s.id
+                   SUM(s.audited) AS audited, MAX(s.latest) AS latest
+            FROM ({date_coverage(query)}) s
             GROUP BY 1
         ) p GROUP BY day
-    """, params).fetchall()
+    """, [subject_settings(config), *params]).fetchall()
 
 
 def folder_counts(conn, query, params):

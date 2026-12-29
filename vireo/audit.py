@@ -26,7 +26,10 @@ log = logging.getLogger(__name__)
 # Every check the summary banner aggregates. The banner only shows the
 # green "archive intact" light when ALL of these have run and found
 # nothing — a check that never ran is reported as unverified, not clean.
-AUDIT_CHECKS = ("drift", "orphans", "untracked", "sidecars", "subjects", "clocks", "gps", "integrity")
+# Verify hashes after the Orphans scan (it re-checks existence) but before
+# Camera Clocks: baselining a hash changes the clock evidence, so a full pass
+# that hashed last would leave its own clock check stale.
+AUDIT_CHECKS = ("drift", "orphans", "untracked", "sidecars", "subjects", "integrity", "clocks", "gps")
 
 
 # What each drift row may be resolved with. A readable sidecar takes either
@@ -171,7 +174,7 @@ def _photo_drift(db, photo, folder_path):
     }
 
 
-def check_drift(db, progress=None):
+def check_drift(db, progress=None, *, targeted=False):
     """Find photos where DB and XMP sidecar disagree.
 
     Checks both directions:
@@ -189,7 +192,7 @@ def check_drift(db, progress=None):
         unreadable sidecar's row. ``resolutions`` lists the directions
         ``resolve_drift`` can apply to the row.
     """
-    photos = db.audit.file_rows()
+    photos = db.audit.file_rows(targeted=targeted)
     drifts = []
 
     for i, photo in enumerate(photos):

@@ -219,13 +219,20 @@ Open **Process → Library subject evidence** to check the whole library. Open t
 Choose **Pages → Audit**. In a filtered view, confirm the photo count before opening Audit. Check individual photos first to limit the review to your selection. A fixed review leaves the whole library’s audit summary unchanged.
 
 - **Run photo checks** usually takes minutes. It checks keywords, missing originals, subjects, camera clocks and GPS jumps. For the whole library it also scans folders for untracked files and stray sidecars. You can run individual checks from their tabs.
+- **Run outstanding checks** runs only the photo checks that need attention in this set. It skips folder scans and file verification. Use **Run photo checks** after making changes outside Vireo that the catalog hasn’t seen yet.
 - **Verify originals** reads each available original in full and compares it with its saved hash. This can take hours, especially over a network. Keep Vireo open and your drives connected.
 
-Each action shows its own last completion time. Once Vireo has timing data, it estimates the duration using the number of photos for photo checks and the size of the originals for verification. Actual times depend on drive and network speed. Open **Jobs** to follow progress, pause or resume. Canceling keeps the reports for finished checks.
+The full photo check and file verification each show their last completion time. Once Vireo has timing data, it estimates the duration using the number of photos for photo checks and the size of the originals for verification. Actual times depend on drive and network speed. Open **Jobs** to follow progress, pause or resume. Canceling keeps the reports and coverage for finished checks.
 
-In **Dates** and **Library tools → Calendar heatmap**, a filled circle means photo checks covered every photo in that date’s count. A half circle means they covered some photos, and an empty circle means there’s no record for any of them. Point at a date to see the count and the most recent audit date. **Run photo checks** updates coverage even when it finds problems. Running a single check or **Verify originals** alone leaves coverage unchanged.
+### Find photos that need another check
 
-Coverage follows each photo, so importing more photos from a day can make it partially audited. Photos in unavailable folders keep their previous status. Coverage survives removal of the job reports. For older audits, Vireo can recover coverage only when saved records identify the photos checked.
+Open **Check versions and coverage** on the Audit page. Each check lists how many available photos are current and what changed in newer rules. Expand **Show outstanding photos** to see the filenames, folders, previous dates and reasons. A photo may have no previous check in this set, a legacy date with unknown rules, an older rule version or changed evidence. Each check has its own version. Updating Camera Clocks alone leaves the other checks current.
+
+A keyword edit can require another XMP comparison for one photo. GPS Jumps compares neighboring shots, so a new photo or a change in capture time can affect its folder. Camera Clocks compares shoots across folders and Subject Evidence uses species counts across the set. Changes to those inputs can require another pass over the entire set. An outstanding check can reuse earlier findings for unchanged photos. If its saved report is gone, Vireo rebuilds the report by running that check over the set.
+
+In **Dates** and **Library tools → Calendar heatmap**, a filled circle means all photos on that date have current checks. A half circle means some do. An amber ring means checks are recorded but no photo is fully current. An empty gray circle means there’s no record. Point at a date to see the count and latest check date. Coverage includes checks with findings. Running a single check updates its own coverage. **Verify originals** leaves photo check coverage unchanged.
+
+Dates count a photo when all five checks are current together in the whole library or in one fixed review. Audit shows coverage for the set you opened, since other photos in the set affect comparisons. Vireo keeps coverage when you clear job history. An older audit date remains visible when Vireo knows which photos it covered, and the next check records the rules used.
 
 ## Check the library for time and location problems
 

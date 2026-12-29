@@ -56,6 +56,26 @@ keeps the job ID in the URL. Opening a job follows the existing run and
 loads individual reports on demand. Jobs keeps the small counts and step
 statuses in history, with compressed reports beside the catalog.
 
+## Rule changes and evidence
+
+The `outstanding` job chooses checks after binding its review. The summary,
+the paginated outstanding list and the calendar share the freshness predicate
+in `repositories/audit_coverage.py`. File comparisons can read individual
+photos. GPS needs whole folders. Clocks and subjects use the full set.
+Incremental reports keep findings for untouched photos within the same set.
+
+When a photo check changes meaning, append a sentence explaining the change
+to its history in `RULES`. The number of entries is its version. The test
+in `test_audit_rule_versions.py` flags edits to the main checks. Review
+changes to their dependencies too. If a refactor leaves earlier audits
+valid, document why when updating the implementation fingerprint.
+
+When a check starts using a new input, update its revision triggers in
+`canonical_schema.py` and migrate existing catalogs. Each check captures
+revisions before scanning and publishes coverage with its report. Scope
+tokens keep fixed reviews separate. The unversioned batch table preserves
+legacy dates and never satisfies a current rule.
+
 ## What a check covers
 
 An Audit run covers either the whole library or one Library view's fixed

@@ -15,9 +15,9 @@ export function dateSpan(rows,source) {
 
 export function auditLegend() {
   const legend = node('small','Audit','lv-audit-key');
-  legend.title = 'Coverage counts completed photo checks in this view, including checks with findings. ' +
-    'Verifying originals alone does not count.';
-  for (const [state,label] of Object.entries({full:'Full',partial:'Partial',none:'No record'})) {
+  legend.title = 'Coverage counts photos with current rules and evidence, including checks with findings. ' +
+    'Open Audit to see what needs checking.';
+  for (const [state,label] of Object.entries({full:'Current',partial:'Partial',due:'Needs checks',none:'No record'})) {
     const item = node('span',label);
     item.dataset.audit = state;
     legend.append(item);
@@ -28,13 +28,14 @@ export function auditLegend() {
 /** @param {HTMLElement} button @param {string} label @param {number} total
  * @param {{audited:number, last_audit:string|null}} coverage */
 export function markAudit(button,label,total,{audited,last_audit}) {
-  const state = !audited ? 'none' : audited === total ? 'full' : 'partial';
+  const state = audited === total ? 'full' : audited ? 'partial' : last_audit ? 'due' : 'none';
   button.dataset.audit = state;
-  const status = state === 'full' ? 'Fully audited' : state === 'partial' ? 'Partially audited' : 'No audit recorded';
+  const status = state === 'full' ? 'Fully audited' : state === 'partial' ? 'Partially audited' :
+    state === 'due' ? 'Checks outstanding' : 'No audit recorded';
   const count = total.toLocaleString();
   const parts = [label, count + (total === 1 ? ' photo' : ' photos'), status];
   if (last_audit) {
-    parts.push(audited.toLocaleString() + ' of ' + count + ' checked', 'Last audit ' + days.format(new Date(last_audit)));
+    parts.push(audited.toLocaleString() + ' of ' + count + ' up to date', 'Last check ' + days.format(new Date(last_audit)));
   }
   button.title = parts.join(' · ');
   button.setAttribute('aria-label',button.title);

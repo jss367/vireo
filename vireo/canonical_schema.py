@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 90
+SCHEMA_VERSION = 91
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -636,6 +636,7 @@ def create_audit_reports(conn):
         ran_at TEXT NOT NULL,
         problem_count INTEGER NOT NULL,
         payload BLOB NOT NULL,
+        version INTEGER,
         PRIMARY KEY(job_id, check_name)
     )""")
     conn.execute("""CREATE INDEX IF NOT EXISTS audit_report_scope
@@ -643,11 +644,142 @@ def create_audit_reports(conn):
 
 
 def create_photo_audit_coverage(conn):
-    """Latest completed photo checks, independent of review and job retention."""
+    """Unversioned batch dates from older catalogs. Kept as history only."""
     conn.execute("""CREATE TABLE IF NOT EXISTS photo_audit_coverage (
         photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
         ran_at TEXT NOT NULL
     )""")
+
+
+# An evidence revision belongs to a photo for file checks, a folder for GPS
+# sequences, or the catalog for checks that compare across folders. Only
+# increment existing counters. An unaudited catalog needs no change log.
+def _audit_inputs():
+    yield "photos", ("folder_id", "filename"), ("files", "gps", "clocks", "subjects"), True
+    yield "photos", ("file_size", "file_mtime", "companion_path"), ("files",), False
+    # Camera Clocks saves these in each correction's repair token.
+    yield "photos", ("file_mtime", "file_hash"), ("clocks",), False
+    yield "photos", ("xmp_mtime", "xmp_import_pending"), ("drift",), False
+    yield "photos", ("exif_data", "timestamp", "latitude", "longitude", "camera_model", "camera_make"), (
+        "gps", "clocks"), False
+    yield "photos", ("quality_score", "active_mask_variant", "wildlife_excluded", "mask_path", "flag"), ("subjects",), False
+    yield "folders", ("path", "status"), ("folder", "gps", "clocks", "subjects"), False
+    yield "reviewed_gps", (), ("gps", "clocks"), True
+    yield "photo_keywords", ("photo_id", "keyword_id", "source"), ("drift",), True
+    yield "keywords", ("name",), ("keyword_names",), False
+    yield "keywords", ("type", "latitude", "longitude", "name"), ("clocks",), False
+    yield "keywords", ("name", "type", "is_species", "taxon_id", "parent_id"), ("subjects",), False
+    for table in ("workspace_photos", "workspace_folders", "library_photos", "library_folders"):
+        yield table, (), ("gps", "clocks", "subjects"), True
+    for table in ("detections", "predictions", "prediction_review", "detection_subjects", "photo_subject_state",
+                  "photo_masks", "photo_subject_choices", "classifier_match_scores", "subject_focus",
+                  "subject_candidates", "detection_evidence_reviews", "location_picks", "taxa"):
+        yield table, (), ("subjects",), True
+
+
+def _audit_scopes(table, rows):
+    """Changes outside a fixed review cannot change its comparisons."""
+    if table in ("keywords", "taxa"):
+        return ""
+    if table in ("folders", "workspace_folders", "library_folders"):
+        column = "id" if table == "folders" else "folder_id"
+        folders = ",".join(f"{row}.{column}" for row in rows)
+        photos = f"SELECT id FROM photos WHERE folder_id IN ({folders})"
+    else:
+        if table == "photos":
+            key = "{row}.id"
+        elif table == "prediction_review":
+            key = """(SELECT d.photo_id FROM predictions pr JOIN detections d ON d.id=pr.detection_id
+                      WHERE pr.id={row}.prediction_id)"""
+        elif table in ("predictions", "detection_subjects", "classifier_match_scores",
+                       "subject_focus", "subject_candidates", "detection_evidence_reviews"):
+            key = _DETECTION_PHOTO
+        else:
+            key = "{row}.photo_id"
+        photos = ",".join(key.format(row=r) for r in rows)
+    return f""" AND (scope='' OR scope IN (
+        SELECT r.token FROM library_review_members m JOIN library_reviews r ON r.collection_id=m.collection_id
+        WHERE m.photo_id IN ({photos})))"""
+
+
+def _audit_revision_sql(table, kind, rows):
+    if kind == "keyword_names":
+        return """UPDATE audit_evidence SET revision=revision+1 WHERE kind='drift'
+            AND target IN (SELECT photo_id FROM photo_keywords WHERE keyword_id=OLD.id);"""
+    if kind in ("subjects", "clocks"):
+        key = "0"
+    elif kind in ("gps", "folder"):
+        if table == "folders":
+            key = "{r}.id"
+        elif table in ("reviewed_gps", "workspace_photos", "library_photos"):
+            key = "(SELECT folder_id FROM photos WHERE id={r}.photo_id)"
+        else:
+            key = "{r}.folder_id"
+    else:
+        key = "{r}.id" if table == "photos" else "{r}.photo_id"
+    targets = ",".join(dict.fromkeys(key.format(r=r) for r in rows))
+    scope = _audit_scopes(table, rows) if kind in ("subjects", "gps", "clocks") else ""
+    return f"UPDATE audit_evidence SET revision=revision+1 WHERE kind='{kind}' AND target IN ({targets}){scope};"
+
+
+def _audit_changed(table, columns, kinds):
+    changed = " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in columns)
+    if table == "keywords" and kinds == ("clocks",):
+        return f"(OLD.type='location' OR NEW.type='location') AND ({changed})"
+    if table == "keywords" and kinds == ("subjects",):
+        return f"(OLD.is_species OR NEW.is_species OR OLD.type='taxonomy' OR NEW.type='taxonomy') AND ({changed})"
+    return changed
+
+
+def _create_audit_triggers(conn):
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"library_reviews", "library_review_members", "photos"} <= tables:
+        return
+    for table, columns, kinds, membership in _audit_inputs():
+        if table not in tables:
+            continue
+        for event in (("INSERT", "UPDATE", "DELETE") if membership else ("UPDATE",)):
+            rows = {"INSERT": ("NEW",), "DELETE": ("OLD",), "UPDATE": ("OLD", "NEW")}[event]
+            timing, when = event, ""
+            if event == "UPDATE" and columns:
+                timing += " OF " + ",".join(columns)
+                when = " WHEN " + _audit_changed(table, columns, kinds)
+            body = [_audit_revision_sql(table, kind, rows) for kind in kinds]
+            if table == "photo_keywords":
+                for kind, condition in (("clocks", "type='location'"), ("subjects", "is_species OR type='taxonomy'")):
+                    keys = ",".join(f"{r}.keyword_id" for r in rows)
+                    body.append(f"""UPDATE audit_evidence SET revision=revision+1 WHERE kind='{kind}' AND target=0
+                        AND EXISTS (SELECT 1 FROM keywords WHERE id IN ({keys}) AND ({condition}))
+                        {_audit_scopes(table, rows)};""")
+            name = f"trg_audit_{table}_{columns[0] if columns else 'row'}_{event.lower()}"
+            # Follow the old membership before foreign-key cascades remove it.
+            phase = "BEFORE" if event == "DELETE" else "AFTER"
+            conn.execute(f"""CREATE TRIGGER IF NOT EXISTS {name} {phase} {timing} ON {table}{when}
+                BEGIN {' '.join(body)} END""")
+    if "collections" in tables:
+        for event, rows in (("INSERT", ("NEW",)), ("UPDATE", ("NEW", "OLD")), ("DELETE", ("OLD",))):
+            when = " OR ".join(f"{r}.name='Subject audit references'" for r in rows)
+            conn.execute(f"""CREATE TRIGGER IF NOT EXISTS trg_audit_references_{event.lower()}
+                AFTER {event} ON collections WHEN {when} BEGIN
+                UPDATE audit_evidence SET revision=revision+1 WHERE kind='subjects' AND target=0;
+                END""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS trg_audit_review_removed BEFORE DELETE ON library_reviews
+        BEGIN UPDATE audit_evidence SET revision=revision+1 WHERE scope=OLD.token; END""")
+
+
+def create_versioned_audits(conn):
+    """Keep the latest completed check per photo and review independently of job history."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS audit_evidence (
+        kind TEXT NOT NULL, target INTEGER NOT NULL, scope TEXT NOT NULL DEFAULT '',
+        revision INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind, target, scope)
+    ) WITHOUT ROWID""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS photo_audit_checks (
+        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        scope TEXT NOT NULL, check_name TEXT NOT NULL, version INTEGER NOT NULL,
+        ran_at TEXT NOT NULL, evidence BLOB NOT NULL, settings TEXT,
+        PRIMARY KEY(photo_id, scope, check_name)
+    ) WITHOUT ROWID""")
+    _create_audit_triggers(conn)
 
 
 def create_library_review_sources(conn):
@@ -2044,6 +2176,7 @@ class CanonicalSchema:
                 check_name    TEXT NOT NULL,
                 ran_at        TEXT NOT NULL,
                 problem_count INTEGER NOT NULL DEFAULT 0,
+                version       INTEGER,
                 PRIMARY KEY (workspace_id, check_name)
             );
 
@@ -2404,6 +2537,7 @@ class CanonicalSchema:
         create_location_picks(self.conn)
         # After every table its triggers watch, the visibility tables included.
         create_highlight_rankings(self.conn)
+        create_versioned_audits(self.conn)
         if fresh:
             self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_catalog ON catalog_settings((1))")
             self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

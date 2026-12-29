@@ -968,6 +968,9 @@ def test_delete_photos_cleans_collection_photo_id_rules(db, lib):
     ).lastrowid
     db.conn.commit()
 
+    # SQLite reports a statement again for every trigger program it starts,
+    # including the Subject audit references trigger on each collection update.
+    db.conn.execute("DROP TRIGGER trg_audit_references_update")
     statements = _trace(db)
     catalog_deletion.delete_photos(db, [lib["a"]])
     db.conn.set_trace_callback(None)

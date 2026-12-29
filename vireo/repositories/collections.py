@@ -1813,7 +1813,9 @@ class CollectionRepository:
         )
         where, params = self._append_folder_restriction(scope.folder_id, where, params)
         query = f"SELECT p.id, p.folder_id, p.timestamp FROM photos p {folders} {where}"
-        aggregate = {"species": species_counts, "dates": date_counts,
+        if section == "dates":
+            return date_counts(self.conn, query, params, self.effective_config())
+        aggregate = {"species": species_counts,
                      "places": place_counts, "folders": folder_counts}[section]
         return aggregate(self.conn, query, params)
 

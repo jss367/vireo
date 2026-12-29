@@ -115,3 +115,60 @@ test('Camera Clocks explains tag-based changes and keeps daylight-only findings 
   const saved = context.findingHtml({...finding, fixes:[{...fix, example:undefined}]}, 0);
   assert.doesNotMatch(saved, /undefined|clock-example/);
 });
+
+test('the Audit breakdown exposes changed rules and loads outstanding photos only on request', async () => {
+  const elements = {};
+  const requests = [];
+  function element(tag) {
+    return {
+      tag, hidden: true, children: [], dataset: {},
+      append(...children) { this.children.push(...children); },
+      replaceChildren() { this.children = []; },
+      setAttribute(key, value) { this[key] = value; },
+      addEventListener(event, handler) { this[event] = handler; },
+      get childElementCount() { return this.children.length; },
+    };
+  }
+  const ctx = vm.createContext({
+    CHECK_LABELS: {clocks: 'Camera Clocks'},
+    document: {createElement: element},
+    byId: id => elements[id] ??= element('div'),
+    safeFetch: async url => {
+      requests.push(url);
+      return {photos: [{filename:'<frame>.NEF', folder:'/a', ran_at:'2026-12-15', version:1}], next:null};
+    },
+  });
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/audit/summary.js', 'utf8')), ctx);
+  const clocks = {current: 0, outstanding: 1, version: 2, rules_changed: 1, changes: ['Check camera resets.']};
+  const summary = {integrity:{total:1}, coverage:{clocks}};
+  ctx.renderCoverage(summary);
+  assert.equal(elements.btnOutstanding.hidden, false);
+  assert.equal(elements.coverageDetails.open, '');
+  const row = elements.coverageList.children[0];
+  assert.equal(row.children[0].textContent, 'Camera Clocks · v2');
+  assert.match(row.children.at(-2).textContent, /Check camera resets/);
+  const details = row.children.at(-1);
+  assert.deepEqual(requests, []);
+  details.open = true;
+  details.toggle();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, ['/api/audit/outstanding/clocks?after=0']);
+  const item = details.children[1].children[0];
+  assert.match(item.textContent, /<frame>.NEF — Rules changed from v1 to v2/);
+  assert.equal(item.children[0].textContent, '/a');
+  Object.assign(clocks, {current:1, outstanding:0, rules_changed:0, changes:[], description:'Check camera resets.'});
+  ctx.renderCoverage(summary);
+  assert.equal(elements.btnOutstanding.hidden, true);
+  assert.match(elements.coverageTitle.textContent, /up to date/);
+});
+
+test('Dates separates outdated or incomplete checks from a missing record', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/library-sidebar/dates.js', 'utf8')), ctx);
+  const button = {dataset:{}, setAttribute(key, value) { this[key] = value; }};
+  ctx.markAudit(button, 'April', 2, {audited:0, last_audit:'2026-12-01'});
+  assert.equal(button.dataset.audit, 'due');
+  assert.match(button['aria-label'], /Checks outstanding · 0 of 2 up to date/);
+  ctx.markAudit(button, 'April', 2, {audited:0, last_audit:null});
+  assert.equal(button.dataset.audit, 'none');
+});

@@ -48,7 +48,17 @@ interface AuditRun {
   errors?: string[]; result?: {summary:string};
   progress?: VireoEtaProgress & {phase?:string; current?:number; total?:number; current_file?:string};
 }
+interface OutstandingPhotos {
+  photos: {id: number; filename: string; folder: string; version: number | null; ran_at: string | null}[];
+  next: number | null;
+}
+interface AuditCoverage {
+  version: number; description: string; changes: string[];
+  current: number; outstanding: number; never: number; legacy: number;
+  rules_changed: number; evidence_changed: number;
+}
 interface AuditSummary {
+  coverage: Record<string, AuditCoverage>;
   actions: Record<'photos' | 'integrity', {ran_at?: string; seconds?: number}>;
   status: string; problem_count: number; missing_folders: number; missing_folder_photos: number;
   integrity: {checked: number; total: number; unchecked: number; file_bytes: number};
