@@ -1,12 +1,38 @@
 import json
 
 from playwright.sync_api import expect
+from services import keyword_tagging
 
 
 def open_browse(page, live_server):
     page.goto(live_server["url"] + "/browse")
     expect(page.locator(".vf-total strong")).to_have_text("5", timeout=15000)
     return page.locator(".vf-search input")
+
+
+def test_search_for_tern_excludes_western(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        for pid, species in zip(live_server["data"]["photos"][:3], [
+            "Western cattle egret", "Common tern", "Terns",
+        ], strict=True):
+            keyword_tagging.tag_photo(db, pid, db.keywords.add(species, is_species=True))
+    search = open_browse(page, live_server)
+    total = page.locator(".vf-total strong")
+    search.fill("tern")
+    expect(total).to_have_text("1")
+    expect(page.locator("#grid .grid-card")).to_contain_text("hawk2.jpg")
+    expect(page.locator(".vf-search-help")).to_contain_text("*tern*")
+    search.fill("tern*")
+    expect(total).to_have_text("2")
+    search.fill("*tern*")
+    expect(total).to_have_text("3")
+    search.fill('"common tern"')
+    expect(total).to_have_text("1")
+    page.locator(".vf-search-scope").click()
+    search.fill("tern")
+    expect(total).to_have_text("1")
+    expect(page.locator(".vf-chip-row")).to_contain_text("Keywords: “tern”")
 
 
 def test_boolean_search_persists_and_composes_with_filters(live_server, page):
@@ -131,9 +157,9 @@ def test_new_search_cancels_the_superseded_one_quietly(live_server, page, monkey
     # Only slow down the two requests whose cancellation we check.
     slow_started = {path: threading.Event() for path in ("/api/photos/query", "/api/browse/summary")}
 
-    def slow_for_one_term(like, term, species_condition, species_params):
-        parts, params = original(like, term, species_condition, species_params)
-        if term == "slowterm" and has_request_context() and request.path in slow_started:
+    def slow_for_one_term(term, species_condition, species_params):
+        parts, params = original(term, species_condition, species_params)
+        if term.value == "slowterm" and has_request_context() and request.path in slow_started:
             slow_started[request.path].set()
             # Uncorrelated, so SQLite evaluates it once per statement:
             # tens of seconds unless the progress handler interrupts it.

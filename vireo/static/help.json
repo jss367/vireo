@@ -377,11 +377,13 @@
       "OR",
       "NOT",
       "phrase",
+      "wildcard",
+      "whole word",
       "caption",
       "author",
       "copyright"
     ],
-    "answer": "The shared search box searches filenames, folders, keywords, species, camera settings, locations, ratings, color labels, current predictions, and stored file-tag values such as captions, authors, and copyright. Separate words require every word to match, even in different fields. Use uppercase AND, OR, and NOT, parentheses to group terms, and double quotes for an exact phrase. For example: (hawk OR owl) NOT perched, or \"morning light\" AND Monterey. NOT applies first, then AND, then OR. Lowercase operator words are literal text. An unfinished expression shows a message and keeps the last valid filters applied. Save the expression with Save view → Save new live view."
+    "answer": "The shared search box searches filenames, folders, keywords, species, camera settings, locations, ratings, color labels, current predictions, and stored file-tag values such as captions, authors, and copyright. Search matches whole words. Try tern for Common Tern, tern* for words starting with tern, or *tern* to include Western. A plain term like 2716 also matches part of a filename. Use Keywords to search only keyword names. Separate words can match different fields. Use uppercase AND, OR, and NOT, parentheses to group terms, and double quotes for an exact phrase. Try (hawk OR owl) NOT perched or \"morning light\" AND Monterey. NOT applies first, then AND, then OR. Lowercase operator words are literal text. An unfinished expression shows a message and keeps the last valid filters applied. Save the expression with Save view → Save new live view."
   },
   {
     "question": "How do I search photos visually?",

@@ -188,7 +188,8 @@ def _is_keyword_word_char(ch):
     return ch.isalnum()
 
 
-def _contains_whole_keyword_token(value, token):
+def _contains_keyword_token(value, token, prefix=False):
+    """Match a contiguous token or phrase, treating punctuation as separators."""
     start = 0
     while True:
         idx = value.find(token, start)
@@ -196,7 +197,7 @@ def _contains_whole_keyword_token(value, token):
             return False
         before = idx == 0 or not _is_keyword_word_char(value[idx - 1])
         end = idx + len(token)
-        after = end == len(value) or not _is_keyword_word_char(value[end])
+        after = prefix or end == len(value) or not _is_keyword_word_char(value[end])
         if before and after:
             return True
         start = idx + 1
@@ -211,7 +212,7 @@ def _sqlite_keyword_text_match(value, query, match_case=0, whole_word=0):
         value, query = value.casefold(), query.casefold()
     for token in query.split():
         if whole_word:
-            if not _contains_whole_keyword_token(value, token):
+            if not _contains_keyword_token(value, token):
                 return 0
         elif token not in value:
             return 0
@@ -504,6 +505,7 @@ class Database:
         self.conn.units = self._unit
         self.conn.row_factory = sqlite3.Row
         self.conn.create_function("vireo_focus_area", 1, focus_area_json, deterministic=True)
+        self.conn.create_function("vireo_search_word", 3, _contains_keyword_token, deterministic=True)
         self.conn.create_function(
             "vireo_keyword_text_match",
             4,
