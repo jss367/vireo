@@ -96,7 +96,7 @@ def test_search_word_boundaries_wildcards_and_phrases(catalog, field):
     db, ids = catalog
     for name, species in [
         ("hawk", "Common Tern"), ("owl", "Western cattle egret"),
-        ("robin", "Uncommon ternlet"), ("empty", "Eastern yellow wagtail"),
+        ("robin", "Uncommon ternlet"), ("empty", "Western yellow wagtail"),
     ]:
         keyword_tagging.tag_photo(db, ids[name], db.keywords.add(species, is_species=True))
     db.commit()
@@ -108,7 +108,7 @@ def test_search_word_boundaries_wildcards_and_phrases(catalog, field):
         ('"common ternlet"', set()),
         ('"uncommon tern"', set()),
         ('"tern*"', set()),  # stars inside quotes are literal
-        ("(tern* OR Eastern) NOT common", {"robin", "empty"}),
+        ("(tern* OR wagtail) NOT common", {"robin", "empty"}),
         ("NOT *tern*", set()),
     ]
     results = parse_queries([q for q, _ in cases], {"field": field})
@@ -123,19 +123,19 @@ def test_search_word_boundaries_wildcards_and_phrases(catalog, field):
 @pytest.mark.parametrize("indexed", [True, False])
 def test_search_checks_boundaries_in_tag_values_and_across_metadata(catalog, indexed):
     db, ids = catalog
-    for name, caption in [("hawk", "Western"), ("owl", "terns"), ("robin", "Étern_tern.")]:
+    for name, caption in [("hawk", "Étern"), ("owl", "terns"), ("robin", "Western_tern.")]:
         db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?",
                         (json.dumps({"Caption": caption}), ids[name]))
     if not indexed:
         db.conn.execute("DELETE FROM photo_exif_search_text")
     db.conn.execute("UPDATE photos SET lens='Western' WHERE id=?", (ids["empty"],))
-    db.conn.execute("UPDATE photos SET camera_model='Tern-2' WHERE id=?", (ids["owl"],))
+    db.conn.execute("UPDATE photos SET camera_model='Tern-2' WHERE id=?", (ids["empty"],))
     db.conn.execute("UPDATE folders SET name='Eastern wetlands'")
     db.commit()
     cases = [
-        ("tern", {"robin", "owl"}), ("tern*", {"robin", "owl"}), ("*tern*", set(ids)),
+        ("tern", {"robin", "empty"}), ("tern*", {"robin", "owl", "empty"}), ("*tern*", set(ids)),
         ("terns", {"owl"}), ("wet", set()), ("wet*", set(ids)),
-        ("purp", set()), ("purp*", {"robin"}), ("NOT tern", {"hawk", "empty"}),
+        ("purp", set()), ("purp*", {"robin"}), ("NOT tern", {"hawk", "owl"}),
     ]
     for (query, expected), parsed in zip(cases, parse_queries([q for q, _ in cases]), strict=True):
         assert set(db.collections.query_photo_ids(parsed["rules"])) == {ids[n] for n in expected}, query
@@ -308,6 +308,9 @@ def test_metadata_search_uses_current_visible_predictions(catalog):
         return db.collections.query_photo_ids([{"field": "metadata", "op": "contains", "value": value}])
     assert search("Old species") == []
     assert search("New species") == [ids["empty"]]
+    embedded, prefix = parse_queries(["new spec", "new spec*"])
+    assert db.collections.query_photo_ids(embedded["rules"]) == []
+    assert db.collections.query_photo_ids(prefix["rules"]) == [ids["empty"]]
     assert search("Strix nebulosa") == [ids["empty"]]
     assert search("Strigidae") == [ids["empty"]]
     current_id = db.conn.execute("SELECT MAX(id) FROM predictions").fetchone()[0]
@@ -481,9 +484,10 @@ def test_browse_summary_interrupted_mid_materialization_cleans_up(catalog):
         db, rules=[{"field": "metadata", "op": "contains", "value": "Perched"}])["filtered_total"] == 2
 
 
-def test_word_search_uses_covering_index_and_sees_in_transaction_edits(catalog):
+@pytest.mark.parametrize("op, value", [("contains", "swallo"), ("word", "swallow"), ("word_prefix", "swallo")])
+def test_word_search_uses_covering_index_and_sees_in_transaction_edits(catalog, op, value):
     db, ids = catalog
-    rule = {"field": "metadata", "op": "contains", "value": "swallo"}
+    rule = {"field": "metadata", "op": op, "value": value}
     folders, joins, where, params = db.collections.build_query_from_rules([rule])
     plan = db.conn.execute(
         f"EXPLAIN QUERY PLAN SELECT p.id FROM photos p {folders} {joins} {where}", params,

@@ -80,9 +80,9 @@ def search_catalog(app_and_db, monkeypatch):
         )
         db.conn.commit()
 
-    def keystroke(term):
+    def keystroke(term, op):
         """Run the three reads Browse issues for ``term``; return their cost."""
-        rules = [{"field": "metadata", "op": "contains", "value": term}]
+        rules = [{"field": "metadata", "op": op, "value": term}]
         encoded = quote(json.dumps(rules))
         ticks[0] = 0
         grid = client.post("/api/photos/query",
@@ -103,13 +103,19 @@ def search_catalog(app_and_db, monkeypatch):
 # lets it through for every photo, as "long" was for every GPSLongitude.
 # Number-only terms can't use a raw-text check at all, since SQLite
 # re-renders stored numbers. The stored tag values serve both.
-@pytest.mark.parametrize("term", ["zzqxv", "hawk", "Canon EOS", "Tag", "2024", "1.4"])
-def test_keystroke_cost_does_not_grow_with_catalog_exif(search_catalog, term):
+@pytest.mark.parametrize("term, op", [
+    ("zzqxv", "contains"), ("hawk", "contains"), ("Canon EOS", "contains"),
+    ("Tag", "contains"), ("2024", "contains"), ("1.4", "contains"),
+    ("hawk", "word"), ("Canon EOS", "phrase"),
+    ("Tag", "word_prefix"), ("2024", "word"), ("1.4", "word"),
+    ("tting", "word"),  # embedded in "Setting" throughout the indexed values
+])
+def test_keystroke_cost_does_not_grow_with_catalog_exif(search_catalog, term, op):
     set_exif, keystroke = search_catalog
     set_exif(lambda i: json.dumps({"EXIF": {"Make": "Nikon"}}))
-    stub_cost = keystroke(term)
+    stub_cost = keystroke(term, op)
     set_exif(realistic_exif)
-    full_cost = keystroke(term)
+    full_cost = keystroke(term, op)
     assert full_cost <= stub_cost * MAX_EXIF_COST_RATIO, (
         f"searching {term!r} cost {full_cost / stub_cost:.1f}x more SQLite work "
         f"once each photo carried realistic EXIF ({stub_cost} -> {full_cost} "
