@@ -1387,3 +1387,30 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(missing_preset).to_have_attribute("hidden", "")
     expect(summary).to_contain_text("confirmed species")
     expect(summary).not_to_contain_text("Missing species")
+
+
+def test_saved_view_search_reveals_imported_and_deleted_groups(live_server, page):
+    url = live_server["url"]
+    catalog = page.request.get(url + "/api/library/views").json()["catalog"]
+    for name in ("Archive hawks", "Old hawks", "Birds"):
+        saved = page.request.post(url + "/api/library/views", data={
+            "action": "create", "catalog": catalog, "name": name,
+            "view": {"version": 1, "source": {"kind": "library"}},
+        }).json()
+        if name == "Birds":
+            continue
+        response = page.request.post(url + "/api/library/views", data={
+            "action": "delete" if name == "Old hawks" else "group", "name": "Imported views",
+            "catalog": catalog, "saved_id": saved["id"], "revision": saved["revision"],
+        })
+        assert response.ok
+    page.goto(url + "/library")
+    saved = page.locator("#savedViews")
+    expect(saved.get_by_role("button", name="Birds", exact=True)).to_have_attribute("title", "All photos · Live view")
+    expect(saved.locator("summary")).to_have_text(["Imported views", "Deleted"])
+    expect(saved.locator("details[open]")).to_have_count(0)
+    page.locator("#findViews").fill("hawks")
+    expect(saved.get_by_role("button", name="Archive hawks", exact=True)).to_be_visible()
+    expect(saved.get_by_role("button", name="Restore Old hawks")).to_be_visible()
+    page.locator("#findViews").clear()
+    expect(saved.locator("details[open]")).to_have_count(0)

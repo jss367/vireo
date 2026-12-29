@@ -1,7 +1,7 @@
 import {dateRange,dateLabel,tripLabel,changeDays,auditLegend,dateSpan} from './dates.js';
 import {drawRows,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
 import {el,input,node,button,select,entry,bindDivider} from './controls.js';
-import {bindOrder,groups} from './order.js';
+import {axes,bindOrder} from './order.js';
 import {libraryFolders} from './sources.js';
 import {createDateOrder,request} from './shared.js';
 
@@ -46,17 +46,34 @@ export function bindAxes(context, predictions) {
   const sections = new Map();
   /** @type {Array<(message:string)=>void>} */
   const reload = [];
-  for (const axis of groups.keys()) {
+  for (const axis of axes) {
     if (axis === 'predictions' && !predictions) continue;
     const title = axis === 'predictions' ? 'Predicted species' : axis.charAt(0).toUpperCase() + axis.slice(1);
     const details = node('details');
     const status = node('small','','lv-source-status');
     status.setAttribute('role','status');
-    details.append(node('summary', title),status);
+    const heading = node('summary', title);
+    if (axis === 'dates') heading.title = 'Shift-click chooses a run of days. ' + combineKey + '-click adds or removes one.';
+    if (axis === 'folders') heading.title = combineKey + '-click to combine folders. Use ⊘ on a subfolder to exclude it.';
+    details.append(heading,status);
     sections.set(axis, details);
     const refresh = axis === 'predictions' && predictions ? predictions(details) : section(axis,context,details,title);
+    // Restoring an expanded section also queues a toggle event. Only load it
+    // once when the initial view and that event arrive together.
+    let wasOpen = false;
+    details.addEventListener('toggle', () => {
+      if (details.open && !wasOpen) void refresh();
+      wasOpen = details.open;
+    });
     reload.push(message => {
+      wasOpen = details.open;
       status.textContent = message;
+      const view = message ? null : context.read()?.scope.view;
+      const active = axis === 'predictions' ? [view?.rules].flat().some(rule => rule?.field === 'top_predicted_species')
+        : !!view?.choices?.[axis];
+      heading.classList.toggle('lv-filtered', active);
+      if (active) heading.setAttribute('aria-description','Filter applied');
+      else heading.removeAttribute('aria-description');
       if (!message) void refresh();
     });
     bindListHeight(details,axis,title);
@@ -135,16 +152,13 @@ function folderControls(tools,details,direct,context) {
   const manage = button('Library folders…',libraryFolders);
   manage.id = 'libraryFolders';
   tools.append(only,manage);
-  const hint = node('small','','lv-hint');
   const count = node('span');
   count.setAttribute('role','status');
   const chosen = node('div','','lv-chosen');
   chosen.append(count,' · ',button('Clear',() => context.choose('folders',null)));
-  details.append(hint,chosen);
+  details.append(chosen);
   /** @param {Choice|undefined} choice */
   return choice => {
-    hint.textContent = combineKey + '-click to combine folders.' +
-      (choice && choice.op !== 'exact' ? ' ⊘ on a subfolder excludes it.' : '');
     chosen.hidden = !choice;
     if (!choice) return;
     const ids = Array.isArray(choice.id) ? choice.id.length : 1;
@@ -227,12 +241,11 @@ function nameDaySet(choice,byId,opened) {
   return dateLabel(choice);
 }
 
-/** The Dates section's own controls: the custom range, the hint, and sets of days.
+/** The Dates section's own controls: the custom range and sets of days.
  * @param {HTMLDetailsElement} details @param {Sidebar} context @param {()=>Data[]} rows */
 function dateControls(details,context,rows) {
   const range = dateRange(details,context.choose);
-  details.append(node('small','Shift-click chooses a run of days. ' + combineKey + '-click adds or removes one.',
-    'lv-hint'),auditLegend());
+  details.append(auditLegend());
   return {
     pick: dateChooser(context,rows),
     /** Shows the choice in the range form, and names a range or set of days, which have no row of
@@ -404,7 +417,6 @@ function section(axis,context,details,title) {
   };
   if (showFolders && context.manageFolder) followFolderChanges(details,refresh);
   closeOnEscape(details);
-  details.addEventListener('toggle', () => { if (details.open) refresh(); });
   find.addEventListener('input', render);
   direct.addEventListener('change', () => {
     const choice = read()?.scope.view.choices.folders;
@@ -420,35 +432,44 @@ function section(axis,context,details,title) {
 export function drawSavedViews(catalog,current,chooseView,manage) {
   const box = el('savedViews');
   box.replaceChildren();
-  input('findViews').hidden = !catalog.saved.length;
+  const views = catalog.saved.filter(/** @param {Data} row */ row => manage || !row.deleted);
+  el('savedSection').hidden = !views.length;
   const query = input('findViews').value.toLocaleLowerCase().trim();
   const groups = new Map();
-  for (const row of catalog.saved) {
-    if (row.deleted && !manage) continue;
+  const secondary = document.createDocumentFragment();
+  for (const row of views) {
     const origin = row.origin ? catalog.origins.find(/** @param {Data} w */ w => w.id === row.origin)?.name ||
       'Original set unavailable' : 'All photos';
     const key = row.deleted ? 'Deleted' : row.pin_order ? 'Pinned' : row.group_name || '';
     if (query && ![row.name,key,origin].some(s=>s.toLocaleLowerCase().includes(query))) continue;
-    if (key && !groups.has(key)) {
+    // Keep system groups distinct from user groups with the same names.
+    const groupId = row.deleted ? 'deleted' : row.pin_order ? 'pinned' : 'group:' + key;
+    if (key && !groups.has(groupId)) {
       const group = node('details');
       group.append(node('summary',key));
-      group.open = !row.deleted || !!query;
-      box.append(group);
-      groups.set(key,group);
+      const quiet = row.deleted || key === 'Imported views';
+      group.open = !quiet || !!query;
+      if (quiet) group.className = 'lv-secondary-views';
+      (quiet ? secondary : box).append(group);
+      groups.set(groupId,group);
     }
     const div = node('div', '', 'lv-row');
     const open = button((row.pin_order ? '★ ' : '') + row.name, () => chooseView(row.id), 'lv-grow');
     open.dataset.viewId = String(row.id);
     if (current === row.id) open.setAttribute('aria-current','true');
     open.disabled = !!row.deleted;
-    open.append(node('small',origin + (row.snapshot ? ' · Snapshot' : ' · Live')));
+    const description = origin + (row.snapshot ? ' · Snapshot' : ' · Live view');
+    open.title = description;
+    open.setAttribute('aria-description',description);
+    if (row.snapshot) open.append(node('small','Snapshot','lv-snapshot'));
     div.append(open);
     if (manage) {
       const menu = button(row.deleted ? 'Restore' : '•••', () => manage(row));
       menu.setAttribute('aria-label', (row.deleted ? 'Restore ' : 'Manage ') + row.name);
       div.append(menu);
     }
-    (groups.get(key) || box).append(div);
+    (groups.get(groupId) || box).append(div);
   }
-  if (!box.childElementCount) box.append(node('small', query ? 'No matching views' : 'Save a view to revisit it here.'));
+  box.append(secondary);
+  if (query && !box.childElementCount) box.append(node('small','No matching views'));
 }

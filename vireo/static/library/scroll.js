@@ -40,13 +40,41 @@ export function firstVisibleCard() {
   return /** @type {HTMLElement|null} */ (cards.item(lo));
 }
 
+// Browser Back and Forward use the same entries and popstate handler.
+const previousView = /** @type {HTMLButtonElement} */ (el('previousView'));
+const nextView = /** @type {HTMLButtonElement} */ (el('nextView'));
+// WebKit can leave navigation.entries() unchanged after pushState. Track
+// our own steps and carry the forward limit on the current entry for reload.
+let lastStep = history.state?.lastViewStep ?? 0;
+
+function syncHistory() {
+  const step = history.state?.viewStep ?? 0;
+  lastStep = Math.max(lastStep,step);
+  previousView.disabled = step === 0 || history.length <= 1;
+  nextView.disabled = step >= lastStep;
+  el('viewHistory').hidden = previousView.disabled && nextView.disabled;
+}
+
+for (const [control, direction] of /** @type {const} */ ([[previousView,-1],[nextView,1]])) {
+  control.addEventListener('click', () => {
+    if (!results.inert) savePosition();
+    history.go(direction);
+  });
+}
+window.addEventListener('popstate',syncHistory);
+window.addEventListener('pageshow',syncHistory);
+
 // WebKit can temporarily reject both history methods during rapid filter
 // changes. Losing a Back step must not leave the grid on the previous query.
 /** @param {Row} state @param {URL} [url] @param {boolean} [push] */
 export function saveViewHistory(state, url, push = false) {
   try {
-    if (push) history.pushState(state, '', url);
-    else history.replaceState(state, '', url);
+    const step = history.state?.viewStep ?? 0;
+    if (push) {
+      history.pushState({...state,viewStep:step + 1,lastViewStep:step + 1}, '', url);
+      lastStep = step + 1;
+      syncHistory();
+    } else history.replaceState({...state,viewStep:step,lastViewStep:lastStep}, '', url);
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'SecurityError')) throw error;
   }

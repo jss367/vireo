@@ -1,4 +1,4 @@
-    <details open>
+    <details id="savedSection" open>
       <summary>Saved views</summary>
       <input type="search" id="findViews" aria-label="Find saved views" placeholder="Find saved views…">
       <div id="savedViews"></div>
@@ -6,13 +6,16 @@
     <div id="viewAxes">
       <div class="lv-row">
         <h2 class="lv-grow">Browse by</h2>
-        <button type="button" id="reorderSections" disabled aria-controls="sectionOrder" aria-expanded="false">Reorder</button>
+        <button type="button" id="reorderSections" disabled aria-controls="sectionOrder" aria-expanded="false">Customize</button>
       </div>
       <div id="browseSections"></div>
       <div id="sectionOrder" hidden>
-        <small>Drag sections or use the arrows.</small>
+        <small>Check sections to show them. Drag or use the arrows to reorder.</small>
         <div id="sectionRows"></div>
-        <button type="button" id="resetSections">Reset order</button>
+        <div class="lv-tools">
+          <button type="button" id="collapseSections">Collapse all</button>
+          <button type="button" id="resetSections">Restore defaults</button>
+        </div>
         <small id="sectionStatus" role="status"></small>
       </div>
     </div>

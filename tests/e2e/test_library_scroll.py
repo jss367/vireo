@@ -296,6 +296,11 @@ def test_back_after_filter_restores_the_visible_row_between_batches(live_server,
     expect(cards).to_have_count(160)
     expect(target).to_be_in_viewport()
     assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
+    page.get_by_role("button", name="Forward to next view").click()
+    expect(cards).to_have_count(5)
+    page.get_by_role("button", name="Back to previous view").click()
+    expect(target).to_be_in_viewport()
+    assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
 
 
 def test_selection_and_keyboard_navigation_span_batches(live_server, page, large_library):

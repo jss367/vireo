@@ -68,12 +68,13 @@ export function showView(id, description = '', savedName = '') {
 /** Searching the sidebar rebuilds the buttons even while a view is opening. */
 export function syncSidebar() {
   for (const row of sidebar.querySelectorAll('button[data-view-id]')) {
+    const description = row.getAttribute('aria-description') || '';
     if (row.getAttribute('data-view-id') === currentView) {
       row.setAttribute('aria-current','true');
-      if (row !== home) row.setAttribute('title','Click again to show all photos');
+      if (row !== home) row.setAttribute('title',description + ' · Click again to show all photos');
     } else {
       row.removeAttribute('aria-current');
-      row.removeAttribute('title');
+      if (row !== home) row.setAttribute('title',description);
     }
   }
 }
