@@ -288,8 +288,8 @@ def test_all_photos_dates_replace_folder_dates_before_the_grid(live_server, page
     progress = page.locator("#viewLoading")
     expect(grid).to_have_attribute("data-vireo-stale", "true")
     expect(grid).to_have_js_property("inert", True)
-    expect(progress).to_contain_text("Previous results are dimmed")
-    expect(progress.locator(".vireo-loading-status-hint")).to_be_visible()
+    expect(progress.locator(".vireo-loading-status-message")).to_have_text("Loading photos…")
+    expect(progress.locator(".vireo-loading-status-hint")).to_be_hidden()
     expect(progress.locator(".vireo-loading-status-elapsed")).to_have_text(re.compile(r"\d+s"))
 
     recent.click()

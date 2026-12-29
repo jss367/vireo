@@ -328,6 +328,71 @@ def test_browse_follows_external_ratings_when_selection_clears(live_server, page
     expect(marks).to_contain_text("★ 5")
 
 
+@pytest.mark.parametrize("select_during_read", [False, True])
+def test_slow_catalog_refresh_keeps_photos_usable(live_server, page, select_during_read):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    _add_photos(live_server, 1)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    grid = page.locator("#viewResults")
+    expect(grid).to_have_attribute("aria-busy", "false")
+    expect(grid).to_have_js_property("inert", False)
+    expect(page.locator("#viewLoading")).to_be_hidden()
+    check = cards.first.locator("input").first
+    if select_during_read:
+        check.check()
+    with page.expect_response("**/api/library/resolve"):
+        held.pop().continue_()
+    if select_during_read:
+        expect(check).to_be_checked()
+        expect(cards).to_have_count(5)
+        check.uncheck()
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(cards).to_have_count(6)
+
+
+def test_background_read_cannot_undo_a_new_rating(live_server, page):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    button = cards.first.locator("button").first
+    button.focus()
+    _add_photos(live_server, 1)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve") as read:
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    stale = page.request.post(read.value.url, data=read.value.post_data_json)
+    button.press("3")
+    expect(cards.first.locator("small")).to_contain_text("★ 3")
+    with page.expect_response("**/api/library/resolve"):
+        held.pop().fulfill(response=stale)
+    # A discarded read leaves the catalog change pending for the next check.
+    with page.expect_response("**/api/library/resolve"):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(cards.first.locator("small")).to_contain_text("★ 3")
+    expect(cards).to_have_count(6)
+    expect(cards.first.locator("small")).to_contain_text("★ 3")
+
+
+def test_unrelated_catalog_write_keeps_existing_thumbnails(live_server, page):
+    page.clock.install()
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    first = cards.first.locator("img").first.element_handle()
+    with page.expect_response("**/api/library/navigation"):
+        page.locator("#viewAxes summary", has_text="Dates").click()
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("INSERT INTO db_meta(key,value) VALUES('background_progress','1')")
+    # The sidebar refresh follows the grid read even when the same cards remain.
+    with page.expect_response("**/api/library/navigation"):
+        page.clock.fast_forward(20_000)
+    assert first.evaluate("img => img.isConnected")
+
+
 def test_delayed_catalog_check_does_not_close_a_new_dialog(live_server, page):
     cards = _open(live_server, page)
     expect(cards).to_have_count(5)
