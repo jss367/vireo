@@ -449,6 +449,7 @@ def test_each_quick_filter_narrows_the_expression_and_comes_off_cleanly(live_ser
             assert len(after["rules"]) == len(rest) + 1, control
             if remove == control and not panel.is_visible():
                 page.locator(".vf-filters-btn").click()
+            expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
             page.locator(remove).click()
             assert page.evaluate("VireoFilter.getUserRules()") == before, control
 

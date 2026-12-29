@@ -1,4 +1,5 @@
 import {button,node} from './controls.js';
+import {keepPosition} from './scroll.js';
 import {request} from './shared.js';
 
 /** @typedef {Record<string,any>} Row */
@@ -45,7 +46,7 @@ export function disclosure(row,ids,scope,signal,card) {
       const frames = await read(scope,ids,controller.signal);
       if (controller.signal.aborted || !details.open || signal.aborted) return;
       row.frames = frames;
-      strip.replaceChildren(...frames.map(frame => card({...frame,cover:row})));
+      keepPosition(() => strip.replaceChildren(...frames.map(frame => card({...frame,cover:row}))));
       const restore = details.dataset.restoreFrame;
       delete details.dataset.restoreFrame;
       // A slow restore must never steal a later focus or selection.

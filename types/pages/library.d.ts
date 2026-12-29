@@ -1,5 +1,6 @@
 /// <reference path="../loading-status.d.ts" />
 
+declare function exposureSummaryParts(metadata: unknown): string[];
 interface Window {
   safeFetch<T>(url:string, options?:RequestInit):Promise<T>;
   openPanoramaModal(ids:number[], kind:'panorama'|'hdr'|'stack'):void;

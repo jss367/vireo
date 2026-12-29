@@ -20,7 +20,7 @@ from photo_payload import (
     render_key_for_recipe,
 )
 from preview_cache import lightbox_fit_preview_sizes
-from services import browse_queries, library_actions, library_highlights
+from services import archive_changes, browse_queries, library_actions, library_highlights
 from services.library_views import ResolvedView, VisualSetupRequired, edit_saved
 from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
@@ -42,6 +42,16 @@ if TYPE_CHECKING:
 
 def _attach_grid_badges(db: Database, cards: list[JsonDict]) -> None:
     """Read only the displayed covers and keep submission details out of the grid."""
+    fields = db.effective_config().get("browse_card_fields") or []
+    if "species" in fields:
+        attach_species(db, cards)
+    if "location_name" in fields:
+        attach_location_names(db, cards)
+    # Every card says whether it has coordinates: Show on map reads it
+    # whether or not the card field that displays it is on.
+    attach_location_statuses(db, cards)
+    if "prediction_confidence" in fields:
+        attach_prediction_confidence(db, cards)
     ids = [card["id"] for card in cards]
     copies = db.photo_versions.counts(ids)
     excluded = db.photo_review.wildlife_excluded_states(ids)
@@ -110,6 +120,7 @@ def create_library_blueprint(
             return jsonify(
                 catalog=db.library.catalog(), catalog_revision=catalog_revision(db),
                 latest=db.library.latest_import(), health=get_folder_health_version(db),
+                archive_version=archive_changes.version(db),
             )
         if request.args.get("reviews") == "1":
             owner = db.catalog_key
@@ -253,6 +264,9 @@ def create_library_blueprint(
             result["folder_health"] = get_folder_health_version(db)
             if body.get("tool") == "browse":
                 result["catalog_revision"] = revision
+                result["archive_version"] = archive_changes.version(db)
+                if choice := resolved.view.data.get("choices", {}).get("folders"):
+                    result["folder_paths"] = db.library.chosen_folder_paths(choice)
             if body.get("tool") == "review":
                 result["review"] = resolved.review()
             if not body.get("preview"):
@@ -261,16 +275,6 @@ def create_library_blueprint(
                 cards = result.get("photos") or [g for g in result.get("groups") or [] if "id" in g]
                 if result.get("photos"):
                     _attach_grid_badges(db, cards)
-                    fields = db.effective_config().get("browse_card_fields") or []
-                    if "species" in fields:
-                        attach_species(db, cards)
-                    if "location_name" in fields:
-                        attach_location_names(db, cards)
-                    # Every card says whether it has coordinates: Show on map reads it
-                    # whether or not the card field that displays it is on.
-                    attach_location_statuses(db, cards)
-                    if "prediction_confidence" in fields:
-                        attach_prediction_confidence(db, cards)
                 if cards:
                     ids = [card["id"] for card in cards]
                     recipes = db.edits.get_photo_recipes(ids)

@@ -10,6 +10,7 @@ from testing.waits import synchronization_timeout
 from web import library_views, media_thumbnails
 
 from e2e.library_filters import add_rating_filter
+from e2e.library_requests import hold, idle, settle, targets
 from e2e.stack_seed import seed_browse_stack
 
 
@@ -515,3 +516,94 @@ def test_editor_follows_the_entire_filtered_order(live_server, page, large_libra
     page.get_by_test_id("nav-browse").click()
     expect(page.locator("#findPhotos")).to_have_value("bird")
     expect(page.locator(f'.lv-card[data-photo="{large_library[80]}"] button').first).to_be_focused()
+
+
+def test_inspect_one_card_tail_waits_for_previous_and_keeps_offline_rows(live_server, page, large_library, tmp_path):
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][0],))
+        db.conn.execute("UPDATE photos SET rating=5 WHERE filename LIKE 'bird%' AND filename!='bird000.jpg'")
+    page.route("**/photos/*/full*", lambda route: route.fulfill(path=tmp_path / "thumbs" / "1.jpg"))
+    page.goto(live_server["url"] + "/library")
+    add_rating_filter(page, 5)
+    expect(page.locator("#coverage")).to_contain_text("161 offline")
+    requests = _pages(page)
+    pending = []
+
+    def pause_previous(route):
+        if route.request.post_data_json.get("page") == 2 and not pending:
+            pending.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/library/resolve", pause_previous)
+    cards = page.locator(".lv-card")
+    cards.first.locator("input").check()
+    with page.expect_request(lambda r: r.url.endswith("/library/resolve") and r.post_data_json.get("page") == 2):
+        page.locator("#viewSort").select_option("date")
+    expect(cards).to_have_count(1)
+    cards.first.locator("button").press("i")
+    counter = page.locator("#lightboxCounter")
+    expect(counter).to_have_text("161 / 161")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#lightboxFilename")).to_have_text("bird161.jpg")
+    pending[0].continue_()
+    expect(counter).to_have_text("160 / 161")
+    expect(page.locator("#lightboxFilename")).to_have_text("bird160.jpg")
+    page.keyboard.press("ArrowRight")
+    expect(counter).to_have_text("161 / 161")
+    page.keyboard.press("Escape")
+    expect(cards.last.locator("button")).to_be_focused()
+    expect(cards.last.locator("input")).to_be_checked()
+    expect(cards.last).to_be_in_viewport()
+    assert requests == [1, 2]
+
+
+def test_loading_stack_above_viewport_preserves_visible_row(live_server, page, large_library):
+    seed_browse_stack(live_server["db"], large_library[-6:])
+    page.add_init_script("localStorage.setItem('vireo.library.viewStacks','true')")
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    stack = page.locator(".lv-stack")
+    with hold(page, "**/api/library/resolve", "page") as pending:
+        stack.locator("summary").click()
+    target = cards.nth(46)
+    target.evaluate("node=>node.scrollIntoView({block:'center'})")
+    settle(page)
+    before = target.bounding_box()["y"]
+    pending[0].continue_()
+    expect(stack.locator(".lv-frame")).to_have_count(6)
+    settle(page)
+    assert target.bounding_box()["y"] == pytest.approx(before, abs=2)
+
+
+@pytest.mark.parametrize("two", [True, False])
+def test_linked_photo_keeps_offset_when_filters_come_off_quickly(live_server, page, large_library, two):
+    pid = large_library[43]
+    page.goto(live_server["url"] + f"/library?keyword=bird&focus={pid}")
+    target = page.locator(f'.lv-card[data-photo="{pid}"]')
+    expect(target).to_be_in_viewport()
+    if two:
+        page.evaluate("VireoFilter.addRule('rating','>=',0)")
+        idle(page)
+        _bottom(page)
+        expect(target).to_have_count(1)
+    target.evaluate("el=>el.scrollIntoView({block:'center'})")
+    target.locator("img").click()
+    settle(page)
+    before = target.bounding_box()["y"]
+    with hold(page, "**/api/library/resolve", "page") as pending:
+        page.evaluate("VireoFilter.quickSearch('')")
+    assert pending[0].request.post_data_json["anchor"] == pid
+    if two:
+        page.evaluate("document.querySelector('.vf-chip-x').click()")
+        idle(page)
+        pending[0].fulfill(json={"photos": []})
+    else:
+        pending[0].continue_()
+    expect(page.locator("#coverage")).to_contain_text("167 photos")
+    settle(page)
+    expect(target).to_be_in_viewport()
+    assert targets(page) == [pid]
+    assert target.bounding_box()["y"] == pytest.approx(before, abs=3)

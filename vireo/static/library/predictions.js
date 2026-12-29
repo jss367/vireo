@@ -1,4 +1,4 @@
-import {dialog,failure,modal,node,panel,panelSignal,reopenOnHistoryChange} from './controls.js';
+import {button,dialog,failure,modal,node,panel,panelSignal,reopenOnHistoryChange} from './controls.js';
 import {formatPredictionConfidence,openPredictionInReview,photoPredictions,request,selectionPredictionRowHtml} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
@@ -47,8 +47,11 @@ export async function showPhotoPredictions(body,scope,id,editable,signal,refresh
   const list = node('div','','prediction-list');
   body.append(node('h3','Predictions'),list);
   const owner = {scope,ids:[id],signal,list,refresh};
-  const data = await request('predictions?photo_ids=' + id,undefined,signal);
-  if (signal.aborted) return;
+  const data = await request('predictions?photo_ids=' + id,undefined,signal).catch(() => {
+    if (!signal.aborted) list.replaceChildren(node('p','Couldn’t load predictions.'),button('Retry predictions',refresh));
+    return null;
+  });
+  if (!data || signal.aborted) return;
   /** @param {boolean} expanded */
   function display(expanded) {
     const result = photoPredictions(data,id,expanded,5);

@@ -73,12 +73,14 @@ function searchGroups(groups) {
     .sort((a,b) => Number(b === 'EXIF') - Number(a === 'EXIF') || a.localeCompare(b));
   function render() {
     const query = filter.value.trim().toLowerCase();
+    const terms = query.split(/\s+/);
     matches.replaceChildren();
     for (const group of sections) {
       const list = node('dl','','li-facts');
       for (const [tag, raw] of Object.entries(groups[group])) {
         const value = typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
-        if ((group + ' ' + tag + ' ' + value).toLowerCase().includes(query)) {
+        const row = (group + ' ' + tag + ' ' + value).toLowerCase();
+        if (terms.every(term => row.includes(term))) {
           list.append(node('dt',tag),node('dd',value));
         }
       }

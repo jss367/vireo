@@ -332,6 +332,10 @@ def test_viewer_review_row_is_disabled_with_its_reason_in_a_work_locally_folder(
     expect(row.get_by_role("button", name="Pick", exact=True)).to_have_attribute("title", reason)
     expect(page.get_by_role("button", name="Edit photo")).to_be_visible()
     expect(row.locator("button:disabled")).to_have_count(12)
+    page.keyboard.press("5")
+    page.keyboard.press("Escape")
+    expect(page.locator("#viewDialog")).to_be_hidden()
+    assert not db.photos.get(pid)["rating"]
 
 
 def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(live_server, page):

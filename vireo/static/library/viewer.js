@@ -17,10 +17,15 @@ function displayPixels(image) {
 // image settles, warm at most two small previews. Never speculate on an
 // original or hold decoded images across a different catalog or edit.
 const warm = new Map(/** @type {[string,HTMLImageElement][]} */ ([]));
-/** @param {string} url @param {string} key */
-function take(url,key) {
+/** @param {number} size @param {string} key */
+function previewPath(size,key) {
+  return 'preview?size=' + size + '&v=' + encodeURIComponent(key);
+}
+
+/** @param {string} url */
+function take(url) {
   const cached = warm.get(url);
-  if (!cached || cached.dataset.renderKey !== key || (cached.complete && !cached.naturalWidth)) return;
+  if (!cached || (cached.complete && !cached.naturalWidth)) return;
   warm.delete(url);
   return cached;
 }
@@ -40,9 +45,9 @@ function preload(card, size, signal) {
       const adjacent = step === 'nextElementSibling' ? card.nextElementSibling : card.previousElementSibling;
       const source = adjacent?.querySelector('img')?.dataset.thumbnailSrc;
       if (!source || !adjacent?.matches('.lv-card:not([data-offline])')) continue;
-      const url = source.split('thumbnail?')[0] + 'preview?size=' + size;
+      const key = new URL(source,location.href).searchParams.get('v') || '';
+      const url = source.split('thumbnail?')[0] + previewPath(size,key);
       const image = new Image();
-      image.dataset.renderKey = new URL(source,location.href).searchParams.get('v') || '';
       image.fetchPriority = 'low';
       image.src = url;
       warm.set(url,image);
@@ -209,19 +214,26 @@ async function decode(image, signal, slow) {
   return decoded;
 }
 
+/** @param {string} filename */
+function photoStage(filename) {
+  const title = node('div','','lv-photo-title');
+  title.append(node('h2',filename));
+  const image = node('img','','lv-large');
+  image.alt = filename;
+  const stage = node('div','','lv-stage');
+  stage.tabIndex = -1;
+  stage.append(image);
+  return {title, stage, image};
+}
+
 /**
  * @param {{id:number, buttons:HTMLElement, base:string, card:Element|null, filename?:string,
  *   full:boolean, review:import('./keyboard.js').Review, shown:()=>void}} options
  */
 export function showPhoto({id, buttons, base, card, filename = '', full, review, shown}) {
   const signal = panelSignal();
-  const title = node('div','','lv-photo-title');
-  title.append(node('h2',filename));
-  let image = node('img','','lv-large');
-  image.alt = filename;
-  const stage = node('div','','lv-stage');
-  stage.tabIndex = -1;
-  stage.append(image);
+  const {title, stage, image: initial} = photoStage(filename);
+  let image = initial;
   /** @type {Map<number, HTMLImageElement>} */ const pending = new Map();
   let displayed = 0;
   let key = '';
@@ -240,10 +252,10 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   /** @param {number} size */
   async function load(size) {
     if (signal.aborted || size <= highest()) return;
-    const url = base + (size === Infinity ? 'original?v=' + encodeURIComponent(key) : 'preview?size=' + size);
+    const url = base + (size === Infinity ? 'original?v=' + encodeURIComponent(key) : previewPath(size,key));
     const oneToOne = size === Infinity && zoom.factor() === Infinity;
     const cached = oneToOne && recentOriginal(url);
-    const next = cached || take(url,key) || new Image();
+    const next = cached || take(url) || new Image();
     pending.set(size, next);
     next.alt = image.alt;
     next.className = image.className;
@@ -269,10 +281,12 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     }
     if (size < highest()) return;
     failed.add(size);
-    reveal();
-    zoom.paint();
+    // During a locked step, keep the outgoing original and its title together
+    // until a usable preview arrives or the last fallback has also failed.
     const fallback = sizes[0];
     if (!highest() && fallback && size !== fallback) return load(fallback);
+    reveal();
+    zoom.paint();
     report();
   }
 

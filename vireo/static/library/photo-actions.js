@@ -52,6 +52,8 @@ export function photoFacts(data) {
   fact('Captured', data.timestamp && window.VireoTime.captureDateTime(data.timestamp, true));
   fact('Camera', data.camera_model);
   fact('Lens', data.lens);
+  fact('Exposure',window.exposureSummaryParts({EXIF:{FocalLength:data.focal_length, FNumber:data.aperture,
+    ExposureTime:data.shutter_speed, ISO:data.iso}}).join(' · '));
   fact('Folder', data.path);
   fact('Tags', data.tags.map(/** @param {Data} tag */ tag => tag.name).join(', ') || 'None');
   return facts;

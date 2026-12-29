@@ -1939,3 +1939,30 @@ def test_folder_comparison_keeps_every_frame_when_one_was_not_measured(app_and_d
     assert selected() == {"1", "2"}
     missing.clear()
     assert selected() == {"1"}
+
+
+def test_archive_tracking_exposes_only_selected_visible_folder_paths(shared):
+    client, db, _, remote, _ = shared
+    first = db.photos.get(1)["folder_id"]
+    other = db.photos.get(remote)["folder_id"]
+    hidden = workspace_folders.add_folder(db, "/not-in-library", name="Private", link_to_workspace=False)
+    choice = {"id": [first, other], "op": "under", "exclude": [hidden]}
+    grid = post(client, view=view(choices={"folders": choice}), tool="browse")
+    assert grid["folder_paths"] == {str(first): db.folders.get(first)["path"], str(other): "/extras"}
+    assert grid["archive_version"] == client.get("/api/library/views?activity=1").get_json()["archive_version"]
+    assert "folder_paths" not in post(client, view=view(), tool="browse")
+
+
+def test_exposure_uses_catalog_values_before_embedded_fallback(shared):
+    client, db, *_ = shared
+    with db.transaction():
+        db.conn.execute("""UPDATE photos SET iso=100, focal_length=NULL,
+                           exif_data='{"EXIF":{"ISO":3200,"FocalLength":400}}' WHERE id=1""")
+    photo = post(client, view=view(), photo_id=1)
+    assert photo["iso"] == 100
+    assert photo["focal_length"] == 400
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET exif_data='damaged' WHERE id=1")
+    photo = post(client, view=view(), photo_id=1)
+    assert photo["iso"] == 100
+    assert photo["focal_length"] is None

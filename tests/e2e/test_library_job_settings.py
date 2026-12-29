@@ -235,3 +235,91 @@ def test_history_starts_at_review_with_the_previous_settings(live_server, page, 
     page.get_by_role("button", name="Back to settings").click()
     expect(page.locator("#exportTemplate")).to_have_value("{date}/{original}")
     expect(page.locator("#exportMetadataLocation")).to_be_checked()
+
+
+def _export_checked(page):
+    page.locator("#actionMenu").click()
+    page.get_by_role("menuitem", name="Export…", exact=True).click()
+
+
+def test_custom_export_restores_applied_fields_and_time_without_date(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    cards.first.locator("input").check()
+    _export_checked(page)
+    destination = page.locator("#viewDialog #exportDest")
+    expect(destination).to_have_value("")
+    expect(destination).to_have_attribute("placeholder", "Same folder as each original")
+    expect(page.locator("#exportSubfolder")).not_to_be_checked()
+    page.locator("#browseExportDestination").click()
+    expect(page.locator("#folderBrowser")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#folderBrowser")).to_be_hidden()
+    expect(destination).to_be_visible()
+    page.locator("#closeViewDialog").click()
+    assert page.request.post(live_server["url"] + "/api/export/presets", data={
+        "name": "Print", "settings": {"quality": 76, "metadata_fields": ["location", "capture_date"]},
+    }).ok
+    _export_checked(page)
+    preset = page.locator("#viewDialog #exportPreset")
+    preset.select_option("saved:Print")
+    date = page.locator("#exportMetadataCaptureDate")
+    time = page.locator("#exportMetadataCaptureTime")
+    expect(date).to_be_checked()
+    date.uncheck()
+    time.check()
+    page.locator("#exportSubfolder").check()
+    expect(preset).to_have_value("custom")
+    for reload in (False, True):
+        page.locator("#closeViewDialog").click()
+        if reload:
+            page.reload()
+            expect(cards).to_have_count(5)
+            cards.first.locator("input").check()
+        _export_checked(page)
+        expect(preset).to_have_value("custom")
+        expect(page.locator("#exportQuality")).to_have_value("76")
+        expect(page.locator("#exportMetadataLocation")).to_be_checked()
+        expect(page.locator("#exportSubfolder")).to_be_checked()
+        expect(time).to_be_checked()
+        expect(date).not_to_be_checked()
+
+
+def test_export_waits_for_presets_after_failure_and_reopen(live_server, page):
+    assert page.request.post(live_server["url"] + "/api/export/presets", data={
+        "name": "Main", "settings": {"destination": "/chosen", "quality": 71},
+    }).ok
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.locator("input").check()
+    page.route("**/api/export/presets", lambda r: r.fulfill(status=503, json={"error": "Busy"}), times=1)
+    _export_checked(page)
+    expect(page.locator("#dialogError")).to_contain_text("Could not load export presets")
+    expect(page.locator("#exportSubmitBtn")).to_be_disabled()
+    page.locator("#closeViewDialog").click()
+    _export_checked(page)
+    expect(page.locator("#viewDialog #exportSubmitBtn")).to_be_enabled()
+    expect(page.locator("#exportPreset")).to_have_value("saved:Main")
+    expect(page.locator("#exportDest")).to_have_value("/chosen")
+    expect(page.locator("#exportQuality")).to_have_value("71")
+
+
+def test_export_ignores_preview_from_closed_dialog(live_server, page):
+    from e2e.library_requests import hold, settle
+
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    cards.first.locator("input").check()
+    with hold(page, "**/api/library/preview") as old:
+        _export_checked(page)
+    response = old[0].fetch()
+    page.locator("#closeViewDialog").click()
+    cards.last.locator("input").check()
+    _export_checked(page)
+    dialog = page.locator("#viewDialog")
+    expect(dialog).to_contain_text("2 photos")
+    dialog.locator("#exportDest").fill("/new")
+    old[0].fulfill(response=response)
+    settle(page)
+    expect(dialog).to_contain_text("2 photos")
+    expect(dialog.locator("#exportDest")).to_have_value("/new")

@@ -461,7 +461,31 @@ def test_pair_badge_follows_the_source_in_inspect(live_server, page):
     page.locator(".lv-inspect").click()
     control = page.locator("#lightboxSourceControl")
     expect(control).to_have_text("Viewing JPEG · Show RAW")
-    control.click()
+    full = page.locator("#lightboxImg")
+    expect(full).to_have_js_property("naturalWidth", 320)
+    raw = io.BytesIO()
+    Image.new("RGB", (640, 400), "green").save(raw, "PNG")
+    held = []
+    path = f"**/photos/{pid}/full*source=raw*"
+    page.route(path, lambda route: route.fulfill(body=raw.getvalue(), content_type="image/png"))
+    page.route(path, lambda route: held.append(route), times=2)
+    for fail in (True, False):
+        # A failed probe restores the JPEG at a new render URL. Its old
+        # naturalWidth can still be visible while that request is in flight.
+        full.evaluate("image => image.decode()")
+        expect(control).to_be_enabled()
+        with page.expect_request(path):
+            control.press("Enter")
+        expect(control).to_contain_text("Loading RAW")
+        expect(full).to_have_js_property("naturalWidth", 320)
+        expect(badge).to_have_text("JPEG · RAW pair")
+        if fail:
+            held.pop().abort()
+            expect(control).to_have_text("Viewing JPEG · Show RAW")
+            expect(full).to_have_js_property("naturalWidth", 320)
+        else:
+            held.pop().fulfill(body=raw.getvalue(), content_type="image/png")
+    expect(full).to_have_js_property("naturalWidth", 640)
     expect(control).to_have_text("Viewing RAW · Show JPEG")
     expect(badge).to_have_text("RAW · JPEG pair")
 
@@ -650,6 +674,21 @@ def test_decide_prediction_in_library(live_server, page, action):
         expect(evidence).to_be_visible()
     page.locator("#closeViewDialog").click()
     _assert_targets(page, [photo])
+
+
+def test_prediction_retry_stays_on_the_same_photo(live_server, page):
+    cards = _home(live_server, page)
+    photo = cards.first.get_attribute("data-photo")
+    path = f"**/api/predictions?photo_ids={photo}"
+    page.route(path, lambda route: route.abort(), times=1)
+    cards.first.click(button="right")
+    page.get_by_role("menuitem", name="Species evidence and predictions…").click()
+    dialog = page.locator("#viewDialog")
+    with page.expect_response(path) as retry:
+        dialog.get_by_role("button", name="Retry predictions").click()
+    assert retry.value.ok
+    expect(dialog.locator(".prediction-row").filter(has_text="Red-tailed Hawk")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Retry predictions")).to_have_count(0)
 
 
 def test_prediction_group_targets_checked_frames(live_server, page):
