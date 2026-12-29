@@ -291,7 +291,7 @@ def test_folder_health_refreshes_offline_status_without_interrupting_viewer(live
     with db.transaction():
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
         db.conn.execute("INSERT OR REPLACE INTO db_meta(key,value) VALUES('folder_health_version','11')")
-    with page.expect_response("**/api/library/folders?activity=1"):
+    with page.expect_response("**/api/library/views?activity=1"):
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
     page.keyboard.press("Escape")

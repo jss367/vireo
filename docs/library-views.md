@@ -6,7 +6,7 @@ Scroll through the grid to load more photos. Checked photos stay selected as you
 
 By default, the grid shows the assigned place name below each thumbnail, even when the photo has no GPS coordinates. If you’ve customized your cards, turn on **Place tag** under **Settings → Browse Grid → Card overlay fields**. The separate **Coordinate source** option shows where the map coordinates came from or whether they’re missing.
 
-The grid follows the changes you make in this window. In Browse it also checks about every 20 seconds for new imports and for folders that went offline or came back. New imports wait while a photo is open or photos are checked, and a snapshot never adds them. Choose **Refresh** above the grid for everything else: ratings, flags, keywords or species changed in another window, by a Process run or by a connected agent, and photos imported while another tool is open.
+Browse checks for catalog changes about every 20 seconds and when you return to the window. It picks up imports and edits from other windows, Process jobs and connected agents. Updates wait while a photo or dialog is open or photos are checked. Folder availability can still update while photos are checked. A snapshot keeps its original membership.
 
 Choose **Reorder** beside **Browse by** to drag sections into place or use the up and down buttons. Choose **Done** to return to browsing. Vireo remembers the order on this device across Browse and Website. **Reset order** restores the defaults. If you mix sections from different groups, the group headings disappear.
 
@@ -179,7 +179,7 @@ You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see p
 
 While you are in a review tool or on the Highlights page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
 
-The **Actions** badge shows how many photos are checked. Returning in the same tab and library, reloading, or choosing **Refresh** keeps the photos that still belong to the view. If some drop out, check the remaining count. If none remain, select photos again or explicitly preview the entire view. Use **Clear selection** to start over. A new view starts with no checks. Saved views and shared links do not include checkmarks.
+The **Actions** badge shows how many photos are checked. Returning in the same tab and library or reloading keeps the photos that still belong to the view. If some drop out, check the remaining count. If none remain, select photos again or explicitly preview the entire view. Use **Clear selection** to start over. A new view starts with no checks. Saved views and shared links do not include checkmarks.
 
 Map, Dashboard and Highlights summarize the current view. Use **Show on map** to restrict Map to a selection. In Map, **Browse photos without coordinates** narrows the current view to photos with no usable position. Older bookmarks with `classic=1` still open their original pages.
 
@@ -278,7 +278,7 @@ In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates firs
 
 The grid shows a date, trip or folder oldest first, so bursts play in the order you shot them. Other views, including **All photos**, start with the newest. This also applies to saved views and to **Filters** that limit photos to a date range or folder. Pick another order from the menu above the grid to use it in every view on this device. To return to these defaults, pick the order the current view starts with: **Oldest** in a date, trip or folder, **Newest** elsewhere.
 
-The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. If someone changes or deletes a view in another window, choose **Refresh** to read the latest definition or restore the deleted view from the sidebar.
+The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. Browse picks up a changed saved view automatically. If you have temporary filters, choose **Reopen view** to discard them and load the latest definition. You can restore a deleted view from the sidebar.
 
 ## What each choice includes
 

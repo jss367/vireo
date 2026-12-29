@@ -106,18 +106,18 @@ def test_refresh_rechecks_membership_and_never_broadens_empty_selection(live_ser
     cards = _home(live_server, page)
     ids = _check(cards)
     with page.expect_response("**/api/library/resolve"):
-        page.locator("#refreshView").click()
+        page.evaluate("document.dispatchEvent(new Event('photo:metadatachanged'))")
     _assert_targets(page, ids)
     page.reload()
     _assert_targets(page, ids)
     from services import catalog_deletion
 
     catalog_deletion.delete_photos(live_server["db"], ids[:1])
-    page.locator("#refreshView").click()
+    page.evaluate("document.dispatchEvent(new Event('photo:metadatachanged'))")
     expect(cards).to_have_count(2)
     expect(page.locator(f'.lv-card[data-photo="{ids[1]}"] input').first).to_be_checked()
     catalog_deletion.delete_photos(live_server["db"], ids[1:])
-    page.locator("#refreshView").click()
+    page.evaluate("document.dispatchEvent(new Event('photo:metadatachanged'))")
     expect(cards).to_have_count(1)
     expect(page.locator(".lv-card input:checked")).to_have_count(0)
     _action(page, "Export…")
@@ -135,7 +135,8 @@ def test_refresh_of_a_revised_saved_view_still_checks_membership(live_server, pa
     db = live_server["db"]
     with db.transaction():
         db.conn.execute("UPDATE library_views SET name='Raptors', revision=revision+1 WHERE name='Hawks'")
-    page.locator("#refreshView").click()
+    page.evaluate("document.dispatchEvent(new Event('photo:metadatachanged'))")
+    page.locator("#viewError").get_by_role("button", name="Retry").click()
     expect(page.locator("#navPhotoView option:checked")).to_have_text("Raptors")
     _assert_targets(page, ids)
 
@@ -515,7 +516,7 @@ def test_leaving_during_refresh_keeps_the_checked_targets(live_server, page):
 
     page.route("**/api/library/resolve", delay_refresh)
     with page.expect_request(lambda r: r.url.endswith("/api/library/resolve") and "retain" in r.post_data_json):
-        page.locator("#refreshView").click()
+        page.evaluate("document.dispatchEvent(new Event('photo:metadatachanged'))")
     expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "true")
     _go(page, "Jobs")
     page.wait_for_url("**/jobs")
@@ -744,7 +745,7 @@ def test_disconnected_folder_keeps_checked_frames_until_reconnection(live_server
         result = page.evaluate("window.safeFetch('/api/folders/check-health', {method:'POST'})")
         assert len(result["missing"]) == count
         with page.expect_response("**/api/library/resolve"):
-            page.locator("#refreshView").click()
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(page.locator("#coverage")).to_contain_text(f"{3 * count} offline")
         expect(cards.locator("input:checked")).to_have_count(2)
 

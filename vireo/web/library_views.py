@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from config import config_value
 from filter_fields import SUGGEST_FIELDS
 from flask import Blueprint, jsonify, request
-from library_view import LibraryView, positive
+from library_view import LibraryView, digest, positive
 from photo_payload import (
     attach_detections,
     attach_location_names,
@@ -95,9 +96,18 @@ def create_library_blueprint(
             raise ValueError("Invalid history offset")
         return jsonify(get_db().library.import_history(offset))
 
+    def catalog_revision(db: Database) -> str | None:
+        revision = cache.revision(Path(db._db_path))
+        return digest(revision) if revision is not None else None
+
     @bp.get("/api/library/views")
     def library_catalog() -> ResponseReturnValue:
         db = get_db()
+        if request.args.get("activity") == "1":
+            return jsonify(
+                catalog=db.library.catalog(), catalog_revision=catalog_revision(db),
+                latest=db.library.latest_import(), health=get_folder_health_version(db),
+            )
         if request.args.get("reviews") == "1":
             owner = db.catalog_key
             return jsonify(catalog=db.library.catalog(), active=owner, reviews=db.library.reviews(owner))
@@ -178,6 +188,9 @@ def create_library_blueprint(
         db = get_db()
         claim_search_lane(db)
         body = _body()
+        # Sample before pinning the snapshot so a racing commit can cause
+        # an extra check but never make an older grid look current.
+        revision = catalog_revision(db) if body.get("tool") == "browse" else None
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
@@ -235,6 +248,8 @@ def create_library_blueprint(
                     raise ValueError("Expected a list of selected photos")
                 result["retained"] = db.library.retained(resolved.rel, [positive(pid) for pid in retain])
             result["folder_health"] = get_folder_health_version(db)
+            if body.get("tool") == "browse":
+                result["catalog_revision"] = revision
             if body.get("tool") == "review":
                 result["review"] = resolved.review()
             if not body.get("preview"):

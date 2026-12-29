@@ -57,8 +57,10 @@ export function saveViewHistory(state, url, push = false) {
 export function savePosition() {
   const item = firstVisibleCard();
   if (!item || !history.state?.scope) return;
-  const position = {photo:item.dataset.photo, group:item.dataset.group, top:item.getBoundingClientRect().top};
+  const position = {photo:item.dataset.photo || '', group:item.dataset.group, top:item.getBoundingClientRect().top};
   saveViewHistory({...history.state, page:Number(item.dataset.page), position});
+  // At the top, let new arrivals appear above the previous first photo.
+  if (main.scrollTop || library.scrollTop) return position;
 }
 
 /** @param {Element} item @param {number} top */

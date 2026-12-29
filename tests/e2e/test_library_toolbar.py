@@ -243,22 +243,73 @@ def test_toolbar_keeps_its_height_when_the_selection_changes(live_server, page, 
     assert layout() == empty
 
 
-def test_refresh_shows_a_rating_changed_outside_this_window(live_server, page):
+def test_browse_follows_external_ratings_when_selection_clears(live_server, page):
     cards = _open(live_server, page)
     expect(cards).to_have_count(5)
-    refresh = page.locator("#refreshView")
-    expect(refresh).to_have_text("Refresh")
+    expect(page.locator("#refreshView")).to_have_count(0)
+    check = cards.first.locator("input").first
+    check.check()
     photo = live_server["data"]["photos"][1]
     db = live_server["db"]
     with db.transaction():
         db.photo_review.set_rating(photo, 5)
     marks = page.locator(f'.lv-card[data-photo="{photo}"] small')
+    with page.expect_response("**/api/library/views?activity=1"):
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(check).to_be_checked()
     expect(marks).not_to_contain_text("★ 5")
-    refresh.click()
+    check.uncheck()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(marks).to_contain_text("★ 5")
-    # The iNaturalist tool has its own "Refresh observations"; the view's button keeps one name.
-    page.goto(live_server["url"] + "/inaturalist")
-    expect(refresh).to_have_text("Refresh")
+
+
+def test_delayed_catalog_check_does_not_close_a_new_dialog(live_server, page):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    _add_photos(live_server, 1)
+    held = []
+    page.route("**/api/library/views", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/views"):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.locator("#saveView").click()
+    name = page.get_by_label("View name")
+    name.fill("Half typed")
+    with page.expect_response("**/api/library/views"):
+        held[0].continue_()
+    expect(name).to_have_value("Half typed")
+    expect(cards).to_have_count(5)
+    page.keyboard.press("Escape")
+    expect(name).to_be_hidden()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(cards).to_have_count(6)
+
+
+@pytest.mark.parametrize("modified", [False, True])
+def test_browse_follows_revised_saved_view_on_timer(live_server, page, modified):
+    page.clock.install()
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    page.locator("#saveView").click()
+    page.get_by_label("View name").fill("Birds")
+    page.get_by_role("button", name="Save new live view", exact=True).click()
+    picker = page.locator("#navPhotoView option:checked")
+    expect(picker).to_have_text("Birds")
+    expect(cards).to_have_count(5)
+    if modified:
+        page.locator("#findPhotos").fill("hawk")
+        expect(cards).to_have_count(3)
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE library_views SET name='Wildlife', revision=revision+1 WHERE name='Birds'")
+    page.clock.fast_forward(20_000)
+    if modified:
+        reopen = page.get_by_role("button", name="Reopen view", exact=True)
+        expect(reopen).to_be_visible()
+        expect(cards).to_have_count(3)
+        reopen.click()
+    expect(picker).to_have_text("Wildlife")
+    expect(cards).to_have_count(5)
+    expect(page.locator("#viewError")).to_be_hidden()
 
 
 @pytest.mark.parametrize("checked", [1, 2])
