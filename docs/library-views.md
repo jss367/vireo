@@ -1,6 +1,6 @@
 # Browse one library and save views
 
-Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**. The **?** beside **Browse by** opens Help at **Library views**.
+Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**. On this page, choose **Help and options → Help** or press **F1** to open Help at **Library views**.
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 

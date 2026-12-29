@@ -2,8 +2,8 @@ import {button,el,node} from './controls.js';
 
 const preference = 'vireo.library.sidebarOrder';
 export const groups = new Map([
-  ['dates','Find photos'], ['folders','Find photos'], ['species','Find photos'],
-  ['places','Find photos'], ['trips','Find photos'], ['predictions','Find photos'],
+  ['dates',''], ['folders',''], ['species',''],
+  ['places',''], ['trips',''], ['predictions',''],
   ['imports','Manage photos'], ['cameras','Equipment'], ['lenses','Equipment'],
 ]);
 
@@ -23,8 +23,9 @@ export function bindOrder(sections) {
   function layout() {
     const ids = visible();
     const headings = ids.map(id => groups.get(id)).filter((name,i,all) => name !== all[i-1]);
-    // A custom order can interleave categories. Show headings only for intact groups.
-    const grouped = new Set(headings).size === headings.length;
+    // The unlabeled sections belong directly under Browse by. A heading above
+    // them would make them look like part of another group.
+    const grouped = headings[0] === '' && new Set(headings).size === headings.length;
     browse.replaceChildren();
     rows.replaceChildren();
     let previous;
@@ -32,7 +33,7 @@ export function bindOrder(sections) {
       const details = sections.get(id);
       if (!details) continue;
       const group = groups.get(id);
-      if (grouped && group !== previous) browse.append(node('h3',group,'lv-kicker'));
+      if (grouped && group && group !== previous) browse.append(node('h3',group,'lv-kicker'));
       previous = group;
       browse.append(details);
       const title = details.querySelector('summary')?.textContent || id;
