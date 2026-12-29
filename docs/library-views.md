@@ -36,7 +36,9 @@ Click a thumbnail once to select the photo in the grid. Double-click it or press
 
 Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. **1:1** requests the full-size image at once and shows **Loading full resolution…** until it arrives. If the drive is offline, Vireo uses a cached preview when available, and at 1:1 it names the preview you are looking at. A photo smaller than the window is already enlarged at Fit, and 1:1 says so.
 
-Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **F** for fullscreen and **G** to return to the grid. **Escape** leaves fullscreen first, then closes the viewer. The last photo you viewed stays in focus.
+Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **G** to return to the grid with the last photo you viewed in focus.
+
+Press **F** from the grid, viewer or Inspect, or choose **Fullscreen** in the viewer, to see just the photograph. Move the pointer to a screen edge to show the controls temporarily. Press **H** to show or hide them. The pointer disappears after two seconds of inactivity over the photo. You can still browse, zoom, rate and flag photos. Press **F** or **Escape** to return to the view you started from.
 
 Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence.
 

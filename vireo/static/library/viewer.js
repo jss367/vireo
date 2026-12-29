@@ -1,6 +1,6 @@
 import {button, dialog, modal, node, panelSignal} from './controls.js';
-import {fullscreen, inspect, leaveFullscreen, reflectFullscreen} from './inspect.js';
-import {bindKeys, plain, reviewKey} from './keyboard.js';
+import {fullscreen, inspect, leaveFullscreen, reflectFullscreen, toggleControls} from './inspect.js';
+import {bindKeys, matches, plain, reviewKey} from './keyboard.js';
 
 // Use the rendered thumbnail's aspect ratio so orientation and saved crops
 // count, but the letterboxing around an object-fit:contain image does not.
@@ -279,7 +279,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
  */
 function viewerKeys(id, buttons, full, review, zoomKey) {
   const signal = panelSignal();
-  if (full && !dialog.classList.contains('lv-fullscreen')) fullscreen();
+  if (full) fullscreen(true);
   signal.addEventListener('abort', () => {
     delete dialog.dataset.photoId;
     // Navigating to another photo replaces the panel in the same task.
@@ -290,6 +290,10 @@ function viewerKeys(id, buttons, full, review, zoomKey) {
     const edit = reviewKey(event);
     if (edit) {
       if (!modal.inert && !event.repeat) review([id],edit);
+      return true;
+    }
+    if (matches(event,'toggle_ui') && dialog.classList.contains('lv-fullscreen')) {
+      if (!event.repeat) toggleControls();
       return true;
     }
     if (!plain(event) || event.shiftKey) return false;

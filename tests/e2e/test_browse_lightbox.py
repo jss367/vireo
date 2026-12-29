@@ -1762,13 +1762,10 @@ def test_browse_lightbox_zoom_toggle_returns_to_fit_near_native(live_server, pag
 
 def test_browse_lightbox_hide_chrome_also_hides_zoom_popover(live_server, page):
     """Hide UI must close the zoom popover and hide its badge with the rest of the chrome."""
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" '
-        'viewBox="0 0 1600 1200"><rect width="1600" height="1200" fill="#274"/></svg>'
-    )
+    image = _png_bytes((1600, 1200), "#274")
     page.route(
         re.compile(r"/photos/\d+/(full|original|preview)"),
-        lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
+        lambda route: route.fulfill(body=image, content_type="image/png"),
     )
     page.set_viewport_size({"width": 1000, "height": 800})
     page.goto(f"{live_server['url']}/browse")
@@ -1871,13 +1868,10 @@ def test_browse_lightbox_one_to_one_reuses_sharper_current_source(live_server, p
 
 def test_browse_lightbox_reserves_space_for_bottom_controls(live_server, page):
     """The fitted image stays above the toolbar and expands when it is hidden."""
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" '
-        'viewBox="0 0 1600 1200"><rect width="1600" height="1200" fill="#274"/></svg>'
-    )
+    image = _png_bytes((1600, 1200), "#274")
     page.route(
         "**/photos/*/full*",
-        lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
+        lambda route: route.fulfill(body=image, content_type="image/png"),
     )
     page.set_viewport_size({"width": 800, "height": 800})
     page.goto(f"{live_server['url']}/browse")

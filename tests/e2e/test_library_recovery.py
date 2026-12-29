@@ -74,6 +74,61 @@ def test_inspect_in_view_order_and_return_to_last_photo(live_server, page):
     assert page.url.endswith("/library")
 
 
+def test_fullscreen_inspect_restores_the_layout_after_navigation(live_server, page):
+    _pictures(page)
+    page.add_init_script("Element.prototype.requestFullscreen = async () => { throw new Error('blocked'); }")
+    cards = _home(live_server, page)
+    cards.first.locator("button").press("f")
+    page.keyboard.press("i")
+    toolbar = page.locator(".lightbox-topline")
+    expect(toolbar).to_be_visible()
+    toolbar.get_by_role("button", name="Fullscreen", exact=True).click()
+    expect(toolbar).to_be_hidden()
+    expect(page.locator("#lightboxSidebar")).to_be_hidden()
+    expect(page.locator("#lightboxZoomControl")).to_be_hidden()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#lightboxFilename")).to_have_text("robin1.jpg")
+    expect(toolbar).to_be_hidden()
+    wrap = page.locator("#lightboxWrap")
+    bounds = wrap.bounding_box()
+    page.mouse.move(200, 1)
+    expect(toolbar).to_be_visible()
+    assert wrap.bounding_box() == bounds
+    page.mouse.move(300, 300)
+    expect(toolbar).to_be_hidden()
+    page.keyboard.press("h")
+    expect(toolbar).to_be_visible()
+    page.keyboard.press("h")
+    expect(toolbar).to_be_hidden()
+    page.keyboard.press("Escape")
+    expect(toolbar).to_be_visible()
+    assert page.evaluate("localStorage.getItem('vireo.lb.chromeVisible')") is None
+    page.keyboard.press("f")
+    expect(toolbar).to_be_hidden()
+    page.keyboard.press("f")
+    expect(toolbar).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(cards.nth(1).locator("button")).to_be_focused()
+
+
+def test_inspect_native_fullscreen_exit_keeps_the_current_photo(live_server, page):
+    _pictures(page)
+    cards = _home(live_server, page)
+    cards.first.locator("button").press("i")
+    toolbar = page.locator(".lightbox-topline")
+    expect(toolbar).to_be_visible()
+    page.keyboard.press("f")
+    page.wait_for_function("document.fullscreenElement?.id === 'lightboxOverlay'")
+    expect(toolbar).to_be_hidden()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#lightboxFilename")).to_have_text("robin1.jpg")
+    page.evaluate("document.exitFullscreen()")
+    expect(toolbar).to_be_visible()
+    expect(page.locator("#lightboxFilename")).to_have_text("robin1.jpg")
+    page.keyboard.press("g")
+    expect(cards.nth(1).locator("button")).to_be_focused()
+
+
 def test_desktop_tool_switch_closes_the_previous_grid_inspector(live_server, page):
     _pictures(page)
     cards = _home(live_server, page)
@@ -256,7 +311,8 @@ def test_clear_search_reveals_the_selected_frame_inside_its_stack(live_server, p
     expect(frame.locator("input")).to_be_checked()
     expect(page.locator("#selectedCount")).to_have_text("1")
     page.keyboard.press("f")
-    expect(page.get_by_role("button", name="Exit fullscreen")).to_be_visible()
+    expect(page.locator(".lv-controls")).to_be_hidden()
+    expect(page.locator(".lv-stage img")).to_be_visible()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
 
 

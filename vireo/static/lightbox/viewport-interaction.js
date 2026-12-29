@@ -190,6 +190,8 @@ function onMouseUp(/** @type {LightboxViewportContext} */ vp) {
     setZoom(vp, 1, null, null);
     vp.options.handledClick();
   } else if (vp.didDrag) {
+    // A pan can also dispatch a click. Keep the photo-only view in place.
+    if (vp.options.photo().photoOnly) vp.options.handledClick();
     saveView(vp, vp.options.photoId());
   }
 }

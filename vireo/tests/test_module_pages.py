@@ -39,6 +39,7 @@ SHARED_TOOLS = {
     "collection-rules": ({"library", "browse"}, {"editor.js"}),
     "species-evidence": ({"library", "browse"}, {"forms.js", "predictions.js"}),
     "life-export": ({"library", "life-list"}, {"columns.js"}),
+    "photo-viewer": ({"library"}, {"fullscreen.js"}),
     "photo-pins": ({"library", "browse"}, {"editor.js"}),
     "videos": ({"library", "browse"}, {"clips.js", "dialog.js"}),
     "process-settings": ({"library", "pipeline"}, {"fields.js"}),

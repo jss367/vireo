@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../vireo/static/photo-viewer/fullscreen.js",
     "../vireo/static/library/folder-menu.js",
     "../vireo/static/library/predictions.js",
     "../types/selection-predictions.d.ts",

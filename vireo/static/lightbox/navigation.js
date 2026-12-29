@@ -18,7 +18,7 @@ import {
 import {
   _lbApplyBoxesVisibility, _lbApplyChromeVisibility, _lbApplyEyeVisibility,
   _lbApplyInfoVisibility, _lbApplyMaskToggleButton, _lbApplyTrackEyeState, _lbLoadMaskVariants,
-  _lbMetadataOrientation,
+  _lbMetadataOrientation, beginPhotoFullscreen,
 } from './overlays.js';
 import { beginLightboxInteraction, closeLightbox } from './controls.js';
 import { matchesShortcut } from './keyboard.js';
@@ -109,7 +109,7 @@ function beginOpen(/** @type {number} */ photoId, /** @type {LightboxOpenOptions
     vireoLightboxViewport.save(vireoLightboxSession.requestedPhotoId());
   }
   if (alreadyOpen) Keymap.popEsc(lbState.escToken);
-  lbState.escToken = Keymap.pushEsc(function() { closeLightbox(); });
+  lbState.escToken = Keymap.pushEsc(escapeLightbox);
   if (!alreadyOpen) beginLightboxInteraction();
   var token = vireoLightboxSession.begin(photoId);
   var viewportOpen = vireoLightboxViewport.beginPhoto(photoId, {
@@ -335,27 +335,65 @@ export function lightboxNav(/** @type {number} */ delta) {
   openLightbox(next.id, next.filename, lbState.photoList, navOptions);
 }
 
+/** @type {(() => void) | undefined} */
+let endPreview;
+
+function escapeLightbox() {
+  if (!endPreview) return closeLightbox();
+  // Keymap pops the handler before dispatching Escape.
+  lbState.escToken = Keymap.pushEsc(escapeLightbox);
+  exitLightboxFullscreen();
+}
+
+export function toggleLightboxFullscreen() {
+  if (endPreview) exitLightboxFullscreen();
+  else requestLightboxFullscreen();
+}
+
+function fullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement;
+}
+
+function reflectFullscreen() {
+  const button = document.getElementById('lightboxPhotoOnly');
+  if (!button) return;
+  const label = endPreview ? 'Exit fullscreen' : 'Fullscreen';
+  button.setAttribute('aria-label', label);
+  button.title = label + ' (F)';
+}
+
 export function requestLightboxFullscreen() {
-  var overlayCandidate = /** @type {HTMLElement | null} */ (document.getElementById('lightboxOverlay')); if (!overlayCandidate) return; const overlay = overlayCandidate;
-  if (!overlay || !overlay.classList.contains('active')) return;
-  if (document.fullscreenElement === overlay || document.webkitFullscreenElement === overlay) return;
-  var request = overlay.requestFullscreen || overlay.webkitRequestFullscreen;
-  if (!request) return;
+  const overlay = document.getElementById('lightboxOverlay');
+  if (!overlay?.classList.contains('active') || endPreview) return;
+  endPreview = beginPhotoFullscreen(overlay);
+  reflectFullscreen();
+  const request = overlay.requestFullscreen || overlay.webkitRequestFullscreen;
+  if (!request || fullscreenElement()) return;
   try {
-    var result = request.call(overlay);
-    if (result && typeof result.catch === 'function') result.catch(function() { /* The browser may refuse; the photo still fills the window. */ });
-  } catch(e) { /* The browser may refuse; the photo still fills the window. */ }
+    Promise.resolve(request.call(overlay)).catch(() => { /* Keep the window-sized preview. */ });
+  } catch { /* Some webviews decline fullscreen synchronously. */ }
 }
 
 export function exitLightboxFullscreen() {
-  if (!document.fullscreenElement && !document.webkitFullscreenElement) return;
-  var exit = document.exitFullscreen || document.webkitExitFullscreen;
+  if (endPreview) {
+    endPreview();
+    endPreview = undefined;
+    reflectFullscreen();
+  }
+  if (fullscreenElement()?.id !== 'lightboxOverlay') return;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
   if (!exit) return;
   try {
-    var result = exit.call(document);
-    if (result && typeof result.catch === 'function') result.catch(function() { /* The page may have left fullscreen already. */ });
-  } catch(e) { /* The page may have left fullscreen already. */ }
+    Promise.resolve(exit.call(document)).catch(() => { /* The browser may have exited already. */ });
+  } catch { /* The browser may have exited already. */ }
 }
+
+function syncFullscreen() {
+  // The browser may handle Escape without sending the page a key event.
+  if (endPreview && fullscreenElement()?.id !== 'lightboxOverlay') exitLightboxFullscreen();
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+document.addEventListener('webkitfullscreenchange', syncFullscreen);
 
 export function lightboxKeyMatchesConfiguredBrowseShortcut(/** @type {KeyboardEvent} */ e) {
   var browse = navbarState.shortcuts && navbarState.shortcuts.browse;

@@ -1,3 +1,4 @@
+export {photoFullscreen} from '../photo-viewer/fullscreen.js';
 /** Load catalog editing only when the user opens it. */
 export async function placeEditor() { return import('../keywords/place-editor.js'); }
 /** Google Maps place search, loaded only when the user asks for it. */

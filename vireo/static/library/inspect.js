@@ -1,24 +1,47 @@
 import {button, dialog, el, node, panelSignal} from './controls.js';
+import {photoFullscreen} from './shared.js';
 import {matches, plain} from './keyboard.js';
 
 // Fullscreen the dialog's contents. The dialog itself cannot request
 // fullscreen and putting the whole document above it would hide the modal.
 const surface = el('viewSurface');
+/** @type {ReturnType<typeof photoFullscreen>|undefined} */
+let presentation;
+let fromGrid = false;
+
+export function toggleControls() {
+  presentation?.toggle();
+}
 export function reflectFullscreen() {
   const control = dialog.querySelector('.lv-expand');
   if (control) control.textContent = dialog.classList.contains('lv-fullscreen') ? 'Exit fullscreen' : 'Fullscreen';
 }
 /** @type {Promise<void>|undefined} */ let exiting;
 export function leaveFullscreen() {
-  dialog.classList.remove('lv-fullscreen');
+  presentation?.stop();
+  presentation = undefined;
+  fromGrid = false;
+  dialog.classList.remove('lv-fullscreen','lv-photo-only');
   reflectFullscreen();
   if (!exiting && document.fullscreenElement === surface) {
     exiting = document.exitFullscreen().catch(() => { /* The page may have left fullscreen already. */ }).finally(() => { exiting = undefined; });
   }
   return exiting;
 }
-export function fullscreen() {
-  if (dialog.classList.contains('lv-fullscreen')) return leaveFullscreen();
+function exitPreview() {
+  if (fromGrid && dialog.open) dialog.close();
+  return leaveFullscreen();
+}
+
+/** @param {boolean} [grid] */
+export function fullscreen(grid = false) {
+  if (presentation) return exitPreview();
+  fromGrid = grid;
+  presentation = photoFullscreen(surface, '.lv-stage', visible => {
+    dialog.classList.toggle('lv-photo-only', !visible);
+    const stage = surface.querySelector('.lv-stage');
+    if (!visible && stage instanceof HTMLElement) stage.focus({preventScroll:true});
+  });
   dialog.classList.add('lv-fullscreen');
   dialog.scrollTop = 0;
   reflectFullscreen();
@@ -28,12 +51,13 @@ export function fullscreen() {
   }
 }
 surface.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement !== surface || !dialog.classList.contains('lv-fullscreen')) leaveFullscreen();
+  if (document.fullscreenElement !== surface) exitPreview();
+  else if (!presentation) leaveFullscreen();
 });
 dialog.addEventListener('cancel', event => {
   if (!dialog.classList.contains('lv-fullscreen')) return;
   event.preventDefault();
-  leaveFullscreen();
+  exitPreview();
 });
 
 /** @param {number} offset @param {number} excess */
@@ -70,6 +94,8 @@ export function inspect(stage, tools, upgrade) {
   minus.setAttribute('aria-label','Zoom out');
   plus.setAttribute('aria-label','Zoom in');
   const expand = button('Fullscreen', fullscreen, 'lv-expand');
+  expand.title = 'Toggle fullscreen photo (F)';
+  expand.setAttribute('aria-keyshortcuts','F');
   tools.append(minus, plus, fit, native, label, expand);
 
   function paint() {
@@ -109,6 +135,9 @@ export function inspect(stage, tools, upgrade) {
     if (!one && view.scale === 1) Object.assign(view, centered());
     upgrade();
   }
+  stage.addEventListener('click', event => {
+    if (event.pointerType === 'touch') toggleControls();
+  });
   stage.addEventListener('dblclick', event => zoom(1, !view.actual && scale === 1, event));
   stage.addEventListener('wheel', event => {
     event.preventDefault();

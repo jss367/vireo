@@ -31,6 +31,7 @@ The viewport controller owns zoom, pan, saved views and interaction lifecycle.
 | `flags.js` | Confirmed, pending, and provisional review flags |
 | `overlays.js` | View-menu preferences (`lbOverlays`), detections, eye markers, and masks |
 | `crop.js` | Crop-editor interaction and saves |
+| `../photo-viewer/fullscreen.js` | Pointer, keyboard and temporary toolbar behavior shared by Library and Inspect |
 | `navigation.js` | `openLightbox` (the steps of opening a photo, in order), arrow navigation, edit-cache refresh, and fullscreen |
 | `open-image.js` | The incoming photo's first image: the handoff of visible identity and viewport when it decodes, and source fallbacks when it fails |
 | `open-detail.js` | The incoming photo's detail request: pair, recipe, geometry, flag and overlays |
@@ -44,7 +45,9 @@ The viewport controller owns zoom, pan, saved views and interaction lifecycle.
 ## Viewing photos
 
 The same controls open from every page. **Details** (I) toggles the sidebar
-and **H** hides the interface. The sidebar and each disclosure remember their
+and **H** toggles the interface. **F** shows just the photo in fullscreen.
+Move the pointer to an edge to reveal the controls temporarily, or press
+**F** or **Escape** to restore the previous layout. The sidebar and each disclosure remember their
 state in local storage. On narrow displays the sidebar sits below the image.
 The photo viewport owns the remaining space, including the detection overlays.
 **Eye** uses the existing eye tracking and actual-size zoom. **Edit** takes
