@@ -1,5 +1,5 @@
 import {dateRange,dateLabel,tripLabel,changeDays,auditLegend,dateSpan} from './dates.js';
-import {drawRows,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
+import {drawRows,rowName,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
 import {el,input,node,button,select,entry,bindDivider} from './controls.js';
 import {axes,bindOrder} from './order.js';
 import {libraryFolders} from './sources.js';
@@ -202,8 +202,20 @@ function indexRows(rows) {
   return byId;
 }
 
-/** @param {Choice|undefined} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
-function nameCurrentBranch(choice,byId,opened) {
+/** @type {Map<string,string>} */
+const speciesPaths = new Map();
+
+/** The taxonomy above a species choice, for the tooltip of a chip that shows only its name.
+ * Empty until the Species section has loaded, and for a name with nothing above it.
+ * @param {string} axis @param {string|undefined} label */
+export function choicePath(axis,label) {
+  return axis === 'species' && speciesPaths.get(label || '') || '';
+}
+
+/** Opens the branches above the choice and names it. A place or folder name can repeat, so it is
+ * named by its path. The server already makes species names distinct, so a species keeps its own.
+ * @param {string} axis @param {Choice|undefined} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
+function nameCurrentBranch(axis,choice,byId,opened) {
   if (choice?.op === 'days') return nameDaySet(choice,byId,opened);
   const current = choice && byId.get(choice.op === 'only' ? choice.id + ':only' : choice.id);
   if (current) {
@@ -214,7 +226,10 @@ function nameCurrentBranch(choice,byId,opened) {
       opened.add(String(parent.id));
       parent = byId.get(parent.parent || parent.tree_parent);
     }
-    return path.join(' › ');
+    if (axis !== 'species') return path.join(' › ');
+    const name = rowName(current);
+    speciesPaths.set(name,path.length > 1 ? path.join(' › ') : '');
+    return name;
   }
 }
 
@@ -237,7 +252,7 @@ function nameFolderSet(choice,rows,byId,opened) {
  * a link shows its state on the rows.
  * @param {Choice} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
 function nameDaySet(choice,byId,opened) {
-  for (const day of String(choice.id).split(',')) nameCurrentBranch({id:day,op:'under'},byId,opened);
+  for (const day of String(choice.id).split(',')) nameCurrentBranch('dates',{id:day,op:'under'},byId,opened);
   return dateLabel(choice);
 }
 
@@ -400,7 +415,7 @@ function section(axis,context,details,title) {
         last = expandKey();
         opened = new Set(JSON.parse(localStorage.getItem(last) || '[]'));
       }
-      const name = showFolders && nameFolderSet(choice,rows,byId,opened) || nameCurrentBranch(choice,byId,opened);
+      const name = showFolders && nameFolderSet(choice,rows,byId,opened) || nameCurrentBranch(axis,choice,byId,opened);
       if (name) { labels.set(axis,name); chips(); }
       loaded = true;
       render();

@@ -7,7 +7,7 @@ import {embedded} from './metadata.js';
 import {bindInspector,visualSearchStatus} from './inspector.js';
 import {offerVisualSetup,visualSetup} from './visual-setup.js';
 import {disclosure} from './stacks.js';
-import {keywordManager,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison,VireoLoadingStatus} from './shared.js';
+import {keywordManager,bindAxes,choicePath,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison,VireoLoadingStatus} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {showDashboard} from './dashboard.js';
 import {lifeControls,lifeOrdering,lifeMode} from './life-list.js';
@@ -410,7 +410,9 @@ function chips() {
   const bar = el('filterChips');
   bar.replaceChildren();
   for (const [axis, choice] of Object.entries(scope.view.choices)) {
-    bar.append(button(chipLabel(axis, choice, labels.get(axis)) + ' ×', () => choose(axis, null)));
+    const chip = button(chipLabel(axis, choice, labels.get(axis)) + ' ×', () => choose(axis, null));
+    chip.title = choicePath(axis, labels.get(axis));
+    bar.append(chip);
   }
   const rules = scope.view.rules;
   if (rules) {
