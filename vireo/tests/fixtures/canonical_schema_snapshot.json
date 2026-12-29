@@ -2480,6 +2480,12 @@
   ],
   [
    "trigger",
+   "trg_audit_photos_file_mtime_update",
+   "photos",
+   "CREATE TRIGGER trg_audit_photos_file_mtime_update AFTER UPDATE OF file_mtime,file_hash ON photos WHEN OLD.file_mtime IS NOT NEW.file_mtime OR OLD.file_hash IS NOT NEW.file_hash\n                BEGIN UPDATE audit_evidence SET revision=revision+1 WHERE kind='clocks' AND target IN (0) AND (scope='' OR scope IN (\n        SELECT r.token FROM library_review_members m JOIN library_reviews r ON r.collection_id=m.collection_id\n        WHERE m.photo_id IN (OLD.id,NEW.id))); END"
+  ],
+  [
+   "trigger",
    "trg_audit_photos_xmp_mtime_update",
    "photos",
    "CREATE TRIGGER trg_audit_photos_xmp_mtime_update AFTER UPDATE OF xmp_mtime,xmp_import_pending ON photos WHEN OLD.xmp_mtime IS NOT NEW.xmp_mtime OR OLD.xmp_import_pending IS NOT NEW.xmp_import_pending\n                BEGIN UPDATE audit_evidence SET revision=revision+1 WHERE kind='drift' AND target IN (OLD.id,NEW.id); END"

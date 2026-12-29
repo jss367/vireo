@@ -657,6 +657,8 @@ def create_photo_audit_coverage(conn):
 def _audit_inputs():
     yield "photos", ("folder_id", "filename"), ("files", "gps", "clocks", "subjects"), True
     yield "photos", ("file_size", "file_mtime", "companion_path"), ("files",), False
+    # Camera Clocks saves these in each correction's repair token.
+    yield "photos", ("file_mtime", "file_hash"), ("clocks",), False
     yield "photos", ("xmp_mtime", "xmp_import_pending"), ("drift",), False
     yield "photos", ("exif_data", "timestamp", "latitude", "longitude", "camera_model", "camera_make"), (
         "gps", "clocks"), False

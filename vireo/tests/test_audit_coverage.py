@@ -127,6 +127,20 @@ def test_context_settings_and_noop_writes(library, monkeypatch):
     assert run(client) == {}
 
 
+def test_clock_repair_token_inputs_invalidate_camera_clocks(library):
+    client, db = library
+    run(client)
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET file_hash='abc' WHERE id=1")
+    assert coverage(client)["clocks"]["evidence_changed"] == 3
+    assert set(run(client)) == {"clocks"}
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET file_mtime=99 WHERE id=1")
+    assert coverage(client)["clocks"]["evidence_changed"] == 3
+    assert "clocks" in set(run(client))
+    assert run(client) == {}
+
+
 def test_gps_incremental_reads_whole_affected_folder_and_preserves_other_jumps(library):
     from test_gps_jumps import _add_outing
 
