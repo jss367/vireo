@@ -97,7 +97,7 @@ def test_inspector_photo_pin_is_separate_from_place(live_server, page):
     page.on("pageerror", lambda e: errors.append(str(e)))
     a, b = _open(live_server, page, tool="browse")
     page.locator(f'.lv-card[data-photo="{a}"]').click(timeout=5000)
-    gps = page.locator(".li-gps")
+    gps = page.locator(".li-gps").filter(has=page.locator(".li-coordinate"))
     expect(gps).to_contain_text("Saved place · Lagoon")
     expect(gps).to_contain_text("Accuracy radius · 40 m")
     gps.get_by_text("Show map").click()

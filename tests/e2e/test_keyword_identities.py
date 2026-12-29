@@ -33,17 +33,17 @@ def test_species_groups_preserve_paths_and_chart_drill_down(live_server, page):
     expect(bar).to_have_count(1)
     expect(bar.locator('.bar-value')).to_have_text('2')
     bar.click()
-    expect(page.locator('.grid-card')).to_have_count(2)
+    expect(page.locator('#viewResults .lv-card')).to_have_count(2)
     page.locator('.vf-filters-btn').click()
     page.locator('.vf-advanced input').check()
     identity_row = page.locator('.vf-identity-row')
     expect(identity_row).to_contain_text('Keyword · Test bird')
     expect(identity_row.locator('select, input')).to_have_count(0)
     page.reload()
-    expect(page.locator('.grid-card')).to_have_count(2)
+    expect(page.locator('#viewResults .lv-card')).to_have_count(2)
     page.locator('.vf-filters-btn').click()
     page.locator('.vf-identity-row').get_by_role('button', name='Remove rule').click()
-    expect(page.locator('.grid-card')).to_have_count(len(photos))
+    expect(page.locator('#viewResults .lv-card')).to_have_count(len(photos))
     assert errors == []
 
 
