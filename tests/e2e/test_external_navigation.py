@@ -738,6 +738,24 @@ def test_duplicate_quick_upload_does_not_auto_open(live_server, page):
     expect(page.locator("#inatCards button", has_text="Copy URL")).to_be_visible()
 
 
+def test_inaturalist_custom_application_id(live_server, page, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.setenv("VIREO_INAT_CLIENT_ID", "")
+    page.goto(f"{live_server['url']}/settings?category=integrations#inat-account")
+    expect(page.locator("#inatRedirect")).to_have_text("http://127.0.0.1/oauth/inaturalist/callback")
+    _mock_tauri(page)
+    page.locator("#inatConnect").click()
+    expect(page.locator("#inatClientId")).to_be_focused()
+    page.locator("#inatClientId").fill("public-id")
+    page.locator("#inatConnect").click()
+    expect(page.locator("#inatCancel")).to_be_visible()
+    url = urlsplit(_open_commands(page)[-1]["args"]["url"])
+    assert parse_qs(url.query)["client_id"] == ["public-id"]
+    page.locator("#inatCancel").click()
+    expect(page.locator("#inatConnect")).to_be_enabled()
+
+
 def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, monkeypatch):
     from unittest.mock import MagicMock
     from urllib.parse import parse_qsl, urlsplit
@@ -753,11 +771,9 @@ def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, 
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("item => openInatQuickModal([item], [])", _item())
     page.get_by_role("link", name="Connect once in Settings").click()
-    expect(page.locator("#inatRedirect")).to_have_text("http://127.0.0.1/oauth/inaturalist/callback")
+    expect(page.locator("#inatClientId")).to_have_value(inat_oauth.DEFAULT_CLIENT_ID)
+    expect(page.locator("#inatClientId")).to_be_hidden()
     _mock_tauri(page)
-    page.locator("#inatConnect").click()
-    expect(page.locator("#inatClientId")).to_be_focused()
-    page.locator("#inatClientId").fill("public-id")
     page.locator("#inatConnect").click()
     page.locator("#inatCancel").click()
     expect(page.locator("#inatConnect")).to_be_enabled()
@@ -767,7 +783,7 @@ def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, 
     url = urlsplit(_open_commands(page)[-1]["args"]["url"])
     assert url.netloc == "www.inaturalist.org" and url.path == "/oauth/authorize"
     params = dict(parse_qsl(url.query))
-    assert params["client_id"] == "public-id"
+    assert params["client_id"] == inat_oauth.DEFAULT_CLIENT_ID
     assert params["redirect_uri"] == live_server["url"] + inat_oauth.CALLBACK
     callback = page.request.get(params["redirect_uri"], params={"state": params["state"], "code": "code"})
     assert callback.ok
@@ -781,7 +797,7 @@ def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, 
     page.goto(f"{live_server['url']}/settings?category=integrations#inat-account")
     page.locator("#inatDisconnect").click()
     expect(page.locator("#inatConnect")).to_be_enabled()
-    expect(page.locator("#inatClientId")).to_have_value("public-id")
+    expect(page.locator("#inatClientId")).to_have_value(inat_oauth.DEFAULT_CLIENT_ID)
     expect(page.locator("#cfgInatToken")).to_be_visible()
     store.delete_password.assert_called_once()
 
