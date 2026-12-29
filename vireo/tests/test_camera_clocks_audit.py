@@ -285,6 +285,95 @@ def test_clock_audit_uses_capture_time_tag_precedence(clocks_db, primary, offset
     assert frame.offset_minutes == minutes
 
 
+def _add_day_trip(db, monkeypatch):
+    """An unmapped base, a mapped park, then a return to the base."""
+    import time_zones
+    from services import keyword_tagging, photo_ingest, workspace_folders
+
+    monkeypatch.setattr(time_zones, "available", lambda: True)
+    monkeypatch.setattr(time_zones, "local_zone", lambda *_: ("America/New_York", -240))
+    folder = workspace_folders.add_folder(db, "/day-trip", name="Trip")
+    base = db.keywords.add("Cabin", kw_type="location")
+    park = db.keywords.add("Park", kw_type="location")
+    db.conn.execute("UPDATE keywords SET latitude=40, longitude=-74 WHERE id=?", (park,))
+    ids = []
+    for i, (hour, tag) in enumerate([(4, base), (7, park), (8, park), (9, base), (13, base)]):
+        dt = datetime(2026, 7, 1, hour, 30)
+        pid = photo_ingest.add_photo(db, folder, f"DSC_{i+1:04}.NEF", ".nef", 1, 0, timestamp=dt.isoformat())
+        ids.append(pid)
+        data = _exif(dt, "-07:00", 100 + i)
+        db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (json.dumps(data), pid))
+        keyword_tagging.tag_photo(db, pid, tag)
+    db.commit()
+    return ids
+
+
+def test_a_return_to_the_same_place_offers_a_separate_guarded_correction(db, monkeypatch):
+    from capture_time import capture_time_plan
+    from services.camera_clocks import check_camera_clocks
+
+    ids = _add_day_trip(db, monkeypatch)
+    before = db.photos.capture_time_states(ids)
+    [finding] = check_camera_clocks(db)["findings"]
+    assert db.photos.capture_time_states(ids) == before
+    direct = [f for f in finding["fixes"] if not f.get("same_day")]
+    assert [f["refs"] for f in direct] == [ids[1:3], ids[1:3]]
+    assert {f["shift_minutes"] for f in direct} == {0, 180}
+    [day] = [f for f in finding["fixes"] if f.get("same_day")]
+    assert day["refs"] == ids and day["count"] == len(ids)
+    assert day["group"] == direct[0]["group"] and not day["recommended"]
+    assert day["keeps_instant"] and day["target_offset"] == "-04:00" and day["shift_minutes"] == 180
+    assert "04:30:00 -07:00" in day["example"] and "07:30:00 -04:00" in day["example"]
+    assert "Cabin" in day["explanation"] and "Park" in day["explanation"]
+    assert [(b["kind"], b["before"]["id"], b["after"]["id"]) for b in finding["breaks"]] == [
+        ("place_start", ids[0], ids[1]), ("place_end", ids[2], ids[3]),
+    ]
+    assert capture_time_plan(db, ids, day)[0] == ids
+    with pytest.raises(RuntimeError, match="evidence changed"):
+        capture_time_plan(db, ids, direct[0])
+    db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=?", (ids[0],))
+    with pytest.raises(RuntimeError, match="evidence changed"):
+        capture_time_plan(db, ids, day)
+
+
+@pytest.mark.parametrize("case", [
+    "one way", "second base", "ambiguous", "missing serial", "other body", "unknown order", "tied order",
+    "reset", "time zone change", "another date", "rollover", "GPS", "reviewed GPS", "daylight saving",
+])
+def test_no_wider_correction_for_ambiguous_travel(db, monkeypatch, case):
+    from services import keyword_tagging
+    from services.camera_clocks import check_camera_clocks
+
+    ids = _add_day_trip(db, monkeypatch)
+    if case == "one way":
+        db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=?", (ids[0],))
+    elif case in ("second base", "ambiguous"):
+        if case == "second base":
+            db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=?", (ids[-1],))
+        keyword_tagging.tag_photo(db, ids[-1], db.keywords.add("Airport", kw_type="location"))
+    elif case == "reviewed GPS":
+        db.conn.execute("INSERT INTO reviewed_gps VALUES (?,32.85,-117,'reviewed')", (ids[0],))
+    elif case == "daylight saving":
+        monkeypatch.setattr("time_zones.local_zone", lambda lat, lon, utc: ("Example", -300 if utc.hour < 12 else -240))
+    else:
+        key, value = {
+            "missing serial": ("MakerNotes.SerialNumber", None),
+            "other body": ("MakerNotes.SerialNumber", 111),
+            "unknown order": ("MakerNotes.ShutterCount", None),
+            "tied order": ("MakerNotes.ShutterCount", 101),
+            "reset": ("EXIF.DateTimeOriginal", "2026:07:01 09:00:00"),
+            "time zone change": ("EXIF.OffsetTimeOriginal", "-04:00"),
+            "another date": ("EXIF.DateTimeOriginal", "2026:06:30 04:30:00"),
+            "rollover": ("EXIF.DateTimeOriginal", "2026:07:01 22:30:00"),
+            "GPS": ("Composite.GPSLatitude", 40),
+        }[case]
+        db.conn.execute("UPDATE photos SET exif_data=json_set(exif_data,?,?) WHERE id=?",
+                        ("$." + key, value, ids[-1] if case == "rollover" else ids[0]))
+    findings = check_camera_clocks(db)["findings"]
+    assert findings
+    assert not any(f.get("same_day") for finding in findings for f in finding["fixes"])
+
+
 @pytest.fixture
 def tagged_day(db, monkeypatch):
     """One camera, an eight-hour gap and a manual place with no coordinates."""

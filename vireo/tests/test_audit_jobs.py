@@ -292,6 +292,33 @@ def test_camera_and_gps_reports_only_use_evidence_in_the_review(app_and_db, monk
     assert report("gps")[0]["reviewed"]
 
 
+def test_day_trip_uses_only_the_photos_in_the_fixed_review(app_and_db, monkeypatch):
+    from test_camera_clocks_audit import _add_day_trip
+
+    app, db = app_and_db
+    ids = _add_day_trip(db, monkeypatch)
+    client = app.test_client()
+    token, _ = _review(client, ids[:-1])
+    headers = {"X-Vireo-Review": token}
+    job_id = _start(client, "clocks", token)
+    assert wait_for_job_via_client(client, job_id)["status"] == "completed"
+    report = client.get(f"/api/audit/reports/{job_id}/clocks", headers=headers)
+    [finding] = report.json["findings"]
+    [option] = [f for f in finding["fixes"] if f.get("same_day")]
+    assert option["refs"] == ids[:-1]
+    body = {
+        "photo_ids": option["refs"], "expected_state": option["expected_state"], "mode": "set_offset",
+        "shift_minutes": option["shift_minutes"], "target_offset": option["target_offset"],
+    }
+    preview = client.post("/api/capture-time/preview", headers=headers, json=body)
+    assert preview.status_code == 200
+    assert preview.json["count"] == 4 and preview.json["shift_minutes"] == 180
+    assert preview.json["samples"][0]["after_time"].startswith("2026-07-01 07:30:00")
+    # A narrower correction has its own evidence token, even in the same review.
+    body["photo_ids"] = ids[1:3]
+    assert client.post("/api/jobs/capture-time", headers=headers, json=body).status_code == 409
+
+
 def test_interrupted_drift_cannot_replace_last_good_report(app_and_db, monkeypatch):
     app, db = app_and_db
     client = app.test_client()

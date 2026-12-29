@@ -17,9 +17,10 @@ import json
 import os
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import lru_cache
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import camera_clock
@@ -211,6 +212,71 @@ def _place_problem(
     )
 
 
+def _stable_day(
+    frames: list[ClockFrame], fix: camera_clock.ClockFix, mapped: ClockPlace, tagged: dict[Hashable, sqlite3.Row],
+) -> bool:
+    """One identified body, unchanged offset and no independent GPS evidence."""
+    if mapped.latitude is None or mapped.longitude is None:
+        return False
+    day = fix.frames[0].captured.date()
+    shift = timedelta(minutes=fix.shift_minutes)
+    target = (fix.target_zone, fix.target_offset)
+    for frame in frames:
+        row = tagged.get(frame.ref)
+        if row is None or row["serial"] in (None, "") or row["gps_review"] is not None:
+            return False
+        if frame.latitude is not None or frame.longitude is not None or frame.gps_utc is not None:
+            return False
+        if frame.offset_minutes != fix.recorded_offset or (frame.captured + shift).date() != day:
+            return False
+        # Check the offset on both sides of the visit in case daylight saving changed.
+        instant = frame.instant()
+        if instant is None or time_zones.local_zone(mapped.latitude, mapped.longitude, instant) != target:
+            return False
+    return True
+
+
+def _same_day_option(
+    frames: list[ClockFrame], problem: camera_clock.ClockProblem, tagged: dict[Hashable, sqlite3.Row],
+) -> camera_clock.ClockFix | None:
+    """Offer a wider choice when a camera returns to the same unpinned place.
+
+    A constant camera setting alone says little on a travel day. Require the
+    same manual tag before and after a visit to a mapped place, in shutter
+    order. Keep the direct corrections and their evidence separate.
+    """
+    if problem.jump_count or len({fix.group for fix in problem.fixes}) != 1:
+        return None
+    fix = next((f for f in problem.fixes if f.keeps_instant and f.shift_minutes), None)
+    if not fix or not fix.target_zone:
+        return None
+    if any(f.dependent_fixes or f.shift_minutes not in (0, fix.shift_minutes) for f in problem.fixes):
+        return None
+    day = fix.frames[0].captured.date()
+    ordered = sorted((f for f in frames if f.captured.date() == day), key=lambda f: f.shutter_count or 0)
+    if len(ordered) < len(fix.frames) + 2 or any((f.shutter_count or 0) <= 0 for f in ordered):
+        return None
+    if any(a.shutter_count == b.shutter_count or a.captured > b.captured for a, b in pairwise(ordered)):
+        return None
+    other = ordered[0].place
+    if other is None or other.latitude is not None or other.longitude is not None or ordered[-1].place != other:
+        return None
+    if [f for f in ordered if f.place != other] != fix.frames:
+        return None
+    mapped = fix.frames[0].place
+    if not mapped or not _stable_day(ordered, fix, mapped, tagged):
+        return None
+    extra = len(ordered) - len(fix.frames)
+    return replace(
+        fix, frames=ordered, recommended=False,
+        explanation=(
+            f"The camera recorded UTC{camera_clock.format_offset(fix.recorded_offset)} throughout {day}. "
+            f"Before and after the visit to “{mapped.name}”, this camera took {extra:,} photos "
+            f"tagged “{other.name}”. That tag has no coordinates. Confirm both places shared a time zone."
+        ),
+    )
+
+
 def check_camera_clocks(
     db: Database, progress: Callable[[int, int, str, str], None] | None = None,
 ) -> JsonDict:
@@ -279,6 +345,10 @@ def check_camera_clocks(
         if problem is None:
             continue
         payload = problem.to_json(include_refs=True)
+        if location and camera in identified and folder_id in tagged:
+            option = _same_day_option(frames, problem, tagged[folder_id])
+            if option:
+                payload["fixes"].append({**option.to_json(include_refs=True), "same_day": True})
         for fix in payload["fixes"]:
             # Ordinary analysis can also infer a zone from a shared place.
             if inferred or (not fix.get("dependent_fixes") and any(

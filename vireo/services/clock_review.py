@@ -138,8 +138,10 @@ def add_clock_reviews(findings: list[JsonDict], groups: dict[tuple[int, str | No
         for finding in problems:
             frames = groups[finding["folder_id"], camera]
             steps = _review_steps(finding, frames, history)
+            day_option = any(fix.get("same_day") for fix in finding["fixes"])
             finding["breaks"] = [
-                {"kind": kind, "before": _photo(a, history, folders, steps.get(a.ref)),
+                {"kind": f"place_{kind}" if day_option and kind in ("start", "end") else kind,
+                 "before": _photo(a, history, folders, steps.get(a.ref)),
                  "after": _photo(b, history, folders, steps.get(b.ref)),
                  "order": "shutter count" if a.shutter_count is not None else "file number"}
                 for kind, a, b in _pairs(frames, history, set(steps))
@@ -156,7 +158,10 @@ def _review_steps(finding: JsonDict, frames: list[ClockFrame],
         for step in [fix, *fix.get("dependent_fixes", [])]:
             names = set()
             for pid in step["refs"]:
-                steps[pid] = step if options[fix["group"]] == 1 else None
+                # Keep the pairs at the edges of the mapped visit even when
+                # the reviewer can also choose the surrounding photos.
+                if not fix.get("same_day"):
+                    steps[pid] = step if options[fix["group"]] == 1 else None
                 names.add(history.recorded_zone(by_id[pid]))
             step["recorded_zone"] = next(iter(names)) if len(names) == 1 else None
     return steps

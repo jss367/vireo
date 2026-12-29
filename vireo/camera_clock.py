@@ -116,12 +116,19 @@ class ClockFix:
     dependent_fixes: list[ClockFix] = field(default_factory=list)
     target_zone: str | None = None
 
+    @property
+    def keeps_instant(self) -> bool:
+        return (
+            self.target_offset is not None and self.recorded_offset is not None
+            and self.shift_minutes == self.target_offset - self.recorded_offset
+        )
+
     def label(self) -> str:
         target, recorded, shift = self.target_offset, self.recorded_offset, self.shift_minutes
         if target is not None and target != recorded:
             if shift == 0:
                 return f"Set time zone to {format_offset(target)}, keep clock time"
-            if recorded is not None and shift == target - recorded:
+            if self.keeps_instant:
                 return f"Set time zone to {format_offset(target)}, keep moment of capture"
             return (f"Set time zone to {format_offset(target)}, move clock "
                     f"{_direction(shift)} {format_minutes(shift)}")
@@ -145,10 +152,7 @@ class ClockFix:
         if include_refs:
             data["refs"] = [f.ref for f in self.frames]
             data["target_zone"] = self.target_zone
-            data["keeps_instant"] = (
-                self.target_offset is not None and self.recorded_offset is not None
-                and self.shift_minutes == self.target_offset - self.recorded_offset
-            )
+            data["keeps_instant"] = self.keeps_instant
             if self.target_offset is not None:
                 before = self.frames[0].captured
                 after = before + timedelta(minutes=self.shift_minutes)
