@@ -186,12 +186,18 @@ class WebsiteSubjects:
         return candidates
 
 
+def _standing(photo):
+    """Where the site's ranking puts a photo: picks first, then by score."""
+    return photo.get("flag") == "flagged", photo.get("highlight_score") or 0
+
+
 class SelectionReview:
     """Settle disputed photos of a species selection before anything is prepared.
 
     The website shows the photos Highlights shows, with one exception: a photo
     nobody chose by hand, whose animal the saved predictions name as another
-    species, gives its place to the next photo whose animal does match. When
+    species, gives its place to the best-ranked photo whose animal does match,
+    from its own burst or a later moment. When
     the species has none, the photo stays, because the label is the
     photographer's. Both outcomes are listed for the person publishing.
     """
@@ -227,6 +233,7 @@ class SelectionReview:
         disputed = {pid: check.conflict for pid, check in self.subjects.check(row, ids, {}) if check.conflict}
         later = [[p for p in m if reviewed(p)] for m in moments[count:count + REPLACEMENT_SEARCH]] if count else []
         spares = self._undisputed(row, later) if disputed else iter(())
+        waiting = None
         settled = []
         for photo, *mates in shown:
             problem = disputed.get(photo["id"])
@@ -234,7 +241,13 @@ class SelectionReview:
                 settled.append(photo)
                 continue
             own = self._undisputed(row, [[p for p in mates if reviewed(p)]] if count else [])
-            spare = next(own, None) or next(spares, None)
+            mate, waiting = next(own, None), waiting or next(spares, None)
+            # The disputed photo ranked this burst first, so its other frames
+            # have to earn the place. A later moment waits for the next dispute.
+            if mate and (not waiting or _standing(mate) >= _standing(waiting)):
+                spare = mate
+            else:
+                spare, waiting = waiting, None
             name = f"{row['species']} — {photo['filename']}"
             if spare:
                 self.changed.append(f"{name} → {spare['filename']} ({problem})")
