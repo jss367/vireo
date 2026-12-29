@@ -197,7 +197,8 @@ def _row(**subject):
     ((.4, .4, .02, .03), .0006, "megadetector-v6", False),  # a few pixels, too coarse to judge
     ((0, 0, 1, 1), .55, "reviewer-selected", False),    # a box a person drew
 ])
-def test_outline_of_the_scenery_does_not_lead(db, box, size, model, scenery):
+@pytest.mark.parametrize("tagged", [True, False])
+def test_outline_of_the_scenery_does_not_lead(db, box, size, model, scenery, tagged):
     folder_id = _folder(db)
     near = _photo(db, folder_id, "near.jpg", 0, "Common murre", quality=.4)
     far = _photo(db, folder_id, "far.jpg", 1, "Common murre", quality=.9)
@@ -217,11 +218,13 @@ def test_outline_of_the_scenery_does_not_lead(db, box, size, model, scenery):
             "bg_tenengrad=100, crop_complete=1, subject_y_median=115 WHERE id=?",
             (f"/m{photo_id}.png", share, sharp, photo_id),
         )
+    if not tagged:
+        db.conn.execute("DELETE FROM photo_keywords")
     db.conn.commit()
-    [bucket] = build_highlights_payload(db, HighlightsQuery(scope="workspace"))["buckets"]
-    lead = bucket["photos"][0]
-    assert lead["id"] == (near if scenery else far)
-    [entry] = [p for p in bucket["photos"] if p["id"] == far]
+    data = build_highlights_payload(db, HighlightsQuery(scope="workspace"))
+    [section] = data["buckets"] if tagged else [data["unidentified"]]
+    assert section["photos"][0]["id"] == (near if scenery else far)
+    [entry] = [p for p in section["photos"] if p["id"] == far]
     assert entry["scored_region_is_background"] is scenery
     assert (entry["reasons"] == [BACKGROUND_REGION_REASON]) is scenery
 
