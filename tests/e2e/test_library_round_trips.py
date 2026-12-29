@@ -239,7 +239,7 @@ def test_create_virtual_copy_in_library_and_reopen_it(live_server, page):
     expect(page.get_by_role("button", name="Edit copy")).to_be_enabled()
 
 
-@pytest.mark.parametrize("tool", ["Calendar heatmap", "Detection boxes", "Detailed grid and badges"])
+@pytest.mark.parametrize("tool", ["Calendar heatmap", "Detection boxes", "Detailed grid"])
 def test_detailed_tools_use_the_filtered_view_and_return_to_the_batch(live_server, page, tool):
     ids = _check(_home(live_server, page))
     page.locator("#libraryMaintenance summary").click()
