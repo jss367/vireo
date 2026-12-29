@@ -49,6 +49,7 @@ from canonical_schema import (
     create_location_checklists,
     create_location_picks,
     create_origin_tables,
+    create_photo_audit_coverage,
     create_photo_exports,
     create_photo_metadata_index,
     create_photo_versions,
@@ -1127,6 +1128,49 @@ def _add_location_accuracy(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE keywords ADD COLUMN accuracy_m INTEGER")
 
 
+def _add_photo_audit_coverage(conn: sqlite3.Connection) -> None:
+    """Recover completed fixed reviews whose recorded scope covers every member.
+
+    Old whole-library jobs have no membership snapshot. A fixed review can
+    include offline photos, so require the number scanned. Combined jobs can
+    retain the small verification report after their job history expires.
+    """
+    import json
+    import zlib
+
+    create_photo_audit_coverage(conn)
+    rows = conn.execute("""
+        WITH completed AS (
+            SELECT review, job_id, MAX(ran_at) FILTER (WHERE check_name='gps') AS ran_at
+            FROM audit_reports
+            WHERE review IS NOT NULL AND check_name IN ('drift','orphans','subjects','clocks','gps')
+            GROUP BY review, job_id HAVING COUNT(*)=5
+        )
+        SELECT r.collection_id, c.ran_at,
+               (SELECT COUNT(*) FROM library_review_members m WHERE m.collection_id=r.collection_id),
+               COALESCE(CASE WHEN json_valid(j.tree) THEN json_extract(j.tree, '$[0].progress.total') END,
+                        CASE WHEN json_valid(j.result) THEN json_extract(j.result, '$.audit_timing.units') END),
+               i.payload
+        FROM completed c JOIN library_reviews r ON r.token=c.review
+        LEFT JOIN job_history j ON j.id=c.job_id
+        LEFT JOIN audit_reports i ON i.job_id=c.job_id AND i.check_name='integrity'
+    """)
+    for collection, ran_at, members, scanned, integrity in rows:
+        if scanned is None and integrity:
+            try:
+                stats = json.loads(zlib.decompressobj().decompress(integrity, 4096))
+            except (ValueError, TypeError, zlib.error):
+                continue
+            if isinstance(stats, dict) and not stats.get("cancelled") and not stats.get("unreadable"):
+                scanned = stats.get("checked")
+        if scanned == members:
+            conn.execute("""
+                INSERT INTO photo_audit_coverage(photo_id, ran_at)
+                SELECT photo_id, ? FROM library_review_members WHERE collection_id=?
+                ON CONFLICT(photo_id) DO UPDATE SET ran_at=MAX(ran_at, excluded.ran_at)
+            """, (ran_at, collection))
+
+
 MIGRATIONS = (
     Migration(
         13, "companion_identities_file_mtime",
@@ -1262,6 +1306,7 @@ MIGRATIONS = (
     Migration(87, "capture_time_history", create_capture_time_history),
     Migration(88, "publications", create_publications),
     Migration(89, "highlight_neighbors", partial(create_highlight_ranking_triggers, replace=True)),
+    Migration(90, "photo_audit_coverage", _add_photo_audit_coverage),
 )
 
 

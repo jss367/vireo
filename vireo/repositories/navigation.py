@@ -157,10 +157,13 @@ def date_counts(conn, query, params):
     # Validate each distinct local day once. The outer grouping also merges
     # missing and malformed prefixes into the single Unknown date bucket.
     return conn.execute(f"""
-        SELECT {_DAY} AS day, SUM(n) AS total
+        SELECT {_DAY} AS day, SUM(n) AS total, SUM(audited) AS audited,
+               substr(MAX(latest), 1, 10) AS last_audit
         FROM (
-            SELECT substr(timestamp, 1, 10) AS timestamp, COUNT(*) AS n
-            FROM ({query}) GROUP BY 1
+            SELECT substr(s.timestamp, 1, 10) AS timestamp, COUNT(*) AS n,
+                   COUNT(a.photo_id) AS audited, MAX(a.ran_at) AS latest
+            FROM ({query}) s LEFT JOIN photo_audit_coverage a ON a.photo_id=s.id
+            GROUP BY 1
         ) p GROUP BY day
     """, params).fetchall()
 

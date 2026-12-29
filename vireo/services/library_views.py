@@ -17,6 +17,8 @@ from services.species_navigation import species_navigation
 from services.visual_scope import inject_active_visual_model, validate_visual_arg
 
 if TYPE_CHECKING:
+    from sqlite3 import Row
+
     from db import Database
     from repositories.library_views import Relation
     from services.service_types import JsonDict
@@ -398,7 +400,11 @@ class ResolvedView:
             return {"folders": self.db.library.folders(self.rel)}
         if section not in AXES:
             raise ValueError("Unknown section")
-        rows = self.db.library.source().navigation_counts(
+        build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
+        return build(self._navigation_rows(section))
+
+    def _navigation_rows(self, section: str) -> list[Row]:
+        return self.db.library.source().navigation_counts(
             section,
             SimpleNamespace(
                 rules=self.rules,
@@ -407,8 +413,14 @@ class ResolvedView:
                 include_offline=True,
             ),
         )
-        build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
-        return build(rows)
+
+    def calendar(self) -> JsonDict:
+        rows = [row for row in self._navigation_rows("dates") if row["day"]]
+        return {
+            "days": {row["day"]: row["total"] for row in rows},
+            "audits": {row["day"]: {"audited": row["audited"], "last_audit": row["last_audit"]}
+                       for row in rows},
+        }
 
 
 def _name(value: Any) -> str:

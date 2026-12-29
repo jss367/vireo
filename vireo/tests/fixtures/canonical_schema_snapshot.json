@@ -1238,6 +1238,12 @@
   ],
   [
    "table",
+   "photo_audit_coverage",
+   "photo_audit_coverage",
+   "CREATE TABLE photo_audit_coverage (\n        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,\n        ran_at TEXT NOT NULL\n    )"
+  ],
+  [
+   "table",
    "capture_time_history",
    "capture_time_history",
    "CREATE TABLE capture_time_history (\n        id INTEGER PRIMARY KEY,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        changed_at TEXT NOT NULL,\n        filename TEXT NOT NULL,\n        before_time TEXT NOT NULL,\n        before_offset TEXT,\n        after_time TEXT NOT NULL,\n        after_offset TEXT,\n        before_hash TEXT NOT NULL,\n        after_hash TEXT NOT NULL\n    )"

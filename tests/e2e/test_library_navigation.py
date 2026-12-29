@@ -350,6 +350,37 @@ def test_library_list_dividers_resize_independently_and_reset(live_server, page)
     assert rows.bounding_box()["height"] == initial
 
 
+def test_library_audit_coverage_in_dates_and_calendar(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2024-03-11' WHERE id=?", (ids[2],))
+        db.conn.executemany("INSERT INTO photo_audit_coverage VALUES (?,?)", [
+            (ids[0], "2026-12-26T23:30:00"), (ids[2], "2026-12-27T01:00:00"),
+        ])
+    page.goto(live_server["url"] + "/library?source=library")
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.get_by_label("Dates display").select_option("list")
+
+    def check(picker, attr):
+        partial = picker.locator(f'button[{attr}="2024-03-10"]')
+        expect(partial).to_have_attribute("data-audit", "partial")
+        expect(partial).to_have_accessible_name(re.compile("Partially audited · 1 of 2 checked · Last audit Dec 26, 2026"))
+        full = picker.locator(f'button[{attr}="2024-03-11"]')
+        expect(full).to_have_attribute("data-audit", "full")
+        expect(full).to_have_attribute("title", re.compile("Fully audited.*Last audit Dec 27, 2026"))
+        empty = picker.locator(f'button[{attr}="2024-06-15"]')
+        expect(empty).to_have_attribute("data-audit", "none")
+        expect(empty).to_have_attribute("title", re.compile("No audit recorded$"))
+        return partial
+
+    check(page.locator("#library-list-dates"), "data-row")
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#calendarGrid").click()
+    check(page.locator(".lv-months"), "data-date").click()
+    expect(page.locator(".lv-card")).to_have_count(2)
+
+
 def test_library_dates_shift_click_a_run_and_command_click_single_days(live_server, page):
     db = live_server["db"]
     ids = live_server["data"]["photos"]

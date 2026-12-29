@@ -60,11 +60,34 @@ class AuditRepository:
             for r in rows
         }
 
-    def save_report(self, job_id: str, review: str | None, check: str, count: int, payload: bytes) -> None:
+    def stage_photo_checks(self) -> None:
+        """Freeze eligible identities before the first check on the job's private connection."""
+        self.conn.execute("""
+            CREATE TEMP TABLE audit_scope AS
+            SELECT p.id, p.folder_id, p.filename FROM photo_workspace_visibility v
+            JOIN photos p ON p.id=v.photo_id JOIN folders f ON f.id=p.folder_id
+            WHERE v.workspace_id=? AND f.status IN ('ok','partial')
+        """, (self.workspace_id_fn(),))
+
+    def complete_photo_checks(self, ran_at: str, unchecked: list[str]) -> None:
+        """Skip unavailable folders and photos removed or replaced during the run."""
+        self.conn.execute("""
+            INSERT INTO photo_audit_coverage(photo_id, ran_at)
+            SELECT s.id, ? FROM temp.audit_scope s
+            JOIN photos p ON p.id=s.id AND p.folder_id=s.folder_id AND p.filename=s.filename
+            JOIN folders f ON f.id=p.folder_id
+            WHERE f.status IN ('ok','partial') AND f.path NOT IN (SELECT value FROM json_each(?))
+            ON CONFLICT(photo_id) DO UPDATE SET ran_at=MAX(ran_at, excluded.ran_at)
+        """, (ran_at, json.dumps(unchecked)))
+        # A combined job can keep this connection open for hours to read originals.
+        self.conn.execute("DROP TABLE temp.audit_scope")
+
+    def save_report(self, job_id: str, review: str | None, check: str, count: int, payload: bytes) -> str:
         """Store one completed check. The runner replaces its history row at finish,
         so a cascading reference to job_history would erase the new report.
         """
         ws = self.workspace_id_fn()
+        ran_at = datetime.now().isoformat()
         self.conn.execute("""
             DELETE FROM audit_reports WHERE workspace_id=? AND job_id<>?
                 AND NOT EXISTS (SELECT 1 FROM job_history WHERE id=audit_reports.job_id)
@@ -72,7 +95,8 @@ class AuditRepository:
         self.conn.execute("""
             INSERT OR REPLACE INTO audit_reports(workspace_id, review, job_id, check_name, ran_at, problem_count, payload)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (ws, review, job_id, check, datetime.now().isoformat(), count, payload))
+        """, (ws, review, job_id, check, ran_at, count, payload))
+        return ran_at
 
     def reports(self, review: str | None, job_id: str | None = None) -> dict[str, dict[str, Any]]:
         """The most recent completed result of each check in this scope."""

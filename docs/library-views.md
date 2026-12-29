@@ -204,6 +204,10 @@ Choose **Pages → Audit**. In a filtered view, confirm the photo count before o
 
 Each action shows its own last completion time. Once Vireo has timing data, it estimates the duration using the number of photos for photo checks and the size of the originals for verification. Actual times depend on drive and network speed. Open **Jobs** to follow progress, pause or resume. Canceling keeps the reports for finished checks.
 
+In **Dates** and **Library tools → Calendar heatmap**, a filled circle means photo checks covered every photo in that date’s count. A half circle means they covered some photos, and an empty circle means there’s no record for any of them. Point at a date to see the count and the most recent audit date. **Run photo checks** updates coverage even when it finds problems. Running a single check or **Verify originals** alone leaves coverage unchanged.
+
+Coverage follows each photo, so importing more photos from a day can make it partially audited. Photos in unavailable folders keep their previous status. Coverage survives removal of the job reports. For older audits, Vireo can recover coverage only when saved records identify the photos checked.
+
 ## Check the library for time and location problems
 
 Open **Pages → Audit**. **Camera Clocks** checks capture times and time zones.

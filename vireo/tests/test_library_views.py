@@ -52,6 +52,34 @@ def test_calendar_respects_the_whole_scope_and_excludes_invalid_dates(shared):
     assert post(client, view=view(), calendar=True)["days"] == {"2026-02-04": 3}
 
 
+def test_date_coverage_follows_current_dates_and_filtered_photo_counts(shared):
+    client, db, _, remote, _ = shared
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-04T00:10:00+10:00' WHERE id IN (1,2)")
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-06' WHERE id=3")
+        db.conn.executemany("INSERT INTO photo_audit_coverage VALUES (?,?)", [
+            (1, "2026-12-02T19:00:00"), (3, "2026-12-26T18:00:00"),
+        ])
+
+    def navigate(scope):
+        response = client.post("/api/library/navigation", json=dict(view=scope, section="dates"))
+        return {r["id"]: (r["count"], r["audited"], r["last_audit"]) for r in response.json["nodes"]}
+
+    nodes = navigate(view())
+    assert nodes["2026-02-04"] == (3, 1, "2026-12-02")
+    assert nodes["2026-02-06"] == (1, 1, "2026-12-26")
+    assert nodes["2026"] == nodes["2026-02"] == (4, 2, "2026-12-26")
+    selected = view(rules=[{"field": "photo_ids", "value": [1, 3]}])
+    assert navigate(selected)["2026"] == (2, 2, "2026-12-26")
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-06' WHERE id=1")
+    assert navigate(view())["2026-02-04"] == (2, 0, None)
+    assert post(client, view=selected, calendar=True) == {
+        "days": {"2026-02-06": 2},
+        "audits": {"2026-02-06": {"audited": 2, "last_audit": "2026-12-26"}},
+    }
+
+
 def test_detection_overlays_require_matching_thumbnail_geometry(shared):
     client, db, _, remote, _ = shared
     with db.transaction():

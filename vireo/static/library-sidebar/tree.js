@@ -1,6 +1,6 @@
 import {node,button,failure} from './controls.js';
 import {request} from './shared.js';
-import {hasDay} from './dates.js';
+import {hasDay,markAudit} from './dates.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id:string|number|number[],exclude?:number[],op:string}} Choice */
 /** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
@@ -128,7 +128,10 @@ export function drawRows(tree,limit=250) {
         axis === 'dates' && hasDay(selected, String(value))));
     }
     const spoken = state ? [mode.value === 'full' && r.context, state.excluded.has(r.id) && 'Excluded'] : [r.context];
-    pick.setAttribute('aria-label',[r.label,...spoken,count + ' photos'].filter(Boolean).join(' · '));
+    if (axis === 'dates') {
+      markAudit(pick,r.label,count,{audited:r.audited,last_audit:r.last_audit});
+      row.title = pick.title;
+    } else pick.setAttribute('aria-label',[r.label,...spoken,count + ' photos'].filter(Boolean).join(' · '));
     row.append(node('small', String(count)));
     list.append(row);
     if (children && open) for (const child of children) draw(child, depth+1);

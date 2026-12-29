@@ -71,6 +71,12 @@
 #library .lv-row .lv-help { flex:none; width:18px; height:18px; margin-left:6px; padding:0; border-radius:50%; border-color:var(--border-secondary);
   color:var(--text-secondary); font-size:11px; line-height:1; text-align:center; }
 #library .lv-hint { display:block; margin:2px 0 4px; }
+#library .lv-audit-key { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; margin:7px 0; }
+#library [data-audit]::before { content:""; display:inline-block; width:9px; height:9px; box-sizing:border-box;
+  border-radius:50%; margin-right:5px; border:1px solid var(--text-secondary); }
+#library [data-audit=full]::before { background:var(--success); border-color:var(--success); }
+#library [data-audit=partial]::before { background:linear-gradient(to right,var(--warning) 50%,transparent 50%);
+  border-color:var(--warning); }
 #library .lv-chosen { margin:4px 0; }
 #library .lv-chosen button { padding:1px 6px; color:var(--accent); }
 /* A folder row's exclude control appears when the row is pointed at or holds focus, and stays while it is on. */
@@ -378,7 +384,11 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-months h3 { grid-column:1 / -1; font-size:14px; margin:6px 0; }
 #library .lv-months :is(span,button) { display:grid; place-items:center; padding:0; min-height:26px; font-size:12px; }
 #library .lv-months span { color:var(--text-tertiary); }
-#library .lv-months button { background:color-mix(in srgb,var(--accent) var(--heat),var(--bg-secondary)); font-weight:bold; }
+#library .lv-months button { background:color-mix(in srgb,var(--accent) var(--heat),var(--bg-secondary)); font-weight:bold;
+  position:relative; }
+#library .lv-months [data-audit]::before { position:absolute; top:1px; right:1px; width:7px; height:7px; margin:0;
+  background-color:var(--bg-secondary); box-shadow:0 0 0 1px var(--bg-secondary); }
+#library .lv-months [data-audit=full]::before { background-color:var(--success); }
 #library .lv-months button:hover { border-color:var(--accent); }
 
 #collectionModal, #stageLocalFoldersModal {

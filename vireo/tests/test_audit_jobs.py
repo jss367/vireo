@@ -27,6 +27,10 @@ def _start(client, check, review=None):
     return response.json["job_id"]
 
 
+def _coverage(db):
+    return dict(db.conn.execute("SELECT photo_id, ran_at FROM photo_audit_coverage"))
+
+
 @pytest.mark.parametrize("fixed", [False, True])
 def test_photo_checks_and_verification_are_separate_actions(app_and_db, tmp_path, fixed):
     app, db = app_and_db
@@ -62,6 +66,8 @@ def test_photo_checks_and_verification_are_separate_actions(app_and_db, tmp_path
     assert first["integrity"]["checked"] == 0
     assert first["integrity"]["file_bytes"] == total * 5
     assert first["actions"]["photos"]["ran_at"]
+    coverage = {pid: first["actions"]["photos"]["ran_at"] for pid in ([1] if fixed else [1, 2, 3])}
+    assert _coverage(db) == coverage
     assert first["actions"]["integrity"] == {}
     assert first["checks"]["integrity"] is None
 
@@ -74,7 +80,9 @@ def test_photo_checks_and_verification_are_separate_actions(app_and_db, tmp_path
     assert second["integrity"]["checked"] == total
     run("gps")
     assert summary()["actions"] == second["actions"]
+    assert _coverage(db) == coverage
     run("photos")
+    assert _coverage(db) == dict.fromkeys(coverage, summary()["actions"]["photos"]["ran_at"])
     assert summary()["actions"]["integrity"] == second["actions"]["integrity"]
     assert db.audit.reports(review)["integrity"]["job_id"] == verified["id"]
     if fixed:
@@ -100,6 +108,31 @@ def test_action_estimates_scale_with_photos_and_bytes_without_copying_review_dat
         "photos": {"seconds": 20}, "integrity": {"seconds": 50},
     }
     assert action_summary(db, None, stats) == {"photos": {}, "integrity": {}}
+
+
+def test_photo_coverage_excludes_offline_and_late_arrivals_and_survives_pruning(app_and_db, tmp_path, monkeypatch):
+    from services import photo_ingest
+
+    app, db = app_and_db
+    client = app.test_client()
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(tmp_path),))
+        db.conn.execute("UPDATE folders SET path=? WHERE id=2", (str(tmp_path / "offline"),))
+    original = audit.check_orphans
+
+    def import_during_run(worker_db, **kwargs):
+        photo_ingest.add_photo(worker_db, folder_id=1, filename="late.jpg", extension=".jpg",
+                               file_size=42, file_mtime=1, timestamp="2024-01-15T11:00:00")
+        return original(worker_db, **kwargs)
+
+    monkeypatch.setattr(audit, "check_orphans", import_during_run)
+    job_id = _start(client, "all")
+    assert wait_for_job_via_client(client, job_id, wait_for_history=True)["status"] == "completed"
+    stamp = db.audit.reports(None)["gps"]["ran_at"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM job_history WHERE id=?", (job_id,))
+        db.conn.execute("DELETE FROM audit_reports WHERE job_id=?", (job_id,))
+    assert _coverage(db) == {1: stamp, 3: stamp}
 
 
 def test_all_checks_run_without_page_and_reopen_from_history(app_and_db):
@@ -236,6 +269,7 @@ def test_pause_join_cancel_and_keep_completed_checks(app_and_db, monkeypatch):
     assert job["steps"][1]["status"] == "cancelled"
     assert list(db.audit.get_runs()) == ["drift"]
     assert list(db.audit.reports(None)) == ["drift"]
+    assert not _coverage(db)
 
 
 def test_camera_and_gps_reports_only_use_evidence_in_the_review(app_and_db, monkeypatch):
@@ -330,3 +364,36 @@ def test_reports_migration_preserves_previous_workspace_summary(tmp_path):
         assert db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert db.audit.get_runs() == previous
         assert db.audit.reports(None) == {}
+
+
+def test_coverage_migration_requires_a_complete_known_review_scope(app_and_db):
+    import json
+    import zlib
+
+    import schema
+
+    app, db = app_and_db
+    client = app.test_client()
+    first, _ = _review(client, [1, 2])
+    second, _ = _review(client, [2])
+    checks = ["drift", "orphans", "subjects", "clocks", "gps"]
+    with db.transaction():
+        db.conn.execute("DROP TABLE photo_audit_coverage")
+        db.conn.execute("PRAGMA user_version=89")
+        for job, scope, steps, count in [
+            ("combined", first, [*checks, "integrity"], 2),
+            ("recent", second, checks, 1),
+            ("incomplete", first, checks[:-1], 2),
+            ("skipped", first, checks, 1),
+            ("whole", None, checks, 3),
+        ]:
+            tree = json.dumps([{"id": "drift", "progress": {"total": count}}])
+            db.conn.execute("INSERT INTO job_history(id, tree) VALUES (?, ?)", (job, tree))
+            for step in steps:
+                payload = zlib.compress(b'{"checked":2,"unreadable":0,"cancelled":false}') if step == "integrity" else b""
+                db.audit.save_report(job, scope, step, 0, payload)
+        db.conn.execute("DELETE FROM job_history WHERE id='combined'")
+        db.conn.execute("UPDATE audit_reports SET ran_at='2025-10-02' WHERE job_id='combined'")
+        db.conn.execute("UPDATE audit_reports SET ran_at='2025-10-03' WHERE job_id='recent'")
+    schema._apply_pending(db.conn)
+    assert _coverage(db) == {1: "2025-10-02", 2: "2025-10-03"}

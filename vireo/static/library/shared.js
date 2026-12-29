@@ -9,7 +9,7 @@ export {processEditor} from '../process-settings/fields.js';
 export const VireoLoadingStatus = window.VireoLoadingStatus;
 export const exportPresets = window.VireoExportPresets;
 export {showComparison} from '../inat-comparison/queue.js';
-export {bindAxes,dateLabel,drawSavedViews} from '../library-sidebar/sidebar.js';
+export {auditLegend,bindAxes,dateLabel,drawSavedViews,markAudit} from '../library-sidebar/sidebar.js';
 export {request} from '../library-sidebar/shared.js';
 export {libraryFolders,openFolderDraft} from '../library-sidebar/sources.js';
 export * from '../library-sidebar/controls.js';

@@ -1,12 +1,12 @@
 import {button,dialog,failure,modal,node,panel,panelSignal,select} from './controls.js';
-import {openRuleEditor,request} from './shared.js';
+import {auditLegend,markAudit,openRuleEditor,request} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
 /** @typedef {Record<string,number>} Counts */
 
 // Use UTC throughout. These are camera dates, not instants in the computer's time zone.
-/** @param {string} year @param {Counts} days @param {(day:string)=>void} choose */
-function months(year,days,choose) {
+/** @param {string} year @param {Counts} days @param {Data} audits @param {(day:string)=>void} choose */
+function months(year,days,audits,choose) {
   const grid = node('div','','lv-months');
   const maximum = Object.entries(days).reduce((max,[day,n]) => day.startsWith(year) ? Math.max(max,n) : max,1);
   const date = new Date(year + '-01-01T00:00:00Z');
@@ -23,8 +23,7 @@ function months(year,days,choose) {
       const cell = count ? button(label,()=>choose(day)) : node('span',label);
       if (count) {
         cell.dataset.date = day;
-        cell.title = day + ' · ' + count.toLocaleString() + (count === 1 ? ' photo' : ' photos');
-        cell.setAttribute('aria-label',cell.title);
+        markAudit(cell,day,count,audits[day]);
         cell.style.setProperty('--heat',Math.round(15 + 50 * Math.sqrt(count / maximum)) + '%');
       }
       if (label === '1') cell.style.gridColumnStart = String(date.getUTCDay()+1);
@@ -39,15 +38,15 @@ function months(year,days,choose) {
 export async function calendar(scope,choose) {
   panel('Calendar heatmap');
   const signal = panelSignal();
-  const {days} = await request('library/resolve',{...scope,calendar:true},signal);
+  const {days,audits} = await request('library/resolve',{...scope,calendar:true},signal);
   if (signal.aborted) return;
   const years = [...new Set(Object.keys(days).map(day=>day.slice(0,4)))].sort().reverse();
   if (!years.length) return modal.append(node('p','No photos with capture dates in this view.'));
   const year = select('Capture year',years.map(y=>[y,y]));
   const body = node('div');
-  const draw = () => body.replaceChildren(months(year.value,days,choose));
+  const draw = () => body.replaceChildren(months(year.value,days,audits,choose));
   year.addEventListener('change',draw);
-  modal.append(year,node('p','Stronger color means more photos. Choose a day to narrow this view.'),body);
+  modal.append(year,node('p','Stronger color means more photos. Choose a day to narrow this view.'),auditLegend(),body);
   draw();
 }
 
