@@ -1347,8 +1347,10 @@ def _highlight_candidate_photo(
     then counts as not analyzed for this species. So does an entry whose
     species is a subject while Process measured another one
     (``Presence.measured``), which carries ``scored_on_other_subject``, and
-    an entry whose subject mask is empty (the row's ``empty_subject_mask``).
+    an entry whose mask is empty (``empty_subject_mask``) or traced the
+    scenery (``scenery_mask``), whatever species the classifier named.
     """
+    background_scored = background_scored or bool(r.get("scenery_mask"))
     accepted = membership.accepted_name if membership else None
     species = membership.species if membership else None
     prediction = (membership.prediction if membership else unidentified) or {}

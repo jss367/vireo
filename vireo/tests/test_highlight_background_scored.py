@@ -189,6 +189,46 @@ def _row(**subject):
     return {"id": 1, "quality_score": 0.6512, "subject_predictions": [{**region, **subject}]}
 
 
+@pytest.mark.parametrize("box, size, model, scenery", [
+    ((0, .07, 1, .93), .86, "megadetector-v6", True),   # a murre far out on open water
+    ((0, 0, 1, 1), .55, "megadetector-v6", True),       # brush behind a small bird
+    ((.1, .1, .8, .8), .45, "megadetector-v6", False),  # an animal filling its box as animals do
+    ((.1, .1, .5, .6), .29, "megadetector-v6", True),   # a wall that fills the box
+    ((.4, .4, .02, .03), .0006, "megadetector-v6", False),  # a few pixels, too coarse to judge
+    ((0, 0, 1, 1), .55, "reviewer-selected", False),    # a box a person drew
+])
+@pytest.mark.parametrize("tagged", [True, False])
+def test_outline_of_the_scenery_does_not_lead(db, box, size, model, scenery, tagged):
+    folder_id = _folder(db)
+    near = _photo(db, folder_id, "near.jpg", 0, "Common murre", quality=.4)
+    far = _photo(db, folder_id, "far.jpg", 1, "Common murre", quality=.9)
+    for photo_id, prompt, share, detector, sharp in (
+        (near, (.4, .4, .2, .2), .02, "megadetector-v6", 900.), (far, box, size, model, 9000.),
+    ):
+        x, y, w, h = prompt
+        db.detections.save(photo_id, [{"box": {"x": x, "y": y, "w": w, "h": h}, "confidence": .9,
+                                       "category": "animal"}], detector_model=detector)
+        db.conn.execute(
+            "INSERT INTO photo_masks (photo_id, variant, path, created_at, detector_model, "
+            "prompt_x, prompt_y, prompt_w, prompt_h, subject_size) VALUES (?, 'sam2', ?, 0, ?, ?, ?, ?, ?, ?)",
+            (photo_id, f"/m{photo_id}.png", detector, x, y, w, h, share),
+        )
+        db.conn.execute(
+            "UPDATE photos SET active_mask_variant='sam2', mask_path=?, subject_size=?, subject_tenengrad=?, "
+            "bg_tenengrad=100, crop_complete=1, subject_y_median=115 WHERE id=?",
+            (f"/m{photo_id}.png", share, sharp, photo_id),
+        )
+    if not tagged:
+        db.conn.execute("DELETE FROM photo_keywords")
+    db.conn.commit()
+    data = build_highlights_payload(db, HighlightsQuery(scope="workspace"))
+    [section] = data["buckets"] if tagged else [data["unidentified"]]
+    assert section["photos"][0]["id"] == (near if scenery else far)
+    [entry] = [p for p in section["photos"] if p["id"] == far]
+    assert entry["scored_region_is_background"] is scenery
+    assert (entry["reasons"] == [BACKGROUND_REGION_REASON]) is scenery
+
+
 def test_scored_region_is_background_follows_the_region():
     assert _scored_region_is_background(_row(), "Papilionidae") is True
     # Named as the tagged species, through the canonical name too.

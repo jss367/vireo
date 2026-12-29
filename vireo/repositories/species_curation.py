@@ -78,9 +78,15 @@ from repositories.species_choices import SpeciesChoiceRepository
 from repositories.species_navigation import ancestor_identities
 from repositories.subject_order import chosen_subject_sql, subject_rank_sql
 from settings_source import config_value
-from species_memberships import photo_species_memberships, subject_from_row
+from species_memberships import FRAME_SPANNING_EXTENT, photo_species_memberships, subject_from_row
 from species_preference import Preferences
 from species_presence import crop_geometry
+
+#: The share of its box a mask fills when it outlines scenery, the share of the
+#: frame for a box that spans the frame, and the smallest mask judged by its box.
+SCENERY_BOX_FILL = 0.9
+SCENERY_FRAME_FILL = 0.5
+SCENERY_MASK_MIN_SIZE = 0.05
 
 # ``get_highlights(eligible_only=True)``: the joins and filter that keep only
 # highlights whose photo is not rejected and still in the bucket, and whose
@@ -94,6 +100,14 @@ ACTIVE_MASK_JOIN = """LEFT JOIN photo_masks pm ON pm.photo_id = p.id
 # row's quality measurements describe nothing and the ranking reads the photo
 # as not analyzed (``highlights_payload``).
 EMPTY_MASK_COLUMN = f"({CURRENT_SEGMENTATION_MISS_SQL} OR COALESCE(pm.subject_size = 0, 0)) AS empty_subject_mask"
+# 1 when that mask outlines scenery. An animal leaves the corners of its box
+# empty. Segmentation that finds none returns the water, sky or brush, which
+# fills the box, or most of a frame-sized one. Tiny masks are left out because
+# a few pixels can fill a box by rounding, and so is a box a person drew.
+SCENERY_MASK_COLUMN = f"""COALESCE(pm.detector_model != 'reviewer-selected' AND (
+                          pm.subject_size >= MAX({SCENERY_MASK_MIN_SIZE}, {SCENERY_BOX_FILL} * pm.prompt_w * pm.prompt_h)
+                          OR (MIN(pm.prompt_w, pm.prompt_h) >= {FRAME_SPANNING_EXTENT}
+                              AND pm.subject_size >= {SCENERY_FRAME_FILL})), 0) AS scenery_mask"""
 
 
 def _resolved_taxon_sql(alias):
@@ -733,6 +747,7 @@ class SpeciesCurationRepository:
                       pm.prompt_w AS subject_box_w,
                       pm.prompt_h AS subject_box_h,
                       {EMPTY_MASK_COLUMN},
+                      {SCENERY_MASK_COLUMN},
                       kw.keyword_names
                FROM scope
                JOIN photos p ON p.id = scope.id
@@ -951,6 +966,7 @@ class SpeciesCurationRepository:
                       p.width, p.height, p.exif_data,
                       pm.prompt_w AS subject_box_w, pm.prompt_h AS subject_box_h,
                       {EMPTY_MASK_COLUMN},
+                      {SCENERY_MASK_COLUMN},
                       k.name AS species, t.id AS taxon_id, t.inat_id,
                       t.rank AS taxon_rank, t.name AS scientific_name,
                       t.common_name

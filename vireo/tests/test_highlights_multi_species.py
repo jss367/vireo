@@ -742,7 +742,7 @@ def test_supported_measurement_leads_unsupported_scores_but_picks_and_choices_wi
         db.conn.execute(
             """INSERT INTO photo_masks (photo_id, variant, path, created_at, detector_model,
                                         prompt_x, prompt_y, prompt_w, prompt_h, subject_size)
-               VALUES (?, 'sam', ?, 0, 'MDV6', 0.1, 0.1, 0.3, 0.3, 10)""", (pid, name),
+               VALUES (?, 'sam', ?, 0, 'MDV6', 0.1, 0.1, 0.3, 0.3, 0.05)""", (pid, name),
         )
         ids.append((pid, det))
         if not scored:  # Measured, with the quality score still to be written.
