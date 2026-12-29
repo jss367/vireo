@@ -343,8 +343,8 @@ body { padding-bottom: 36px; }
   <div class="action-bar">
     <button class="btn btn-primary" data-cull-on="click:runCulling">Analyze for Culling</button>
     <button class="btn btn-secondary" id="cullSettingsBtn" style="font-size:12px;" data-cull-on="click:toggleCullSettings">Settings &#9662;</button>
-    <span style="font-size:12px;color:var(--text-secondary);">Culling decisions · Pending until Apply</span>
-    <span id="cullStatus" style="font-size:12px;color:var(--text-dim);"></span>
+    <span id="cullStatus" role="status">Loading review…</span>
+    <span id="cullDecisionStatus" class="cull-hint"></span>
     <button class="btn btn-primary" id="applyBtn" style="display:none;margin-left:auto;" data-cull-on="click:applyCulling">
       Apply Culling Decisions
     </button>
@@ -505,7 +505,7 @@ body { padding-bottom: 36px; }
     <div style="text-align:center;padding:60px 20px;color:var(--text-dim);">
       Choose a species or several, and narrow by date if you like, then analyze to find suggested favorites.
       Compare the remaining photos with your picks and the suggestions, and decide what to keep or reject.
-      Existing flagged picks are always included.
+      Unconfirmed catalog flags appear as suggestions.
     </div>
   </div>
 </div>
@@ -521,6 +521,7 @@ body { padding-bottom: 36px; }
 <dialog data-photo-preview id="cullRejectedDialog">
   <h3>Review rejected photos</h3>
   <p id="cullRejectedCount" class="cull-hint"></p>
+  <p id="cullRejectedSuggestions" class="cull-hint" hidden></p>
   <div id="cullRejectedPhotos"></div>
   <div class="cull-dialog-actions">
     <button class="btn btn-secondary" data-cull-on="click:closeCullRejected">Back to culling</button>

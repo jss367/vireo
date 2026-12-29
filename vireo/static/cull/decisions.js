@@ -97,10 +97,15 @@ export function unappliedPinCount() {
   }).length;
 }
 
-// Resolve one photo's decision: your hand edit wins, then the flag you
-// already applied. Other photos stay undecided until chosen as a favorite
-// or explicitly rejected. Returns the action plus where
-// it came from so the card can show it.
+/** @param {string} reason */
+function cullQualityReason(reason) {
+  return reason.replace(/^crop_incomplete\b/, 'Subject cut off')
+    .replace(/^highlight_clipping\b/, 'Clipped highlights')
+    .replace(/^weak_exposure_crop_and_size\b/, 'Low exposure, crop and size score');
+}
+
+// A suggestion is visible for comparison but needs an explicit choice before
+// it can enter Apply, a keeper record or the deletion dialog.
 /** @param {CullSourcePhoto} photo @returns {CullDecision} */
 export function resolveCullDecision(photo) {
   // A cached KEEP can outlive the manual flag that produced it. Only the
@@ -114,6 +119,18 @@ export function resolveCullDecision(photo) {
     ? (photo.flag === 'none' ? 'review' : actionForFlag(photo.flag)) : null;
   if (confirmed) {
     return {action: confirmed, source: 'confirmed', suggested: suggested};
+  }
+  const note = photo.flag_suggestion;
+  const action = actionForFlag(photo.flag);
+  if (action && photo.flag_confirmation_status === 'unverified' && note && note.flag === photo.flag) {
+    const origin = note.source || 'Catalog flag';
+    return {action, source: 'suggestion', suggested: action,
+      reason: note.reason ? origin + ' · ' + note.reason : origin};
+  }
+  if (suggested === 'reject' && photo.selection_eligible === true && photo.analysis_status === 'complete'
+      && photo.reject_reasons?.length) {
+    return {action: 'reject', source: 'suggestion', suggested,
+      reason: photo.reject_reasons.map(cullQualityReason).join(' · ')};
   }
   return {action: 'review', source: 'auto', suggested: suggested};
 }

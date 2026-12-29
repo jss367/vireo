@@ -34,16 +34,21 @@ export function cullAllDisplayPhotos() {
 function resolveCullKeeper(photo, group, sg) {
   var chosen = state.cullRejectKeepers[photo.photo_id];
   if (chosen) {
-    var ref = cullAllDisplayPhotos().find(function(p) { return p.photo_id === chosen && p.action === 'keep'; });
+    var ref = cullAllDisplayPhotos().find(function(p) { return p.photo_id === chosen && isCullKeeper(p); });
     if (ref) return {keeper: ref, scope: 'compared'};
   }
-  var best = group.photos.filter(function(p) { return p.action === 'keep' && p.photo_id !== photo.photo_id; })
+  var best = group.photos.filter(function(p) { return isCullKeeper(p) && p.photo_id !== photo.photo_id; })
     .sort(function(a, b) { return b.quality - a.quality || a.photo_id - b.photo_id; })[0];
   if (best) return {keeper: best, scope: 'encounter'};
-  var favorites = cullFavoritesForSpecies(sg);
+  var favorites = cullFavoritesForSpecies(sg).filter(isCullKeeper);
   var favorite = favorites.find(function(p) { return p.photo_id === state.cullFavoriteReferences[sg.species_key]; }) || favorites[0];
   if (favorite && favorite.photo_id !== photo.photo_id) return {keeper: favorite, scope: 'species'};
   return null;
+}
+
+/** A comparison reference can still be awaiting approval. @param {CullDisplayPhoto} photo */
+export function isCullKeeper(photo) {
+  return photo.action === 'keep' && photo.decision_source !== 'suggestion';
 }
 
 /**
@@ -177,6 +182,7 @@ export function cullDetailLine(photoId) {
  * @returns {{photo_id: number | null, name: string, text: string, saved: boolean} | null}
  */
 export function cullCardKeeper(photo, group, sg) {
+  if (photo.decision_source === 'suggestion') return null;
   var source = cullSourcePhoto(photo.photo_id);
   if (photo.decision_source !== 'manual' && source && source.reject_keeper) {
     var saved = source.reject_keeper;
@@ -296,6 +302,7 @@ async function restoreCullOrphan(photoId) {
         if (photo.id !== photoId) return;
         photo.flag = 'none';
         photo.flag_confirmation_status = 'confirmed';
+        delete photo.flag_suggestion;
         delete photo.reject_keeper;
       });
     });

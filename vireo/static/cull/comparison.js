@@ -22,6 +22,13 @@ let inspect = null;
 const picks = new Set();
 const rejects = new Set();
 
+/** @param {CullDisplayPhoto} row */
+function pinLabel(row) {
+  if (row.decision_source === 'manual') return 'Pinned';
+  if (row.decision_source === 'confirmed') return 'Saved';
+  return row.action === 'review' ? '' : 'Suggested';
+}
+
 function updatePins() {
   const displayed = new Map(cullAllDisplayPhotos().map(photo => [photo.photo_id, photo]));
   picks.clear();
@@ -35,15 +42,13 @@ function updatePins() {
   for (const card of document.querySelectorAll('#grmCandidates .grm-card')) {
     const row = displayed.get(Number(card.getAttribute('data-photo-id')));
     const badge = card.querySelector('.grm-card-scores');
-    if (badge && row) badge.textContent = row.decision_source === 'auto' ? (row.action === 'review' ? '' : 'Suggested')
-      : row.decision_source === 'manual' ? 'Pinned' : 'Saved';
+    if (badge && row) badge.textContent = pinLabel(row);
   }
   const release = /** @type {HTMLButtonElement} */ (document.getElementById('cullReleasePin'));
   release.disabled = !selected || !state.cullManualDecisions[selected];
   const message = document.getElementById('cullPinStatus');
   const active = selected && displayed.get(selected);
-  if (message) message.textContent = active ? active.filename + ' · ' + (active.decision_source === 'auto'
-    ? (active.action === 'review' ? 'Unmarked' : 'Suggested') : active.decision_source === 'manual' ? 'Pinned' : 'Saved') + ' · ' + active.action : '';
+  if (message) message.textContent = active ? active.filename + ' · ' + (pinLabel(active) || 'Unmarked') + ' · ' + active.action : '';
 }
 
 /** @param {number} id */

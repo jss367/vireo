@@ -8,6 +8,7 @@ import {
   assignCullFavorites, cullBurstId, cullPhotoDay, cullPhotoMatches, cullPhotoSpecies,
   qualifyCullSpeciesNames, shareCullSuggestedFavorites,
 } from './favorites.js';
+import { state } from './state.js';
 
 /**
  * An encounter's photos in burst order, then any outside a burst in
@@ -33,7 +34,7 @@ function cullBurstOrder(enc, encIds) {
  * One photo card of a scene group.
  *
  * @param {CullSourcePhoto} p @param {CullEncounter} enc @param {number} ei
- * @param {{action: CullAction, source: string, suggested: CullAction}} decision
+ * @param {CullDecision} decision
  * @returns {CullDisplayPhoto}
  */
 function cullGroupPhoto(p, enc, ei, decision) {
@@ -50,6 +51,9 @@ function cullGroupPhoto(p, enc, ei, decision) {
     action: decision.action,
     decision_source: decision.source,
     suggested_action: decision.suggested,
+    suggestion_reason: decision.reason,
+    ranked_candidate: p.ranking_selected === true && p.selection_eligible === true &&
+      p.analysis_status === 'complete' && p.label === 'REVIEW' && Number.isFinite(p.quality_composite),
     pipeline_label: p.label || 'REVIEW',
   });
 }
@@ -80,24 +84,30 @@ function addCullSceneGroup(sg, enc, ei, groupPhotos) {
  * @param {CullSpeciesGroup[]} speciesGroups
  */
 function cullPhotoTallies(speciesGroups) {
-  /** @type {Record<number, CullAction>} */
-  var actions = Object.create(null);
-  /** @type {Record<number, number>} */
-  var listings = Object.create(null);
+  // Suggested favorites have already been shared across species, so each
+  // listing now has the same action and source for a given photo.
+  const seen = new Set();
+  const multi = new Set();
+  const tally = {keep: 0, review: 0, reject: 0, proposedPicks: 0, proposedRejects: 0, pending: 0};
   speciesGroups.forEach(function(sg) {
     sg.scene_groups.forEach(function(group) {
       group.photos.forEach(function(p) {
-        listings[p.photo_id] = (listings[p.photo_id] || 0) + 1;
-        if (actions[p.photo_id] !== 'keep') actions[p.photo_id] = p.action;
+        if (seen.has(p.photo_id)) {
+          multi.add(p.photo_id);
+          return;
+        }
+        seen.add(p.photo_id);
+        tally[p.action]++;
+        if (p.decision_source === 'suggestion') {
+          if (p.action === 'keep') tally.proposedPicks++;
+          if (p.action === 'reject') tally.proposedRejects++;
+        }
+        if ((p.decision_source === 'manual' && state.cullAppliedDecisions[p.photo_id] !== p.action)
+            || (p.decision_source === 'auto' && p.action === 'keep')) tally.pending++;
       });
     });
   });
-  var tally = {keep: 0, review: 0, reject: 0, multi: 0};
-  Object.keys(actions).forEach(function(id) {
-    tally[/** @type {CullAction} */ (actions[Number(id)])]++;
-    if ((listings[Number(id)] || 0) > 1) tally.multi++;
-  });
-  return tally;
+  return {...tally, multi: multi.size};
 }
 
 /**
@@ -194,6 +204,9 @@ export function pipelineToCullData(results) {
     suggested_keepers: tally.keep,
     suggested_reviews: tally.review,
     suggested_rejects: tally.reject,
+    proposed_picks: tally.proposedPicks,
+    proposed_rejects: tally.proposedRejects,
+    pending_count: tally.pending,
     multi_species_photos: tally.multi,
     pinned_count: counts.pinned,
     confirmed_count: counts.confirmed,

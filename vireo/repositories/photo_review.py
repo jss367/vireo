@@ -313,13 +313,16 @@ class PhotoReviewRepository:
                     CASE WHEN a.photo_id IS NOT NULL
                               AND a.source IS NULL AND a.reason IS NULL
                          THEN p.flag END AS confirmed_flag,
+                    CASE WHEN a.workspace_id=? THEN a.source END AS flag_source,
+                    CASE WHEN a.workspace_id=? THEN a.reason END AS flag_reason,
                     a.keeper_photo_id, k.filename AS keeper_filename, a.comparison,
                     {photo_visible_in_workspace_sql("k.id")} AS keeper_visible
                     FROM photos p
                     LEFT JOIN current_flag_attribution a ON a.photo_id=p.id AND a.flag IS p.flag
                     LEFT JOIN photos k ON k.id=a.keeper_photo_id AND a.keeper_deleted_at IS NULL
                     WHERE {photo_visible_in_workspace_sql("p.id")} AND p.id IN ({placeholders})""",
-                [self.workspace_id, self.workspace_id, self.workspace_id, self.workspace_id, *chunk],
+                [self.workspace_id, self.workspace_id, self.workspace_id, self.workspace_id,
+                 self.workspace_id, self.workspace_id, *chunk],
             )
             result.update({row["id"]: self._decode_comparison(self._keeper_visible(dict(row))) for row in rows})
         return result

@@ -4,7 +4,7 @@
 // #cullContent run it.
 
 import {
-  clearPinnedDecisions, releaseCullDecision, setCullAction, toggleCullAction, toggleSpecies,
+  acceptCullSuggestions, clearPinnedDecisions, releaseCullDecision, setCullAction, toggleCullAction, toggleSpecies,
 } from './actions.js';
 import { openCullComparison, reviewCullRejected, selectCullReference } from './favorites.js';
 import { openCullInspection } from './inspection.js';
@@ -61,6 +61,7 @@ export function bindCullRenderedMarkup() {
   onActionClick('cullSummary', function(control) {
     var action = control.dataset.cullAction;
     if (action === 'clear-pinned') clearPinnedDecisions();
+    else if (action === 'accept-suggestions') acceptCullSuggestions();
     else if (action === 'review-rejected') reviewCullRejected();
   });
   onActionClick('cullContent', function(control, event) {

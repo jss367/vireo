@@ -39,7 +39,7 @@ export async function cullAfterHistoryChange(result) {
       // grouping and refresh flags rather than restoring an older cache.
       var copy = /** @type {CullSourceResults} */ (JSON.parse(JSON.stringify(state.pipelineResults)));
       results = copy;
-      var live = /** @type {{photos: Record<number, {flag?: string, flag_confirmation_status?: 'confirmed' | 'unverified', reject_keeper?: CullRejectKeeper | null} | undefined>}} */ (await safeFetch('/api/pipeline/group/state', {
+      var live = /** @type {{photos: Record<number, {flag?: string, flag_suggestion?: CullSourcePhoto['flag_suggestion'], flag_confirmation_status?: 'confirmed' | 'unverified', reject_keeper?: CullRejectKeeper | null} | undefined>}} */ (await safeFetch('/api/pipeline/group/state', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({photo_ids: Array.from(new Set((state.cullSourceResults && state.cullSourceResults.photos || []).concat(copy.photos).map(function(photo) { return photo.id; })))}),
       }, {toast: false}));
@@ -48,6 +48,7 @@ export async function cullAfterHistoryChange(result) {
           var saved = live.photos[photo.id];
           if (saved) {
             photo.flag = saved.flag;
+            photo.flag_suggestion = saved.flag_suggestion;
             // Undo may have restored a legacy flag that no attribution matches.
             // Refresh confirmation from the server too, so an older Apply's
             // "confirmed" marker cannot survive on the restored flag value.
