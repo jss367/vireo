@@ -48,7 +48,7 @@ export async function createCopy(scope,id,signal,open) {
   copying = true;
   try {
     const check = await request('library/resolve',{...scope,selection:[id],check_edits:true},signal);
-    if (!check.editable) throw new Error('This photo is offline or in a Work Locally folder.');
+    if (!check.editable) throw new Error('This photo is offline.');
     if (signal.aborted) return;
     const data = await request('photos/' + id + '/versions',{kind:'copy'});
     if (!data.version?.id) throw new Error('Could not create a virtual copy.');
@@ -118,7 +118,7 @@ export async function evidence(scope,id) {
     });
     for (const row of forms.querySelectorAll('details')) row.open = true;
     body.replaceChildren(node('strong',photo.filename));
-    if (!editable) body.append(node('p','Read only. This photo is offline or in a Work Locally folder.'));
+    if (!editable) body.append(node('p','Read only. This photo is offline.'));
     body.append(forms.childElementCount ? forms : node('p','No species evidence recorded for this photo.'));
     await showPhotoPredictions(body,scope,id,editable,signal,draw);
   }

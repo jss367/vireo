@@ -41,7 +41,6 @@ export function saveReview(scope, ids, {action,value}, saved) {
   pending = pending.then(async () => {
     writing = true;
     const plan = await request('library/preview', body);
-    if (plan.blocked) throw new Error('Finish Work Locally on these folders before editing their photos.');
     if (!plan.token || plan.count !== ids.length) throw new Error('Selection changed. Select the photos again.');
     await request('batch/' + action, {library_manifest:plan.token, [action]:value === '' ? null : value});
     saved();

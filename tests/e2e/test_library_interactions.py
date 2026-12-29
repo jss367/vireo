@@ -318,20 +318,33 @@ def test_viewer_review_row_writes_like_the_shortcuts_and_follows_undo(live_serve
     expect(facts).not_to_contain_text("T10:01")
 
 
-def test_viewer_review_row_is_disabled_with_its_reason_in_a_work_locally_folder(live_server, page):
+def test_edit_photos_while_their_folder_is_copied_for_work_locally(live_server, page):
     db = live_server["db"]
     pid = live_server["data"]["photos"][-1]
     work_locally(db, pid)
     cards = _open(live_server, page)
-    cards.first.locator("img").dblclick()
+    card = page.locator(f'.lv-card[data-photo="{pid}"]')
+    card.locator("button").focus()
+    page.keyboard.press("4")
+    expect(card.locator("small", has_text="★ 4")).to_have_count(1)
+    card.locator("img").dblclick()
     row = page.locator("#dialogBody .lv-review")
-    reason = "Finish Work Locally on this folder before editing this photo."
-    expect(row.locator("small")).to_have_text("Read only. " + reason)
-    expect(row.locator("button")).to_have_count(12)
-    expect(row.locator("button:disabled")).to_have_count(12)
-    expect(row.get_by_role("button", name="Pick", exact=True)).to_have_attribute("title", reason)
-    expect(page.get_by_role("button", name="Edit photo")).to_be_visible()
-    expect(row.locator("button:disabled")).to_have_count(12)
+    pick = row.get_by_role("button", name="Pick", exact=True)
+    pick.click()
+    expect(pick).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    photo = db.photos.get(pid)
+    assert (photo["rating"], photo["flag"]) == (4, "flagged")
+
+    # Process, Export and capture time use the files, which are still moving.
+    if not cards.first.get_by_role("checkbox").is_checked():
+        cards.first.get_by_role("checkbox").check()
+    reason = "Vireo is copying some of these photos for Work Locally or syncing them back."
+    for item, place in (("Export…", "#dialogBody"), ("Adjust capture time…", "#dialogError")):
+        page.locator("#actionMenu").click()
+        page.get_by_role("menuitem", name=item, exact=True).click()
+        expect(page.locator(place)).to_contain_text(reason)
+        page.keyboard.press("Escape")
 
 
 def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(live_server, page):

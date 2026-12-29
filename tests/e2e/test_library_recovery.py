@@ -674,30 +674,23 @@ def test_inspector_removes_only_the_visible_catalog_record_and_recounts(live_ser
     expect(page.locator("#coverage")).to_contain_text("4 photos")
 
 
-def test_inspector_blocks_flag_keys_in_a_work_locally_folder(live_server, page):
+def test_inspector_flags_a_photo_in_a_work_locally_folder(live_server, page):
     _pictures(page)
     db = live_server["db"]
     pid = live_server["data"]["photos"][-1]
     work_locally(db, pid)
     cards = _home(live_server, page)
-    before = db.photos.get(pid)["flag"]
     cards.first.locator("button").press("i")
     expect(page.locator("#lightboxImg")).to_be_visible()
-    expect(page.locator("#lightboxFlagBtn")).to_be_disabled()
-    expect(page.locator("#lightboxRejectBtn")).to_be_disabled()
-    writes = []
-    page.on("request", lambda r: writes.append(r.url) if r.url.endswith("/flag") else None)
-    for key in ("x", "p", "u"):
-        page.keyboard.press(key)
-    expect(page.get_by_text("Finish Work Locally on this folder first.", exact=True).first).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(cards.first.locator("button")).to_be_focused()
-    assert not writes
-    assert db.photos.get(pid)["flag"] == before
+    expect(page.locator("#lightboxRejectBtn")).to_be_enabled()
+    with page.expect_response(f"**/api/photos/{pid}/flag") as saved:
+        page.keyboard.press("x")
+    assert saved.value.ok
+    assert db.photos.get(pid)["flag"] == "rejected"
 
 
 @pytest.mark.parametrize("action", ["rating", "color_label"])
-def test_inspector_refuses_edits_when_local_work_starts_after_open(live_server, page, action):
+def test_inspector_refuses_edits_when_the_drive_disconnects_after_open(live_server, page, action):
     _pictures(page)
     db = live_server["db"]
     cards = _home(live_server, page)
@@ -706,7 +699,8 @@ def test_inspector_refuses_edits_when_local_work_starts_after_open(live_server, 
     expect(page.locator("#lightboxImg")).to_be_visible()
     star = page.locator("#lightboxRating button").last
     expect(star).to_be_enabled()
-    work_locally(db, pid)
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=?)", (pid,))
     history = db.edit_history.list_recent()
     changes = db.pending_changes.list_all()
     with page.expect_response(f"**/api/batch/{action}") as response:

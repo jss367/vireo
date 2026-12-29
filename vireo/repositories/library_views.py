@@ -821,13 +821,23 @@ class LibraryRepository:
 
     @staticmethod
     def editable_targets(rows):
-        """Online photos outside a Work Locally copy.
+        """Online photos accept catalog edits wherever Vireo keeps their files.
 
-        Originals waiting for Send to NAS stay editable. While a transfer
-        runs, the job runner's reservation refuses every change that could
-        disturb it and admits ratings and flags.
+        Work Locally moves a folder's path in one transaction and keeps its
+        photo rows, so an edit survives the copy, the sync back and a
+        discard. Originals waiting for Send to NAS stay editable too. While
+        a transfer runs, the job runner's reservation refuses every change
+        that could disturb it and admits ratings and flags.
         """
-        return all(r["status"] in ("ok", "partial") and not r["local_state"] for r in rows)
+        return all(r["status"] in ("ok", "partial") for r in rows)
+
+    @staticmethod
+    def files_moving(rows):
+        """Whether Work Locally is still copying or syncing back a folder.
+
+        An action that reads or writes originals waits for that to finish.
+        """
+        return any(r["local_state"] not in (None, "active") for r in rows)
 
     def can_edit(self, ids):
         return self.editable_targets(self.selection_targets(ids))
@@ -873,12 +883,6 @@ class LibraryRepository:
                WHERE p.id IN (SELECT value FROM json_each(?)) ORDER BY p.id""",
             (json.dumps(ids),),
         )]
-
-    def inspection_restrictions(self, ids):
-        """Use the same Work Locally restriction as Library actions, one page at a time."""
-        if not self.conn.execute("SELECT EXISTS(SELECT 1 FROM local_folders)").fetchone()[0]:
-            return set()
-        return {r["id"] for r in self.selection_targets(ids) if r["local_state"]}
 
     def targets(self, rel):
         return [

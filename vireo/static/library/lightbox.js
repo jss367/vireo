@@ -39,7 +39,6 @@ export function removePhoto(id,result) {
 export function options(id) {
   const row = active?.list.find(item => item.id === id);
   if (row?.folder_status === 'missing') return {readOnly:true, readOnlyMessage:'Original offline'};
-  if (row?.inspection_read_only) return {readOnly:true, readOnlyMessage:'Finish Work Locally on this folder first.'};
   // Navigation inherits the previous photo's read-only state unless told
   // otherwise, so an editable inspected photo must clear it explicitly.
   return row ? {readOnly:false, requireEditable:true} : null;

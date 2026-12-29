@@ -17,6 +17,10 @@ export {request} from '../library-sidebar/shared.js';
 export {libraryFolders,openFolderDraft} from '../library-sidebar/sources.js';
 export * from '../library-sidebar/controls.js';
 
+/** Why an action that uses the original files has to wait. */
+export const filesMoving = 'Vireo is copying some of these photos for Work Locally or syncing them back. ' +
+  'Try again when that finishes. If it stopped partway, finish or discard it in Folders and history.';
+
 export function editNavigation() { return window.vireoEditNav; }
 /** The photo ids a native-menu command acts on instead of the selection. */
 export function nativeMenuPhotoIdsOverride() { return window._vireoNativeMenuPhotoIdsOverride; }
