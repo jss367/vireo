@@ -202,36 +202,38 @@ class WorkspaceFolderRepository:
     # -- descendant materialization --------------------------------------------
 
     def unlinked_descendant_ids(self, workspace_id: int) -> set[int]:
-        """Known path descendants of linked folders that are not linked yet."""
+        """Match each unlinked folder and its pre-staging path against linked ancestors."""
         rows = self.conn.execute(
-            """SELECT DISTINCT child.id
-               FROM workspace_folders wf
-               JOIN folders root ON root.id = wf.folder_id
-               JOIN folders child
-                 ON child.path = root.path
-                 OR substr(
-                      REPLACE(child.path, '\\', '/'),
-                      1,
-                      length(RTRIM(REPLACE(root.path, '\\', '/'), '/') || '/')
-                    ) = RTRIM(REPLACE(root.path, '\\', '/'), '/') || '/'
-               LEFT JOIN workspace_folders existing
-                 ON existing.workspace_id = wf.workspace_id
-                AND existing.folder_id = child.id
-               WHERE wf.workspace_id = ?
-                 AND existing.folder_id IS NULL""",
+            """SELECT f.id, f.path, m.source_path, wf.folder_id AS linked
+               FROM folders f
+               LEFT JOIN workspace_folders wf
+                 ON wf.workspace_id = ? AND wf.folder_id = f.id
+               LEFT JOIN local_folder_mappings m ON m.folder_id = f.id""",
             (workspace_id,),
         ).fetchall()
-        return {r["id"] for r in rows}
+        # A library can have thousands of linked folders and very few missing
+        # links. Walk the missing paths once instead of comparing every pair
+        # of folders and issuing a separate source-path query per link.
+        linked = {r["path"] for r in rows if r["linked"] is not None and r["path"] is not None}
+        prefixes = {self.path_for_subtree_match(path) for path in linked}
 
-    def linked_paths(self, workspace_id: int) -> list[str]:
-        """``folders.path`` of every folder linked to the library."""
-        root_rows = self.conn.execute(
-            """SELECT f.path FROM workspace_folders wf
-               JOIN folders f ON f.id = wf.folder_id
-               WHERE wf.workspace_id = ?""",
-            (workspace_id,),
-        ).fetchall()
-        return [root_row["path"] for root_row in root_rows]
+        def under_link(path: str | None) -> bool:
+            if path is None:
+                return False
+            if path in linked:
+                return True
+            ancestor = path.replace("\\", "/")
+            while "/" in ancestor:
+                ancestor = ancestor.rpartition("/")[0]
+                if ancestor in prefixes:
+                    return True
+            return False
+
+        return {
+            r["id"] for r in rows
+            if r["linked"] is None
+            and (under_link(r["path"]) or under_link(r["source_path"]))
+        }
 
     def linked_ids(self, workspace_id: int) -> set[int]:
         return {

@@ -1245,6 +1245,66 @@ def test_library_picker_and_detail_scope_respect_grants_and_offline_photos(share
         assert result.status_code == 400
 
 
+def test_stacked_page_finds_hidden_anchor_and_total_in_one_read(shared):
+    _, db, _, remote, hidden = shared
+    with db.transaction():
+        # The oldest and newest frames are duplicates. The oldest wins the
+        # cover but the newest positions the card ahead of the middle frame.
+        db.conn.executemany(
+            "UPDATE photos SET timestamp=?, file_hash=?, flag=? WHERE id=?",
+            [
+                ("2025-01-01", "copy", "flagged", 1),
+                ("2025-05-01", "", "none", 2),
+                ("2025-09-01", "copy", "none", 3),
+                ("2026-02-04", "copy", "none", remote),
+            ],
+        )
+    statements = []
+    db.conn.set_trace_callback(statements.append)
+    try:
+        page = db.library.page([], None, "date_desc", 1, 1, True, anchor=3)
+    finally:
+        db.conn.set_trace_callback(None)
+    assert len(statements) == 1
+    assert (page["card_total"], page["page"]) == (3, 2)
+    assert [(row["id"], row["members"]) for row in page["photos"]] == [(1, [1, 3])]
+    # The offline copy is a separate card. An invisible anchor cannot move
+    # the page, even when the requested page is beyond the end.
+    first = db.library.page([], None, "date_desc", 1, 1, True)
+    assert first["photos"][0]["members"] == [remote]
+    assert db.library.page([], None, "date_desc", 4, 1, True, anchor=hidden) == {
+        "photos": [], "card_total": 3, "page": 4,
+    }
+    empty = [{"field": "photo_ids", "value": []}]
+    assert db.library.page(empty, None, "date_desc", 1, 1, True) == {
+        "photos": [], "card_total": 0, "page": 1,
+    }
+
+
+def test_stacked_pages_match_full_projection_across_sorts(shared):
+    _, db, _, remote, _ = shared
+    with db.transaction():
+        db.conn.executemany(
+            "UPDATE photos SET timestamp=?, flag=?, quality_score=?, rating=? WHERE id=?",
+            [
+                ("2026-02-04T00:00:01", "none", 0.9, 5, 1),
+                (None, "none", 0.7, 4, 2),
+                ("2026-02-04T00:00:00", "flagged", 0.1, 1, 3),
+                ("2026-02-04T00:00:00", "none", 0.5, 4, remote),
+            ],
+        )
+    repo = db.library.source()
+    for sort in ("date", "date_desc", "name", "name_desc", "quality", "rating", "sharpness", "sharpness_asc"):
+        full = repo.query_browse_stacks([], sort=sort, include_offline_folders=True)
+        pages = [db.library.page([], None, sort, n, 2, True) for n in (1, 2)]
+        assert [p["card_total"] for p in pages] == [3, 3]
+        cards = pages[0]["photos"] + pages[1]["photos"]
+        assert [(r["id"], r["members"]) for r in cards] == [
+            (r["id"], list(map(int, r["_browse_stack_member_ids"].split(",")))) for r in full
+        ]
+        assert next(r["members"] for r in cards if r["id"] == 3) == [3, 1]
+
+
 def test_library_uses_configured_stack_time_gap_and_cover_first_order(shared):
     client, db, owner, _, _ = shared
     with db.transaction():

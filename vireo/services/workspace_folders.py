@@ -126,11 +126,8 @@ def materialize_workspace_descendants(db: Database, workspace_id: int) -> None:
     """
     repo = db.workspace_folders
     candidate_ids = repo.unlinked_descendant_ids(workspace_id)
-    for root_path in repo.linked_paths(workspace_id):
-        candidate_ids.update(db.folders.local_source_descendant_ids(root_path))
     if candidate_ids:
-        candidate_ids -= repo.linked_ids(workspace_id)
-    candidate_ids -= repo.removed_ids(workspace_id)
+        candidate_ids -= repo.removed_ids(workspace_id)
     if not candidate_ids:
         return
     with db.transaction():

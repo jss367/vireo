@@ -415,6 +415,27 @@ def test_materialize_matches_backslash_paths_and_local_source_paths(db, cache):
     assert _links(db, ws) == {root: 1, child: 0, staged: 0}
 
 
+def test_materialize_checks_all_source_paths_once_and_respects_boundaries(db):
+    ws = db._ws_id()
+    for i in range(20):
+        _link_raw(db, ws, _folder(db, f"/photos/{i}"), 0)
+    child = _folder(db, "/photos/1/new/child")
+    _folder(db, "/photos/100/other")
+    staged = _folder(db, "/local/one")
+    _map_local(db, staged, r"\photos\1\staged", "/local/one")
+    sibling = _folder(db, "/local/two")
+    _map_local(db, sibling, "/photos/11-other", "/local/two")
+    before = _links(db, ws)
+    statements = []
+    db.conn.set_trace_callback(statements.append)
+    try:
+        workspace_folders.materialize_workspace_descendants(db, ws)
+    finally:
+        db.conn.set_trace_callback(None)
+    assert _links(db, ws) == {**before, child: 0, staged: 0}
+    assert len([s for s in statements if "local_folder_mappings" in s]) == 1
+
+
 def test_materialize_ignores_other_workspaces(db, tree):
     ws, p, a, b, q = tree
     db.commit()
