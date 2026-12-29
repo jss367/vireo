@@ -166,8 +166,9 @@
 }
 #library dialog { color:inherit; margin:auto; width:min(520px,94vw); max-height:89dvh; overflow:auto; background:var(--bg-secondary);
   border-radius:12px; border:1px solid var(--border-secondary); padding:22px; box-shadow:0 20px 80px #0006; }
-/* Keep the photo anchored as the action buttons and metadata arrive. */
-#library dialog:has(.lv-large) { width:min(1150px,94vw); height:89dvh; }
+/* Reserve the scrollbar width between photos so loading the details
+   below the thumbnail doesn't shift the image to the left. */
+#library dialog:has(.lv-large) { width:min(1150px,94vw); height:89dvh; overflow-y:scroll; }
 #library .lv-photo-title { min-height:calc(1lh + 12px); }
 #library dialog:has(#dialogBody[inert]) { cursor:progress; }
 #library dialog::backdrop { background:#0009; }
