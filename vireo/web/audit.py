@@ -19,8 +19,9 @@ from typing import TYPE_CHECKING
 from app_paths import media_root
 from flask import Blueprint, Response, g, jsonify, request
 from metadata import scan_metadata_warning
+from repositories.audit_coverage import RULES
 from services import workspace_folders
-from services.audit_jobs import action_summary, drift_token
+from services.audit_jobs import action_summary, drift_token, unavailable_folders
 from services.local_folder import (
     local_copy_scan_conflict,
     stage_boundary_lock,
@@ -111,10 +112,17 @@ def create_audit_blueprint(
         except (ValueError, OSError):
             return False
 
-    def record_check(db: Database, key: str, count: int) -> None:
+    def start_check(db: Database, key: str) -> None:
+        with db.transaction(immediate=True):
+            db.audit.coverage.start()
+            db.audit.coverage.stage(key, None)
+
+    def record_check(db: Database, key: str, count: int, unchecked: list[str] | None = None) -> None:
         if not getattr(g, "library_review", None):
             with db.transaction():
-                db.audit.record_run(key, count)
+                ran_at = db.audit.record_run(key, count)
+                if key in RULES:
+                    db.audit.coverage.complete(key, None, ran_at, unchecked or [])
 
     @blueprint.before_request
     def guard_review() -> ResponseReturnValue | None:
@@ -123,7 +131,7 @@ def create_audit_blueprint(
         if not request.headers.get("X-Vireo-Review"):
             return None
         if request.method in ("GET", "HEAD") and request.endpoint not in {
-            "audit.api_audit_summary", "audit.api_audit_integrity",
+            "audit.api_audit_summary", "audit.api_audit_integrity", "audit.api_audit_outstanding",
             "audit.api_audit_reports", "audit.api_audit_report", "audit.api_subject_counts",
         }:
             return json_error("Use a background audit for a Library review.", 409)
@@ -167,6 +175,7 @@ def create_audit_blueprint(
         from services.subject_audit import subject_audit
 
         db = get_db()
+        start_check(db, "subjects")
         report = subject_audit(db)
         record_check(db, "subjects", len(report["findings"]))
         return jsonify(report)
@@ -195,8 +204,10 @@ def create_audit_blueprint(
         db = get_db()
         from audit import check_drift
 
+        start_check(db, "drift")
+        unchecked = unavailable_folders(db)
         drifts = check_drift(db)
-        record_check(db, "drift", len(drifts))
+        record_check(db, "drift", len(drifts), unchecked)
         if request.args.get("review") == "1":
             return jsonify(rows=drifts, review_token=drift_token(db, drifts))
         return jsonify(drifts)
@@ -206,8 +217,10 @@ def create_audit_blueprint(
         db = get_db()
         from audit import check_orphans
 
-        orphans = check_orphans(db)
-        record_check(db, "orphans", len(orphans))
+        start_check(db, "orphans")
+        unchecked: list[str] = []
+        orphans = check_orphans(db, unchecked_folders=unchecked)
+        record_check(db, "orphans", len(orphans), unchecked)
         return jsonify(orphans)
 
     def _audit_library_roots(db: Database) -> list[str]:
@@ -270,6 +283,7 @@ def create_audit_blueprint(
         db = get_db()
         from services.camera_clocks import check_camera_clocks
 
+        start_check(db, "clocks")
         result = check_camera_clocks(db)
         record_check(db, "clocks", len(result["findings"]))
         return jsonify(result)
@@ -279,6 +293,7 @@ def create_audit_blueprint(
         from services.gps_jumps import check_gps_jumps
 
         db = get_db()
+        start_check(db, "gps")
         findings = check_gps_jumps(db)
         record_check(db, "gps", sum(not f["reviewed"] for f in findings))
         return jsonify(findings)
@@ -323,6 +338,16 @@ def create_audit_blueprint(
         accepted = accept_current_hash(db, photo_ids)
         return jsonify({"ok": True, "accepted": accepted})
 
+    @blueprint.get("/api/audit/outstanding/<check>")
+    def api_audit_outstanding(check: str) -> ResponseReturnValue:
+        if check not in RULES:
+            return json_error("Choose a photo check.")
+        after = request.args.get("after", "0", type=str)
+        if not after or len(after) > 19 or not after.isdecimal() or int(after) >= 2**63:
+            return json_error("Invalid page of photos.")
+        review = request.headers.get("X-Vireo-Review")
+        return jsonify(get_db().audit.coverage.outstanding(review, check, int(after)))
+
     @blueprint.route("/api/audit/summary")
     def api_audit_summary() -> ResponseReturnValue:
         db = get_db()
@@ -331,6 +356,9 @@ def create_audit_blueprint(
         review = request.headers.get("X-Vireo-Review")
         summary = build_summary(db, review=review)
         summary["actions"] = action_summary(db, review, summary["integrity"])
+        summary["coverage"] = db.audit.coverage.summary(review)
+        if summary["status"] == "intact" and any(c["outstanding"] for c in summary["coverage"].values()):
+            summary["status"] = "stale"
         return jsonify(summary)
 
     @blueprint.route("/api/audit/resolve", methods=["POST"])

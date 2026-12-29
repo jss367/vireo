@@ -59,7 +59,9 @@ async function select(check) {
     note.textContent = linked ? 'No saved result for this check in this run.' : '';
     return;
   }
-  const saved = 'Checked ' + new Date(report.ran_at).toLocaleString() +
+  const rules = report.version ? ' · Rules v' + report.version :
+    ['untracked', 'sidecars', 'integrity'].includes(check) ? '' : ' · Legacy report, rules unknown';
+  const saved = 'Checked ' + new Date(report.ran_at).toLocaleString() + rules +
     (report.superseded ? ' · An updated report is available. Open the latest results to make changes.' : '');
   const version = report.job_id + report.ran_at;
   if (displayed.get(check) === version) {
@@ -172,7 +174,7 @@ export async function startAudit(check) {
       history.replaceState(null, '', url);
     }
     if (check === 'integrity') void select('integrity');
-    if (check === 'photos' && selected === 'integrity') void select('drift');
+    if (['photos', 'outstanding'].includes(check) && selected === 'integrity') void select('drift');
     await follow(started.job_id);
   } catch (error) {
     showCheckError(byId('auditStatus'), errorMessage(error) + ' Check Jobs before retrying.');

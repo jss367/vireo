@@ -48,6 +48,16 @@
 }
 .audit-action h3 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 15px; }
 .audit-action h3 span { font-size: 13px; color: var(--accent); font-weight: 500; }
+.audit-coverage { padding: 12px 16px; background: var(--bg-secondary); border-radius: 8px; margin-bottom: 14px; }
+.audit-coverage .audit-action { border: 0; padding: 0; }
+.audit-coverage details { margin-top: 10px; font-size: 13px; }
+.audit-coverage summary { cursor: pointer; color: var(--accent); }
+.audit-coverage ul { padding: 0; list-style: none; }
+.audit-coverage li { margin-top: 8px; line-height: 1.45; }
+.audit-coverage li span { color: var(--text-secondary); }
+.audit-coverage li details { margin: 3px 0 12px; }
+.audit-coverage ol { max-height: 240px; overflow: auto; padding-left: 28px; overflow-wrap: anywhere; }
+.audit-coverage li small { display: block; color: var(--text-muted); }
 .audit-action #integrityTime { color: var(--warning); }
 .audit-action p { margin-top: 4px; font-size: 13px; color: var(--text-secondary); }
 .audit-action small { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
@@ -206,6 +216,23 @@
     <button class="btn btn-primary" id="btnPhotos" data-check="photos" disabled type="button"
             aria-describedby="photosTime photosDescription">Run photo checks</button>
   </div>
+  <section class="audit-coverage" id="auditCoverage" hidden aria-labelledby="coverageTitle">
+    <div class="audit-action">
+      <div>
+        <h3 id="coverageTitle"></h3>
+        <p id="coverageNote">Checks use the latest evidence in the catalog. Run all photo checks to look for
+          changes on disk that Vireo hasn’t seen yet.</p>
+      </div>
+      <button class="btn btn-secondary" id="btnOutstanding" data-check="outstanding" disabled type="button"
+              aria-describedby="coverageTitle coverageNote">Run outstanding checks</button>
+    </div>
+    <details id="coverageDetails">
+      <summary>Check versions and coverage</summary>
+      <ul id="coverageList"></ul>
+      <p>Coverage includes checks with findings. GPS Jumps compares shots within folders.
+        Camera Clocks and Subject Evidence can use the entire set. Folder scans and file verification are separate.</p>
+    </details>
+  </section>
   <div class="audit-action">
     <div>
       <h3>File integrity <span id="integrityTime">May take hours</span></h3>

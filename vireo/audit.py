@@ -171,7 +171,7 @@ def _photo_drift(db, photo, folder_path):
     }
 
 
-def check_drift(db, progress=None):
+def check_drift(db, progress=None, *, targeted=False):
     """Find photos where DB and XMP sidecar disagree.
 
     Checks both directions:
@@ -189,7 +189,7 @@ def check_drift(db, progress=None):
         unreadable sidecar's row. ``resolutions`` lists the directions
         ``resolve_drift`` can apply to the row.
     """
-    photos = db.audit.file_rows()
+    photos = db.audit.file_rows(targeted=targeted)
     drifts = []
 
     for i, photo in enumerate(photos):

@@ -397,7 +397,7 @@ function auditLink(job) {
     params.set('library_review', cfg.review);
     params.set('collection_id', String(cfg.collection_id));
   }
-  const hash = cfg.check && !['all', 'photos'].includes(cfg.check) ? '#' + encodeURIComponent(cfg.check) : '';
+  const hash = cfg.check && !['all', 'photos', 'outstanding'].includes(cfg.check) ? '#' + encodeURIComponent(cfg.check) : '';
   return '<a class="job-audit-link" href="/audit?' + escapeAttr(params.toString() + hash) + '">' +
     'Open audit results <span aria-hidden="true">→</span></a>';
 }

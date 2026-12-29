@@ -83,6 +83,7 @@
 #library .lv-audit-key { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; margin:7px 0; }
 #library [data-audit]::before { content:""; display:inline-block; width:9px; height:9px; box-sizing:border-box;
   border-radius:50%; margin-right:5px; border:1px solid var(--text-secondary); }
+#library [data-audit=due]::before { border:2px solid var(--warning); }
 #library [data-audit=full]::before { background:var(--success); border-color:var(--success); }
 #library [data-audit=partial]::before { background:linear-gradient(to right,var(--warning) 50%,transparent 50%);
   border-color:var(--warning); }

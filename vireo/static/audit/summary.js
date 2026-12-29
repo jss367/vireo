@@ -36,6 +36,10 @@ function summaryHeadline(s) {
     return new URLSearchParams(location.search).has('library_review') ?
       'No issues found in this review' : 'Archive intact — all checks ran and found nothing';
   }
+  if (s.status !== 'problems' && Object.values(s.coverage).some(c => c.outstanding)) {
+    const findings = s.problem_count.toLocaleString() + (s.problem_count === 1 ? ' saved finding' : ' saved findings');
+    return 'Photo checks outstanding' + (s.problem_count ? ' · ' + findings : '');
+  }
   if (s.status === 'stale') {
     return 'Checks clean, but ' + s.integrity.unchecked + ' photo(s) have never been hash-verified';
   }
@@ -56,9 +60,9 @@ function summaryHeadline(s) {
   }
   if (notRun.length === 1 && !s.checks.integrity) {
     const findings = s.problem_count.toLocaleString() + (s.problem_count === 1 ? ' finding' : ' findings');
-    return (s.problem_count ? findings : 'Photo checks clean') + ' · File verification hasn’t run for this set';
+    return (s.problem_count ? findings : 'Photo checks clean') + ' · No saved file verification for this set';
   }
-  return 'Not yet verified — never run: ' + notRun.join(', ');
+  return 'No saved results for ' + notRun.join(', ');
 }
 
 /** @param {AuditSummary} s */
@@ -68,16 +72,102 @@ function renderActions(s) {
     const fallback = key === 'photos' ? 'Typically minutes' : 'May take hours';
     byId(key + 'Time').textContent = action.seconds ?
       'About ' + estimatedDuration(action.seconds) + ' based on past runs' : fallback;
-    byId(key + 'Last').textContent = action.ran_at ?
-      'Last completed ' + new Date(action.ran_at).toLocaleString() : 'No completed run for these photos';
+    const last = key === 'photos' ? 'Last completed full run ' : 'Last completed ';
+    const none = key === 'photos' ? 'No full run recorded for this set' : 'No completed run for these photos';
+    byId(key + 'Last').textContent = action.ran_at ? last + new Date(action.ran_at).toLocaleString() : none;
   }
   const {total, file_bytes} = s.integrity;
   const count = total.toLocaleString() + (total === 1 ? ' original' : ' originals');
   byId('originalSize').textContent = count + (file_bytes ? ' (' + formatBytes(file_bytes) + ')' : '');
 }
 
+/** @param {string} key @param {number} version */
+function outstandingPhotos(key, version) {
+  const details = document.createElement('details');
+  const title = document.createElement('summary');
+  title.textContent = 'Show outstanding photos for ' + CHECK_LABELS[key];
+  const list = document.createElement('ol');
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'btn btn-secondary btn-sm';
+  more.textContent = 'Show more';
+  const note = document.createElement('span');
+  note.setAttribute('role', 'status');
+  details.append(title, list, more, note);
+  let after = 0;
+
+  async function load() {
+    more.disabled = true;
+    note.textContent = ' Loading photos…';
+    try {
+      const url = '/api/audit/outstanding/' + key + '?after=' + after;
+      const page = /** @type {OutstandingPhotos} */ (await safeFetch(url, {}, {toast:false}));
+      for (const photo of page.photos) {
+        const item = document.createElement('li');
+        const reason = !photo.ran_at ? 'Never checked in this set' : !photo.version ? 'Legacy audit' :
+          photo.version !== version ? 'Rules changed from v' + photo.version + ' to v' + version : 'Evidence changed';
+        item.textContent = photo.filename + ' — ' + reason +
+          (photo.ran_at ? ' · ' + new Date(photo.ran_at).toLocaleDateString() : '');
+        const path = document.createElement('small');
+        path.textContent = photo.folder;
+        item.append(path);
+        list.append(item);
+      }
+      after = page.next || 0;
+      more.hidden = !page.next;
+      note.textContent = list.childElementCount ? '' : 'No outstanding photos remain.';
+    } catch (error) {
+      note.textContent = ' ' + errorMessage(error);
+      more.textContent = 'Try again';
+    } finally {
+      more.disabled = false;
+    }
+  }
+  details.addEventListener('toggle', () => { if (details.open) void load(); }, {once:true});
+  more.addEventListener('click', load);
+  return details;
+}
+
+/** @param {AuditSummary} s */
+function renderCoverage(s) {
+  const entries = Object.entries(s.coverage);
+  const pending = entries.filter(([, c]) => c.outstanding);
+  const total = s.integrity.total.toLocaleString();
+  const title = pending.length === 1 && pending[0] ? 'Outstanding check — ' + CHECK_LABELS[pending[0][0]] :
+    pending.length + ' checks outstanding';
+  byId('coverageTitle').textContent = !s.integrity.total ? 'No photos available to check' :
+    (pending.length ? title : 'Photo checks up to date') + ' · ' + total +
+    (s.integrity.total === 1 ? ' available photo' : ' available photos');
+  byId('btnOutstanding').hidden = !pending.length;
+  const list = byId('coverageList');
+  list.replaceChildren();
+  for (const [key, check] of entries) {
+    const row = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = CHECK_LABELS[key] + ' · v' + check.version;
+    const reasons = [];
+    if (check.never) reasons.push(check.never.toLocaleString() + ' never checked in this set');
+    if (check.legacy) reasons.push(check.legacy.toLocaleString() + ' with unknown legacy rules');
+    if (check.rules_changed) reasons.push(check.rules_changed.toLocaleString() + ' checked with older rules');
+    if (check.evidence_changed) reasons.push(check.evidence_changed.toLocaleString() + ' with changed evidence');
+    const detail = document.createElement('span');
+    detail.textContent = check.changes.length ? ' Changes since the previous check — ' + check.changes.join(' ') :
+      ' ' + check.description;
+    row.append(name, ' — ' + check.current.toLocaleString() + ' of ' + total + ' current',
+      reasons.length ? ' · ' + reasons.join(' · ') : '', detail);
+    if (check.outstanding) row.append(outstandingPhotos(key, check.version));
+    list.append(row);
+  }
+  const panel = byId('auditCoverage');
+  if (panel.hidden && pending.some(([, c]) => c.rules_changed || c.evidence_changed || c.legacy)) {
+    byId('coverageDetails').setAttribute('open', '');
+  }
+  panel.hidden = false;
+}
+
 /** @param {AuditSummary} s */
 function renderSummary(s) {
+  renderCoverage(s);
   renderActions(s);
   byId('summaryLight').className = 'summary-light ' + s.status;
   byId('summaryTitle').textContent = summaryHeadline(s);
@@ -90,10 +180,11 @@ function renderSummary(s) {
     var c = s.checks[k];
     if (!c) {
       chips += '<span class="summary-chip chip-never" data-tab="' + k + '">' +
-        CHECK_LABELS[k] + ': never run</span>';
+        CHECK_LABELS[k] + ': no saved result</span>';
     } else {
-      var cls = c.problem_count > 0 ? 'chip-problem' : 'chip-clean';
-      var count = c.problem_count > 0 ? c.problem_count : '✓';
+      const outstanding = s.coverage[k]?.outstanding;
+      var cls = c.problem_count > 0 ? 'chip-problem' : outstanding ? 'chip-never' : 'chip-clean';
+      var count = c.problem_count > 0 ? c.problem_count : outstanding ? 'Needs check' : '✓';
       chips += '<span class="summary-chip ' + cls + '" data-tab="' + k + '">' +
         CHECK_LABELS[k] + ': <span class="chip-count">' + count + '</span>' +
         '<span class="chip-time">' + timeAgo(c.ran_at) + '</span></span>';

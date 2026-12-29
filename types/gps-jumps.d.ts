@@ -1,6 +1,6 @@
 interface AuditReportIndex {
   active: string | null; review: string | null; name: string;
-  reports: Record<string, {job_id:string; ran_at:string; problem_count:number; superseded?:boolean}>;
+  reports: Record<string, {job_id:string; ran_at:string; problem_count:number; version:number|null; superseded?:boolean}>;
 }
 
 interface GpsPoint {latitude: number; longitude: number}

@@ -4,6 +4,7 @@ import contextlib
 import sqlite3
 
 import pytest
+from repositories.audit_coverage import RULES
 from services import photo_ingest, workspace_folders
 
 
@@ -57,9 +58,15 @@ def test_date_coverage_follows_current_dates_and_filtered_photo_counts(shared):
     with db.transaction():
         db.conn.execute("UPDATE photos SET timestamp='2026-02-04T00:10:00+10:00' WHERE id IN (1,2)")
         db.conn.execute("UPDATE photos SET timestamp='2026-02-06' WHERE id=3")
-        db.conn.executemany("INSERT INTO photo_audit_coverage VALUES (?,?)", [
-            (1, "2026-12-02T19:00:00"), (3, "2026-12-26T18:00:00"),
-        ])
+        coverage = db.audit.coverage
+        coverage.start()
+        for name in RULES:
+            coverage.stage(name, None)
+            for pid, stamp in [(1, "2026-12-02T19:00:00"), (3, "2026-12-26T18:00:00")]:
+                db.conn.execute("""
+                    INSERT INTO photo_audit_checks SELECT id, '', ?, ?, ?, evidence, settings
+                    FROM audit_targets WHERE id=?
+                """, (name, len(RULES[name]), stamp, pid))
 
     def navigate(scope):
         response = client.post("/api/library/navigation", json=dict(view=scope, section="dates"))
@@ -76,7 +83,7 @@ def test_date_coverage_follows_current_dates_and_filtered_photo_counts(shared):
     assert navigate(view())["2026-02-04"] == (2, 0, None)
     assert post(client, view=selected, calendar=True) == {
         "days": {"2026-02-06": 2},
-        "audits": {"2026-02-06": {"audited": 2, "last_audit": "2026-12-26"}},
+        "audits": {"2026-02-06": {"audited": 0, "last_audit": "2026-12-26"}},
     }
 
 
