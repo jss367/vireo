@@ -20,8 +20,10 @@ from pathlib import Path
 
 from export import export_photos, sanitize_filename
 from file_replace import replace_file
+from inat_batch import UploadBatch
 from metadata import _exiftool_command, find_exiftool
 from proc import no_window_kwargs
+from species_identity import SpeciesResolver
 
 _TIMESTAMP_RE = re.compile(
     r"^(?P<date>\d{4}-\d{2}-\d{2})"
@@ -195,6 +197,14 @@ def _reserve_destination(path: str, *, preserve_suffix: str = "") -> str:
         return candidate
 
 
+def linked_species(resolver: SpeciesResolver, name: str) -> dict | None:
+    """Require one species identity. A local database key is not an iNaturalist ID."""
+    match = resolver.resolve(name)
+    if match.rank != "species" or not match.scientific_name or not match.taxon_id:
+        return None
+    return {"scientific": match.scientific_name, "common": match.display_name, "taxon_id": match.taxon_id}
+
+
 def export_inat_photo(
     db,
     vireo_dir: str,
@@ -205,6 +215,7 @@ def export_inat_photo(
     quality: int = 92,
     working_copy_max_size: int = 4096,
     recipe_override: dict | None = None,
+    batch: UploadBatch | None = None,
 ) -> str:
     """Render one photo, add selected metadata, and return its final path."""
     photo = db.photos.get(photo_id, verify_workspace=True)
@@ -212,6 +223,12 @@ def export_inat_photo(
         raise InatExportError("Photo not found in the library")
 
     from services import export_history
+
+    if batch is not None:
+        identity = linked_species(SpeciesResolver(db=db), metadata.get("taxon_name", ""))
+        if not identity:
+            raise InatExportError("Choose a unique species linked to iNaturalist or use regular export.")
+        metadata = {**metadata, "taxon_name": identity["scientific"]}
 
     source = db.photos.get_with_folder_path(photo_id)
     recipe = recipe_override or db.get_photo_edit_recipe(photo_id)
@@ -242,7 +259,10 @@ def export_inat_photo(
         rendered_path = files[0]
         write_inat_metadata(rendered_path, metadata)
 
-        path = save_finished_jpeg(rendered_path, destination, photo["filename"])
+        if batch is not None:
+            path = batch.add(Path(rendered_path), identity, photo_id=photo_id)
+        else:
+            path = save_finished_jpeg(rendered_path, destination, photo["filename"])
         try:
             export_history.record_jpeg(db, source, path, quality, recipe, list(metadata),
                                        "iNaturalist JPEG", bool(recipe_override))
