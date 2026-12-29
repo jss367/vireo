@@ -5,9 +5,11 @@ import {browseForFolder,editNavigation,request,renderSpeciesProvenance} from './
 
 /** @typedef {Record<string,any>} Data */
 
+/** @typedef {{version?:string,comparison?:Data,showVersions?:boolean}} EditorOptions */
+
 /** @param {number} id @param {number[]} order @param {Set<number>} selected
- * @param {string} [version] @param {Data} [comparison] */
-export function editPhoto(id,order,selected,version='',comparison) {
+ * @param {EditorOptions} options */
+export function editPhoto(id,order,selected,{version,comparison,showVersions}) {
   const ids = order.includes(id) ? [...new Set(order)] : [id];
   editNavigation()?.setList(ids,id);
   const back = {id, comparison, selected:[...selected], top:el('library').querySelector('main')?.scrollTop,
@@ -15,6 +17,7 @@ export function editPhoto(id,order,selected,version='',comparison) {
   saveViewHistory({...history.state, [comparison ? 'editorReturn' : 'detailsReturn']:back});
   const url = new URL('/edit/' + id,location.href);
   if (version) url.searchParams.set('version',version);
+  if (showVersions) url.hash = 'versions';
   location.assign(url);
 }
 

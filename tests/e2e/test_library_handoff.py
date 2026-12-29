@@ -281,6 +281,7 @@ def _misses_controls(page, url, whole, photo):
 
 
 def _species_set_controls(page):
+    page.locator("#cullFiltersBtn").click()
     page.locator("#cullDateFrom").fill("2020-01-01")
     _in_library_mode(page)
     encounters = page.locator('.review-navigation a[href="/pipeline/review"]')

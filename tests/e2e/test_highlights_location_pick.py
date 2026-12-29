@@ -16,9 +16,8 @@ NAVIGATION_TIMEOUT_MS = 10_000
 SENTENCE = (
     "Shown as Rufous-backed Robin (iNat21, 75%) instead of American Robin (BioCLIP-2, 92%), which "
     "scored higher, because iNaturalist's list of species recorded near this photo's location has "
-    "Rufous-backed Robin and not American Robin. Vireo chose between two models' guesses and identified "
-    "nothing, so check the photo. “Let nearby observations decide between models” in "
-    "Settings turns this off."
+    "Rufous-backed Robin and not American Robin. "
+    "“Let nearby observations decide between models” in Settings turns this off."
 )
 
 
@@ -59,7 +58,7 @@ def test_a_card_under_a_species_chosen_by_location_says_so(live_server, page):
     expect(page.locator('.card')).to_have_count(2)
     expect(page.locator('.card').first.locator('.location-comparison')).to_contain_text(
         'Because of that, Highlights, the lightbox caption and the iNaturalist prefill name this '
-        'subject Rufous-backed Robin instead of American Robin. Check the photo.')
+        'subject Rufous-backed Robin instead of American Robin.')
     assert not db.conn.execute(
         "SELECT 1 FROM prediction_review WHERE status IN ('accepted', 'rejected')").fetchall()
 

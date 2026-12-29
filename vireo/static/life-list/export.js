@@ -71,7 +71,7 @@ export function updateExportLocationsVisibility() {
   const include = showLocations && /** @type {HTMLInputElement} */ (document.getElementById('exportLocations')).checked;
   const summary = /** @type {HTMLElement} */ (document.getElementById('exportPrivacy'));
   summary.textContent = 'Downloaded file · ' + (include ? 'Includes place keywords' : 'Omits place keywords') +
-    ' · No GPS coordinates. Anyone with the file can read it.';
+    ' · No GPS coordinates.';
   /** @type {HTMLElement} */ (document.getElementById('exportLocationsWrap')).style.display = showLocations ? '' : 'none';
 }
 

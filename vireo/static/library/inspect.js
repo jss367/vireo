@@ -72,19 +72,25 @@ function centered() { return {scale:1, actual:false, x:0, y:0}; }
 let previous = centered();
 dialog.addEventListener('close', () => { previous = centered(); });
 
-/**
- * @param {HTMLElement} stage
- * @param {HTMLElement} tools
- * @param {()=>void} upgrade
- */
-export function inspect(stage, tools, upgrade) {
-  const signal = panelSignal();
+function zoomLock() {
   const lock = node('input');
   lock.type = 'checkbox';
   lock.checked = localStorage.getItem('vireo.library.keepZoom') === 'true';
   lock.addEventListener('change', () => localStorage.setItem('vireo.library.keepZoom', String(lock.checked)));
   const label = node('label',' Keep zoom');
   label.prepend(lock);
+  return {lock,label};
+}
+
+/**
+ * @param {HTMLElement} stage
+ * @param {HTMLElement} tools
+ * @param {()=>void} upgrade
+ * @param {()=>boolean} nativeReady
+ */
+export function inspect(stage, tools, upgrade, nativeReady) {
+  const signal = panelSignal();
+  const {lock,label} = zoomLock();
   const view = lock.checked ? {...previous} : centered();
   let scale = view.scale, width = 0, height = 0, enlarged = false;
   const fit = button('Fit', () => zoom(1));
@@ -101,6 +107,13 @@ export function inspect(stage, tools, upgrade) {
   function paint() {
     const image = stage.querySelector('img');
     if (!image?.naturalWidth || !stage.clientWidth || !stage.clientHeight) return;
+    // The preview's pixel dimensions would produce a second, temporary zoom.
+    // Keep the current transform and the requested center until decode.
+    native.setAttribute('aria-pressed', String(view.actual));
+    if (view.actual && !nativeReady()) {
+      fit.setAttribute('aria-pressed', 'false');
+      return;
+    }
     const w = stage.clientWidth, h = stage.clientHeight;
     const ratio = Math.min(w / image.naturalWidth, h / image.naturalHeight);
     // A photo smaller than the stage is already enlarged at Fit. Zoom never
@@ -118,7 +131,6 @@ export function inspect(stage, tools, upgrade) {
     image.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
     stage.classList.toggle('lv-zoomed', scale > 1);
     fit.setAttribute('aria-pressed', String(scale === 1 && !view.actual));
-    native.setAttribute('aria-pressed', String(view.actual));
     minus.disabled = scale <= 1;
     plus.disabled = scale >= 32;
   }

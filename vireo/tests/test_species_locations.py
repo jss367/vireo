@@ -1106,7 +1106,7 @@ def test_each_models_candidate_carries_its_own_result_and_the_lists_tell_them_ap
         "sentence": (
             "Nearby observations tell these candidates apart. Brandt's Cormorant (BioCLIP-2.5) has 2,311 "
             "research-grade observations on iNaturalist near this photo's location. Pelagic Cormorant (iNat21) "
-            "is not on iNaturalist's list for that location. That is context, not a verdict: check the photo."
+            "is not on iNaturalist's list for that location."
         ),
         "recorded": [{"species": "Brandt's Cormorant", "models": ["BioCLIP-2.5"], "observation_count": 2311}],
         "not_recorded": [{"species": "Pelagic Cormorant", "models": ["iNat21"]}],
@@ -1175,8 +1175,7 @@ def test_a_comparison_names_a_candidate_with_no_result_and_a_count_for_a_species
         "Nearby observations tell these candidates apart. Brandt's Cormorant (BioCLIP-2.5) has 2,311 "
         "research-grade observations on iNaturalist near this photo's location (the count is for its species). "
         "Pelagic Cormorant (iNat21) is not on iNaturalist's list for that location. "
-        "Vireo has no nearby-species result for Coyote (Third). "
-        "That is context, not a verdict: check the photo."
+        "Vireo has no nearby-species result for Coyote (Third)."
     )
     assert comparison["unknown"] == [{"species": "Coyote", "models": ["Third"]}]
 

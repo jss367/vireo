@@ -19,7 +19,7 @@ import {el,input,node,button,entry,dialog,modal,results,errorBox,failure,panel,p
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {checkPendingSync,exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoFacts,photoFlagNote,photoHeading} from './photo-actions.js';
-import {describe,chipLabel,initBar,restoreBar,pausedBar,barIndex,showFilters,missingTagNote} from './filters.js';
+import {independentOfKeywords,describe,chipLabel,initBar,restoreBar,pausedBar,barIndex,showFilters,missingTagNote} from './filters.js';
 import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
@@ -30,7 +30,7 @@ import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
-import {anchorCard, onScreen, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
+import {anchorCard, editPosition, survivingPosition, onScreen, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
 import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -647,12 +647,27 @@ let dirty = false;
 let gridActions;
 const updateInspector = bindInspector(() => ({
   browse:tool === 'browse',ready:ready && !gridActions?.pending(),scope,result,selected,
-}), () => metadataChanged());
+}), (action, keywordType) => {
+  if (!ready || dirty || dialog.open || tool !== 'browse' || !el('keywordManager').hidden ||
+      !['keyword','keyword-remove'].includes(action)) {
+    return metadataChanged();
+  }
+  void checkPendingSync();
+  if (keywordType === 'general' && !scope.saved_id && independentOfKeywords(scope.view)) {
+    updateInspector();
+    reloadAxes();
+    return;
+  }
+  dirty = true;
+  const frame = anchorCard()?.closest('.lv-frame');
+  void load(Number(frame?.getAttribute('data-photo') || 0), null, 'live', !!frame);
+});
 
 // Inspect can fetch another page after deletion without rendering its cards.
 /** @param {number} [inspected] */
 function reconcile(inspected=0) {
   if (inspecting()) return;
+  if (returnCard) gridActions?.returned?.(returnCard);
   const card = returnCard || (inspected ? null : results.querySelector('.lv-frame:focus-within') || anchorCard());
   returnCard = null;
   if (!ready) return;
@@ -817,8 +832,8 @@ function photoOrder(id) {
 }
 // The grid only retains the batches it has rendered. Ask for ordered IDs,
 // without fetching thumbnails or metadata for the rest of the shoot.
-/** @param {number} id @param {AbortSignal} signal @param {string} [version] @param {Data} [comparison] */
-async function editFromView(id,signal,version='',comparison) {
+/** @param {number} id @param {AbortSignal} signal @param {import('./photo-tools.js').EditorOptions} options */
+async function editFromView(id,signal,options) {
   if (!ready || signal.aborted) return;
   const rows = photoOrder(id);
   const partial = rows === result.photos && rows.length < (result.card_total ?? result.total);
@@ -828,7 +843,7 @@ async function editFromView(id,signal,version='',comparison) {
       {...scope,...ordering(),ids_only:true,covers_only:true},signal)).ids : rows.map(row=>row.id);
     if (signal.aborted || gen !== generation) return;
     if (partial && !ids.includes(id)) throw new Error('This photo left the view. Refresh before editing.');
-    editPhoto(id,ids,selected,version,comparison);
+    editPhoto(id,ids,selected,options);
   } catch (error) {
     if (!signal.aborted && gen === generation) failure(error);
   }
@@ -914,7 +929,7 @@ async function detail(id, row={}, full=false) {
   marksRow.fill(data);
   for (const member of current?.members || []) view.status.before(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
-  const heading = photoHeading(data, version => editFromView(id,signal,version,highlights.comparison()),
+  const heading = photoHeading(data, version => editFromView(id,signal,{version,comparison:highlights.comparison()}),
     version => previewAction('export', [id], version));
   // Undo and redo reopen this photo through afterHistoryChange. Keep the
   // chosen species and comparison, and the stack row a member came from.
@@ -1060,10 +1075,10 @@ function card(row) {
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
       const signal = cancel.signal;
-      const edit = (version='') => editFromView(row.id,signal,version);
+      const edit = (version='') => editFromView(row.id,signal,{version});
       photoMenu(event, ids, row, {
         evidence:()=>ids.length > 1 ? selectionPredictions(scope,ids).catch(failure) : evidence(scope,row.id),
-        edit:()=>edit(), copy:()=>createCopy(scope,row.id,signal,edit),
+        edit:()=>edit(), versions:()=>editFromView(row.id,signal,{showVersions:true}), copy:()=>createCopy(scope,row.id,signal,edit),
         open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
@@ -1300,8 +1315,34 @@ function showCoverage(data) {
     coverage.append(setup);
   } else coverage.append(line);
 }
-/** @typedef {{photo:string, group?:string, top:number}} GridPosition */
-/** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
+/** @typedef {{photo:string, group?:string, top:number, column?:number}} GridPosition */
+/** @param {Data[]} photos @param {number} anchor @param {boolean} expand @param {boolean} focus */
+function restoreCard(photos, anchor, expand, focus) {
+  const target = photos.find(p => p.id === anchor || p.members.includes(anchor));
+  const card = target && results.querySelector('[data-photo="' + target.id + '"]');
+  if (!card) return;
+  if (focus) focusCard(card);
+  const stack = card.querySelector('.lv-stack');
+  if ((expand || target.id !== anchor) && stack instanceof HTMLDetailsElement) {
+    stack.dataset.restoreFrame = String(anchor);
+    stack.open = true;
+  }
+}
+
+/** @param {Data} target */
+async function readEditedPage(target) {
+  const signal = cancel.signal;
+  const start = editPosition(id => !selected.has(id));
+  const data = await readPage(target, start?.page || page, Number(start?.photo || 0));
+  if (signal.aborted) return data;
+  const now = editPosition(id => !selected.has(id));
+  if (now && now.page !== start?.page && now.page !== data.page) {
+    return readPage(target,now.page,Number(now.photo));
+  }
+  return data;
+}
+
+/** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition|'live'} [position] */
 async function load(anchor=0, initial=null, position=undefined, expand=false, focus=true) {
   const gen = ++generation;
   refreshCovers = false;
@@ -1333,7 +1374,8 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
   toolbar();
   reloadAxes(scope.collection_id ? 'Opening collection…' : '');
   try {
-    let data = initial || await readPage(within ? {...scope,retain:within} : scope, page, anchor);
+    const query = within ? {...scope,retain:within} : scope;
+    let data = initial || await (position === 'live' ? readEditedPage(query) : readPage(query, page, anchor));
     if (gen !== generation) return;
     if (checkSelection) {
       const ids = data.retained ?? (await request('library/resolve',{...scope,ids_only:true},cancel.signal)).ids;
@@ -1371,22 +1413,13 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
     ready = true;
     el('reopenReview').removeAttribute('disabled');
     viewProgress.done();
-    render(position);
+    // Selection validation can drop the very card that was at the top.
+    // Measure against the old DOM using the IDs that survived the edit.
+    render(position === 'live' ? survivingPosition(data.photos,page) : position);
     results.inert = false;
     results.setAttribute('aria-busy','false');
     setActionsInert(false);
-    if (focus && anchor && data.photos) {
-      const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
-      const card = target && results.querySelector('[data-photo="' + target.id + '"]');
-      if (card) {
-        focusCard(card);
-        const stack = card.querySelector('.lv-stack');
-        if ((expand || target.id !== anchor) && stack instanceof HTMLDetailsElement) {
-          stack.dataset.restoreFrame = String(anchor);
-          stack.open = true;
-        }
-      }
-    }
+    if (focus && anchor && data.photos) restoreCard(data.photos, anchor, expand, position !== 'live');
     if (pendingSave) { pendingSave = false; saveView(); }
     // A queued review edit finished while this page was loading. Reload again
     // so the grid reads after that write instead of keeping the earlier state.
@@ -1525,8 +1558,8 @@ el('actionMenu').addEventListener('click', () => {
   const single = ids[0];
   if (ids.length === 1 && single && result.photos) {
     const signal = cancel.signal;
-    const edit = (version='')=>editFromView(single,signal,version);
-    commands.push(['Create virtual copy',()=>createCopy(scope,single,signal,edit)],['View versions',()=>edit()]);
+    const edit = (version='')=>editFromView(single,signal,{version});
+    commands.push(['Create virtual copy',()=>createCopy(scope,single,signal,edit)],['View versions',()=>editFromView(single,signal,{showVersions:true})]);
   }
   if (ids.length > 1) commands.push(['Compare in pairs',()=>compare(ids)],['Review as a burst',()=>burst(ids)]);
   if (ids.length) commands.push([ids.length > 1 ? 'Rank these photos' : 'Rank this burst',()=>rank(ids)],

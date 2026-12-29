@@ -55,7 +55,6 @@ export function scoreText(card) {
   if (card.focus_evidence) {
     parts.push('Raw ' + (card.focus_evidence.measurement_name || 'Tenengrad') + ' ' + card.focus_evidence.measurement.toFixed(2) +
       ' among ' + card.focus_evidence.cohort_size + ' same-basis batch photos');
-    parts.push('Absolute focus unvalidated');
   } else if (card.sharpness != null) parts.push('Subject Tenengrad ' + Math.round(card.sharpness) + '; comparison group unavailable');
   // The one measurement that compares across batches: the subject resampled to a fixed scale.
   if (card.comparable_quality && typeof card.comparable_quality.detail === 'number') {

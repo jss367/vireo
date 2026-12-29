@@ -505,8 +505,14 @@ def create_batch_blueprint(
             if stored is not None:
                 name = stored
 
-        if "inspector_revision" in body and db.keywords.get_row(kid)["type"] == "location":
-            return json_error("Use Location to assign a place.", 400)
+        extra = {}
+        if "inspector_revision" in body:
+            stored_tag = db.keywords.species_assignment_identity(kid)
+            if not stored_tag:
+                return json_error("keyword not found", 404)
+            if stored_tag["type"] == "location":
+                return json_error("Use Location to assign a place.", 400)
+            extra["keyword_type"] = "taxonomy" if stored_tag["is_species"] else stored_tag["type"]
         already_tagged = db.photo_keywords.photo_ids_tagged_with(kid, photo_ids)
         added_ids = [pid for pid in photo_ids if pid not in already_tagged]
 
@@ -518,7 +524,7 @@ def create_batch_blueprint(
             if items:
                 db.record_edit('keyword_add', f'Added "{name}" to {len(added_ids)} photos',
                                str(kid), items, is_batch=True)
-        return jsonify({"ok": True, "updated": len(added_ids), "keyword_id": kid})
+        return jsonify({"ok": True, "updated": len(added_ids), "keyword_id": kid, **extra})
 
     @blueprint.route("/api/batch/wildlife-excluded", methods=["POST"])
     def api_batch_wildlife_excluded() -> ResponseReturnValue:
@@ -624,7 +630,7 @@ def create_batch_blueprint(
             return json_error("photo_ids required")
 
         inspector_targets(db, body, clean_ids)
-        keyword_row = db.keywords.get_row(keyword_id)
+        keyword_row = db.keywords.species_assignment_identity(keyword_id)
         if keyword_row is None:
             return json_error("keyword not found", 404)
 
@@ -663,7 +669,10 @@ def create_batch_blueprint(
                     items,
                     is_batch=True,
                 )
-        return jsonify({"ok": True, "updated": len(removed_ids)})
+        response = {"ok": True, "updated": len(removed_ids)}
+        if "inspector_revision" in body:
+            response["keyword_type"] = "taxonomy" if keyword_row["is_species"] else keyword_row["type"]
+        return jsonify(response)
 
     @blueprint.app_errorhandler(OfflineCopiesAtRisk)
     def offline_warning(exc: OfflineCopiesAtRisk) -> ResponseReturnValue:

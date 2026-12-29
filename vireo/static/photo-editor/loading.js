@@ -183,7 +183,7 @@ export async function loadPhoto(photoId, opts) {
         throw new Error('Select the matching version first, or re-export from the Library.');
       }
       return reviewExport(row);
-    }));
+    }, 'popover' in HTMLElement.prototype ? 'publicationHistory' : undefined));
     loadHistory(photoId);
     loadEditorVersions();
   } catch (e) {
@@ -268,6 +268,10 @@ export async function initEditor() {
   if (!photoId) {
     editorEmptyState();
     return;
+  }
+  if (window.location.hash === '#versions') {
+    const panel = document.getElementById('versions');
+    if (panel instanceof HTMLDetailsElement) panel.open = true;
   }
   const versionId = new URLSearchParams(window.location.search).get('version');
   const inatDraft = match && !versionId ? nav?.getInatDraft(photoId) : null;

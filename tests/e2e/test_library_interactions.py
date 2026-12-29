@@ -402,6 +402,15 @@ def test_keep_zoom_switches_directly_between_originals(live_server, page, tmp_pa
     expect(image).to_have_attribute("style", transform)
     second_src = image.get_attribute("src")
 
+    # Returning to the first photo should carry the new center from the
+    # second photo, even though the first original is still in memory.
+    page.mouse.move(500, 355)
+    page.mouse.down()
+    page.mouse.move(450, 320)
+    page.mouse.up()
+    expect(image).to_have_attribute("style", re.compile(r"translate\(50px, 45px\)"))
+    transform = image.get_attribute("style")
+
     # Any new request would stall here. Record every frame inserted, even
     # one that disappears too quickly for a locator assertion to catch it.
     frames = viewer.evaluate_handle("""body => {

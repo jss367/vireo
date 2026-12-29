@@ -69,6 +69,7 @@ export async function reviewExport(previous) {
   const exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('exportBtn'));
   if (exportBtn.disabled || state.savingPhotoIds[String(state.photoId)]) return;
 
+  document.getElementById('publicationHistory')?.hidePopover();
   // The worker renders the persisted recipe, including for a virtual copy.
   if (isEditorDirty()) {
     exportBtn.disabled = true;

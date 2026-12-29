@@ -222,9 +222,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   const stage = node('div','','lv-stage');
   stage.tabIndex = -1;
   stage.append(image);
-  const zoom = inspect(stage, buttons, fit);
-  /** @type {Map<number, HTMLImageElement>} */
-  const pending = new Map();
+  /** @type {Map<number, HTMLImageElement>} */ const pending = new Map();
   let displayed = 0;
   let key = '';
   const failed = new Set(/** @type {number[]} */ ([]));
@@ -232,6 +230,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   let offline = true, known = false;
   // Requests that have run long enough to mention, or that 1:1 is waiting on.
   const slow = new Set(/** @type {number[]} */ ([]));
+  const zoom = inspect(stage, buttons, fit, () => displayed === Infinity || (known && offline) || failed.has(Infinity));
   function highest() { return Math.max(displayed, ...pending.keys()); }
   const {status, retry, report} = loadStatus({zoom, pending, failed, slow, load}, () => ({displayed, offline, known}));
   buttons.append(status,retry);
@@ -258,6 +257,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     if (signal.aborted || displayed >= size) return;
     if (decoded) {
       if (!cached && !displayed && !offline && sizes[0]) preload(card,sizes[0],signal);
+      if (size !== Infinity) next.style.transform = image.style.transform;
       image.replaceWith(next);
       image = next;
       displayed = size;
@@ -270,6 +270,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     if (size < highest()) return;
     failed.add(size);
     reveal();
+    zoom.paint();
     const fallback = sizes[0];
     if (!highest() && fallback && size !== fallback) return load(fallback);
     report();

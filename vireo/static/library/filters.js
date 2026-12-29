@@ -125,6 +125,15 @@ export function barIndex(view) {
   return fields(view).findIndex(rule => rule._library_filters === true && Array.isArray(rule.rules));
 }
 
+// Only the bar's rules are covered by the field registry. Other constraints
+// (including a saved collection) may have their own keyword dependencies.
+/** @param {Rule} view */
+export function independentOfKeywords(view) {
+  return view.source.kind === 'library' && !view.visual && !Object.keys(view.choices).length &&
+    fields(view).every(rule => rule._library_filters === true) &&
+    bar.isReady() && !bar.dependsOnMutation('keyword');
+}
+
 /** @param {Rule} view @param {FilterSnapshot} filters */
 function apply(view, {root, visual, muted}) {
   const rules = fields(view).slice();

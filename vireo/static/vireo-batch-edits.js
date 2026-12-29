@@ -44,7 +44,7 @@ window.VireoBatchEdits = (function() {
     return new Promise(function(resolve) {
       var modal = dialog(options.title || 'Choose edit settings');
       if (options.source) element('p', options.source, modal);
-      element('p', options.hint || 'Only checked settings change. Unchecked settings keep each photo’s existing values. Checked settings that are neutral in the source reset that setting. Painted ranges stay with their original photo.', modal);
+      element('p', options.hint || 'Only checked settings change. Checked settings that are neutral in the source reset that setting. Painted ranges stay with their original photo.', modal);
       var chosen = new Set(options.fields || defs.filter(function(f) {
         return f.group !== 'Geometry' && f.path !== 'local';
       }).map(function(f) { return f.path; }));

@@ -228,7 +228,7 @@ export async function applyCulling() {
   if (skipped) changes.push(cullCount(skipped, 'unaccepted suggestion') + ' left unchanged');
   if (!(await confirmInPage({
     title: 'Save photo flags for this selection?',
-    message: 'This saves choices across all review tabs. No files will be deleted. You can undo flag changes.',
+    message: 'This saves choices across all review tabs. You can undo flag changes.',
     details: changes,
     confirmLabel: 'Save flags',
   }))) return;

@@ -84,6 +84,7 @@ def test_unknown_camera_fallback_and_preset(live_server, page, denoise_photo):
     page.get_by_label('Denoise method', exact=True).select_option('camera')
     page.evaluate("pageModules.adjustments.setAdjustment('noise_reduction', 55)")
     expect(page.locator('#denoiseProfileStatus')).to_contain_text('using image noise estimate')
+    page.locator('.editor-presets summary').click()
     page.locator('#presetNameInput').fill('Camera noise reduction')
     page.locator('#savePresetBtn').click()
     page.get_by_role('dialog').get_by_role('button', name='Save preset', exact=True).click()

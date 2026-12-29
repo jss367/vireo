@@ -89,6 +89,7 @@ def test_presence_presets_reset_and_auto_tone(live_server, page, presence_photo)
     values = {'texture': -25, 'clarity': 40, 'dehaze': -20}
     for key, value in values.items():
         _set_range(page, key, value)
+    page.locator('.editor-presets summary').click()
     page.locator('#presetNameInput').fill('Soft landscape')
     page.locator('#savePresetBtn').click()
     page.get_by_role('dialog').get_by_role('button', name='Save preset', exact=True).click()
