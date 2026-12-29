@@ -97,6 +97,27 @@ def _rewrite(value: Any) -> Any:
     return obj
 
 
+def _needs_snapshot(conn: sqlite3.Connection, origin: int) -> bool:
+    previous = conn.execute("""
+        SELECT t.outcome, v.definition FROM library_transition t
+        LEFT JOIN library_views v ON v.id=t.view_id AND v.deleted IS NULL AND v.snapshot=0
+        WHERE t.workspace_id=?
+    """, (origin,)).fetchone()
+    if not previous:
+        return True
+    outcome, definition = previous
+    if outcome not in ("pending", "empty"):
+        return False
+    # Version 79 requeued linked views, retaining their IDs. The source
+    # rewrite below already preserves the full set for an unfiltered link.
+    if definition is None:
+        return True
+    view = json.loads(definition)
+    return view.get("source") != {"kind": "workspace", "id": origin} or any(
+        view.get(key) for key in ("choices", "rules", "visual")
+    )
+
+
 def _sources(conn: sqlite3.Connection, records: list[dict[str, Any]]) -> None:
     for record in records:
         origin = record["id"]
@@ -105,8 +126,7 @@ def _sources(conn: sqlite3.Connection, records: list[dict[str, Any]]) -> None:
             FROM photo_workspace_visibility WHERE workspace_id=?""", (origin, origin))
         if not conn.execute("SELECT 1 FROM library_origin_members WHERE origin=?", (origin,)).fetchone():
             continue
-        previous = conn.execute("SELECT outcome FROM library_transition WHERE workspace_id=?", (origin,)).fetchone()
-        if previous and previous[0] not in ("pending", "empty"):
+        if not _needs_snapshot(conn, origin):
             continue
         if record["name"] == "Default" and len(records) == 1 and not record["pinned_at"]:
             continue
