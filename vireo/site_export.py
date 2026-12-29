@@ -11,7 +11,13 @@ from pathlib import Path
 from tempfile import TemporaryFile, mkdtemp
 
 from config import config_value
-from export import _get_photo_exif_data, load_export_image, save_publication_jpeg
+from export import (
+    _get_photo_exif_data,
+    camera_jpeg_report,
+    load_export_image,
+    save_publication_jpeg,
+    used_camera_jpeg,
+)
 from site_publish import _write_json, slugify
 
 log = logging.getLogger(__name__)
@@ -228,6 +234,7 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     output = Path(mkdtemp(prefix=f"site-export-{stamp}-", dir=parent))
     images = {}
+    camera_jpegs = []
     exported = 0
     try:
         if reserve_output:
@@ -250,6 +257,8 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
                     )
                     try:
                         save_publication_jpeg(img, output / path, 95)
+                        if used_camera_jpeg(img):
+                            camera_jpegs.append(filename)
                     finally:
                         img.close()
                     record["image"] = path
@@ -301,6 +310,7 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
             "ok": not errors,
             "destination": str(output), "exported_images": exported,
             "photo_count": total, "album_count": len(albums), "errors": errors,
+            **camera_jpeg_report(camera_jpegs),
         }
     except BaseException:
         shutil.rmtree(output)

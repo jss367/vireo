@@ -338,6 +338,30 @@ def test_publish_unedited_raw_uses_camera_render_for_photo_and_thumbnail(tmp_pat
     db.close()
 
 
+def test_publish_names_an_edited_raw_rendered_from_the_camera_jpeg(tmp_path, monkeypatch):
+    import image_loader
+
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    (meta["photos_dir"] / "cardinal.NEF").touch()
+    db.conn.execute(
+        """UPDATE photos SET filename='cardinal.NEF', extension='.nef', companion_path=NULL,
+           working_copy_path=NULL, width=1200, height=800 WHERE id=?""", (meta["p1"],),
+    )
+    db.set_photo_edit_recipe(meta["p1"], {"adjustments": {"exposure": 0.5}})
+    db.commit()
+    # libraw cannot decode the file, so the loader returns the embedded JPEG.
+    monkeypatch.setattr(image_loader, "_load_raw", lambda *a, **kw: Image.new("RGB", (1200, 800), "gray"))
+    dest = tmp_path / "published"
+    client = app.test_client()
+    response = client.post("/api/jobs/publish-site", json={"destination": str(dest), "max_size": 900})
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["result"]["errors"] == []
+    assert job["result"]["camera_jpeg_count"] == 1
+    assert job["result"]["camera_jpeg_files"] == ["cardinal.NEF"]
+    assert "camera_jpeg" not in (dest / "data/life-list.json").read_text()
+    db.close()
+
+
 def test_publish_site_job_rejects_relative_destination(app_and_db):
     app, _db = app_and_db
     resp = app.test_client().post("/api/jobs/publish-site", json={

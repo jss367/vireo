@@ -22,8 +22,10 @@ from weakref import WeakValueDictionary
 from config import config_value
 from export import (
     _get_photo_exif_data,
+    camera_jpeg_report,
     load_export_image,
     save_publication_jpeg,
+    used_camera_jpeg,
 )
 from site_render import build_pages, foreign_files, plan_page_paths
 
@@ -111,11 +113,13 @@ def _rel_thumb_path(rel_image_path):
 
 
 def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
-                  recipe, exif_data):
+                  recipe, exif_data, camera_jpegs):
     """Write the photo and its thumbnail; ``(fields, None)`` or ``(None, error)``.
 
     ``fields`` are the published image paths and pixel sizes, which the site's
-    pages read so a gallery can lay out before its images load.
+    pages read so a gallery can lay out before its images load. A photo whose
+    edit was applied to the camera's JPEG joins ``camera_jpegs``, which stays
+    out of the published data.
     """
     max_size = options.get("max_size")
     if max_size is not None:
@@ -128,6 +132,7 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
         # Encode both JPEGs before touching staging. A codec can raise OSError
         # for one bad image. A write error affects the whole destination.
         with contextlib.closing(img):
+            camera_jpeg = used_camera_jpeg(img)
             image = BytesIO()
             save_publication_jpeg(img, image, int(options.get("quality", 88)))
             image_width, image_height = img.size
@@ -149,6 +154,8 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
         out_path = Path(destination) / relative
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(jpeg.getbuffer())
+    if camera_jpeg:
+        camera_jpegs.append(photo["filename"])
     return {
         "image": rel_path, "image_width": image_width, "image_height": image_height,
         "thumb": thumb_rel, "thumb_width": thumb_width, "thumb_height": thumb_height,
@@ -273,7 +280,8 @@ def _foreign_pages_error(destination, paths):
 
 
 def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_check):
-    """Export every referenced photo into staging; ``(image_paths, exported, errors)``.
+    """Export every referenced photo into staging; ``(image_paths, exported, errors,
+    published, camera_jpegs)``.
 
     Each published reference gains the exported ``image`` and ``thumb`` paths
     and their pixel sizes. Stops early when ``cancel_check`` turns true.
@@ -289,6 +297,7 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     image_paths = []
     published = []
+    camera_jpegs = []
     exported = 0
     errors = []
 
@@ -309,7 +318,7 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
         rel_path = _rel_image_path(db_photo, context)
         fields, err = _export_image(
             vireo_dir, db_photo, rel_path, staging, options, folders,
-            recipes.get(photo_id), exif_data.get(photo_id),
+            recipes.get(photo_id), exif_data.get(photo_id), camera_jpegs,
         )
         if fields:
             exported += 1
@@ -326,7 +335,7 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
 
         if progress_cb:
             progress_cb(i, total, db_photo.get("filename") or "")
-    return image_paths, exported, errors, published
+    return image_paths, exported, errors, published, camera_jpegs
 
 
 def _write_pages(staging_path, published_life_list, published_highlights,
@@ -373,7 +382,7 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
         if refusal:
             return {**unpublished, "errors": [refusal]}
 
-    image_paths, exported, errors, published = _export_photos(
+    image_paths, exported, errors, published, camera_jpegs = _export_photos(
         db, vireo_dir, staging, refs, options, progress_cb, cancel_check,
     )
     unpublished.update(exported_images=exported, errors=errors)
@@ -423,6 +432,7 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
         "exported_images": exported,
         "photo_count": len(refs),
         "errors": errors,
+        **camera_jpeg_report(camera_jpegs),
     }
 
 

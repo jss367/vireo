@@ -3299,3 +3299,37 @@ def test_export_rechecks_scientific_name_before_writing(export_env):
     result = export_photos(db, env["vireo_dir"], [pid], env["dest"], options)
     assert result["errors"] and result["exported"] == 0
     assert not Path(plan["path"]).exists()
+
+
+@pytest.mark.parametrize("edited, decodes, expected", [
+    (True, False, {"camera_jpeg_count": 1, "camera_jpeg_files": ["source.NEF"]}),
+    (True, True, {}),
+    (False, False, {}),  # an unedited RAW is meant to use the camera's JPEG
+])
+def test_export_names_edited_raws_rendered_from_the_camera_jpeg(export_env, monkeypatch, edited, decodes, expected):
+    """An edit is adjusted on RAW data, so the user must learn when an export
+    applied it to the camera's JPEG instead."""
+    import export as export_module
+    import numpy as np
+    from float_image import FloatImage
+
+    env = export_env
+    db = env["db"]
+    (env["src"] / "source.NEF").write_bytes(b"\x00")
+    db.conn.execute(
+        """UPDATE photos SET filename='source.NEF', extension='.nef', companion_path=NULL,
+           working_copy_path=NULL, width=600, height=400 WHERE id=?""", (env["p1"],),
+    )
+    if edited:
+        db.set_photo_edit_recipe(env["p1"], {"adjustments": {"exposure": 0.5}})
+    db.commit()
+
+    def load(path, max_size=1024, **kwargs):
+        if decodes:
+            return FloatImage(np.full((400, 600, 3), .2, dtype=np.float32), encoding="linear")
+        return Image.new("RGB", (600, 400), "gray")
+
+    monkeypatch.setattr(export_module, "load_image", load)
+    result = export_photos(db=db, vireo_dir=env["vireo_dir"], photo_ids=[env["p1"]], destination=env["dest"])
+    assert result["exported"] == 1 and result["errors"] == []
+    assert {key: value for key, value in result.items() if key.startswith("camera_jpeg")} == expected
