@@ -198,6 +198,26 @@ def test_site_export_applies_saved_crop(tmp_path, monkeypatch):
     db.close()
 
 
+def test_site_export_names_an_edited_raw_rendered_from_the_camera_jpeg(tmp_path, monkeypatch):
+    import image_loader
+
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    (meta['photos_dir'] / 'cardinal.NEF').touch()
+    db.conn.execute(
+        """UPDATE photos SET filename='cardinal.NEF', extension='.nef', companion_path=NULL,
+           working_copy_path=NULL, width=1200, height=800 WHERE id=?""", (meta['p1'],),
+    )
+    db.set_photo_edit_recipe(meta['p1'], {'adjustments': {'exposure': 0.5}})
+    db.commit()
+    # libraw cannot decode the file, so the loader returns the embedded JPEG.
+    monkeypatch.setattr(image_loader, '_load_raw', lambda *a, **kw: Image.new('RGB', (1200, 800), 'gray'))
+    job = _run_export(app, tmp_path / 'export')
+    assert job['result']['errors'] == []
+    assert job['result']['camera_jpeg_count'] == 1
+    assert job['result']['camera_jpeg_files'] == ['cardinal.NEF']
+    db.close()
+
+
 def test_export_metadata_is_consistent_when_workspace_changes_during_capture(tmp_path, monkeypatch):
     import site_export
 

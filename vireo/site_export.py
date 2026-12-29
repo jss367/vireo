@@ -256,8 +256,10 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
                         wc_max=config_value(options, "working_copy_max_size"),
                     )
                     try:
+                        # Saving clears the image's info, which holds this flag.
+                        camera_jpeg = used_camera_jpeg(img)
                         save_publication_jpeg(img, output / path, 95)
-                        if used_camera_jpeg(img):
+                        if camera_jpeg:
                             camera_jpegs.append(filename)
                     finally:
                         img.close()
