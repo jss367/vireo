@@ -1,3 +1,5 @@
+import re
+
 from playwright.sync_api import expect
 
 from e2e.module_pages import import_page_modules
@@ -28,11 +30,13 @@ def test_navbar_links_navigate_to_jobs(live_server, page):
 
 
 def test_navbar_links_navigate_to_browse(live_server, page):
-    """Clicking Browse in navbar navigates to the browse page."""
+    """Browse opens the Library, even in a tab that has not opened it yet."""
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
+    assert page.evaluate("sessionStorage.getItem('vireo.library.active')") is None
     page.click("[data-testid='nav-browse']")
-    expect(page).to_have_url(f"{url}/browse")
+    expect(page).to_have_url(re.compile(r"/library(\?|$)"))
+    expect(page.locator(".lv-card")).to_have_count(5)
 
 
 def test_editor_browse_nav_focuses_current_photo(live_server, page):

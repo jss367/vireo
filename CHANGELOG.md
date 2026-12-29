@@ -169,6 +169,9 @@ All notable changes to Vireo are documented in this file.
   paths on hover.
 
 ### Fixed
+- **Browse always opens the new Browse page.** In a browser tab that had not
+  opened it yet, the Browse tab, menu item and shortcut led to the older photo
+  grid.
 - **The current tab stays visible in a narrow window.** Opening a tool in
   Browse could leave its tab blank once the photo view picker appeared.
 - **Recentered focus crops retain the subject mask.** Requesting a mask with a

@@ -5,7 +5,7 @@ import { formatNumber } from './format.js';
 import { safeFetch, showToast } from './shared.js';
 import { state } from './state.js';
 
-export function returnToBrowse() { window.location.href = state.returnUrl || '/browse'; }
+export function returnToBrowse() { window.location.href = state.returnUrl || '/library?tool=browse'; }
 
 /** @type {string|null} */
 let selectionKey = null;
@@ -15,7 +15,7 @@ export async function parseSource() {
   if (params.get('source') === 'selection' && (params.has('collection_id') || params.has('scope'))) return null;
   var collectionId = parseInt(params.get('collection_id') || '', 10);
   if (!isNaN(collectionId)) {
-    try { state.returnUrl = sessionStorage.getItem('vireoLocationReviewReturn') || '/browse'; } catch { /* The return link then goes to Browse. */ }
+    try { state.returnUrl = sessionStorage.getItem('vireoLocationReviewReturn') || '/library?tool=browse'; } catch { /* The return link then goes to Browse. */ }
     return { collection_id: collectionId };
   }
   if (params.get('scope') === 'all') return {scope: 'all'};

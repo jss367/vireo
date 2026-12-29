@@ -417,14 +417,15 @@ pub fn run() {
             // Navigation items — evaluate JS in the main webview, or in
             // browser mode open the route in the user's default browser.
             if let Some(route) = menu::route_for_id(id) {
+                let address = menu::address_for_route(route);
                 if tray::is_browser_mode(app) {
                     let port = app.state::<SidecarState>().port;
-                    let url = format!("http://127.0.0.1:{}{}", port, route);
+                    let url = format!("http://127.0.0.1:{}{}", port, address);
                     open_in_browser(app, &url);
                 } else if let Some(window) = app.get_webview_window("main") {
                     // Use the same unsaved-work guards and photo context as in-app navigation.
                     let js = format!(
-                        "if (window.handleNativeMenuCommand) {{ window.handleNativeMenuCommand('navigate', {route:?}); }} else {{ window.location.href = {route:?}; }}"
+                        "if (window.handleNativeMenuCommand) {{ window.handleNativeMenuCommand('navigate', {route:?}); }} else {{ window.location.href = {address:?}; }}"
                     );
                     if let Err(e) = window.eval(&js) {
                         log::error!("Failed to navigate to {}: {}", route, e);

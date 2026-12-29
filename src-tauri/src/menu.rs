@@ -131,6 +131,16 @@ pub fn route_for_id(id: &str) -> Option<&'static str> {
     }
 }
 
+/// The address that opens a menu route in a browser tab of its own. The page
+/// menu names Browse by `/browse`, which the navigation bar turns into the
+/// Library. A new tab has no navigation bar to do that.
+pub fn address_for_route(route: &str) -> &str {
+    match route {
+        "/browse" => "/library",
+        _ => route,
+    }
+}
+
 /// Keep native accelerators aligned with the browser's numbered destinations.
 /// Clear the old assignments first so reordering never registers a number twice.
 pub fn sync_navigation_shortcuts(app: &AppHandle, paths: &[String]) -> tauri::Result<()> {
@@ -605,6 +615,13 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn browse_opens_the_library_in_a_new_browser_tab() {
+        let route = super::route_for_id(super::ids::NAV_BROWSE).unwrap();
+        assert_eq!(super::address_for_route(route), "/library");
+        assert_eq!(super::address_for_route("/jobs"), "/jobs");
+    }
+
     #[test]
     fn about_identifies_release_and_sidecar_commit() {
         let metadata = super::build_about_metadata();
