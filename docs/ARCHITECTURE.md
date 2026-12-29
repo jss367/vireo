@@ -318,3 +318,25 @@ The large-library benchmark enforces these 100,000-photo pull-request budgets:
 A weekly one-million-photo run uses relaxed budgets of 15, 5, 2, and 1 second
 respectively. Schema migration, filesystem walks, and model loading must not
 occur on request connections.
+
+### Memory during full-resolution review
+
+The [viewer memory test](../tests/e2e/test_library_viewer_memory.py) steps
+through 240 distinct photo records across three grid batches at 1:1. It serves
+synthetic 3200 × 2400 JPEGs at separate original URLs. Run both engines with
+
+```bash
+python -m pytest -o addopts='' -q -s tests/e2e/test_library_viewer_memory.py --browser chromium --browser webkit
+```
+
+Every 40 photos, the test requests garbage collection and checks weak
+references to the images it has actually seen. Only the current and previous
+images should still have sources. Closing the viewer should release both.
+Browsers may retain a few detached image elements after their sources clear.
+
+Chromium also reports heap usage and the resident memory of its renderer
+processes. The median of the last three samples may exceed the median of the
+first three by up to 12 MiB of heap and 128 MiB of resident memory. These
+limits allow for new grid cards and fluctuations in the browser’s image
+cache. The check runs separately from traced browser tests. It does not
+measure GPU memory or the desktop application's total footprint.
