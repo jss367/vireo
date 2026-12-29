@@ -48,10 +48,13 @@
  *   The filters on screen have no matching analysis yet (an invalid date
  *   range, or a scoped recompute still running or failed).
  * @property {Record<string, boolean>} expandedSpecies
+ * @property {'all' | 'keep' | 'suggested' | 'review'} cullView
+ *   A local review queue. It never changes the analysis or the save scope.
+ * @property {boolean} groupByEncounter
  * @property {CullGroupRef} focusedCullGroup
  * @property {Record<string, number | null>} cullFavoriteReferences
  *   The favorite each species compares against: species key -> photo_id.
- * @property {{species: string, photoId: number} | null} cullCompareState
+ * @property {{species: string, photoId: number, acceptedOnly: boolean} | null} cullCompareState
  *   The photo the open comparison shows beside its species' reference.
  * @property {number} cullComparisonSeq
  *   The newest comparison render; an older one stops after its await.
@@ -81,6 +84,8 @@ export const state = {
   cullSelectedSpecies: new Map(),
   cullScopeFailed: false,
   expandedSpecies: {},
+  cullView: 'all',
+  groupByEncounter: false,
   focusedCullGroup: { speciesIdx: null, groupIdx: null },
   cullFavoriteReferences: Object.create(null),
   cullCompareState: null,

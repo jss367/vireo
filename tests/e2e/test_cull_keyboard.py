@@ -46,6 +46,7 @@ def test_cull_arrow_keys_move_between_encounters(live_server, page):
     )
 
     page.goto(f"{live_server['url']}/cull")
+    page.get_by_role("button", name="Group by encounter").click()
 
     expect(page.locator(".pose-group")).to_have_count(3)
     expect(page.locator(".pose-group.focused .pose-label")).to_contain_text("Encounter 1")
@@ -83,6 +84,7 @@ def test_cull_arrow_keys_ignore_form_controls(live_server, page):
     )
 
     page.goto(f"{live_server['url']}/cull")
+    page.get_by_role("button", name="Group by encounter").click()
     expect(page.locator(".pose-group.focused .pose-label")).to_contain_text("Encounter 1")
 
     page.locator("#cullCollection").focus()
@@ -98,6 +100,7 @@ def test_cull_arrow_keys_ignore_modified_browser_shortcuts(live_server, page):
     )
 
     page.goto(f"{live_server['url']}/cull")
+    page.get_by_role("button", name="Group by encounter").click()
     expect(page.locator(".pose-group.focused .pose-label")).to_contain_text("Encounter 1")
 
     page.keyboard.press("Alt+ArrowRight")
@@ -114,6 +117,7 @@ def test_cull_arrow_keys_ignore_active_overlays(live_server, page):
     )
 
     page.goto(f"{live_server['url']}/cull")
+    page.get_by_role("button", name="Group by encounter").click()
     expect(page.locator(".pose-group.focused .pose-label")).to_contain_text("Encounter 1")
 
     # Simulate the pipeline inspector overlay being open (e.g. opened from the

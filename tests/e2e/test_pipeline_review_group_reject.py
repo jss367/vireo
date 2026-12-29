@@ -2899,7 +2899,7 @@ def test_culling_can_be_undone_without_leaving_the_page(live_server, page):
     for pid in ids[2:]:
         page.locator(f'.cull-card[data-photo-id="{pid}"]').get_by_role('button', name='Reject', exact=True).click()
     page.locator('#applyBtn').click()
-    expect(page.locator('#cullStatus')).to_contain_text('Applied!')
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
     assert _flags(db, ids) == ['flagged', 'flagged', 'rejected', 'rejected']
     page.locator('#historyUndoBtn').click()
@@ -2923,7 +2923,7 @@ def test_culling_can_be_undone_without_leaving_the_page(live_server, page):
     for pid in ids[2:]:
         page.locator(f'.cull-card[data-photo-id="{pid}"]').get_by_role('button', name='Reject', exact=True).click()
     page.locator('#applyBtn').click()
-    expect(page.locator('#cullStatus')).to_contain_text('Applied!')
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
     assert _flags(db, ids) == ['flagged', 'flagged', 'rejected', 'rejected']
 
 
@@ -3101,7 +3101,7 @@ def test_cull_apply_keeps_saved_decisions_after_rating_undo(live_server, page, s
         expect(page.locator(f'.cull-card[data-photo-id="{pid}"]')).to_have_class(re.compile(r'\breview\b'))
     answer_dialogs(page)
     page.locator('#applyBtn').click()
-    expect(page.locator('#cullStatus')).to_contain_text('Applied!')
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
     assert page.evaluate('cullState.cullDirty') is False
     assert page.evaluate('id => cullState.pipelineResults.photos.find(p => p.id === id).flag', ids[0]) == 'flagged'
     page.evaluate('''id => safeFetch('/api/photos/' + id + '/rating', {
@@ -3138,6 +3138,7 @@ def test_cull_pending_analysis_blocks_history_until_response(live_server, page, 
       window.pendingAnalysis = run(slider);
     }''', analysis)
     expect(page.locator('#applyBtn')).to_be_disabled()
+    assert page.evaluate('pageModules.analysis.cullOperationPending()') is True
     assert page.evaluate('doUndo()') is False
     assert live_server['db'].photos.get(ids[0])['flag'] == 'flagged'
     for _ in range(100):
@@ -3151,7 +3152,10 @@ def test_cull_pending_analysis_blocks_history_until_response(live_server, page, 
         held[0].abort()
     page.evaluate('window.pendingAnalysis')
     page.wait_for_function('cullState.cullAnalysisPending === 0 && cullState.reflowTimer == null && cullState.regroupTimer == null')
-    expect(page.locator('#applyBtn')).to_be_enabled()
+    # The request finished, but this all-Review fixture has no flags to save.
+    assert page.evaluate('pageModules.analysis.cullOperationPending()') is False
+    expect(page.locator('#applyBtn')).to_be_hidden()
+    expect(page.locator('#cullStatus')).to_have_class('is-ready' if succeeds else 'is-error')
     assert page.evaluate('doUndo()') is True
     assert live_server['db'].photos.get(ids[0])['flag'] == 'none'
     expect(page.locator(f'.cull-card[data-photo-id="{ids[0]}"]')).to_have_class(re.compile(r'\breview\b'))

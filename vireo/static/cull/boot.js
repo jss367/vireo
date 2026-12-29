@@ -28,7 +28,7 @@ window.addEventListener('beforeunload', event => {
 
 registerPageHooks({
   getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && (state.cullDirty || cullOperationPending())
-    ? 'Finish applying or clear your decisions before leaving this comparison' : null,
+    ? 'Save flags or clear your decisions before leaving this comparison' : null,
   getPhotoMenuOptions: (id, target) => {
     const card = target.closest('.cull-card');
     if (!card && !target.closest('#cullInspection, #cullRejectedDialog, #browseCompareOverlay')) return;
@@ -62,6 +62,11 @@ const CULL_HANDLERS = {
   clearCullSpecies: function() { clearCullSpecies(); },
   onCullScopeChange: function() { onCullScopeChange(); },
   clearCullFilters: function() { clearCullFilters(); },
+  toggleCullFilters: function(button) {
+    const filters = /** @type {HTMLElement} */ (document.getElementById('cullFilters'));
+    filters.hidden = !filters.hidden;
+    button.setAttribute('aria-expanded', String(!filters.hidden));
+  },
   runCulling: function() { return runCulling(); },
   toggleCullSettings: function() { toggleCullSettings(); },
   applyCulling: function() { return applyCulling(); },

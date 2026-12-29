@@ -49,7 +49,7 @@ def test_filter_change_during_collection_load_restarts_collection_source(live_se
     page.route('**/api/culling/apply', lambda route: (posted.append(route.request.post_data_json), route.fulfill(json={'ok': True})))
     answer_dialogs(page)
     page.locator('#applyBtn').click()
-    expect(page.locator('#cullStatus')).to_contain_text('Applied!')
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
     assert posted == [{'keepers': [10], 'rejects': [], 'unflag': [], 'rejections': []}]
 
 

@@ -185,7 +185,7 @@ def test_cull_keeps_its_pin_and_is_searchable_by_its_previous_name(app_and_db):
     assert "by species" in cull["keywords"]
     page = client.get(cull["href"]).text
     assert "<title>Vireo - Cull</title>" in page
-    assert "<h2>Cull</h2>" in page
+    assert '<h1 id="cullTitle">Cull</h1>' in page
     assert '<a href="/cull">Cull</a>' in page
 
 

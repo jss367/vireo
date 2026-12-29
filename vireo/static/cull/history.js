@@ -17,7 +17,7 @@ export function cullBeforeHistoryChange() {
     return false;
   }
   if (state.cullDirty) {
-    showToast('Apply or clear your pinned culling decisions before undoing saved edits.', 'info');
+    showToast('Save flags or clear your pinned decisions before undoing saved edits.', 'info');
     return false;
   }
   return true;

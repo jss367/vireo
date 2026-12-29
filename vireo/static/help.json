@@ -151,7 +151,7 @@
       "review",
       "quality"
     ],
-    "answer": "In Cull, compare similar shots and mark each one Keep, Review, or Reject. Vireo bases its suggestions on sharpness, exposure, composition, and noise. A Reject suggestion leaves the file in place."
+    "answer": "In Cull, select a keeper as your reference, then select another photo to compare them side by side. Review suggested rejects to decide which to accept. Save flags records your choices without deleting files. Review rejected opens a separate list where you can restore a photo to Undecided or confirm deletion."
   },
   {
     "question": "How do I add keywords to photos?",

@@ -91,7 +91,7 @@ def test_favorites_include_all_existing_picks_and_only_three_suggestions_per_day
     expect(heron.locator('.cull-favorite-card').filter(has_text='Suggested')).to_have_count(6)
     expect(_card(page, 8)).to_have_class('cull-card review')
     expect(_card(page, 9)).to_have_class('cull-card review')  # AI REJECT stays undecided
-    expect(page.locator('#cullReviewRejected')).to_be_disabled()
+    expect(page.locator('#cullReviewRejected')).to_have_count(0)
     expect(_card(page, 1)).to_contain_text('Picked by you')
 
 
@@ -112,7 +112,7 @@ def test_unconfirmed_flags_do_not_count_as_existing_picks(live_server, page, con
     for photo_id in [1, 2, 3, 4]:
         expect(_card(page, photo_id)).to_have_class('cull-card review')
         expect(_card(page, photo_id)).to_contain_text('Undecided')
-    expect(page.locator('#cullReviewRejected')).to_be_disabled()
+    expect(page.locator('#cullReviewRejected')).to_have_count(0)
 
 
 def test_species_dates_scope_analysis_and_apply_without_touching_other_photos(live_server, page):
@@ -131,7 +131,7 @@ def test_species_dates_scope_analysis_and_apply_without_touching_other_photos(li
     _card(page, 10).get_by_role('button', name='Reject', exact=True).click()
     answer_dialogs(page)
     page.locator('#applyBtn').click()
-    expect(page.locator('#cullStatus')).to_contain_text('Applied!')
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
     # The reject is recorded against the kept photo of its encounter, by the
     # measurement the two share (both are in one encounter: the quality rank).
     assert posted == [{'keepers': [11, 12], 'rejects': [10], 'unflag': [], 'rejections': [{
@@ -215,7 +215,7 @@ def test_two_species_photo_is_listed_under_each_species_and_counted_once(live_se
     robin = _section(page, 'American robin')
     expect(heron.locator('.species-stats')).to_contain_text('14 photos')
     expect(robin.locator('.species-stats')).to_contain_text('3 photos')
-    expect(page.locator('.summary-stat').filter(has_text='Photos')).to_contain_text('15')
+    expect(page.locator('.summary-bar [data-view="all"]')).to_contain_text('15')
     expect(page.locator('.summary-stat').filter(has_text='Under 2+ species')).to_contain_text('2')
     expect(heron.locator('.cull-card[data-photo-id="13"]')).to_contain_text('Also under American robin')
     expect(robin.locator('.cull-card[data-photo-id="14"]')).to_contain_text('Also under Great blue heron')
@@ -234,7 +234,7 @@ def test_two_species_photo_is_listed_under_each_species_and_counted_once(live_se
     page.route('**/api/culling/apply', lambda route: (posted.append(route.request.post_data_json), route.fulfill(json={'ok': True})))
     answer_dialogs(page)
     page.locator('#applyBtn').click()
-    expect(page.locator('#cullStatus')).to_contain_text('Applied!')
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
     assert posted[0]['rejects'] == [14]
     assert len(posted[0]['keepers']) == len(set(posted[0]['keepers']))
 
@@ -252,7 +252,7 @@ def test_pinning_a_favorite_survives_recompute_and_filter_changes(live_server, p
     _open(page, live_server)
     _card(page, 9).get_by_role('button', name='Add favorite', exact=True).click()
     expect(_card(page, 9)).to_contain_text('Picked by you')
-    page.get_by_role('button', name='Analyze for Culling', exact=True).click()
+    page.get_by_role('button', name='Analyze again', exact=True).click()
     expect(page.locator('#cullStatus')).to_contain_text('1 pinned decision kept')
     expect(_card(page, 9)).to_contain_text('Picked by you')
     _select(page, 'American robin')
@@ -292,7 +292,7 @@ def test_apply_leaves_unreviewed_photos_unflagged(live_server, page):
     page.route('**/api/culling/apply', lambda route: (posted.append(route.request.post_data_json), route.fulfill(json={'ok': True})))
     answer_dialogs(page)
     page.locator('#applyBtn').click()
-    expect(page.locator('#cullStatus')).to_contain_text('Applied!')
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
     assert posted[0]['rejects'] == []
     assert 8 not in posted[0]['keepers'] and 9 not in posted[0]['keepers']
 
@@ -377,7 +377,7 @@ def test_failed_scoped_analysis_requires_a_successful_retry_before_apply(live_se
     expect(page.locator('#cullStatus')).to_contain_text('Try again')
     expect(page.locator('#applyBtn')).to_be_disabled()
     page.route('**/api/pipeline/regroup-live', lambda route: route.fulfill(json=_results()))
-    page.get_by_role('button', name='Analyze for Culling', exact=True).click()
+    page.get_by_role('button', name='Retry analysis', exact=True).click()
     expect(page.locator('#applyBtn')).to_be_enabled()
     expect(page.locator('.cull-card')).to_have_count(3)
 
@@ -445,7 +445,7 @@ def test_cull_header_leaves_the_first_screen_to_the_photos(live_server, page, pi
     first = page.locator('.cull-card img').first.bounding_box()
     assert first['y'] <= 405, first
     assert page.locator('.summary-bar').bounding_box()['height'] <= 44
-    expect(page.locator('#cullScope')).to_contain_text('15 photos with processing results')
+    expect(page.locator('#cullScope')).to_contain_text('15 photos')
 
     heron = _section(page, 'Great blue heron')
     favorites = heron.locator('.cull-favorites')
@@ -524,6 +524,7 @@ def test_view_species_header_and_inspect_burst_run_from_card_data(live_server, p
     handlers: View opens the lightbox on the card's scene group, the header
     collapses its species, and Inspect burst opens the inspector."""
     _open(page, live_server)
+    _card(page, 8).locator('.cull-image-button').hover()
     _card(page, 8).get_by_role('button', name='View', exact=True).click()
     expect(page.locator('#lightboxOverlay')).to_have_class(re.compile(r'\bactive\b'))
     assert page.evaluate('_lightboxPhotoList.map(p => p.id)') == list(range(1, 10))
@@ -538,6 +539,7 @@ def test_view_species_header_and_inspect_burst_run_from_card_data(live_server, p
     heron.locator('.species-header').click()
     expect(heron.locator('.species-body')).to_be_visible()
 
+    _card(page, 8).locator('.cull-image-button').hover()
     _card(page, 8).get_by_role('button', name='Inspect burst', exact=True).click()
     expect(page.locator('#cullInspection')).to_be_visible()
     expect(page.locator('#cullInspectPair article').last).to_contain_text('heron-8.jpg')
@@ -550,6 +552,7 @@ def test_cull_burst_grid_pins_without_writing_and_keeps_the_compared_favorite(li
     writes = []
     page.on('request', lambda request: writes.append(request.url) if '/api/culling/apply' in request.url else None)
     _open(page, live_server, results)
+    _card(page, 8).locator('.cull-image-button').hover()
     _card(page, 8).get_by_role('button', name='Inspect burst', exact=True).click()
     cards = page.locator('#grmCandidates .grm-card')
     expect(cards).to_have_count(7)
@@ -573,3 +576,88 @@ def test_cull_burst_grid_pins_without_writing_and_keeps_the_compared_favorite(li
     assert page.evaluate("cullState.cullRejectKeepers[8]") == 2
     assert page.evaluate("cullState.cullManualDecisions[8]") == 'reject'
     assert writes == []
+
+
+def _guided_review():
+    photos = []
+    for pid, flag in enumerate(['flagged', 'rejected', 'none', 'rejected', 'rejected'], start=1):
+        photo = {
+            'id': pid, 'filename': f'warbler-{pid}.jpg', 'flag': flag, 'flag_confirmation_status': 'unverified',
+            'confirmed_species': 'Yellow-rumped warbler', 'timestamp': '2026-12-27T23:59:59-08:00',
+            'comparable_quality': {'detail': 1234, 'score': 0.72, 'measurement_name': 'Tenengrad'},
+        }
+        if flag != 'none':
+            photo['flag_suggestion'] = {'flag': flag, 'source': 'Assistant', 'reason': 'A short note. More evidence.'}
+        photos.append(photo)
+    return {'photos': photos, 'encounters': [{'photo_ids': [1, 2, 3]}, {'photo_ids': [4, 5]}]}
+
+
+def test_cull_fixed_selection_reviews_before_saving_and_keeps_deletion_separate(live_server, page):
+    analysis, saved, removals = [], [], []
+    page.route('**/api/pipeline/regroup-live', lambda route: analysis.append(route))
+    page.route('**/api/culling/apply', lambda route: (saved.append(route.request.post_data_json), route.fulfill(json={'ok': True})))
+    page.route('**/api/photos/companion-count', lambda route: removals.append(route))
+    with page.expect_request('**/api/pipeline/regroup-live'):
+        page.goto(live_server['url'] + '/cull?collection_id=42')
+    expect(page.locator('#cullStatus')).to_have_class('is-running')
+    expect(page.locator('#cullAnalyze')).to_be_disabled()
+    expect(page.locator('#cullFilters')).to_be_hidden()
+    assert analysis[0].request.post_data_json['collection_id'] == 42
+    analysis[0].fulfill(json=_guided_review())
+    expect(page.locator('#cullStatus')).to_have_class('is-ready')
+    expect(page.locator('#cullTitle')).to_have_text('Yellow-rumped warbler')
+    expect(page.locator('#cullScope')).to_have_text('December 27, 2026 · 5 photos')
+    expect(page.locator('#applyBtn')).to_be_hidden()
+    expect(page.locator('.cull-favorites h2')).to_have_text('Recommended keepers 1')
+    expect(_card(page, 1).locator('.cull-reason')).to_be_hidden()
+    _card(page, 1).locator('.cull-detail summary').click()
+    expect(_card(page, 1).locator('.cull-reason')).to_contain_text('More evidence.')
+    expect(_card(page, 1).get_by_text('Subject detail', exact=False)).to_be_visible()
+
+    page.get_by_role('button', name='Review suggested rejects').click()
+    expect(page.locator('.cull-card')).to_have_count(3)
+    expect(page.locator('#cullReviewRejected')).to_have_count(0)
+    _card(page, 2).get_by_role('button', name='Compare:', exact=False).click()
+    expect(page.locator('#browseCompareImgA')).to_have_attribute('data-photo-id', '1')
+    expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '2')
+    page.locator('.cull-compare-actions').get_by_role('button', name='Keep undecided').click()
+    # Removing a candidate advances to the next reject without skipping it.
+    expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '4')
+    page.keyboard.press('Escape')
+    page.get_by_role('button', name='Accept 2 rejects').click()
+    expect(page.locator('#cullContent')).to_contain_text('All suggested rejects reviewed')
+    expect(page.locator('#applyBtn')).to_have_text('Save flags (3)')
+    assert not saved and not removals
+
+    page.locator('#cullReviewRejected').click()
+    expect(page.locator('#cullRejectedPhotos img')).to_have_count(2)
+    expect(page.locator('#cullDeleteRejected')).to_have_text('Delete 2 rejected photos…')
+    page.get_by_role('button', name='Back to culling').click()
+    page.locator('#applyBtn').click()
+    expect(page.locator('#vireoConfirmDialog')).to_contain_text('1 unaccepted suggestion left unchanged')
+    assert not saved and not removals
+    page.locator('#vireoConfirmDialog [data-vireo-confirm=accept]').click()
+    expect(page.locator('#cullStatus')).to_contain_text('Flags saved')
+    assert saved[0]['keepers'] == []
+    assert saved[0]['rejects'] == [4, 5]
+    assert saved[0]['unflag'] == [2]
+    assert not removals
+
+
+def test_cull_grid_wraps_and_grouping_preserves_burst_navigation(live_server, page):
+    page.set_viewport_size({'width': 860, 'height': 760})
+    _open(page, live_server, _guided_review())
+    for width in [860, 390]:
+        page.set_viewport_size({'width': width, 'height': 760})
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert page.locator('.pose-strip').evaluate_all('grids => grids.every(g => g.scrollWidth <= g.clientWidth)')
+        assert _card(page, 5).bounding_box()['y'] > _card(page, 2).bounding_box()['y']
+    page.get_by_role('button', name='Group by encounter').click()
+    expect(page.locator('.pose-group')).to_have_count(2)
+    page.keyboard.press('ArrowRight')
+    expect(page.locator('.pose-group.focused')).to_contain_text('Encounter 2')
+    page.locator('[data-cull-action="group"]').click()
+    expect(page.locator('.pose-group')).to_have_count(0)
+    _card(page, 4).locator('.cull-image-button').hover()
+    _card(page, 4).get_by_role('button', name='View', exact=True).click()
+    assert page.evaluate('_lightboxPhotoList.map(p => p.id)') == [4, 5]
