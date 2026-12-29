@@ -604,13 +604,35 @@ def _export_raw_companion(img, photo, folder_path, recipe, max_size,
     return img
 
 
+#: Set in a rendered image's ``info`` when its edit was applied to the camera's
+#: JPEG because the RAW data could not be decoded.
+_CAMERA_JPEG = "vireo_camera_jpeg"
+
+
+def used_camera_jpeg(img):
+    """Whether an edited RAW photo was rendered from the camera's 8-bit JPEG.
+
+    The edit was adjusted on the RAW data, which holds more highlight and
+    shadow detail, so brightness can differ from the edit preview.
+    """
+    return bool(img.info.get(_CAMERA_JPEG))
+
+
+def camera_jpeg_report(filenames):
+    """Job result fields naming the edited photos rendered from the camera's JPEG."""
+    if not filenames:
+        return {}
+    return {"camera_jpeg_count": len(filenames), "camera_jpeg_files": filenames[:20]}
+
+
 def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
                       max_size=None, wc_max=4096, output_ext="jpg"):
     """Load the final export pixels, including edits and source fallbacks.
 
     The caller owns the returned image and must close it. Both photo exports
     and website publishing use this renderer so working-copy sizing, RAW
-    fallback, and local masks stay consistent.
+    fallback, and local masks stay consistent. ``used_camera_jpeg`` tells
+    whether an edited RAW had to be rendered from the camera's JPEG.
     """
     pid = photo["id"]
     # A TIFF requested from a RAW should retain sensor precision even when no
@@ -665,6 +687,8 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
                 )
                 source_path = fallback_source
                 img, source_is_raw = _load_selected_source(source_path)
+        # A linear decode is sensor data. Anything else is a JPEG fallback.
+        camera_jpeg = bool(source_is_raw and recipe and getattr(img, "encoding", None) != "linear")
         if source_is_raw:
             img = _export_raw_companion(
                 img, photo, folder_path, recipe, max_size, load_max_size,
@@ -685,6 +709,10 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
                     vireo_dir, pid, recipe,
                 ),
             )
+        if camera_jpeg:
+            log.warning("Applied the edit for %s to the camera's JPEG; its RAW data could not be decoded",
+                        photo["filename"])
+            img.info[_CAMERA_JPEG] = True
         return img
     except BaseException:  # broad: close the decoded image on any exit, then re-raise
         if img is not None:
@@ -943,6 +971,7 @@ class _PhotoExportBatch:
         self.exported = 0
         self.single_file = None
         self.renamed_outputs = []
+        self.camera_jpegs = []
         self.exported_files = [] if collect_files else None
         self.receipts = [] if options.get("collect_receipts") else None
         self.errors = []
@@ -1151,7 +1180,7 @@ class _PhotoExportBatch:
             try:
                 out_path, output_stream = self._claim_output(photo, requested_out_path)
                 claimed_out_path = out_path
-                self.outputs[out_path] = (pid, str(uuid.uuid4()), img.size)
+                self.outputs[out_path] = (pid, str(uuid.uuid4()), img.size, used_camera_jpeg(img))
                 try:
                     if self.ebird_names:
                         self.output_quality[pid] = _save_ebird_jpeg(img, output_stream, self.quality)
@@ -1207,7 +1236,7 @@ class _PhotoExportBatch:
         Runs only after pixels and requested metadata succeed. A lone finished
         file is retained in ``single_file`` for manual reveal.
         """
-        pid, export_id, size = self.outputs.pop(out_path)
+        pid, export_id, size, camera_jpeg = self.outputs.pop(out_path)
         settings = self.settings
         if self.ebird_names:
             settings = dict(settings, quality=self.output_quality[pid])
@@ -1231,6 +1260,8 @@ class _PhotoExportBatch:
             self.receipts.append(dict(photo_id=pid, id=export_id, path=out_path))
         self.metadata_report.finish(out_path, True)
         self.exported += 1
+        if camera_jpeg:
+            self.camera_jpegs.append(self.photos_map[pid]["filename"])
         self.single_file = out_path if self.exported == 1 else None
         self.written_destination_set.add(photo_destination)
         if self.exported_files is not None:
@@ -1290,6 +1321,7 @@ class _PhotoExportBatch:
             "destination_mode": "custom" if self.destination else "original",
             "subfolder": self.subfolder,
             "metadata": self.metadata_report.summary,
+            **camera_jpeg_report(self.camera_jpegs),
         }
         if self.history_error_count:
             result["history_error_count"] = self.history_error_count

@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from job_summaries import describe_result
 
 
@@ -110,6 +111,21 @@ def test_known_shapes_from_history():
     for (job_type, raw), expected in cases.items():
         out = describe_result(job_type, json.loads(raw))
         assert out["summary"] == expected, (job_type, out["summary"])
+
+
+@pytest.mark.parametrize("job_type, result, summary", [
+    ("publish-site", {"data_files": ["a"], "exported_images": 380},
+     "380 images published, 308 edited from the camera's JPEG"),
+    ("export", {"exported": 380}, "380 photos exported, 308 edited from the camera's JPEG"),
+    ("export-site", {"exported_images": 380, "photo_count": 380},
+     "380 of 380 photos exported with 0 albums and life list, 308 edited from the camera's JPEG"),
+])
+def test_edits_applied_to_the_camera_jpeg_are_named(job_type, result, summary):
+    files = [f"DSC_{n:04}.NEF" for n in range(20)]
+    out = describe_result(job_type, {**result, "camera_jpeg_count": 308, "camera_jpeg_files": files})
+    assert out["summary"] == summary
+    assert "could not decode the RAW data" in out["details"][0]
+    assert out["details"][1:] == [*files[:10], "and 298 more"]
 
 
 def test_duplicate_scan_reports_same_shot_groups_whose_images_and_times_differ():

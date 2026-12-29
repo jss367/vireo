@@ -522,7 +522,12 @@ export function publishOutcome(done) {
   }
   const review = (result.preparation?.review || result.label_checks?.kept || []).length;
   if (review) message += ' Review ' + pluralizePublishCount(review, 'issue', 'issues') + ' below.';
-  return {message: message, kind: errors.length || review ? 'warning' : 'success', hasSite: hasSite};
+  const cameraJpegs = result.camera_jpeg_count || 0;
+  if (cameraJpegs) {
+    message += ' Vireo could not decode the RAW data of ' + pluralizePublishCount(cameraJpegs, 'edited photo', 'edited photos')
+      + ' and used the camera’s JPEG, so their brightness can differ from the edit preview.';
+  }
+  return {message: message, kind: errors.length || review || cameraJpegs ? 'warning' : 'success', hasSite: hasSite};
 }
 
 /** @param {'open'|'reveal'} action */

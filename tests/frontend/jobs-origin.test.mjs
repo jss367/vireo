@@ -312,3 +312,14 @@ test('audit cards open the recorded check and its fixed Library review', () => {
   const whole = context.renderCardHeader(row({type:'audit', config:{check:'all'}}), {}, false);
   assert.ok(whole.includes('href="/audit?job=job"'));
 });
+
+test('publishing warns when an edit was applied to the camera JPEG', () => {
+  const {context} = harness();
+  vm.runInContext(functionSource('vireo/static/website/publish.js', 'pluralizePublishCount'), context);
+  vm.runInContext(functionSource('vireo/static/website/publish.js', 'publishOutcome'), context);
+  const result = {data_files: ['data/site.json'], exported_images: 380, photo_count: 380, destination: '/site'};
+  assert.equal(context.publishOutcome({status: 'completed', result}).kind, 'success');
+  const outcome = context.publishOutcome({status: 'completed', result: {...result, camera_jpeg_count: 308}});
+  assert.equal(outcome.kind, 'warning');
+  assert.match(outcome.message, /could not decode the RAW data of 308 edited photos/);
+});

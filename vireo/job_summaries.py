@@ -143,6 +143,22 @@ def _error_details(result: dict) -> list[str]:
     return _message_details(result, "errors", "error")
 
 
+def _camera_jpegs(result: dict) -> tuple[str, list[str]]:
+    """A summary clause and details naming edited photos rendered from the camera's JPEG."""
+    count = _int(result, "camera_jpeg_count")
+    if not count:
+        return "", []
+    # The result keeps the first files only, so the count supplies the rest.
+    names = [name for item in (result.get("camera_jpeg_files") or [])[:MAX_DETAIL_ITEMS] if (name := _text(item))]
+    if names and count > len(names):
+        names.append(f"and {count - len(names):,} more")
+    heading = (
+        "Vireo could not decode the RAW data of these edited photos and used the camera's JPEG. "
+        "Their brightness can differ from the edit preview:"
+    )
+    return f", {count:,} edited from the camera's JPEG", [heading, *names]
+
+
 def _messages(result: dict, config: dict) -> tuple[str, list[str]]:
     """The safe fallback, including for jobs with their own summary sentence."""
     parts, details = [], []
@@ -347,7 +363,9 @@ def _export(result: dict, config: dict) -> tuple[str, list[str]]:
             summary += f"/{subfolder}"
     if errors := _message_count(result):
         summary += f", {_n(errors, 'error')}"
-    details = _error_details(result)
+    clause, camera_jpegs = _camera_jpegs(result)
+    summary += clause
+    details = _error_details(result) + camera_jpegs
     renamed = _int(result, "renamed")
     if renamed:
         summary += f", {_n(renamed, 'file')} renamed to avoid overwriting"
@@ -1217,7 +1235,8 @@ def _publish_site(result: dict, config: dict) -> tuple[str, list[str]]:
         summary += f" to {target}"
     if errors := _message_count(result):
         summary += f", {_n(errors, 'error')}"
-    return summary, _error_details(result)
+    clause, camera_jpegs = _camera_jpegs(result)
+    return summary + clause, _error_details(result) + camera_jpegs
 
 
 def _export_site(result: dict, config: dict) -> tuple[str, list[str]]:
@@ -1227,8 +1246,9 @@ def _export_site(result: dict, config: dict) -> tuple[str, list[str]]:
     )
     if errors := _message_count(result):
         summary += f" — incomplete: {_n(errors, 'error')}"
+    clause, camera_jpegs = _camera_jpegs(result)
     details = [f"Export folder: {result['destination']}"] if _text(result.get("destination")) else []
-    return summary, details + _error_details(result)
+    return summary + clause, details + _error_details(result) + camera_jpegs
 
 
 def _duplicate_scan(result: dict, config: dict) -> tuple[str, list[str]]:
