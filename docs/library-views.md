@@ -18,7 +18,11 @@ Press **Command+F** or **Ctrl+F** and type in **Search photos**. Each word can m
 
 Use **Keywords** to search keyword names only. Open **Filters** to choose a quick filter or combine conditions. The quick filters cover rating, color label, flag, GPS, place tags, species, exports and edits. Two quick filters that cannot both be true, such as **With GPS** and **Missing GPS**, replace each other. Each filter you add appears as a chip under the search box. Click the chip’s **×** to remove it. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
 
-Visual search uses your species model when it supports descriptions. If you use iNat21, Vireo automatically looks for an installed BioCLIP model and prefers one that already has photos indexed in your library. Hover over the photo count in Browse to see which model it uses. To include more photos, run **Classify** with that model in **Process**. You can leave iNat21 active for species identification.
+Visual search uses your species model when it supports descriptions. If you use iNat21, Vireo automatically looks for an installed BioCLIP model and prefers one that already has photos indexed in your library. You can leave iNat21 active for species identification.
+
+If you need a model or search data, choosing a description opens **Set up visual search**. Review the download size and the number of photos, then choose **Download and index photos** or **Index photos**. Vireo processes available photos across your entire library, including photos outside the current view. Your photos stay on your computer. Indexing leaves species predictions and edits alone.
+
+Follow progress in **Jobs**. Stopping preserves completed work. To add new photos or include folders you have reconnected, click the visual search count in Browse and run setup again.
 
 **Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Species** continues to show confirmed tags.
 

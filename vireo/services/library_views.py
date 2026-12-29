@@ -150,6 +150,10 @@ def selection_metadata(db: Database, ids: list[int]) -> tuple[str, list[JsonDict
     return revision, keywords, unlocated, sum(wildlife.values())
 
 
+class VisualSetupRequired(ValueError):
+    """The requested search needs an encoder or indexed photos."""
+
+
 class ResolvedView:
     def __init__(self, db: Database, body: JsonDict, visual: VisualScope, skip: str = "") -> None:
         self.db = db
@@ -186,16 +190,14 @@ class ResolvedView:
         clause = validate_visual_arg(data.get("visual"))
         if clause:
             if not self.model or self.visual_error:
-                raise ValueError("Install BioCLIP in Settings → Identification → Manage models to search by description")
+                raise VisualSetupRequired("Set up visual search to find photos by description.")
             count = db.library.totals(self.rel, self.model["name"])["total"]
             if count:
                 info, ids, self.similarity = visual.score(
                     clause, self.model, db.library.embeddings(self.rel, self.model["name"]), count
                 )
                 if info["status"] == "no_embeddings":
-                    raise ValueError(
-                        f"To search these photos by description, run Classify with {self.model['name']} in Process."
-                    )
+                    raise VisualSetupRequired(f"These photos have no visual search data for {self.model['name']}.")
                 if ids is None:
                     raise ValueError("Visual search could not encode the description.")
                 self.coverage = info

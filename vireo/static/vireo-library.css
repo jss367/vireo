@@ -22,6 +22,9 @@
 #library :is(#coverage,p,#toolSummary,small,.lv-kicker) { color:var(--text-secondary); }
 #library .lv-kicker { display:block; text-transform:uppercase; letter-spacing:.08em; font-size:11px; margin-bottom:6px; }
 #coverage { margin-right:auto; }
+#library #coverage button.lv-visual-setup { background:none; color:var(--accent); padding:0; border:0; }
+#coverage button.lv-visual-setup:hover { text-decoration:underline; }
+#dialogBody progress { width:100%; accent-color:var(--accent); }
 #library summary { padding:11px 0; font-weight:600; }
 #library details { border-bottom:1px solid var(--border-secondary); padding-bottom:4px; }
 #library aside :is(input[type=search],select) { flex:1; min-width:78px; }

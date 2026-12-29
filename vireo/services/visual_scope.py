@@ -239,7 +239,7 @@ class VisualScope:
             restrict = set(candidate_photo_ids)
             candidates = [pid for pid in candidates if pid in restrict]
         emb_pairs = db.masks_features.iter_embeddings(
-            model_name,
+            model_name, variant=None,
             photo_ids=candidates,
             include_offline_folders=include_offline_folders,
         )

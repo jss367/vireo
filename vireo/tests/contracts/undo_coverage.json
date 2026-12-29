@@ -330,6 +330,7 @@
       "POST /api/jobs/thumbnails",
       "POST /api/jobs/verify-all-models",
       "POST /api/jobs/verify-hashes",
+      "POST /api/jobs/visual-index",
       "POST /api/life-list/aba-checklist/download",
       "POST /api/life-list/aba-checklist/import",
       "POST /api/megadetector/delete",

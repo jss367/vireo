@@ -29,7 +29,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from repositories import UNSET
-from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, SEGMENTATION_INPUTS_SQL
+from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, SEGMENTATION_INPUTS_SQL, VISUAL_VECTOR
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.retained_regions import retained_region_sql
 from sql_chunks import chunked
@@ -1199,24 +1199,26 @@ class MasksFeaturesRepository:
         return list(self.iter_embeddings(model, variant, photo_ids, include_offline_folders))
 
     def iter_embeddings(
-        self, model: str, variant: str = '', photo_ids: Sequence[int] | None = None,
+        self, model: str, variant: str | None = '', photo_ids: Sequence[int] | None = None,
         include_offline_folders: bool = False,
     ) -> Iterator[tuple[int, bytes]]:
-        """Stream scoped vectors without rebuilding library membership for every chunk."""
+        """Use variant=None for one searchable vector per photo, preferring the subject."""
+        predicate = VISUAL_VECTOR if variant is None else "e.variant = ?"
+        params = [model] if variant is None else [model, variant]
         ws = self.workspace_id
         folder_join = "JOIN folders f ON f.id = p.folder_id"
         if not include_offline_folders:
             folder_join += " AND f.status IN ('ok', 'partial')"
         sql = (
-            "SELECT pe.photo_id, pe.embedding FROM photo_embeddings pe "
-            "JOIN photos p ON p.id = pe.photo_id "
+            "SELECT e.photo_id, e.embedding FROM photo_embeddings e "
+            "JOIN photos p ON p.id = e.photo_id "
             f"{folder_join} "
         )
         if photo_ids is None:
             rows = self.conn.execute(
                 sql + "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ? "
-                "WHERE pe.model = ? AND pe.variant = ?",
-                (ws, model, variant),
+                f"WHERE e.model = ? AND {predicate}",
+                (ws, *params),
             )
             for row in rows:
                 yield row["photo_id"], row["embedding"]
@@ -1226,8 +1228,8 @@ class MasksFeaturesRepository:
         for ids in chunked(photo_ids):
             placeholders = ",".join("?" * len(ids))
             rows = self.conn.execute(
-                sql + f"WHERE pe.model = ? AND pe.variant = ? AND pe.photo_id IN ({placeholders}) AND {visible}",
-                [model, variant, *ids, ws, ws],
+                sql + f"WHERE e.model = ? AND {predicate} AND e.photo_id IN ({placeholders}) AND {visible}",
+                [*params, *ids, ws, ws],
             )
             for row in rows:
                 yield row["photo_id"], row["embedding"]

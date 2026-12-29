@@ -225,6 +225,7 @@ GET          /api/videos/<int:clip_id>/frame
 GET          /api/videos/<int:clip_id>/poster
 GET          /api/videos/<int:clip_id>/proxy
 GET          /api/videos/<int:clip_id>/stream
+GET          /api/visual-search/setup
 GET          /api/volumes
 GET          /api/website/destination
 GET          /api/website/sites
@@ -467,6 +468,7 @@ POST         /api/jobs/sync
 POST         /api/jobs/thumbnails
 POST         /api/jobs/verify-all-models
 POST         /api/jobs/verify-hashes
+POST         /api/jobs/visual-index
 POST         /api/keywords/<int:keyword_id>/link-place
 POST         /api/keywords/clean
 POST         /api/keywords/merge

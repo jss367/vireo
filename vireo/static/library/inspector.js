@@ -31,7 +31,7 @@ export function visualSearchStatus(result) {
     return {line:'visual search compared ' + indexed.toLocaleString() + ' of ' + photos(candidates),
       stat:['Compared by visual search', indexed]};
   }
-  if (!result.visual_search) return {line:'install BioCLIP to search by description'};
+  if (!result.visual_search) return {line:'Set up visual search'};
   return {line:result.indexed.toLocaleString() + ' of ' + result.total.toLocaleString() + ' ready for visual search',
     stat:['Ready for visual search', result.indexed]};
 }

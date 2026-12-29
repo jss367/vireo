@@ -981,7 +981,7 @@ def test_visual_search_uses_an_installed_index_without_switching_classifiers(sha
     assert summary["model"] == newer["name"] and summary["indexed"] == 0
     empty = client.post("/api/library/resolve", json={"view": view(visual=query)})
     assert empty.status_code == 400
-    assert "run Classify with BioCLIP-2.5" in empty.json["error"]
+    assert empty.json["code"] == "visual_setup_required"
 
 
 def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared, monkeypatch):

@@ -394,7 +394,7 @@
       "search",
       "describe"
     ],
-    "answer": "Type a description in the filter bar's search box and choose “✦ Visually similar to …” from the suggestion menu. You can combine the purple chip with other filters and adjust match strength in Filters. Vireo uses your species model if it supports descriptions. Otherwise it automatically uses an installed BioCLIP model. Hover over the photo count in Browse to see which model it uses. To include more photos, run Classify with that model in Process. You can keep your preferred species model active."
+    "answer": "Type a description in the filter bar's search box and choose “✦ Visually similar to …” from the suggestion menu. You can combine the purple chip with other filters and adjust match strength in Filters. Vireo uses your species model if it supports descriptions. Otherwise it automatically uses an installed BioCLIP model. If you need a model or search data, choose Set up visual search in Browse. Review the download size and library-wide photo count before starting. Follow progress in Jobs. Click the visual search count to index more photos later."
   },
   {
     "question": "How do I temporarily disable my filters?",

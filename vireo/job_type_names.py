@@ -55,6 +55,7 @@ JOB_TYPE_NAMES: dict[str, str] = {
     "sharpness": "Score sharpness",
     "analyze-subjects": "Analyze subjects",
     "analysis-retry": "Retry subject analysis",
+    "visual-index": "Set up visual search",
     "subject-search": "Search nearby frames for a subject",
     "highlight-ranking": "Rank Highlights",
     "prepare-highlights": "Compare photos for Highlights",

@@ -1907,9 +1907,9 @@ def create_photos_blueprint(
             })
 
         # Load embeddings for current model
-        emb_pairs = db.masks_features.photos_with_embedding(
-            model_name, photo_ids=candidate_photo_ids
-        )
+        emb_pairs = list(db.masks_features.iter_embeddings(
+            model_name, variant=None, photo_ids=candidate_photo_ids,
+        ))
         if not emb_pairs:
             return jsonify({"results": [], "total_matches": 0, "model_used": model_name,
                             "reason": "no_embeddings"})
