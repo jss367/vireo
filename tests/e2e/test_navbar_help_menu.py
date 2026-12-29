@@ -110,6 +110,26 @@ def test_f1_opens_help_without_the_menu(live_server, page):
     expect(page.locator("#helpSearchInput")).to_be_focused()
 
 
+@pytest.mark.parametrize("trigger", ["menu", "F1"])
+def test_library_help_opens_at_library_views(live_server, page, trigger):
+    page.goto(live_server["url"] + "/library?source=library")
+    if trigger == "menu":
+        _open_menu(page).get_by_role("menuitem", name="Help F1", exact=True).click()
+    else:
+        page.keyboard.press("F1")
+    heading = page.locator("#helpResults .help-category", has_text="Library views")
+    expect(heading).to_be_in_viewport()
+    assert heading.evaluate("el => el.getBoundingClientRect().top - el.parentElement.getBoundingClientRect().top") < 40
+    expect(page.locator("#helpResults")).to_contain_text("What do the Browse by sections show?")
+
+
+def test_website_shares_the_sidebar_but_opens_help_at_the_top(live_server, page):
+    page.goto(live_server["url"] + "/website")
+    expect(page.locator("#reorderSections")).to_be_visible()
+    page.keyboard.press("F1")
+    expect(page.locator("#helpResults .help-category").first).to_be_in_viewport()
+
+
 def test_advanced_mode_shows_its_state_and_keeps_the_menu_open(live_server, page):
     page.goto(live_server["url"] + "/browse")
     menu = _open_menu(page)

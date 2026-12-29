@@ -36,7 +36,7 @@ function harness({sheet = false, lightbox = false} = {}) {
   let pageCalls = 0;
   class Element {
     constructor(tagName = 'DIV') {
-      this.tagName = tagName; this.value = ''; this.hidden = false; this.style = {};
+      this.tagName = tagName; this.dataset = {}; this.value = ''; this.hidden = false; this.style = {};
       const classes = new Set();
       this.classList = {contains: name => classes.has(name), add: name => classes.add(name),
         remove: name => classes.delete(name)};

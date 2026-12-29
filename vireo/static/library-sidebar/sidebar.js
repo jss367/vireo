@@ -3,7 +3,7 @@ import {drawRows,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
 import {el,input,node,button,select,entry,bindDivider} from './controls.js';
 import {bindOrder,groups} from './order.js';
 import {libraryFolders} from './sources.js';
-import {createDateOrder,openHelp,request} from './shared.js';
+import {createDateOrder,request} from './shared.js';
 
 export {dateLabel,auditLegend};
 export {markAudit} from './dates.js';
@@ -62,7 +62,6 @@ export function bindAxes(context, predictions) {
     bindListHeight(details,axis,title);
   }
   bindOrder(sections);
-  el('libraryHelp').addEventListener('click', () => openHelp('Library views'));
   return (message = '') => { for (const refresh of reload) refresh(message); };
 }
 

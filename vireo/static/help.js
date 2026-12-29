@@ -6,7 +6,7 @@
   var modal = /** @type {HTMLElement} */ (document.getElementById('helpModal'));
   var input = /** @type {HTMLInputElement} */ (document.getElementById('helpSearchInput'));
   var results = /** @type {HTMLElement} */ (document.getElementById('helpResults'));
-  // The category a link asked for, kept until the help entries have loaded.
+  // Keep the requested category until the help entries have loaded.
   var pendingCategory = '';
 
   // Load help data and init Fuse
@@ -96,7 +96,7 @@
   input.addEventListener('input', onSearch);
   window._helpSearchRefresh = onSearch;
 
-  // Put one category's heading at the top of the list, for a link that opens Help on a topic.
+  // Put the requested category's heading at the top of the list.
   /** @param {string} category */
   function showCategory(category) {
     var headings = results.querySelectorAll('.help-category');
@@ -108,7 +108,7 @@
     }
   }
 
-  // Open / close. A category name opens the list at that category.
+  // An explicit topic takes precedence over the page's default category.
   /** @param {string} [category] */
   window.openHelpModal = function(category) {
     // A managed VireoDialog on the stack has made this overlay's branch inert
@@ -135,7 +135,7 @@
     }
     input.value = '';
     onSearch();
-    pendingCategory = typeof category === 'string' ? category : '';
+    pendingCategory = typeof category === 'string' ? category : document.body.dataset.helpCategory || '';
     if (pendingCategory) showCategory(pendingCategory);
     else results.scrollTop = 0;
     input.focus();

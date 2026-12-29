@@ -595,9 +595,4 @@ def test_library_sidebar_says_what_each_empty_section_lacks(live_server, page):
         "Folders and history", "Rescan folders…", "Manage videos…",
     ])
     expect(page.locator("#librarySidebar summary", has_text="About library views")).to_have_count(0)
-    page.get_by_role("button", name="About library views").click()
-    expect(page.locator("#helpModal")).to_have_class(re.compile("active"))
-    heading = page.locator("#helpResults .help-category", has_text="Library views")
-    expect(heading).to_be_in_viewport()
-    assert heading.evaluate("el => el.getBoundingClientRect().top - el.parentElement.getBoundingClientRect().top") < 40
-    expect(page.locator("#helpResults")).to_contain_text("What do the Browse by sections show?")
+    expect(page.get_by_role("button", name="About library views")).to_have_count(0)

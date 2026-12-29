@@ -75,8 +75,6 @@
 /* Shift-click on a row chooses a run of rows and must not select their text. */
 #library .lv-list .lv-grow { -webkit-user-select:none; user-select:none; }
 #library .lv-row small { flex:none; font-variant-numeric:tabular-nums; }
-#library .lv-row .lv-help { flex:none; width:18px; height:18px; margin-left:6px; padding:0; border-radius:50%; border-color:var(--border-secondary);
-  color:var(--text-secondary); font-size:11px; line-height:1; text-align:center; }
 #library .lv-hint { display:block; margin:2px 0 4px; }
 #library .lv-audit-key { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; margin:7px 0; }
 #library [data-audit]::before { content:""; display:inline-block; width:9px; height:9px; box-sizing:border-box;
