@@ -4,9 +4,7 @@ from functools import wraps
 
 from subject_readiness import automatic_keep_assessment, explicit_decision
 
-KEEP_REVIEW_MESSAGE = (
-    "Absolute focus and animal-subject validity have not been validated; review this frame."
-)
+KEEP_REVIEW_MESSAGE = "Provisional ranking"
 
 
 def review_ranked_response(ranker):
@@ -40,9 +38,6 @@ def review_ranked_suggestions(result):
         elif card.get("label") != "REJECT" or not card.get("reject_reasons"):
             card["label"] = "REVIEW"
             card["role"] = "review"
-            reasons = card.get("reasons") or []
-            card["reasons"] = ([*reasons, KEEP_REVIEW_MESSAGE] if card.get("analysis_reasons")
-                               else [KEEP_REVIEW_MESSAGE, *reasons])
         else:
             card["role"] = "reject"
     candidates = [c for c in cards if c.get("rank") is not None and c.get("label") != "REJECT"]

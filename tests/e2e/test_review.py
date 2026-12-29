@@ -90,8 +90,10 @@ def test_review_header_leaves_most_of_the_window_to_the_cards(live_server, page)
 
     # An opened tool takes the row below the others instead of squeezing them.
     explanation = page.locator(".evidence-explanation")
+    expect(explanation.locator("p")).to_be_hidden()
     explanation.locator("summary").click()
-    expect(explanation.locator("p")).to_contain_text("not calibrated probabilities")
+    expect(explanation.locator("p")).to_be_visible()
+    expect(explanation.locator("p")).to_contain_text("within the same model and list")
     assert explanation.bounding_box()["width"] >= 1300
     explanation.locator("summary").click()
 

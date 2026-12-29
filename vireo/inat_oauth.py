@@ -25,6 +25,8 @@ from file_replace import replace_file
 from inat import INAT_RAILS, INAT_TIMEOUT
 from os_credentials import system_store as _system_store
 
+# Public identifier for Vireo's nonconfidential PKCE client.
+DEFAULT_CLIENT_ID = "FAzR5s4XY5HN6o8qkVDA3U-FRcBrSNZWpPXomQObl3k"
 CALLBACK = "/oauth/inaturalist/callback"
 REGISTERED_URI = "http://127.0.0.1" + CALLBACK
 _SERVICE = "Vireo iNaturalist"
@@ -136,7 +138,7 @@ class InatOAuth:
             if isinstance(data, dict) and all(isinstance(data.get(k), str) for k in ("client_id", "login", "key")):
                 return Account(data["client_id"], data["login"], data["key"])
         except FileNotFoundError:
-            return Account(os.environ.get("VIREO_INAT_CLIENT_ID", ""))
+            return Account(os.environ.get("VIREO_INAT_CLIENT_ID", DEFAULT_CLIENT_ID))
         except (OSError, ValueError) as exc:
             raise OAuthError("Could not read the iNaturalist connection settings.", 500) from exc
         raise OAuthError("Invalid iNaturalist connection settings.", 500)

@@ -9,6 +9,13 @@ import {hasDay,markAudit} from './dates.js';
  *   manageFolder?:(id:number,path:string,anchor:HTMLElement,filter:()=>void)=>void,
  *   choose:(axis:string,choice:Choice,label:string,action:Action)=>void}} Tree */
 
+/** A row's name away from its branch. A row for photos tagged only at its parent's level reads the
+ * same under every parent, so it carries the parent's name.
+ * @param {Data} r @returns {string} */
+export function rowName(r) {
+  return r.op === 'only' ? r.context + ' · ' + r.label : r.label;
+}
+
 /** Which folders a choice includes and excludes, and which rows sit inside an included folder.
  * @param {Choice|undefined} selected @param {Data[]} rows */
 function folderState(selected,rows) {
@@ -119,7 +126,7 @@ export function drawRows(tree,limit=250) {
     }
     const value = r.op === 'only' ? key.replace(/:only$/, '') : r.id;
     const choice = {id:value, op:state && direct.checked ? 'exact' : r.op};
-    const label = r.op === 'only' ? r.context + ' · ' + r.label : r.label;
+    const label = rowName(r);
     const pick = node('button', r.label, 'lv-grow');
     pick.type = 'button';
     // Command-click (Ctrl-click on Windows and Linux) adds a folder or a day to the combined set or

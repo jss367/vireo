@@ -688,8 +688,6 @@ def test_photos_waiting_for_the_nas_stay_editable(shared, state):
         db.pending_archives.register("move", "/safe", "/photos/2024", {})
         db.pending_archives.set_state("move", state)
     assert client.post("/api/library/inspector", json=dict(view=view(), selection=[1])).get_json()["editable"]
-    detail = post(client, view=view(), photo_id=1)
-    assert not detail["inspection_read_only"]
     for action in ("process", "export", "collection", "rating", "flag", "color_label"):
         plan = client.post("/api/library/preview", json=dict(view=view(), selection=[1], action=action)).get_json()
         assert not plan["blocked"] and plan["token"], action
@@ -701,7 +699,7 @@ def test_photos_waiting_for_the_nas_stay_editable(shared, state):
     assert db.photos.get(1)["flag"] == "flagged"
 
 
-def test_local_transition_and_changed_settings_block_actions(shared):
+def test_changed_settings_block_actions(shared):
     client, db, owner, _, _ = shared
     data = dict(view=view(), selection=[1], action="rating")
     token = client.post("/api/library/preview", json=data).get_json()["token"]
@@ -711,10 +709,42 @@ def test_local_transition_and_changed_settings_block_actions(shared):
         )
     response = client.post("/api/batch/rating", json=dict(library_manifest=token, rating=2))
     assert response.status_code == 409
+
+
+@pytest.mark.parametrize("state, moving", [("staging", True), ("active", False), ("syncing", True)])
+def test_work_locally_folders_take_edits_and_file_actions_wait_for_the_copy(shared, state, moving):
+    client, db, _, _, _ = shared
     with db.transaction():
         _work_locally(db, 1)
-    blocked = client.post("/api/library/preview", json=data).get_json()
-    assert blocked["blocked"] and "token" not in blocked
+        db.conn.execute("UPDATE local_folders SET state=?", (state,))
+    selected = dict(view=view(), selection=[1])
+    assert client.post("/api/library/inspector", json=selected).get_json()["editable"]
+    assert post(client, **selected, check_edits=True) == {"editable": True, "files_moving": moving}
+    for action in ("process", "export"):
+        plan = client.post("/api/library/preview", json=dict(selected, action=action)).get_json()
+        assert plan["blocked"] is moving
+        assert ("token" in plan) is not moving
+    for action, value in (("rating", 5), ("flag", "flagged"), ("color_label", "blue")):
+        plan = client.post("/api/library/preview", json=dict(selected, action=action)).get_json()
+        saved = client.post(f"/api/batch/{action}", json={"library_manifest": plan["token"], action: value})
+        assert saved.status_code == 200, saved.get_json()
+    assert client.post("/api/photos/edit-recipe/apply", json={
+        "require_editable": True, "photo_ids": [1], "recipe": {"rotation": 90},
+    }).get_json()["applied"] == [1]
+    photo = db.photos.get(1)
+    assert (photo["rating"], photo["flag"], db.photo_labels.get(1)) == (5, "flagged", "blue")
+
+
+def test_a_copy_that_starts_after_the_preview_stops_the_job(shared):
+    from services import library_actions
+
+    client, db, _, _, _ = shared
+    data = dict(view=view(), selection=[1], action="process")
+    token = client.post("/api/library/preview", json=data).get_json()["token"]
+    with db.transaction():
+        _work_locally(db, 1)
+    with pytest.raises(ValueError, match="storage changed"):
+        library_actions.verify(db, token, "process")
 
 
 def _stat_hook(monkeypatch, hook):
@@ -1429,19 +1459,19 @@ def test_retained_selection_is_limited_to_requested_visible_ids_in_scope(shared)
     assert set(post(client, view=view(), retain=selected)["retained"]) == {1, 2, remote}
 
 
-def test_library_paste_checks_for_local_work_started_during_composition(shared, monkeypatch):
+def test_library_paste_checks_for_a_drive_disconnected_during_composition(shared, monkeypatch):
     from web import photo_edit_recipes
 
     client, db, _, _, _ = shared
     compose = photo_edit_recipes._compose_bulk_targets
 
-    def start_local_work(*args, **kwargs):
+    def disconnect(*args, **kwargs):
         targets = compose(*args, **kwargs)
         with db.transaction():
-            _work_locally(db, 1)
+            db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=1)")
         return targets
 
-    monkeypatch.setattr(photo_edit_recipes, "_compose_bulk_targets", start_local_work)
+    monkeypatch.setattr(photo_edit_recipes, "_compose_bulk_targets", disconnect)
     history = db.edit_history.list_recent()
     changes = db.pending_changes.list_all()
     res = client.post("/api/photos/edit-recipe/apply", json={

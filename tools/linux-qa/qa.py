@@ -47,6 +47,7 @@ def jobs(mode, seed):
             "VIREO_INVARIANTS_PROFILE": "nightly",
         }
     elif mode == "performance":
+        yield "viewer", [*PYTEST, "-s", "--browser-channel", "chrome", "tests/e2e/test_library_viewer_performance.py"], {}
         for size in (100_000, 1_000_000):
             yield f"library-{size}", ["scripts/benchmark_library.py", "--photos", str(size), "--enforce"], {}
         yield "views", ["scripts/benchmark_library_views.py", "--photos", "1000000"], {}
@@ -75,7 +76,7 @@ def check(src, folder, name, args, env):
     skips = re.findall(r"^SKIPPED .+$", content, flags=re.MULTILINE)
     if any(not line.endswith(": test volume preserves case and Unicode normalization") for line in skips):
         return ["skipped checks"]
-    if name.startswith("library-") or name in ("views", "predictions"):
+    if name.startswith("library-") or name in ("viewer", "views", "predictions"):
         # The server may log configuration details before the measurement.
         start = content.rfind("\n{") + 1
         metrics = json.JSONDecoder().raw_decode(content[start:])[0]

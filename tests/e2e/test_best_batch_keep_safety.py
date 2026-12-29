@@ -8,16 +8,21 @@ from playwright.sync_api import expect
 def _open_provisional_batch(live_server, page):
     ids = live_server["data"]["photos"][:2]
     cards = [{"id": pid, "filename": f"frame{index}.jpg", "rank": index, "role": "review",
-              "label": "REVIEW", "quality_pct": 70, "reasons": ["Absolute focus has not been validated"]}
+              "label": "REVIEW", "quality_pct": 70, "reasons": [f"quality rank #{index}"]}
              for index, pid in enumerate(ids, 1)]
     payload = {"photo_ids": ids, "count": 2, "best_photo_id": None, "ranked_candidate_id": ids[0],
                "ranking_status": "provisional", "suggested_reject_ids": [], "cards": cards,
-               "keep_review_message": "Absolute focus and animal-subject validity have not been validated; review this frame."}
+               "keep_review_message": "Provisional ranking"}
     page.route("**/api/photos/best-batch", lambda route: route.fulfill(json=payload))
     page.add_init_script(f"sessionStorage.setItem('vireo.bestBatchIds', {json.dumps(json.dumps(ids))});")
     page.goto(f"{live_server['url']}/best-batch")
     expect(page.locator("#bestContent")).to_be_visible()
-    expect(page.locator("#focusNote")).to_contain_text("have not been validated")
+    expect(page.locator("#bestContent")).not_to_contain_text("Provisional ranking")
+    expect(page.locator("#inspectReasons")).to_have_text("quality rank #1")
+    help_text = page.locator(".focus-section details p")
+    expect(help_text).to_be_hidden()
+    page.get_by_text("How to read focus scores").click()
+    expect(help_text).to_be_visible()
     expect(page.locator("#rankList .role").first).to_have_text("#1 Needs review")
     expect(page.locator("#rejectBtn")).to_be_disabled()
     expect(page.get_by_role("button", name="Flag Inspected Photo")).to_be_enabled()

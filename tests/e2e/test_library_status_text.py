@@ -147,3 +147,58 @@ def test_description_setup_waits_for_one_click_then_retries_the_same_search(live
     expect(page.locator("#coverage")).to_contain_text("visual search compared 5 of 5 photos")
     assert starts == [plan]
     assert len(searches) >= 2 and set(searches) == {"owl at dusk"}
+
+
+def test_species_chip_shows_the_name_and_keeps_the_taxonomy_in_its_tooltip(live_server, page):
+    db, ids = live_server["db"], live_server["data"]["photos"]
+    db.conn.executemany(
+        "INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)",
+        [(801, 801, "Alcedinidae", "Kingfishers", "family", None),
+         (803, 803, "Megaceryle alcyon", "Belted Kingfisher", "species", 801),
+         (804, 804, "Megaceryle torquata", "Ringed Kingfisher", "species", 801)],
+    )
+    db.conn.execute("DELETE FROM photo_keywords")
+    for taxon, pid in zip([803, 804, 801], ids[:3], strict=True):
+        kid = db.keywords.add(f"Bird {taxon}", is_species=True)
+        db.conn.execute("UPDATE keywords SET taxon_id = ? WHERE id = ?", (taxon, kid))
+        db.conn.execute("INSERT INTO photo_keywords (photo_id,keyword_id) VALUES (?,?)", (pid, kid))
+    db.conn.executemany(
+        "INSERT INTO keywords (id, name, parent_id, type, place_id) VALUES (?,?,?,'location',?)",
+        [(501, "Brazil", None, "br"), (502, "Camp", 501, "camp")],
+    )
+    db.conn.executemany("INSERT INTO photo_keywords (photo_id,keyword_id) VALUES (?,?)",
+                        [(ids[0], 502), (ids[1], 501)])
+    db.commit()
+
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    sections = page.locator("#browseSections")
+    sections.get_by_text("Species", exact=True).click()
+    page.get_by_label("Species display").select_option("list")
+    rows = page.locator("#viewAxes")
+    chip = page.locator("#filterChips button", has_text="Species")
+
+    rows.locator("button.lv-grow", has_text="Belted Kingfisher").click()
+    expect(cards).to_have_count(1)
+    # The tooltip arrives with the refreshed list, which must leave the name alone.
+    expect(chip).to_have_attribute("title", "Kingfishers › Belted Kingfisher")
+    expect(chip).to_have_text("Species: Belted Kingfisher ×")
+    page.reload()
+    expect(chip).to_have_attribute("title", "Kingfishers › Belted Kingfisher")
+    expect(chip).to_have_text("Species: Belted Kingfisher ×")
+
+    rows.locator("button.lv-grow", has_text="Identified to family only").click()
+    expect(chip).to_have_attribute("title", "Kingfishers › Identified to family only")
+    expect(chip).to_have_text("Species: Kingfishers · Identified to family only ×")
+    chip.click()
+    expect(cards).to_have_count(5)
+
+    # Place names repeat, so a place keeps its path on the chip.
+    sections.get_by_text("Places", exact=True).click()
+    page.get_by_label("Places display").select_option("list")
+    rows.locator("button.lv-grow", has_text="Camp").click()
+    place = page.locator("#filterChips button", has_text="Place")
+    expect(place).to_have_text("Place: Brazil › Camp ×")
+    expect(place).not_to_have_attribute("title", "Brazil › Camp")

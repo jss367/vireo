@@ -80,6 +80,7 @@ def test_export_preset_and_metadata_are_reviewed_on_the_same_selection(live_serv
     assert body["naming_template"] == "{original}_{date}"
     assert body["library_manifest"] and "photo_ids" not in body
     expect(dialog).to_contain_text("1 file")
+    expect(dialog).to_contain_text("with GPS available")
     expect(dialog).to_contain_text("hawk1_2024-03-10.jpg")
     assert not started
     dialog.get_by_role("button", name="Back to settings").click()
@@ -95,7 +96,8 @@ def test_export_preset_and_metadata_are_reviewed_on_the_same_selection(live_serv
     assert second["library_manifest"] == body["library_manifest"]
     assert second["metadata_fields"] == ["species", "camera"]
     assert second["max_size"] == 1700 and second["preset_name"] is None
-    expect(dialog).to_contain_text("No GPS or place names will be included")
+    expect(dialog).not_to_contain_text("with GPS available")
+    expect(dialog).not_to_contain_text("Location is unchecked")
     dialog.get_by_role("button", name="Start export").click()
     expect(dialog).to_contain_text("Job submitted")
     assert started == [second]

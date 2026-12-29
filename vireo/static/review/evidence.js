@@ -87,8 +87,7 @@ export function reviewModelEvidenceHtml(pred) {
       // from the ones it was decided on) still says what Highlights shows.
       : evidence.location_pick ? '<p class="location-comparison">' +
         escapeHtml(evidence.location_pick.explanation) + '</p>' : '') +
-    '<small>Each score uses its own model and candidate list; compare the names, not the numbers.' +
-    (listed ? ' ' + REVIEW_NEARBY_NOTE : '') + '</small></div>';
+    (listed ? '<small>' + REVIEW_NEARBY_NOTE + '</small>' : '') + '</div>';
 }
 
 /** @param {ReviewPrediction} pred */
@@ -118,9 +117,9 @@ export function reviewEvidenceHtml(pred) {
       return '<li>' + escapeHtml(reason) + '</li>';
     }).join('') + '</ul>' : '') +
     '<details><summary>Score, subject and location evidence</summary>' +
-    '<p>' + escapeHtml(e.score.model) + ': ' + escapeHtml(e.score.explanation) +
-    (e.score.label_count == null ? ' Candidate count unavailable.' : ' Candidates: ' + e.score.label_count + '.') +
-    ' ' + raw + '</p><p>' + escapeHtml(e.match.explanation) + ' A raw match threshold is not a correctness probability.</p>' +
+    '<p>' + escapeHtml(e.score.model) + ' · ' +
+    (e.score.label_count == null ? 'Candidate count unavailable.' : 'Candidates: ' + e.score.label_count + '.') +
+    ' ' + raw + '</p><p>' + escapeHtml(e.match.explanation) + '</p>' +
     (e.background ? '<p>Background: ' + escapeHtml(e.background.explanation) + '</p>' : '') +
     '<p>Subject: ' + escapeHtml(subject.detector_model || 'detector unknown') +
     ' · detector score ' + (subject.detector_score == null ? 'unavailable' : subject.detector_score.toFixed(4)) +

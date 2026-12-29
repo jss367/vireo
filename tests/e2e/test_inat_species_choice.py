@@ -587,28 +587,39 @@ def test_geoprivacy_explains_only_the_active_setting_and_omission_is_reversible(
     expect(privacy).to_be_disabled()
 
 
-def test_quick_dialog_skips_coordinate_warning_for_photo_without_gps(live_server, page):
+def test_quick_dialog_disables_location_for_photo_without_gps(live_server, page):
     prepared = {**_prepared("quick", OPTIONS), "latitude": None, "longitude": None}
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=prepared))
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInat(1)")
     expect(page.locator("#inatIncludeLocation0")).to_be_disabled()
-    expect(page.locator("#inatCard0 .inat-hint")).to_be_hidden()
+    expect(page.locator("#inatCard0 .inat-hint")).to_have_count(0)
 
 
-def test_quick_batch_warns_next_to_each_shared_location(live_server, page):
+def test_quick_batch_clears_cached_coordinates_for_only_the_unchecked_photo(live_server, page):
     page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("quick", OPTIONS)))
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInatBatch([1, 2])")
-    expect(page.locator("#inatCard0 .inat-hint")).to_contain_text("Anyone with the JPEG or upload link")
-    page.locator("#inatIncludeLocation0").uncheck()
-    expect(page.locator("#inatCard0 .inat-hint")).to_be_hidden()
+    link = page.locator("#inatCard0 a[data-inat-upload]")
+    location = page.locator("#inatCard0").get_by_role("checkbox", name="Location (JPEG and upload link)")
+    expect(location).to_be_checked()
+    # Run the normal link builder without opening an external tab.
+    link.evaluate("el => el.addEventListener('click', event => event.preventDefault())")
+    link.click()
+    assert "lat=32.7&lng=-117.1" in link.get_attribute("href")
+    expect(page.locator("#inatCard0 .inat-hint")).to_have_count(0)
+    location.uncheck()
+    expect(link).to_have_attribute("href", "https://www.inaturalist.org/observations/upload")
+    link.click()
+    assert "lat=" not in link.get_attribute("href")
+    assert "lng=" not in link.get_attribute("href")
     page.locator("#inatTab1").click()
-    expect(page.locator("#inatCard1 .inat-hint")).to_be_visible()
+    expect(page.locator("#inatIncludeLocation1")).to_be_checked()
     page.locator("#inatTab0").click()
-    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
-    page.locator("#inatIncludeLocation0").check()
-    expect(page.locator("#inatCard0 .inat-hint")).to_be_visible()
+    expect(location).not_to_be_checked()
+    location.check()
+    link.click()
+    assert "lat=32.7&lng=-117.1" in link.get_attribute("href")
 
 
 def test_add_observation_preserves_each_photos_tags_and_coordinates(live_server, page):

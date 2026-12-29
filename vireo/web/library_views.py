@@ -188,7 +188,6 @@ def create_library_blueprint(
         else:
             detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
         detail["color_label"] = db.photo_labels.get(pid)
-        detail["inspection_read_only"] = pid in db.library.inspection_restrictions([pid])
         detail["flag_note"] = flag_note(db, pid, detail["flag"])
         detail["versions"] = [
             {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
@@ -223,7 +222,8 @@ def create_library_blueprint(
                 if not isinstance(ids, list) or not ids:
                     raise ValueError("Select photos to edit.")
                 resolved.browse_rules(ids)
-                return jsonify(editable=db.library.can_edit(ids))
+                rows = db.library.selection_targets(ids)
+                return jsonify(editable=db.library.editable_targets(rows), files_moving=db.library.files_moving(rows))
             if body.get("browse_rules") is True:
                 ids = body.get("selection")
                 rules = resolved.browse_rules(ids)
@@ -284,10 +284,7 @@ def create_library_blueprint(
                             and _source_geometry(recipes.get(card["id"]))
                         ])
                     labels = db.photo_labels.get_for_photos(ids)
-                    restricted = db.library.inspection_restrictions(ids)
                     for card in cards:
-                        if card["id"] in restricted:
-                            card["inspection_read_only"] = True
                         card["color_label"] = labels.get(card["id"])
                         card["render_key"] = render_key_for_recipe(recipes.get(card["id"]))
             return jsonify(result)

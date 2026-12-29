@@ -80,11 +80,15 @@ body {
 .section-head {
   display: flex;
   justify-content: space-between;
-  align-items: end;
-  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   margin-bottom: 8px;
 }
 .section-title {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 700;
@@ -95,6 +99,8 @@ body {
   color: var(--text-muted);
   font-size: 12px;
 }
+.section-note summary { cursor: pointer; }
+.section-note p { max-width: 60ch; margin: 4px 0 0; line-height: 1.5; }
 .focus-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -336,7 +342,10 @@ body {
     <section class="focus-section">
       <div class="section-head">
         <div class="section-title">Focus Check</div>
-        <div id="focusNote" class="section-note"></div>
+        <details class="section-note">
+          <summary>How to read focus scores</summary>
+          <p>Focus scores compare frames measured the same way in this batch. Even a soft frame can rank first.</p>
+        </details>
       </div>
       <div id="focusGrid" class="focus-grid"></div>
     </section>

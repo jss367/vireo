@@ -406,7 +406,7 @@ async function main() {
     return null;
   };
   filmstripCtx.openInspect(1);
-  assert(panelHtml.includes('Absolute sharpness: unvalidated.'), 'inspector renders real quality evidence');
+  assert(panelHtml.includes('class="relative-focus-evidence"'), 'inspector renders real quality evidence');
   const filmstrip = panelHtml.match(/<div class="context-filmstrip">[^]*?<\/div>/);
   assert(filmstrip, 'filmstrip markup rendered');
   assert(filmstrip[0].includes('data-pr-click="openInspect" data-pr-photo="1"'));

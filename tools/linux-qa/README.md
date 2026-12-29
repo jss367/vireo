@@ -15,7 +15,7 @@ All times use the host’s clock. A user service can finish its current run befo
 | 00:35, 09:35 and 17:35 | explore | Rotate through six photographer tasks in Codex. Give it a fresh catalog and screenshots, and save its actions. Repeat a reported problem in an independent session. |
 | 01:10 | journeys | Run the [browser workflows](journeys.txt) and a 5,000-file trip with repeated JPEGs, five NEFs and a video. The trip grid checks the photo entries. Separate tests scan and play video. |
 | 02:30 | storage | Upgrade historical catalogs, exercise [storage failures](storage.txt), interrupted imports and exports, then run the nightly randomized photo-safety search. |
-| 04:15 | performance | Check the 100,000 and million-photo budgets and compare date, folder and filtered views. |
+| 04:15 | performance | Measure [warm 1:1 photo switching](../../docs/ARCHITECTURE.md#performance-budgets) in Chrome, check the 100,000 and million-photo budgets and compare date, folder and filtered views. |
 | 05:15 | quality | Verify the release decoder, check sensor output and replay species, subject and keeper comparisons locally. |
 | 07:30 | digest | Summarize the past day in Omni, group repeated problems and expire evidence after 14 days. |
 

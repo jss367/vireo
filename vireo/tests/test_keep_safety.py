@@ -61,7 +61,7 @@ def test_independent_ranker_returns_are_guarded_with_decisions_preserved():
     def independent_subject_ranker():
         return {"best_photo_id": 1, "alternate_ids": [2, 3], "suggested_reject_ids": [2, 3, 4, 5],
                 "cards": [
-                    {"id": 1, "rank": 1, "role": "best", "label": "KEEP"},
+                    {"id": 1, "rank": 1, "role": "best", "label": "KEEP", "reasons": ["highest overall quality"]},
                     {"id": 2, "rank": 2, "role": "alternate", "label": None},
                     {"id": 3, "rank": 3, "role": "reject", "label": "REVIEW"},
                     {"id": 4, "rank": 4, "role": "reject", "label": "REJECT", "flag": "flagged", "flag_confirmation_status": "confirmed"},
@@ -76,7 +76,9 @@ def test_independent_ranker_returns_are_guarded_with_decisions_preserved():
     assert response["suggested_reject_ids"] == []
     assert [c["label"] for c in response["cards"]] == ["REVIEW", "REVIEW", "REVIEW", "KEEP", "REJECT"]
     assert [c["role"] for c in response["cards"]] == ["review", "review", "review", "kept", "reject"]
-    assert response["cards"][0]["reasons"][0] == KEEP_REVIEW_MESSAGE
+    assert response["keep_review_message"] == KEEP_REVIEW_MESSAGE
+    assert response["cards"][0]["reasons"] == ["highest overall quality"]
+    assert not response["cards"][1].get("reasons")
     assert [c["rank"] for c in response["cards"]] == [1, 2, 3, 4, 5]
 
 

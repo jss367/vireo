@@ -12,7 +12,6 @@ import {binding, shortcutText} from './shared.js';
 
 const colors = ['red','yellow','green','blue','purple'];
 const fields = /** @type {const} */ (['rating','flag','color_label']);
-export const readOnlyReason = 'Finish Work Locally on this folder before editing this photo.';
 
 /** @type {WeakMap<Element, ReviewRow>} */
 const rows = new WeakMap();
@@ -49,7 +48,7 @@ export function reviewRow(change) {
   /** @type {Partial<Marks>} */ const shown = {};
   // A write that finished is newer than a detail response still in flight.
   const written = new Set(/** @type {string[]} */ ([]));
-  let ready = false, blocked = false;
+  let ready = false;
   /** @param {string} value */
   const flag = value => button(value === 'flagged' ? 'Pick' : 'Reject',
     () => change({action:'flag', value:shown.flag === value ? 'none' : value}), value === 'flagged' ? 'lv-pick' : 'lv-reject');
@@ -65,14 +64,12 @@ export function reviewRow(change) {
     label.setAttribute('aria-label', color[0]?.toUpperCase() + color.slice(1) + ' label');
     return label;
   });
-  const note = node('small');
   const row = node('div','','lv-review');
   row.append(group('lv-flags','Flag',[pick,reject]), group('lv-stars','Rating',stars),
-    group('lv-labels','Color label',labels), note);
+    group('lv-labels','Color label',labels));
 
   function draw() {
-    note.textContent = blocked ? 'Read only. ' + readOnlyReason : '';
-    for (const control of row.querySelectorAll('button')) control.disabled = !ready || blocked;
+    for (const control of row.querySelectorAll('button')) control.disabled = !ready;
     reflect(pick, shown.flag === 'flagged', shown.flag === 'flagged' ? hint('Clear flag','unflag') : hint('Pick','flag'));
     reflect(reject, shown.flag === 'rejected', shown.flag === 'rejected' ? hint('Clear flag','unflag') : hint('Reject','reject'));
     stars.forEach((star, i) => {
@@ -84,7 +81,6 @@ export function reviewRow(change) {
       const color = colors[i] || '', current = shown.color_label === color;
       reflect(label, current, hint((current ? 'Clear ' + color : color[0]?.toUpperCase() + color.slice(1)) + ' label','color_' + color));
     });
-    if (blocked) for (const control of row.querySelectorAll('button')) control.title = readOnlyReason;
   }
 
   /** @type {ReviewRow} */
@@ -95,7 +91,6 @@ export function reviewRow(change) {
       const read = {rating:Number(data.rating) || 0, flag:data.flag || 'none', color_label:data.color_label || ''};
       for (const field of fields) if (!written.has(field)) Object.assign(shown,{[field]:read[field]});
       ready = true;
-      blocked = Boolean(data.inspection_read_only);
       draw();
     },
     // A write for this photo finished.

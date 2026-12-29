@@ -97,7 +97,7 @@ export async function selectionPredictions(scope,ids) {
     if (signal.aborted) return;
     if (data.selected_count !== ids.length) throw new Error('Selection changed. Reopen predictions.');
     list.replaceChildren();
-    if (!check.editable) list.append(node('p','Read only. Some photos are offline or in a Work Locally folder.'));
+    if (!check.editable) list.append(node('p','Read only. Some photos are offline.'));
     if (data.below_threshold_count) list.append(node('p',data.below_threshold_count +
       ' below the relative species score threshold (' + formatPredictionConfidence(data.threshold) + ').'));
     if (!data.predictions.length) list.append(node('p','No pending predictions on the selected photos.'));

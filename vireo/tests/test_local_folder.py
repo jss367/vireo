@@ -597,6 +597,51 @@ def test_shared_sync_requires_count_bound_deletion_confirmation(tmp_path):
         db.close()
 
 
+@pytest.mark.parametrize("finish", ["sync", "discard"])
+def test_catalog_edits_survive_the_copy_and_the_return(tmp_path, finish):
+    """A photo edited while its folder is copied, local or syncing keeps every edit."""
+    from services.photo_labels import PhotoLabelService
+    from services.photo_review import PhotoReviewService
+
+    db, vireo_dir, source, _, folder_id = _local_environment(tmp_path)
+    pid = photo_ingest.add_photo(db, folder_id, "bird.jpg", ".jpg", 8, 0)
+    db.commit()
+    seen = []
+
+    def edit(state, change):
+        # A page saves on its own connection while the job copies files.
+        with Database(str(vireo_dir / "vireo.db")) as page:
+            row, = page.library.selection_targets([pid])
+            assert row["local_state"] == state
+            assert page.library.can_edit([pid])
+            with page.transaction():
+                change(page)
+        seen.append(state)
+
+    try:
+        stage_folder(db, folder_id, str(vireo_dir), progress=lambda *_: edit(
+            "staging", lambda page: PhotoReviewService(page).set_ratings([pid], 4)))
+        edit("active", lambda page: PhotoReviewService(page).set_flags([pid], "flagged"))
+        if finish == "sync":
+            local = Path(db.folders.get(folder_id)["path"])
+            (local / "bird.xmp").write_bytes(b"sidecar")
+            sync_folder(db, folder_id, str(vireo_dir), progress=lambda *_: "syncing" in seen or edit(
+                "syncing", lambda page: PhotoLabelService(page).set_labels([pid], "blue")))
+            assert seen == ["staging", "active", "syncing"]
+            assert db.photo_labels.get(pid) == "blue"
+            assert (source / "bird.xmp").read_bytes() == b"sidecar"
+        else:
+            discard_folder(db, folder_id, str(vireo_dir))
+        photo = db.photos.get(pid)
+        assert (photo["rating"], photo["flag"], photo["folder_id"]) == (4, "flagged", folder_id)
+        assert db.folders.get(folder_id)["path"] == str(source)
+        assert (source / "bird.jpg").read_bytes() == b"original"
+        fields = {change["change_type"] for change in db.pending_changes.list_all()}
+        assert {"rating", "flag"} <= fields
+    finally:
+        db.close()
+
+
 def test_discard_restores_remote_paths_without_touching_source(tmp_path):
     db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     try:

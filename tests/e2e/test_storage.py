@@ -31,6 +31,23 @@ def test_storage_drive_actions_match_the_processing_files_on_each_drive(live_ser
     expect(page.locator("#driveUsage a[href='#masksCard']")).to_have_count(0)
 
 
+def test_storage_marks_only_external_editor_files_for_separate_backup(live_server, page):
+    root = Path(live_server["app"].config["THUMB_CACHE_DIR"]).parent
+    for name in ("external-edits", "external-dng", "edit-masks"):
+        folder = root / name
+        folder.mkdir(exist_ok=True)
+        (folder / "example").write_bytes(b"data")
+
+    page.goto(f"{live_server['url']}/storage")
+    catalog = page.locator("#driveUsage details").filter(has_text="Catalog & edits")
+    catalog.locator("summary").click()
+    expect(catalog.get_by_text("Editing masks", exact=False)).to_be_visible()
+    marked = page.locator("#driveUsage code").filter(has_text="Separate backup required")
+    expect(marked).to_have_count(2)
+    expect(marked).to_contain_text(["External editor files", "External editor files"])
+    expect(catalog.get_by_role("link", name="Back up the catalog")).to_be_visible()
+
+
 def test_storage_shows_named_categories_and_escaped_file_paths(live_server, page):
     db_path = live_server["db"]._db_path
     # Literal angle brackets are invalid in Windows filenames. Encoded markup

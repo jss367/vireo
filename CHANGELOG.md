@@ -33,6 +33,10 @@ All notable changes to Vireo are documented in this file.
   tag, edit, process and export the photos still on your computer. Before,
   Browse made them read-only and the link opened the older photo grid. Ratings
   and flags also work in Browse while a transfer is running.
+- **Edit photos in Work Locally folders in Browse.** Rate, flag, tag, edit,
+  process and export them as usual. Before, Browse made the whole folder
+  read-only until you synced it back. Process, Export and capture time changes
+  are unavailable only while Vireo copies the folder or syncs it back.
 - **More tools in Browse.** Create virtual copies, combine exposures or focus
   brackets, stitch panoramas and inspect species evidence. Open Library tools
   for smart collections, detection boxes and the calendar heatmap.
