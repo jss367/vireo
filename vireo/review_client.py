@@ -513,7 +513,8 @@ class Review:
         """
         snapshot = self.flag_metadata.get(pid, {})
         additions = set()
-        for kind, fields in (("species", {"species_assignments"}), ("location", {"location", "location_state"})):
+        location_fields = {"location", "location_state", "location_status"}
+        for kind, fields in (("species", {"species_assignments"}), ("location", location_fields)):
             if (kind, pid) in self.dependencies or (kind, pid) in self.pending:
                 continue
             # A deletion can restore the empty baseline while disagreeing
@@ -534,7 +535,11 @@ class Review:
                 first_link = not before.pop("links", []) and after.pop("links", []) and before == after
                 legacy = "location_state" not in previous and "location_state" not in row
                 if first_link or legacy:
-                    additions.update(changed)
+                    additions.update(changed - {"location_status"})
+                    # Only the status derived from a first keyword location;
+                    # GPS-based status changes remain conflicts.
+                    if previous.get("location_status") == "none" and row.get("location_status") == "assigned":
+                        additions.add("location_status")
         return diff - additions, additions
 
     def reconcile(self, moves=()):

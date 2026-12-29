@@ -103,6 +103,25 @@ class ReviewTests(unittest.TestCase):
         api.rows[1]["species_assignments"] = []
         self.assertEqual(self.run_for(api).reconcile()["changed"][1], ["species_assignments"])
 
+    def test_first_location_status_is_an_addition_but_gps_status_conflicts(self):
+        api = Catalog(2)
+        for row in api.rows.values():
+            row.update(location_status="none", location_state=dict(gps_review=None, links=[]))
+        run = self.run_for(api)
+        run.start()
+        for row in api.rows.values():
+            row.update(location="Lagoon", location_state=dict(gps_review=None, links=[{"keyword_id": 8}]))
+        api.rows[1]["location_status"] = "assigned"
+        api.rows[2]["location_status"] = "reviewed_gps"
+        run.record("flag", [1, 2], "checked crops", "verified", after=api.rows)
+        report = self.run_for(api).reconcile()
+        self.assertEqual(report["reviewed"], 1)
+        self.assertEqual(set(report["conflicts"]), {2})
+        self.assertEqual(report["changed"][2], ["location_status"])
+        self.assertEqual(
+            report["unverified_metadata_additions"][1], ["location", "location_state", "location_status"]
+        )
+
     def test_whole_card_and_verified_move(self):
         api = Catalog(2257)
         run = self.run_for(api)
