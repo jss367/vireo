@@ -57,7 +57,16 @@ function preload(card, size, signal) {
 // original can still be the one on screen.
 /** @type {HTMLImageElement|undefined} */
 let lastImage;
-dialog.addEventListener('close', () => { lastImage = undefined; });
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  lastImage?.removeAttribute('src');
+  lastImage = undefined;
+  const current = modal.querySelector('.lv-stage img.lv-large');
+  if (current) {
+    current.removeAttribute('src');
+    modal.replaceChildren();
+  }
+});
 /** @param {string} url */
 function recentOriginal(url) {
   for (const image of [lastImage, modal.querySelector('img.lv-large')]) {
@@ -75,12 +84,20 @@ function present(id, image, actual, shown, ...elements) {
   const frame = document.createDocumentFragment();
   frame.append(...elements);
   const loading = node('small', '', 'lv-switching');
+  let delay = 0;
+  function stopLoading() {
+    clearTimeout(delay);
+    loading.remove();
+  }
   function reveal() {
     if (signal.aborted || !dialog.open || !frame.firstChild) return;
-    loading.remove();
+    stopLoading();
+    // A detached panel can outlive its turn in the cache. Drop its image
+    // source unless a quick reversal has just moved it into the new frame.
+    if (lastImage && !frame.contains(lastImage)) lastImage.removeAttribute('src');
+    lastImage = undefined;
     const outgoing = modal.querySelector('img.lv-large');
-    if (!actual) lastImage = undefined;
-    else if (outgoing instanceof HTMLImageElement) {
+    if (actual && outgoing instanceof HTMLImageElement) {
       outgoing.remove();
       lastImage = outgoing;
     }
@@ -101,14 +118,14 @@ function present(id, image, actual, shown, ...elements) {
     if (actual) {
       loading.setAttribute('role','status');
       modal.before(loading);
-      setTimeout(() => {
+      delay = window.setTimeout(() => {
         if (loading.isConnected) loading.textContent = image.alt ? 'Loading ' + image.alt + '…' : 'Loading photo…';
       }, 250);
     } else {
       image.addEventListener('load', reveal, {once:true, signal});
       image.addEventListener('error', reveal, {once:true, signal});
     }
-    signal.addEventListener('abort', () => { loading.remove(); modal.inert = false; }, {once:true});
+    signal.addEventListener('abort', () => { stopLoading(); modal.inert = false; }, {once:true});
   } else reveal();
   return reveal;
 }
