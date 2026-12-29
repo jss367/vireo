@@ -657,7 +657,7 @@
     reloadPageFolderRows();
   }
 
-  // The open page's folder rows (Library tools) render separately from the Work
+  // The open page's folder rows (Folders and history) render separately from the Work
   // Locally panel; the page hands over their loader as a page hook.
   function reloadPageFolderRows() {
     var loadWsFolders = Vireo.pageHook('loadWsFolders');

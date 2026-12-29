@@ -177,7 +177,7 @@ test('a single recent observation opens review without putting tokens in markup'
   assert.equal(calls.length, 1);
 });
 
-test('Library tools never reconstructs a result from private fields', async () => {
+test('Folders and history never reconstructs a result from private fields', async () => {
   const {context} = harness();
   const pane = {};
   context.byId = () => pane;

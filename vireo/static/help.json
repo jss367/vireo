@@ -9,7 +9,7 @@
       "favorite",
       "compare"
     ],
-    "answer": "In Browse, double-click a photo with a confirmed species. Select All photos to compare across the library, or This view to narrow the comparison. Choose Make best to put the photo first for that species. For a specific year, open Inspect → More and choose the best photo for the capture year. Undated photos only offer the all-time choice. Add to Highlights keeps another photo without moving it ahead of existing highlights. In Highlights, a folder, collection or filter narrows which photos you compare. To show one chosen photo per species, set Highlight chosen to Yes and Per row to 1. Compare favorites lets you settle ties side by side. Skip species leaves the choice open for later."
+    "answer": "In Browse, double-click a photo with a confirmed species. Select All photos to compare across the library, or This view to narrow the comparison. Choose Make best to put the photo first for that species. For a specific year, choose Inspect → More, then Make best of the year it was taken. Undated photos only offer the all-time choice. Add to Highlights keeps another photo without moving it ahead of existing highlights. In Highlights, a folder, collection or filter narrows which photos you compare. To show one chosen photo per species, set Highlights to Chosen photos only and Photos per species to 1. Compare favorites lets you settle ties side by side. Skip species leaves the choice open for later."
   },
   {
     "question": "How do I add photos to Vireo?",
@@ -62,7 +62,7 @@
       "metadata",
       "lightroom"
     ],
-    "answer": "Use Sync to save ratings and keywords in XMP files next to your photos. Other photo editors can read those files. Back up the Vireo catalog separately to keep your edits, collections, and history."
+    "answer": "Open Notifications and choose Sync to XMP to save ratings and keywords in XMP files next to your photos. Choose Review Changes to check them first. Other photo editors can read those files. Back up the Vireo catalog separately to keep your edits, collections, and history."
   },
   {
     "question": "Where are my photos stored?",
@@ -201,7 +201,7 @@
       "sidebar",
       "picker"
     ],
-    "answer": "Choose a saved view in the Library sidebar or in the picker beside the Vireo logo. To return to All photos, click the active view in the sidebar again or click the × beside its name above the photos."
+    "answer": "In Browse, choose a saved view in the sidebar or in the picker beside the Vireo logo. To return to All photos, click the active view in the sidebar again or click the × beside its name above the photos."
   },
   {
     "question": "How do I select or deselect photos without opening them?",
@@ -214,7 +214,7 @@
       "click",
       "grid"
     ],
-    "answer": "In the Library grid, click a photo to select it. Double-click or press Enter to open it. Use the checkbox in the upper left to add or remove one photo, or Command-click it (Ctrl-click on Windows and Linux). Shift-click to select a range. To deselect everything, choose Clear selection beside Actions, click empty grid space or press Escape in the grid."
+    "answer": "In Browse, click a photo to select it. Double-click or press Enter to open it. Use the checkbox in the upper left to add or remove one photo, or Command-click it (Ctrl-click on Windows and Linux). Shift-click to select a range. To deselect everything, choose Clear selection beside Actions, click empty grid space or press Escape in the grid."
   },
   {
     "question": "Which tools work with the current view?",
@@ -364,7 +364,7 @@
       "camera",
       "date"
     ],
-    "answer": "Every photo page (Browse, Map, Review, Duplicates) shares one filter bar. Start typing in the search box to filter text matches immediately. Rating, flag, and color quick filters are always visible below the search box; open Filters for a rule builder over every metadata field — camera, lens, ISO, capture date (including “in the last N months”), species, and more. Active filters appear as chips you can remove individually; the dashed chip shows the page's fixed scope. Flags and colors multi-select into a single “is one of” rule, and typed values suggest real values from your library with live match counts."
+    "answer": "Type in the search box to filter as you type. The buttons below it find picks, rejects, unflagged photos and photos missing a species or place tag. Change those buttons in Settings → Quick filters. Open Filters to choose ratings and color labels, or add rules for camera, lens, ISO, capture date (including “in the last N months”), species and more. Colors combine, so choosing red and green shows both. Each active filter appears as a chip you can remove. Map, Identify, Duplicates and Possible misses have the same search box and filters."
   },
   {
     "question": "How do I search across photo metadata?",
@@ -407,7 +407,7 @@
       "mute",
       "filters"
     ],
-    "answer": "Press \\ (backslash) or click Pause in the filter bar. All filters are disabled without being lost — chips dim, and a note reports how many photos would match. Press \\ again or click Resume to re-apply them. The paused state persists per library."
+    "answer": "Press \\ (backslash) or click Pause in the filter bar. All filters are disabled without being lost — chips dim, and a note reports how many photos would match. Press \\ again or click Resume to re-apply them."
   },
   {
     "question": "How do I save filters or create a fixed collection?",

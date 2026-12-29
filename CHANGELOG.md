@@ -5,6 +5,15 @@ All notable changes to Vireo are documented in this file.
 ## Unreleased
 
 ### Changed
+- **One library replaces workspaces.** **All photos** now holds the photos
+  from every workspace. Filter by date, place, folder or species in Browse
+  and save the result as a view. Your earlier workspaces are under **Imported
+  views**. Vireo backs up the catalog before upgrading and leaves your photo
+  files where they are.
+- **The Library tools page is now called Folders and history.** Open it from
+  **Pages** to manage folders and local copies, choose what counts as
+  identified, and see your imported history. **Library tools** now refers only
+  to the section in the Browse sidebar.
 - **Manage videos and review pending changes in Browse.** Both now open over
   your current view. The notifications panel in Browse also shows changes not
   yet written to XMP files. Before, both opened an older photo grid.
@@ -60,7 +69,7 @@ All notable changes to Vireo are documented in this file.
   where it did fire it could bundle frames taken years apart into a single
   card. A burst is now what it sounds like: a run of consecutive frames from
   one folder taken within a few seconds of each other. On a 63,000-photo
-  workspace that turns the grid into about 4,900 items instead of leaving it
+  library that turns the grid into about 4,900 items instead of leaving it
   unchanged. Frames must also share the same species and location keywords,
   so an untagged frame sitting inside a tagged run stays its own item instead
   of hiding behind a tagged cover — the tagging you still owe stays visible
@@ -129,7 +138,7 @@ All notable changes to Vireo are documented in this file.
   active, or the model’s own built-in classes for models that ignore lists —
   and it stays on the step in job history.
 - **Described color labels.** Right-click any photo color label to give that
-  color a short, workspace-specific meaning such as “Reptiles.” The meaning
+  color a short meaning such as “Reptiles.” The meaning
   appears in color-label tooltips wherever that color is shown, including the
   lightbox context menu.
 - **Automatic catalog backup before upgrades.** When a new Vireo version
@@ -207,7 +216,7 @@ All notable changes to Vireo are documented in this file.
   below-threshold candidate confidence, and threshold previews report the
   floor they were actually computed with rather than the last saved one.
 - Freeing card space now verifies only archive copies that match the selected
-  card instead of re-hashing the entire workspace, refreshes the preview
+  card instead of re-hashing the entire library, refreshes the preview
   automatically, and reads each card file only once at deletion.
 - Opening a catalog that was already migrated by a newer Vireo (for example
   after reinstalling an older build) now shows clear "update Vireo to open
@@ -223,11 +232,11 @@ All notable changes to Vireo are documented in this file.
   on the machine unless the file explicitly provides them.
 - After-import classification now pauses with an actionable label-download
   message when the selected model cannot run without a species list, instead
-  of enqueueing a pipeline job guaranteed to fail.
+  of starting a job guaranteed to fail.
 - Miss detection now aligns its default no-subject threshold with the default
   detector confidence floor, avoiding "no subject" misses for photos whose
   bird detection is already visible. Existing installs that had the previous
-  defaults persisted in `~/.vireo/config.json` or in a workspace's saved
+  defaults persisted in `~/.vireo/config.json` or in the library's saved
   overrides get a one-time migration to the new defaults on next startup;
   any user-customized thresholds are left untouched.
 
@@ -240,17 +249,14 @@ All notable changes to Vireo are documented in this file.
   hand now record that you added them, so a tag is never mistaken for a
   generated one once its edit history ages out — and that record follows the
   keyword through duplicate merges, keyword renames, and RAW/JPEG pairing.
-- **Work Locally follows folders across workspaces.** Local copies are now
-  managed per top-level folder. A folder shared by several workspaces uses one
-  local copy in all of them, while workspace controls can stage or finish
-  several folders together. Individual folders can also be staged, synced, or
-  discarded from the Workspace page.
+- **Work Locally handles one folder at a time.** Each top-level folder has its
+  own local copy. Stage, sync or discard a single folder, or several together,
+  from **Folders and history**.
 - **Global detection/classifier cache.** MegaDetector and classifier results
-  are now cached per-photo instead of per-workspace. Switching to a new
-  workspace or changing your detector confidence threshold no longer
-  triggers a full reprocess.
-- **Threshold is now a read-time filter.** Lowering `detector_confidence` in
-  workspace config takes effect immediately; you no longer need to rerun
+  are now cached for each photo. Changing your detector confidence threshold
+  no longer triggers a full reprocess.
+- **Threshold is now a read-time filter.** Changes to `detector_confidence` in
+  the library settings take effect immediately; you no longer need to rerun
   detection to see previously-subthreshold boxes.
 - Legacy detections from prior versions are preserved but pre-filtered. Run
   "Reclassify" once per folder to regenerate them with the new raw storage

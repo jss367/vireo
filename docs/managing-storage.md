@@ -41,7 +41,7 @@ menu or the **More** menu.
   images the lightbox displays, including saved edits. Choose this before
   reviewing a set at full size without the source drive.
 - To work on an entire folder, right-click its row and choose **Work
-  Locally**. Use **Manage local copy** to open **Library tools** and sync
+  Locally**. Use **Manage local copy** to open **Folders and history** and sync
   changes back to the source or discard the copy. A pending import has
   separate controls for sending files to network storage.
 

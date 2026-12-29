@@ -1,4 +1,4 @@
-"""Check the folder and job history controls in Library tools."""
+"""Check the folder and job history controls in Folders and history."""
 
 
 def run(session):
@@ -7,6 +7,6 @@ def run(session):
     session.page.wait_for_selector("#historyContent", state="attached")
     session.assert_that(
         not session.eval("!!document.querySelector('#workspacesContent, #newWorkspaceBtn')"),
-        "Library tools should not offer workspace management",
+        "Folders and history should not offer workspace management",
     )
     session.screenshot("library-tools")
