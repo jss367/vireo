@@ -17,10 +17,14 @@ function engage(event) {
 }
 results.addEventListener('focusin',engage);
 results.addEventListener('pointerdown',engage);
+/** @param {Element|null|undefined} item */
+export function onScreen(item) {
+  const rect = item?.isConnected && item.getBoundingClientRect();
+  return !!rect && rect.bottom > toolbar.getBoundingClientRect().bottom &&
+    rect.top < library.getBoundingClientRect().bottom;
+}
 export function anchorCard() {
-  const rect = engaged?.isConnected && engaged.getBoundingClientRect();
-  return rect && rect.bottom > toolbar.getBoundingClientRect().bottom &&
-    rect.top < library.getBoundingClientRect().bottom ? engaged : firstVisibleCard();
+  return onScreen(engaged) ? engaged : firstVisibleCard();
 }
 
 export function resetScroll() {

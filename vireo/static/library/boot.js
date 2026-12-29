@@ -29,7 +29,7 @@ import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
-import {anchorCard, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
+import {anchorCard, onScreen, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
 import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -1380,7 +1380,10 @@ async function refresh(automatic = false) {
       return openSaved(id,false);
     }
   }
-  const focused = document.activeElement?.closest('[data-photo]');
+  // A focused photo the user has scrolled away from must not pull the grid
+  // back to it; anchor on the saved visible position instead.
+  const active = document.activeElement?.closest('[data-photo]');
+  const focused = onScreen(active) ? active : null;
   const anchor = Number(focused?.getAttribute('data-photo') || position?.photo || 0);
   await load(anchor, null, position, false, !!focused);
 }

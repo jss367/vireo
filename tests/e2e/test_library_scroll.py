@@ -296,6 +296,29 @@ def test_external_rating_preserves_scrolled_row(live_server, page, large_library
     assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
 
 
+def test_external_rating_ignores_offscreen_focused_photo(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    first = cards.first
+    first.locator("button").first.focus()
+    expect(first.locator("button").first).to_be_focused()
+    _bottom(page)
+    expect(cards).to_have_count(160)
+    photo = large_library[-97]
+    target = page.locator(f'.lv-card[data-photo="{photo}"]')
+    target.evaluate("el => el.scrollIntoView({block:'center'})")
+    expect(first).not_to_be_in_viewport()
+    top = target.bounding_box()["y"]
+    db = live_server["db"]
+    with db.transaction():
+        db.photo_review.set_rating(photo, 5)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(target.locator("small")).to_contain_text("★ 5")
+    assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
+    expect(first).not_to_be_in_viewport()
+
+
 def test_back_after_filter_restores_the_visible_row_between_batches(live_server, page, large_library):
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
