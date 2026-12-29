@@ -338,6 +338,7 @@ function readSidebar() {
   return scope && !opening && !scope.collection_id ? {scope,signal:cancel.signal} : null;
 }
 function toolbar() {
+  el('library').classList.toggle('lv-dashboard-mode',tool === 'dashboard');
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
   const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
   for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
@@ -1203,18 +1204,6 @@ async function fixReviewSet() {
   window.showToast?.('Saved the review set ' + name + '. Find it under Library tools → Reopen review.', 'info');
   if (reviewTools.has(tool) && scope && !opening) void load(Number(anchorCard()?.dataset.photo || 0));
 }
-/** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
-function table(headings,rows) {
-  const t = node('table');
-  const header = t.createTHead().insertRow();
-  for (const name of headings) header.append(node('th',name));
-  const tbody = t.createTBody();
-  for (const values of rows) {
-    const line = tbody.insertRow();
-    for (const value of values) line.insertCell().append(value instanceof HTMLElement ? value : String(value));
-  }
-  results.append(t);
-}
 function comparisonPhotos() {
   const {choices,source} = scope.view;
   if (!hasFilters() && !source.id && !scope.saved_id) return 'all photos in your Library';
@@ -1233,13 +1222,7 @@ function render(position) {
   resetScroll();
   actionLabel();
   if (tool === 'dashboard') {
-    table(['Capture year','Photos','Available','Picks','4+ stars','Place tag','Identified'],result.years.map(
-      /** @param {Data} r */ r => [r.year === 'Unknown' ? r.year : button(r.year, () => {
-        refine({field:'capture_period',op:'under',value:r.year,workspace_id:null});
-        tool='browse'; change();
-      }),r.total,r.available,r.picks,r.rated,r.places,r.identified]));
-    status.append(button('Classification inventory · whole library',()=>location.assign('/dashboard#classInvSection')));
-    showDashboard(result,scope,cancel.signal,browseRule);
+    showDashboard(result,scope,cancel.signal,browseRule,media,detail,() => openLibraryTool('browse'));
     return;
   }
   if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
@@ -1310,8 +1293,10 @@ function selectionToCheck() {
 function showCoverage(data) {
   const coverage = el('coverage');
   coverage.title = data.visual_search ? 'Visual search uses ' + data.model + '.' : '';
-  coverage.textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
-    data.offline.toLocaleString() + ' offline · ';
+  const available = data.available.toLocaleString() + ' available · ';
+  const offline = data.offline.toLocaleString() + ' offline · ';
+  coverage.textContent = tool === 'dashboard' ? available + (data.offline ? offline : '') :
+    photoCount(data.total) + ' · ' + available + offline;
   const line = visualSearchStatus(data).line;
   const counts = data.coverage || data;
   if (!data.visual_search || counts.indexed < (counts.candidates ?? data.total)) {

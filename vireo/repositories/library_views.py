@@ -4,7 +4,7 @@ import json
 import os
 from typing import Any, NamedTuple
 
-from repositories.collections import PHOTO_SORT_ORDERS, STACK_COVER_ORDER, CollectionRepository
+from repositories.collections import PHOTO_SORT_ORDERS, STACK_COVER_ORDER, CollectionRepository, species_keyword_from
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import (
     LIBRARY_VISIBLE as _VISIBLE,
@@ -14,6 +14,7 @@ from repositories.photo_sql import (
     PHOTO_DATE_ASC_ORDER,
     PHOTO_DATE_DESC_ORDER,
     VISUAL_VECTOR,
+    location_keyword_exists_sql,
 )
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
@@ -751,19 +752,36 @@ class LibraryRepository:
                 count(*) AS total, count(*) FILTER (WHERE {_ONLINE}) AS available,
                 count(*) FILTER (WHERE p.flag='flagged') AS picks,
                 count(*) FILTER (WHERE p.rating>=4) AS rated,
-                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
-                    ON pk.keyword_id=k.id WHERE pk.photo_id=p.id AND k.type='location')) AS places,
-                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
-                    ON pk.keyword_id=k.id JOIN taxa t ON t.id=CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
-                          ELSE (SELECT id FROM taxa WHERE inat_id=k.source_taxon_id) END
-                    WHERE pk.photo_id=p.id AND t.rank='species'
-                    AND (k.type='taxonomy' OR k.is_species=1))) AS identified
+                count(*) FILTER (WHERE {location_keyword_exists_sql()}) AS places,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 {species_keyword_from()})) AS identified
             FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
             GROUP BY year ORDER BY year DESC
         """,
             rel.params,
         )
-        return {"years": [dict(row) for row in rows]}
+        return {"years": [dict(row) for row in rows], "samples": self._dashboard_samples(rel)}
+
+    def _dashboard_samples(self, rel: Relation) -> list[dict]:
+        """Prefer different capture days among the best cached thumbnails in the view."""
+        # On All photos, test membership while walking the rating index so
+        # a strip of eight frames doesn't require sorting the entire library.
+        membership = f"{_VISIBLE} IS TRUE" if rel.entire_library else f"p.id IN ({rel.sql})"
+        order = "picked DESC, rating DESC, quality_score DESC, id DESC"
+        rows = self.conn.execute(
+            f"""WITH candidates AS (
+                    SELECT p.id, p.filename, substr(p.timestamp, 1, 10) AS day,
+                           p.flag IS 'flagged' AS picked, p.rating, p.quality_score
+                    FROM photos p
+                    WHERE {membership} AND p.thumb_path IS NOT NULL AND p.flag IS NOT 'rejected'
+                    ORDER BY p.rating DESC, p.id DESC LIMIT 512
+                ), ranked AS (
+                    SELECT *, row_number() OVER (PARTITION BY day ORDER BY {order}) AS position
+                    FROM candidates
+                )
+                SELECT id, filename FROM ranked ORDER BY position, {order} LIMIT 8""",
+            rel.params,
+        )
+        return [dict(row) for row in rows]
 
     def predicted_species(self, rel):
         """Use the exact winner and detector threshold used by the drill-down rule."""

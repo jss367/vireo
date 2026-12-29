@@ -49,3 +49,48 @@ def test_dashboard_coverage_and_folder_drill_down(live_server, page):
     folder.click()
     expect(page.locator(".lv-card")).to_have_count(3)
     expect(results).not_to_contain_text("robin1.jpg")
+
+
+def test_dashboard_drills_into_tag_gaps_within_search(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET thumb_path=id || '.jpg'")
+    page.goto(live_server["url"] + "/library?tool=dashboard")
+    results = page.locator("#viewResults")
+    expect(results.locator(".lv-filmstrip img")).to_have_count(5)
+    search = page.locator("#findPhotos")
+    search.fill("hawk")
+    search.press("Enter")
+    expect(results.locator(".lv-filmstrip img")).to_have_count(3)
+    expect(page.locator(".vf-search-chip")).to_be_hidden()
+    expect(results.get_by_role("button", name="With species ID").locator("strong")).to_have_text("1")
+    expect(results.locator(".lv-breakdown")).to_contain_text("Mar 2024")
+    results.get_by_role("button", name="hawk1.jpg").click()
+    expect(page.locator("#dialogBody")).to_contain_text("hawk1.jpg")
+    page.keyboard.press("Escape")
+    results.get_by_role("button", name="2 photos missing species identification").click()
+    expect(results.locator(".lv-card")).to_have_count(2)
+    expect(results).to_contain_text("hawk2.jpg")
+    expect(results).to_contain_text("hawk3.jpg")
+    expect(search).to_have_value("hawk")
+    expect(page.locator(".vf-search-chip")).to_be_visible()
+    page.go_back()
+    results.get_by_role("button", name="3 photos missing a place tag").click()
+    expect(results.locator(".lv-card")).to_have_count(3)
+    expect(results).not_to_contain_text("robin")
+
+
+def test_dashboard_keeps_controls_separate_on_narrow_screens_and_opens_month(live_server, page):
+    page.set_viewport_size({"width": 390, "height": 840})
+    page.goto(live_server["url"] + "/library?tool=dashboard")
+    results = page.locator("#viewResults")
+    month = results.locator(".lv-breakdown").get_by_role("button", name="Mar 2024")
+    expect(month).to_be_visible()
+    expect(month).to_have_css("border-top-width", "0px")
+    assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
+    actions = page.locator("#actionMenu").bounding_box()
+    status = page.locator("#coverage").bounding_box()
+    assert status["y"] >= actions["y"] + actions["height"]
+    month.click()
+    expect(results.locator(".lv-card")).to_have_count(3)
+    expect(results).not_to_contain_text("robin")
