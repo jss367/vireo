@@ -1,7 +1,7 @@
 import {button, el, failure, node, select} from './controls.js';
 import {confirmInPage, request} from './shared.js';
 import {bindPanels} from './sidebar.js';
-import {detailedGrid,evidence} from './photo-tools.js';
+import {evidence} from './photo-tools.js';
 import {tagControls} from './inspector-tags.js';
 import {gpsPanel,placeSuggestion} from './inspector-gps.js';
 import {fileDetails} from './metadata.js';
@@ -161,7 +161,6 @@ function showMetadata(data, save, signal, scope) {
   body.append(editor);
   if (photo) body.append(
     button('Species evidence and predictions…',()=>evidence(scope,photo.id)),
-    button('More place tools in detailed grid…',()=>detailedGrid(scope,'location',[photo.id])),
     fileDetails(photo,scope,signal));
 }
 

@@ -1,5 +1,7 @@
 /** Load catalog editing only when the user opens it. */
 export async function placeEditor() { return import('../keywords/place-editor.js'); }
+/** Google Maps place search, loaded only when the user asks for it. */
+export async function googlePlaces() { return import('../keywords/google-places.js'); }
 export async function keywordManager() { return import('../keywords/manager.js'); }
 export {LIFE_LIST_EXPORT_COLUMNS} from '../life-export/columns.js';
 export async function lifeExplorer() { return import('../life-list/explorer.js'); }

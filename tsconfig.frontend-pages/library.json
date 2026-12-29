@@ -55,6 +55,7 @@
     "../vireo/static/library/inspect.js",
     "../vireo/static/library/inspector.js",
     "../vireo/static/library/inspector-tags.js",
+    "../vireo/static/library/place-search.js",
     "../vireo/static/library/keyboard.js",
     "../vireo/static/library/lightbox.js",
     "../vireo/static/library/links.js",

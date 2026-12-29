@@ -13,7 +13,7 @@ photo scope and Browse links.
 
 | File | Responsibility |
 | --- | --- |
-| `state.js` | Page state: `TYPE_ICONS` / `TYPES`, and the `state` object (`allKeywords` and `identityGroups`, `showRecords`, sort and filter state, `selectedIds`, `parentMap`, the open type dropdown, the merge dialog's state, and the link-to-place flow's Maps key, language preference, loader promise and active autocomplete) |
+| `state.js` | Page state: `TYPE_ICONS` / `TYPES`, and the `state` object (`allKeywords` and `identityGroups`, `showRecords`, sort and filter state, `selectedIds`, `parentMap`, the open type dropdown, the merge dialog's state, and the link-to-place flow's keyword and active autocomplete) |
 | `shared.js` | The boundary with shared code: the escape and text-search helpers, `showToast`, `confirmInPage` and `promptInPage` (`Vireo.confirm` / `Vireo.prompt`), `openExternalLink`, `openContextMenu`, `coerceSelectionOnContext`, `openLinkPlaceFromUrl` (`keywords-link-place-url.js`), the loaded Leaflet and Google Maps objects, and `setGoogleMapsCallback` |
 | `loading.js` | `loadKeywords()`: the `/api/keywords/identities` fetch that every edit refetches through, pruning the selection to editable rows |
 | `filtering.js` | `getFiltered`, the unlinked-location chip count, `isActionableUnlinkedLocation`, and `sortList` |
@@ -31,7 +31,8 @@ photo scope and Browse links.
 | `rename.js` | Inline rename: the double-click editor and `renameKeyword` |
 | `bulk.js` | Bulk apply type and `deleteSelectedKeywords` |
 | `context-menu.js` | `buildKeywordContextMenu` and the identity-group menu |
-| `link-place.js` | The link-to-Google-place flow: `loadGoogleMapsJs`, the `/api/config` fetch (`_cfgPromise`), the modal, `normalizeGooglePlaceForSubmit`, `submitLinkPlace`, and the per-row Link button and modal close controls |
+| `google-places.js` | Google Maps places, shared with the Library's location field: the `/api/config` read, the one script loader, `placeAutocomplete`, `searchPlaces` and `normalizeGooglePlaceForSubmit` |
+| `link-place.js` | The link-to-Google-place flow: the modal, `submitLinkPlace`, and the per-row Link button and modal close controls |
 | `boot.js` | Initialize the standalone page and handle `?link_place=` deep links |
 | `manager.js` | Bind the shared controls once and reset the editor when entering from Library |
 | `place-editor.js` | Edit the saved point and optional accuracy radius. Reuse the merge map loader and allow manual entry offline. |
@@ -41,14 +42,11 @@ since a module cannot reassign another module's binding. The page registers
 no page hooks. Its one `window` write (`sharedWrites`) is the Google Maps
 callback, `_gmapsCallback`, which the Maps script calls by the name the
 loader passes in its URL (`&callback=_gmapsCallback`); Browse sets the same
-name for its own loader. The Maps API key and language preference that used
-to be `window.GOOGLE_MAPS_*` globals are `state.googleMapsApiKey` and
-`state.googleMapsPreferEnglish`, and the Leaflet loader's promise is local to
-`merge-map.js`.
+name for its own loader. The Maps settings and loader promise are local to
+`google-places.js`, and the Leaflet loader's promise to `merge-map.js`.
 
 Module scripts run after the document is parsed, so `merge-state.js` can read
-the dialog's elements when it is evaluated, and `link-place.js` starts the
-`/api/config` fetch that `openLinkPlaceModal` awaits. The manager binds table commands to
+the dialog's elements when it is evaluated. The manager binds table commands to
 `#kwBody` so other Library tables keep their own behavior.
 
 Browser tests reach the modules through `tests/e2e/module_pages.py`
@@ -81,6 +79,6 @@ Keep these guards intact when changing this code:
 - Every edit (type, rename, bulk type, delete, merge, link, pin) refetches through
   `loadKeywords()` because the server may answer `merged`, deleting the
   requested id in favor of a normalized-equal peer.
-- `openLinkPlaceModal` awaits `_cfgPromise` before deciding between
-  autocomplete and the missing-key error; `loadGoogleMapsJs` memoizes its
-  promise (including a rejection) so the Maps script is requested once.
+- `loadGoogleMaps` memoizes its promise so the Maps script is requested once
+  even when the Library's Inspector and this editor both use it. A failure
+  clears the promise so the next search tries again.

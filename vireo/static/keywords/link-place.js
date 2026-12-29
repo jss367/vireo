@@ -1,53 +1,13 @@
-// The link-to-Google-place flow: the Maps loader and config fetch, the modal,
-// place normalization, submitLinkPlace, the per-row Link button, and the
-// modal's close controls.
+// The link-to-Google-place flow: the modal, submitLinkPlace, the per-row Link
+// button, and the modal's close controls.
 
+import { normalizeGooglePlaceForSubmit, placeAutocomplete } from './google-places.js';
 import { state } from './state.js';
 import { loadKeywords } from './loading.js';
 import { keywordErrorMessage } from './merge-helpers.js';
-import { googleMaps, setGoogleMapsCallback, showToast } from './shared.js';
+import { showToast } from './shared.js';
 
 // -- Link-to-Google-place flow ---------------------------------------------
-
-// Cached promise for the Google Maps JS loader (memoized).
-/** @returns {Promise<KeywordGoogle|undefined>} */ export function loadGoogleMapsJs() {
-  if (state.gmapsLoadPromise) return state.gmapsLoadPromise;
-  const apiKey = state.googleMapsApiKey;
-  if (!apiKey) {
-    state.gmapsLoadPromise = Promise.reject(new Error('no_api_key'));
-    return state.gmapsLoadPromise;
-  }
-  state.gmapsLoadPromise = new Promise(function(resolve, reject) {
-    setGoogleMapsCallback(function() { resolve(googleMaps()); });
-    const s = document.createElement('script');
-    s.src = 'https://maps.googleapis.com/maps/api/js?key=' +
-      encodeURIComponent(apiKey) +
-      '&libraries=places' +
-      (state.googleMapsPreferEnglish ? '&language=en' : '') +
-      '&loading=async&callback=_gmapsCallback';
-    s.async = true;
-    s.addEventListener('error', function() { reject(new Error('gmaps_load_failed')); });
-    document.head.appendChild(s);
-  });
-  return state.gmapsLoadPromise;
-}
-
-// Fetch /api/config once on page load to populate state.googleMapsApiKey.
-// Mirrors browse.html's _cfgPromise pattern. The modal awaits this promise
-// before deciding whether to bind autocomplete vs. show the empty-key error.
-export const _cfgPromise = (async function() {
-  try {
-    const r = await fetch('/api/config');
-    /** @type {{google_maps_api_key?:string;google_maps_prefer_english?:boolean}} */ const cfg = await r.json();
-    state.googleMapsApiKey = cfg.google_maps_api_key || '';
-    state.googleMapsPreferEnglish = cfg.google_maps_prefer_english !== false;
-    return cfg;
-  } catch(e) {
-    state.googleMapsApiKey = '';
-    state.googleMapsPreferEnglish = true;
-    return null;
-  }
-})();
 
 /** @param {string} msg */ export function _showLinkError(msg) {
   const el = /** @type {HTMLElement} */ (document.getElementById('linkPlaceError'));
@@ -73,39 +33,14 @@ export function _hideLinkError() {
   // Defer focus so the modal is laid out first.
   setTimeout(function() { input.focus(); input.select(); }, 0);
 
-  // Wait for /api/config so state.googleMapsApiKey is populated even
-  // on a slow first paint.
-  try { await _cfgPromise; } catch(e) { /* The missing key is reported below. */ }
-
-  if (!state.googleMapsApiKey) {
-    _showLinkError(
-      'Google Maps API key not configured. Add one in Settings to enable autocomplete.'
-    );
-    return;
-  }
-
   try {
-    const google = await loadGoogleMapsJs();
-    if (!google || !google.maps || !google.maps.places) {
-      _showLinkError('Google Maps unavailable.');
-      return;
-    }
-    // Detach any previous listener by replacing the autocomplete instance
-    // (Google's API doesn't expose a clean detach for the binding to
-    // `input`; binding twice triggers two `place_changed` events).
-    state.activeLinkAutocomplete = new google.maps.places.Autocomplete(input, {
-      types: ['geocode', 'establishment'],
-      fields: [
-        'place_id',
-        'name',
-        'types',
-        'formatted_address',
-        'geometry',
-        'address_components'
-      ],
-    });
-    state.activeLinkAutocomplete.addListener('place_changed', function() {
-      if (!state.activeLinkAutocomplete) return; const place = state.activeLinkAutocomplete.getPlace();
+    // Google cannot detach an instance from the field, so the listener of an
+    // earlier one ignores its event.
+    const autocomplete = await placeAutocomplete(input);
+    state.activeLinkAutocomplete = autocomplete;
+    autocomplete.addListener('place_changed', function() {
+      if (state.activeLinkAutocomplete !== autocomplete) return;
+      const place = autocomplete.getPlace();
       if (place && place.place_id && state.activeLinkKeywordId) {
         submitLinkPlace(
           state.activeLinkKeywordId,
@@ -115,7 +50,7 @@ export function _hideLinkError() {
       }
     });
   } catch(err) {
-    _showLinkError('Failed to load Google Maps: ' + keywordErrorMessage(err));
+    _showLinkError(keywordErrorMessage(err));
   }
 }
 
@@ -125,32 +60,6 @@ export function closeLinkPlaceModal() {
   state.activeLinkKeywordId = null;
   state.activeLinkAutocomplete = null;
   _hideLinkError();
-}
-
-/** @param {KeywordGooglePlace|null|undefined} place @returns {KeywordPlaceSubmission|null} */ export function normalizeGooglePlaceForSubmit(place) {
-  if (!place || !place.place_id) return null;
-  const loc = place.geometry && place.geometry.location;
-  let lat = null;
-  let lng = null;
-  if (loc) {
-    lat = (typeof loc.lat === 'function') ? loc.lat() : loc.lat;
-    lng = (typeof loc.lng === 'function') ? loc.lng() : loc.lng;
-  }
-  if (lat == null || lng == null) return null;
-  return {
-    place_id: place.place_id,
-    name: place.name || place.formatted_address || '',
-    types: Array.isArray(place.types) ? place.types : [],
-    lat: lat,
-    lng: lng,
-    address_components: (place.address_components || []).map(function(c) {
-      return {
-        name: c.long_name || c.name || '',
-        short_name: c.short_name || '',
-        types: c.types || [],
-      };
-    }),
-  };
 }
 
 /** @param {number} keywordId @param {string} placeId @param {KeywordPlaceSubmission|null} [placeDetails] */ export async function submitLinkPlace(keywordId, placeId, placeDetails) {

@@ -11,6 +11,7 @@
     "../vireo/static/keywords/context-menu.js",
     "../vireo/static/keywords/filtering.js",
     "../vireo/static/keywords/filters.js",
+    "../vireo/static/keywords/google-places.js",
     "../vireo/static/keywords/link-place.js",
     "../vireo/static/keywords/loading.js",
     "../vireo/static/keywords/location-review.js",
