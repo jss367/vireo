@@ -1141,6 +1141,9 @@ def _add_photo_audit_coverage(conn: sqlite3.Connection) -> None:
     import zlib
 
     create_photo_audit_coverage(conn)
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"job_history", "audit_reports", "library_reviews", "library_review_members"} <= tables:
+        return
     rows = conn.execute("""
         WITH completed AS (
             SELECT review, job_id, MAX(ran_at) FILTER (WHERE check_name='gps') AS ran_at
