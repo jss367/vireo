@@ -75,10 +75,10 @@ export async function rqLoadCrop() {
     var actual = (h.get('X-Vireo-Focus-Center') || '').split(',').map(Number);
     if (actual.length === 2 && actual.every(Number.isFinite)) rqMarkCenter(/** @type {[number,number]} */ (actual));
     var basis = h.get('X-Vireo-Focus-Basis');
-    var label = basis === 'head' ? 'Centered on estimated head landmarks. Verify visibility in the full frame. ' :
-      basis === 'eye' ? 'Eye-centered on the selected animal. ' : basis === 'photo_eye' ? 'Centered on the eye located for this photo. Verify the head is in view. ' : basis === 'point' ? 'Manual center. ' :
+    var label = basis === 'head' ? 'Centered on estimated head landmarks. ' :
+      basis === 'eye' ? 'Eye-centered on the selected animal. ' : basis === 'photo_eye' ? 'Centered on the eye located for this photo. ' : basis === 'point' ? 'Manual center. ' :
         'No verified head location for this source. Showing the subject box center. ';
-    if (basis === 'autofocus') label = 'Camera focus point. Check the full frame for the animal before judging focus. ';
+    if (basis === 'autofocus') label = 'Camera focus point. ';
     if (basis === 'subject' && reviewQueue.source === 'working') label += 'Choose Original to check for head landmarks. ';
     var edges = h.get('X-Vireo-Focus-Source-Edges');
     rqElement('rqCropStatus').textContent = label +

@@ -39,7 +39,7 @@ test('review history links to the frozen run and a queue page links the entire b
     counts: {groups: 1, pending: 1, by_status: {completed: 0}},
     recovery: {active_jobs: [], archives: [], import_attempts: [], storage: {media: {free: 500}}}};
   const group = {key: 'burst', status: 'in_progress', photo_ids: [12, 17], pending_ids: [17],
-    missing_subject_ids: [], multiple_subject_ids: [], changed: {}, next_action: 'Inspect'};
+    missing_subject_ids: [], multiple_subject_ids: [], changed: {}, next_action: ''};
   const page = ['queue-title', 'queue-status', 'queue-results'];
   const list = await render('import-review-queue.js', page, query, [{...queue, groups: [group]}]);
   assert.deepEqual(list.requests, ['/api/review/imports/queue' + query]);
@@ -50,6 +50,9 @@ test('review history links to the frozen run and a queue page links the entire b
   const detail = await render('import-review-queue.js', page, target,
     [{...queue, group, evidence: {frames, retryable_ids: [], comparison: {incomplete: true, reason: 'Comparison incomplete.'}}}]);
   assert.deepEqual(detail.requests, ['/api/review/imports/queue' + target]);
+  for (const view of [list, detail]) {
+    assert.ok(!view.nodes.some(n => n.tag === 'p' && !n.textContent && !n.children.length));
+  }
   assert.deepEqual(detail.nodes.filter(n => n.tag === 'img').map(n => n.src),
     ['/frame/12', '/focus/12', '/frame/17', '/focus/17']);
   assert.ok(detail.nodes.find(n => n.textContent === '12.jpg · completed context'));
@@ -60,8 +63,11 @@ test('review history links to the frozen run and a queue page links the entire b
   frames[0].subject_check = {measured_id: 12, warnings: ['tiny_region'], reflection_peer: 11,
     alternatives: [{detection_id: 11, support: .847, aligned_above: true}]};
   const comparison = await render('import-review-queue.js', page, target + '&proposals=1', [{
-    ...queue, group, evidence: {frames, retryable_ids: []}, proposals: {quality, tracking: {links: 1, tracks: []}},
+    ...queue, group: {...group, next_action: 'Check offline folders.'}, evidence: {frames, retryable_ids: []},
+    proposals: {quality, tracking: {links: 1, tracks: []}},
   }]);
+  assert.ok(comparison.nodes.find(n => n.textContent === 'Check offline folders.'));
+  assert.ok(comparison.nodes.find(n => n.textContent === 'The measured region covers less than 0.01% of the image.'));
   assert.ok(comparison.nodes.find(n => n.href === '/eye'));
   assert.ok(comparison.nodes.find(n => n.href === '/bird' && n.textContent.includes('84% overlap')));
   assert.ok(comparison.nodes.find(n => n.href === '/bird' && n.textContent.includes('Possible reflection')));

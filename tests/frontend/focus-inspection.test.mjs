@@ -25,6 +25,7 @@ for (const [status, contentType, body, expected] of [
     vm.runInContext(moduleAsScript(readFileSync('vireo/static/best-batch/focus.js', 'utf8')), context);
     await vm.runInContext('loadFocus("/photos/1/focus-crop")', context);
     assert.ok(nodes.focusRasterStatus.textContent.startsWith(expected), nodes.focusRasterStatus.textContent);
+    assert.equal(nodes.focusEvidenceStatus.textContent, 'Eye evidence unavailable.');
     assert.equal(nodes.inspectedFocusImg.hidden, true);
     assert.equal(nodes.inspectedFocusImg.src, undefined);
     assert.equal(nodes.focusCenter.hidden, true);
@@ -146,6 +147,7 @@ test('legacy eye scoring never labels a body crop as eye-centered or draws a fal
     previewUrl: () => '', hasEyeKeypoint: () => true});
   vm.runInContext(moduleAsScript(readFileSync('vireo/static/best-batch/render.js', 'utf8')), ctx);
   const html = ctx.focusCardHtml({id: 1, focus_basis: 'eye', eye_x: .8, eye_y: .2, focus_crop_url: '/crop'});
-  assert.match(html, /inspect head placement below/);
+  assert.match(html, />Native crop</);
+  assert.match(ctx.focusCardHtml({id: 2}), />Context preview</);
   assert.doesNotMatch(html, /Eye-centered|crosshair/);
 });

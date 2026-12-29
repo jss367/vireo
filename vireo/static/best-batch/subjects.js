@@ -51,11 +51,12 @@ export function renderSubject(card) {
   var eyes = {disabled: 'Eye analysis is off.', model_unavailable: 'Eye model is unavailable.',
     identity_unavailable: 'Eye analysis needs a supported species identification.',
     not_located: 'No reliable eye located.', measured: 'Eye focus measured on the selected subject.'};
-  byId('subjectEvidenceStatus').textContent = (card.evidence_reason || messages[card.evidence_status || ''] || '') +
-    (card.subject.selection === 'selected' ? ' Subject chosen for this comparison.' : '') +
-    (analysis ? ' Mask measurements use a ' + analysis.width + ' × ' + analysis.height + ' analysis image from the original.' : '') +
-    ' ' + (eyes[card.eye_status || ''] || '') +
-    ' Inspect eye visibility, face obstructions, and pose in the full frame and selected-subject crop.';
+  byId('subjectEvidenceStatus').textContent = [
+    card.evidence_reason || messages[card.evidence_status || ''],
+    card.subject.selection === 'selected' && 'Subject chosen for this comparison.',
+    analysis && 'Mask measurements use a ' + analysis.width + ' × ' + analysis.height + ' analysis image from the original.',
+    eyes[card.eye_status || ''],
+  ].filter(Boolean).join(' ');
 }
 
 let maskControls = new AbortController();

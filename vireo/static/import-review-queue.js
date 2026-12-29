@@ -104,7 +104,7 @@
       add(text, 'h3', 'Group ' + group.number + ' · ' + group.status.replace('_', ' '));
       add(text, 'small', group.pending_ids.length + ' open of ' + group.photo_ids.length + ' · ' +
         group.missing_subject_ids.length + ' missing subjects · ' + group.multiple_subject_ids.length + ' with multiple subjects');
-      add(text, 'p', group.next_action);
+      if (group.next_action) add(text, 'p', group.next_action);
       add(section, 'a', 'View all frames →').href = url(queue, {group_key:group.key});
     }
     if (queue.next_cursor) add(parent, 'a', 'More groups →').href = url(queue, {show:queue.show, cursor:queue.next_cursor});
@@ -129,9 +129,9 @@
     const check = frame.subject_check;
     if (!check) return;
     const labels = new Map([
-      ['owner_unavailable', 'No matching animal box for the measured region. Check the full image.'],
-      ['nearly_full_frame', 'The measured region covers almost the whole frame. Check the background.'],
-      ['tiny_region', 'The measured region covers less than 0.01% of the image. Check the intended animal.'],
+      ['owner_unavailable', 'No matching animal box for the measured region.'],
+      ['nearly_full_frame', 'The measured region covers almost the whole frame.'],
+      ['tiny_region', 'The measured region covers less than 0.01% of the image.'],
       ['comparison_excluded', 'Analysis completed but this frame is excluded from the comparison.'],
       ['multiple_animals', 'Several detections may cover the same animal or different animals.'],
     ]);
@@ -322,7 +322,7 @@
   function detail(parent, queue, group, evidence) {
     add(parent, 'a', '← Open groups').href = url(queue);
     add(parent, 'h2', 'Group ' + group.number + ' · ' + group.photo_ids.length + ' frames');
-    add(parent, 'p', group.next_action);
+    if (group.next_action) add(parent, 'p', group.next_action);
     if (group.grouped && !group.partial && !queue.grouping_jobs.length) {
       if (queue.proposals) prepare(parent, queue, group, queue.task === 'species' ? 'species' : 'pick', false);
       else if (group.status === 'unstarted') {
@@ -345,7 +345,7 @@
           const row = add(order, 'li', names.get(item.photo_id) + ' · ' +
             item.basis.replaceAll('_', ' ') + ' · score ' + item.score.toFixed(2) +
             ' · difference from earlier frames ' + item.difference.toFixed(2));
-          if (!item.eye) add(row, 'small', ' · No verified eye detail used. Check the face.');
+          if (!item.eye) add(row, 'small', ' · No verified eye detail used.');
           if (item.eye) add(row, 'a', ' · Inspect eye at original scale (' + item.eye.native_window_px + ' px)').href = item.eye.focus_url;
         });
         for (const c of quality.concerns) add(parent, 'p', names.get(c.photo_id) + ' · ' + c.reason);

@@ -82,8 +82,7 @@ function review(dialog, body, plan, albums, finished) {
   if (plan.skipped) dialog.append(node('p',plan.skipped + ' unavailable and skipped. Check the originals.'));
   if (plan.uncertain) dialog.append(node('p',plan.uncertain + ' previous uploads unconfirmed.'),retryLabel);
   if (plan.changed) dialog.append(include);
-  dialog.append(node('p','Uploads use Google storage. Anyone with access to this album may see the photos.'),
-    message, actions);
+  dialog.append(message, actions);
   restore.addEventListener('change',update);
   retry.addEventListener('change',update);
   changed.addEventListener('change',update);
@@ -131,7 +130,7 @@ function chooseAlbum(dialog, body, albums, finished) {
   const actions = node('footer');
   actions.append(cancel, check);
   dialog.replaceChildren(node('h2','Google Photos'),label,
-    node('p',body.comparison ? 'This upload uses the album you compared. Review the selection before uploading.' :
+    node('p',body.comparison ? 'This upload uses the album you compared.' :
       'Choose an album created here or type a new name. A matching name in Google Photos may create a separate album.'),
     node('p','Uses your JPEG and metadata settings. No local copy is saved.'), message, actions);
   if (body.preparationNotes?.length) message.textContent = body.preparationNotes.join(' · ');

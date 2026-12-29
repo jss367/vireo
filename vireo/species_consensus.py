@@ -205,7 +205,7 @@ def combine(guesses: list[Guess], adjacent: str | None = None) -> dict[str, Any]
         if name:
             reasons.append(f"Both adjacent frames support {name}.")
     species = winners[0].name if certain else None
-    lead = f"Inspect {species} first." if species else "Uncertain. Inspect the subject before choosing a species."
+    lead = f"Inspect {species} first." if species else "Uncertain."
     return {"state": "suggestion" if certain else "uncertain", "species": species,
             "key": key if certain else None, "explanation": " ".join([lead, *dict.fromkeys(reasons)]),
             "calibration": {g.model: g.calibration for g in guesses}, "review_required": True}

@@ -88,10 +88,8 @@ def _summarize(
         action = "Only part of the saved burst belongs to this visible selection. Check its boundaries."
     elif missing:
         action = "Inspect full frames for missing subjects. Keep dependent comparisons open."
-    elif task == "species":
-        action = "Check predictions and alternate subjects before confirming labels."
     else:
-        action = "Review all compositions and focus crops before choosing keepers."
+        action = ""
     return {
         **burst, "status": status, "pending_ids": pending, "changed": changed, "unchecked_ids": unchecked,
         "missing_subject_ids": missing, "offline_ids": offline,
