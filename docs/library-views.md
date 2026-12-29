@@ -274,6 +274,10 @@ If you have multiple whole-library local copies in progress, finish syncing them
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
 4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
+**Dates** shows the source and the earliest and latest capture years above the list. Other filters, such as a folder, can limit those dates. Selecting a date leaves the other days available so you can switch or combine them. **Find dates** searches within this list.
+
+When you switch to **All photos**, you can choose a date as soon as it appears. If the grid takes longer, Vireo dims the previous results until the new photos arrive.
+
 In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates first. Click **↑ Oldest** to switch back. Browse and Highlights remember the same choice on this device. Unknown dates stay last. The photo grid keeps its own sort order.
 
 The grid shows a date, trip or folder oldest first, so bursts play in the order you shot them. Other views, including **All photos**, start with the newest. This also applies to saved views and to **Filters** that limit photos to a date range or folder. Pick another order from the menu above the grid to use it in every view on this device. To return to these defaults, pick the order the current view starts with: **Oldest** in a date, trip or folder, **Newest** elsewhere.

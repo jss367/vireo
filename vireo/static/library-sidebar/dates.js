@@ -5,6 +5,14 @@ const days = new Intl.DateTimeFormat('en-US', {dateStyle:'medium', timeZone:'UTC
 const months = new Intl.DateTimeFormat('en-US', {month:'long', year:'numeric', timeZone:'UTC'});
 const list = new Intl.ListFormat('en-US', {type:'conjunction'});
 
+/** The full set of years in the response, including years the tree folds into a single month or day.
+ * @param {Record<string, any>[]} rows @param {string} source */
+export function dateSpan(rows,source) {
+  const years = rows.map(row => row.id).filter(id => /^\d{4}$/.test(id)).sort();
+  if (!years.length) return '';
+  return source + ' · ' + (years.length === 1 ? years[0] : years[0] + '–' + years.at(-1));
+}
+
 export function auditLegend() {
   const legend = node('small','Audit','lv-audit-key');
   legend.title = 'Coverage counts completed photo checks in this view, including checks with findings. ' +
