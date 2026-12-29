@@ -258,6 +258,12 @@ def test_sidebar_pointer_and_keyboard_resize_preserve_selection(live_server, pag
     expect(cards).to_have_count(5)
     assert sidebar.bounding_box()["width"] == wider
     divider.dblclick()
+    expect(sidebar).to_be_hidden()
+    toggle = page.locator("#toggleSidebar")
+    expect(toggle).to_be_focused()
+    toggle.press("Enter")
+    assert sidebar.bounding_box()["width"] == wider
+    divider.press("Enter")
     assert sidebar.bounding_box()["width"] == initial
 
 
@@ -885,7 +891,8 @@ def test_grid_inspector_layout_and_stale_selection(live_server, page):
     initial = pane.bounding_box()["width"]
     divider.press("ArrowLeft")
     assert pane.bounding_box()["width"] == initial + 10
-    pane.get_by_role("button", name="Close inspector").click()
+    divider.dblclick()
+    expect(toggle).to_be_focused()
     expect(pane).to_be_hidden()
     page.reload()
     expect(cards).to_have_count(5)
@@ -901,7 +908,7 @@ def test_grid_inspector_layout_and_stale_selection(live_server, page):
     expect(pane.locator(".li-tag")).to_contain_text("On 1 of 2")
     held[0].fulfill(json={"count": 1})
     expect(pane.get_by_label("Rating")).to_have_value("mixed")
-    divider.dblclick()
+    divider.press("Enter")
     assert pane.bounding_box()["width"] == initial
     page.set_viewport_size({"width": 740, "height": 780})
     expect(pane).to_be_hidden()

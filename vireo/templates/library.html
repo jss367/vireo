@@ -52,7 +52,7 @@
     </details>
   </aside>
   <div id="libraryDivider" role="separator" aria-orientation="vertical" aria-label="Library sidebar width"
-       aria-controls="librarySidebar" aria-valuemin="210" tabindex="0" title="Drag to resize. Double-click to reset."></div>
+       aria-controls="librarySidebar" aria-valuemin="210" tabindex="0" title="Drag to resize. Double-click to hide. Press Enter to reset width."></div>
   <main>
     <div class="lv-title">
       <span id="coverage" role="status"></span>
@@ -64,6 +64,13 @@
       {% include '_filterbar.html' %}
     </div>
     <div class="lv-search">
+      <button type="button" class="lv-panel-toggle" id="toggleSidebar" aria-label="Toggle Library sidebar" title="Toggle Library sidebar"
+              aria-controls="librarySidebar" aria-expanded="true" hidden>
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <rect x="1.5" y="2" width="13" height="12" rx="2"/>
+          <path d="M9.5 2v12h3a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/>
+        </svg>
+      </button>
       <div class="lv-view-controls">
         <select id="viewSort" aria-label="Photo order">
           <option value="date_desc">Newest</option><option value="date">Oldest</option>
@@ -78,7 +85,7 @@
         <button type="button" id="actionMenu" aria-haspopup="menu" aria-expanded="false">Actions <span aria-hidden="true">▾</span><span id="selectedCount" aria-hidden="true" hidden></span></button>
         <button type="button" id="clearSelection" title="Clear selection (Esc)" disabled hidden>Clear selection</button>
       </div>
-      <button type="button" id="toggleInspector" aria-label="Toggle inspector" title="Toggle inspector"
+      <button type="button" class="lv-panel-toggle" id="toggleInspector" aria-label="Toggle inspector" title="Toggle inspector"
               aria-controls="libraryInspector" aria-expanded="false" hidden>
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
           <rect x="1.5" y="2" width="13" height="12" rx="2"/>
@@ -102,7 +109,7 @@
     </section>
   </main>
   <div id="inspectorDivider" role="separator" aria-orientation="vertical" aria-label="Inspector width"
-       aria-controls="libraryInspector" aria-valuemin="270" tabindex="0" title="Drag to resize. Double-click to reset." hidden></div>
+       aria-controls="libraryInspector" aria-valuemin="270" tabindex="0" title="Drag to resize. Double-click to hide. Press Enter to reset width." hidden></div>
   <section id="libraryInspector" role="complementary" aria-label="Photo inspector" hidden>
     <header>
       <h2 id="inspectorTitle" aria-live="polite">Inspector</h2>

@@ -10,7 +10,11 @@ The grid follows the changes you make in this window. In Browse it also checks a
 
 Choose **Reorder** beside **Browse by** to drag sections into place or use the up and down buttons. Choose **Done** to return to browsing. Vireo remembers the order on this device across Browse and Website. **Reset order** restores the defaults. If you mix sections from different groups, the group headings disappear.
 
-Drag the divider beside **Browse by** to change the sidebar width. To see more rows in **Species** or any other **Browse by** section, drag the bar below the open list down. Vireo remembers each list’s height on this device across Browse and Website. You can also focus a divider and use the arrow keys. Double-click a divider to reset it.
+The buttons at the ends of the Browse toolbar show or hide the **Library sidebar** on the left and the **Inspector** on the right. After clicking a photo, press **Tab** to hide the open panels temporarily. Press **Tab** again to bring back just those panels. When moving through controls with the keyboard, **Tab** still moves focus.
+
+Drag either vertical divider to resize its panel, or focus the divider and use the arrow keys. Double-click the divider to hide the panel. Reopening it restores its width. To reset the width, focus the divider and press **Enter**.
+
+To see more rows in **Species** or any other **Browse by** section, drag the bar below the open list down. Double-click that bar to reset the list height. Vireo remembers each list’s height on this device across Browse and Website.
 
 ## Find photos
 
@@ -106,7 +110,7 @@ Check **Jobs** before retrying. Some files may already have changed. Vireo refus
 
 ### Inspect and tag photos in the grid
 
-Choose **Inspector** in the Browse toolbar to show or hide the right panel. Drag its left edge to resize it, or focus the divider and use the arrow keys. Double-click the divider to reset its width. Vireo remembers your desktop layout. On a narrow window, the panel opens over the grid.
+Choose the button at the right end of the Browse toolbar to open the **Inspector**. Vireo remembers your desktop layout. In a narrow window, the Inspector opens over the grid. Use the **×** in its header to close it.
 
 With no photos checked, the panel summarizes the current view, including its most common species and places. Check one photo for its filename, capture time and tags. Check several to see every assigned keyword and how many photos carry it. **Mixed** means the selected photos have different ratings, flags or color labels. Changing one of those controls sets that field for all checked photos.
 

@@ -81,3 +81,24 @@ export function bindKeys(signal, viewing, handle) {
     event.stopImmediatePropagation();
   }, {capture:true, signal});
 }
+
+// After a pointer selection, Tab temporarily clears space for the photos.
+// Leave Tab and Shift+Tab alone when navigating controls with the keyboard.
+/** @param {()=>boolean} toggle */
+export function bindPanelShortcut(toggle) {
+  let pointing = false;
+  window.addEventListener('pointerdown', event => {
+    pointing = event.target instanceof Element && !!event.target.closest('#viewResults .lv-card');
+  }, true);
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const target = event.target;
+    if (!pointing || !plain(event) || event.shiftKey || event.defaultPrevented || event.isComposing ||
+        dialog.open || occupied(event) || !(target instanceof Element) ||
+        (target !== document.body && !target.closest('.lv-card, .lv-frame'))) {
+      pointing = false;
+      return;
+    }
+    if (event.repeat || toggle()) event.preventDefault();
+  }, true);
+}

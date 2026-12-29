@@ -1,7 +1,6 @@
 import {button, el, failure, node, select} from './controls.js';
 import {confirmInPage, request} from './shared.js';
-import {keepPosition} from './scroll.js';
-import {layoutPanels} from './sidebar.js';
+import {bindPanels} from './sidebar.js';
 import {evidence} from './photo-tools.js';
 import {tagControls} from './inspector-tags.js';
 import {gpsPanel,placeSuggestion} from './inspector-gps.js';
@@ -15,9 +14,6 @@ import {fileDetails} from './metadata.js';
 const pane = el('libraryInspector');
 const title = el('inspectorTitle');
 const body = el('inspectorBody');
-const toggle = el('toggleInspector');
-const wide = matchMedia('(min-width: 1050px)');
-const preference = 'vireo.library.inspectorOpen';
 
 /**
  * How much of the view visual search can reach. A photo can be found by
@@ -218,17 +214,14 @@ async function inspect(scope, ids, signal, refresh, saved) {
 /** @param {()=>{browse:boolean, ready:boolean, scope:Data, result:Data, selected:Set<number>}} state
  *  @param {()=>void} saved */
 export function bindInspector(state, saved) {
-  let open = wide.matches && localStorage.getItem(preference) !== 'false';
+  const syncPanels = bindPanels(refresh);
   let controller = new AbortController();
   function refresh() {
     controller.abort();
     controller = new AbortController();
     const {signal} = controller;
     const {browse,ready,scope,result,selected} = state();
-    toggle.hidden = !browse;
-    toggle.setAttribute('aria-expanded',String(open && browse));
-    pane.hidden = el('inspectorDivider').hidden = !open || !browse;
-    layoutPanels();
+    syncPanels(browse);
     body.replaceChildren();
     body.inert = false;
     if (pane.hidden) return;
@@ -248,17 +241,5 @@ export function bindInspector(state, saved) {
     const timer = setTimeout(() => void inspect(scope,ids,signal,refresh,saved),80);
     signal.addEventListener('abort',() => clearTimeout(timer),{once:true});
   }
-  function change(/** @type {boolean} */ value) {
-    open = value;
-    if (wide.matches) localStorage.setItem(preference,String(open));
-    keepPosition(refresh);
-    if (!open) toggle.focus({preventScroll:true});
-  }
-  toggle.addEventListener('click',() => change(!open));
-  el('closeInspector').addEventListener('click',() => change(false));
-  wide.addEventListener('change',() => {
-    open = wide.matches && localStorage.getItem(preference) !== 'false';
-    keepPosition(refresh);
-  });
   return refresh;
 }
