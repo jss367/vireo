@@ -175,7 +175,7 @@ test('the comparison box shows each model\'s nearby result beside its species an
   ctx.escapeHtml = text => String(text).replaceAll('<', '&lt;');
   const sentence = 'Nearby observations tell these candidates apart. Sick\'s Swift (BioCLIP-2.5) has 212 ' +
     'research-grade observations on iNaturalist near this photo\'s location. Vaux\'s Swift (iNat21) is not on ' +
-    'iNaturalist\'s list for that location. That is context, not a verdict: check the photo.';
+    'iNaturalist\'s list for that location.';
   const box = (candidates, comparison) => {
     const pred = prediction(1, 10);
     Object.assign(pred.evidence, {disagreement: true, model_candidates: candidates});

@@ -121,7 +121,7 @@ export function renderBatch(data) {
   byId('bestSubtitle').textContent =
     count + (data.comparison ? ' · Comparing ' + (data.comparison.requested_species || 'chosen subjects') + ' · ' + cards.filter(function(c) { return c.rank != null; }).length + ' ranked' : '') + (data.sequence_range ? ' · #' + data.sequence_range[0] + '-' + data.sequence_range[1] : '');
 
-  byId('focusNote').textContent = (data.keep_review_message ? data.keep_review_message + ' ' : '') + 'Default crops can show the body, background, or another animal. Verify the model box in the full frame and use Inspect head / eye. Do not reject a whole photo from its default crop alone.';
+  byId('focusNote').textContent = data.keep_review_message || '';
 
   byId('focusGrid').classList.toggle('comparison', !!data.comparison);
   byId('focusGrid').innerHTML = cards.map(focusCardHtml).join('');

@@ -3,12 +3,12 @@ import { storageFormatBytes as bytes } from './format.js';
 const groups = [
   {title:'Photos', match:/originals/i, note:'Local files may be the only copies. Verify transfers before releasing anything.'},
   {title:'Catalog & edits', match:/database|catalog|editing masks|external editor/i,
-    action:{label:'Back up the catalog', href:'/settings#catalogBackupsSection'}, note:'Keep these files in your backup, including edits made outside Vireo.'},
+    action:{label:'Back up the catalog', href:'/settings#catalogBackupsSection'}},
   {title:'Browsing', match:/thumbnails|previews|working copies|renders/i, note:'Rebuilding images requires access to the originals.'},
   {title:'AI models', match:/models|hugging face|identification data/i,
-    action:{label:'Manage models', href:'/settings#manage-models'}, note:'Downloads may need an internet connection. Back up custom weights.'},
-  {title:'Processing', match:/masks|results|embeddings|species/i, note:'Recomputing analysis takes time. Preserve saved results and active masks.'},
-  {title:'Other', match:/.*/, note:'Inspect individual files before removing anything.'},
+    action:{label:'Manage models', href:'/settings#manage-models'}},
+  {title:'Processing', match:/masks|results|embeddings|species/i},
+  {title:'Other', match:/.*/},
 ];
 
 // A drive can hold several kinds of originals. Only cached copies can be
@@ -77,9 +77,12 @@ export function renderDrives(volumes) {
       const dot = document.createElement('i');
       dot.className = segment.className;
       summary.append(dot,group.title,amount);
-      const note = document.createElement('p');
-      note.textContent = group.note;
-      details.append(summary,note);
+      details.append(summary);
+      if (group.note) {
+        const note = document.createElement('p');
+        note.textContent = group.note;
+        details.append(note);
+      }
       for (const row of rows) {
         const line = document.createElement('code');
         line.textContent = row.name+' · '+bytes(row.size)+' · '+row.path;

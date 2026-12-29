@@ -339,7 +339,6 @@
       const quality = queue.proposals.quality;
       if (quality) {
         add(parent, 'h3', 'Alternative frames to inspect');
-        add(parent, 'p', 'Even the sharpest frame may be unusable. Check all frames for distinctive behavior. No picks or rejects are automatic.');
         const order = add(parent, 'ol');
         quality.alternatives.forEach(item => {
           const row = add(order, 'li', names.get(item.photo_id) + ' · ' +
@@ -358,7 +357,7 @@
     if (result?.reason) add(parent, 'p', result.reason);
     if (result?.ranked_candidate_id) {
       const best = evidence.frames.find(f => f.id === result.ranked_candidate_id);
-      if (best) add(parent, 'p', 'Provisional leader · ' + best.filename + '. Check every frame before deciding.').className = 'marked';
+      if (best) add(parent, 'p', 'Provisional leader · ' + best.filename).className = 'marked';
     }
     if (queue.task === 'species') add(parent, 'p', 'Check each subject. Matching suggestions do not establish that two frames show the same animal.');
     savedMeasurements(parent, queue, group, evidence);

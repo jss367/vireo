@@ -103,9 +103,8 @@ The response contains:
   one and not at least one other, `evidence.location_comparison` gives a
   `sentence` saying so, with `recorded`, `not_recorded` and `unknown` listing
   the species and the models naming each. The comparison reorders no
-  candidate and changes no status. Its sentence ends by saying what it led
-  to: nothing ("That is context, not a verdict"), a stored location pick, or
-  a pick the score floor withheld.
+  candidate and changes no status. If a location pick is in effect or the
+  score floor withheld one, a final sentence explains the outcome.
 - `evidence.location_pick`: present on the two predictions of a region
   where nearby observations decided between models (below). `role` is
   `chosen` or `displaced`, `explanation` is the sentence Vireo shows, and

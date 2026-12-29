@@ -87,8 +87,7 @@ function renderPublishPrivacy() {
   privacy.textContent = 'Website folder: ' + (destination || 'Choose a folder') + '. ' +
     availableGps + (availableGps === 1 ? ' photo has GPS. ' : ' photos have GPS. ') +
     (options.include_locations ? 'Includes place keywords. ' : 'Place keywords omitted. ') +
-    (options.include_map && availableGps ? 'Map coordinates rounded to 0.1°. ' : 'GPS omitted. ') +
-    'Anyone with the site files can read this data.';
+    (options.include_map && availableGps ? 'Map coordinates rounded to 0.1°.' : 'GPS omitted.');
 }
 
 /** @param {WebsitePublishPreflight} data */ export function renderPublishPreflight(data) {

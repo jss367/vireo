@@ -20,9 +20,8 @@ export function renderWorkspaceSummary() {
     'About ' + size + ' of JPEGs' +
     (data.unknown_dimensions ? ' (assuming 24 MP for ' + data.unknown_dimensions + ' with unknown dimensions)' : '') +
     '. Destination: ' + (destination || 'Choose a folder') + '. ' +
-    data.gps_count + ' of ' + data.photo_count + ' with GPS. ' +
-    (include ? 'Anyone with the folder can read place keywords and full GPS coordinates.'
-      : 'Place keywords and GPS omitted.');
+    data.gps_count + ' of ' + data.photo_count + ' with GPS.' +
+    (include ? '' : ' Place keywords and GPS omitted.');
 }
 
 async function previewWorkspace() {
