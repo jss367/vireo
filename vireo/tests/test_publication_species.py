@@ -268,13 +268,16 @@ def test_the_better_of_a_burst_mate_and_a_later_moment_replaces_a_disputed_photo
         db.predictions.add(bird, "Canada Goose", .9, "one")
 
     def settled(mate, later, count=1, **last):
-        burst = [stump, dict(photos["mate"], highlight_score=mate)]
-        rest = [dict(photos["later"], highlight_score=later), dict(photos["last"], highlight_score=.1, **last)]
+        burst = [stump, dict(photos["mate"], quality_score=.5, highlight_score=mate)]
+        rest = [dict(photos["later"], highlight_score=later, **{"quality_score": .5, **last}),
+                dict(photos["last"], quality_score=.5, highlight_score=.1)]
         return _settle(db, burst, *rest, count=count)[0]
 
     assert settled(.5, .7) == ["later.jpg"]
     assert settled(.7, .5) == ["mate.jpg"]
     assert settled(.7, .5, count=2) == ["mate.jpg", "later.jpg"]
+    # A rating gives an unmeasured photo a score, but measured ones still rank first.
+    assert settled(.05, .06, quality_score=None) == ["mate.jpg"]
 
 
 def test_a_later_photo_passed_over_once_serves_the_next_dispute(db, frame):
@@ -288,7 +291,7 @@ def test_a_later_photo_passed_over_once_serves_the_next_dispute(db, frame):
     for name, score in (("mate", .7), ("later", .5)):
         photo, [bird] = frame(f"{name}.jpg", "Canada Goose")
         db.predictions.add(bird, "Canada Goose", .9, "a")
-        good.append(dict(photo, highlight_score=score))
+        good.append(dict(photo, quality_score=.5, highlight_score=score))
     chosen, review = _settle(db, [disputed[0], good[0]], disputed[1], good[1], count=2)
     assert chosen == ["mate.jpg", "later.jpg"] and not review.kept
 

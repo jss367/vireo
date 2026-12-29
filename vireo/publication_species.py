@@ -9,7 +9,7 @@ Replacing a photo requires positive evidence for the new main subject.
 from dataclasses import dataclass
 from functools import cached_property
 
-from highlights_payload import HighlightsQuery, species_canonicalizer
+from highlights_payload import HighlightsQuery, species_canonicalizer, species_rank_key
 from species_identity import SpeciesResolver
 from species_memberships import (
     candidate_subjects,
@@ -186,11 +186,6 @@ class WebsiteSubjects:
         return candidates
 
 
-def _standing(photo):
-    """Where the site's ranking puts a photo: picks first, then by score."""
-    return photo.get("flag") == "flagged", photo.get("highlight_score") or 0
-
-
 class SelectionReview:
     """Settle disputed photos of a species selection before anything is prepared.
 
@@ -244,7 +239,7 @@ class SelectionReview:
             mate, waiting = next(own, None), waiting or next(spares, None)
             # The disputed photo ranked this burst first, so its other frames
             # have to earn the place. A later moment waits for the next dispute.
-            if mate and (not waiting or _standing(mate) >= _standing(waiting)):
+            if mate and (not waiting or species_rank_key(mate) <= species_rank_key(waiting)):
                 spare = mate
             else:
                 spare, waiting = waiting, None
