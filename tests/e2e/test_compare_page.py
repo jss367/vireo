@@ -65,6 +65,12 @@ def test_compare_keyword_conflict_filter_includes_non_top_predictions(live_serve
 def test_compare_page_shows_keyword_workflow(live_server, page):
     page.goto(f"{live_server['url']}/id-conflicts")
 
+    expect(page.locator(".score-tools a")).to_have_attribute("href", "/review")
+    help_text = page.locator(".evidence-explanation p")
+    expect(help_text).to_be_hidden()
+    page.get_by_text("How to read species scores").click()
+    expect(help_text).to_be_visible()
+    expect(help_text).to_contain_text("within the same model and list")
     expect(page.locator("#summaryGrid")).to_be_visible()
     expect(page.locator("#filterRow")).to_contain_text("Needs review")
     expect(page.locator(".compare-table")).to_be_visible()

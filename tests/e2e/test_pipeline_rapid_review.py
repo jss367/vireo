@@ -2155,7 +2155,7 @@ def test_compare_shows_ranks_without_changing_votes_or_scope(live_server, page):
     rows = page.locator("#grmRankRows button")
     expect(rows).to_have_count(2)
     assert requests == [[2, 5]]
-    expect(page.locator("#grmRankStatus")).to_contain_text("Provisional rankings")
+    expect(page.locator("#grmRankStatus")).to_have_text("2 of 2 frames")
     expect(rows.first).to_contain_text("Relative eye focus 82/100")
     expect(rows.first).to_contain_text("251.34")
     expect(rows.first).to_contain_text("Strong detail")

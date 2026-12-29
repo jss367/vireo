@@ -341,22 +341,25 @@ function buildRelativeFocusHtml(photo) {
       evidence.measurement.toFixed(2) + ' (mean squared image gradients).</p>';
     html += '<p>Within-group percentile: ' + (evidence.percentile * 100).toFixed(2) + '% among ' + evidence.cohort_size +
       ' photos with current subject analysis and the same measurement basis in the encounter, including this photo.</p>';
+    var formula;
     if (evidence.method === 'eye_percentile') {
-      html += '<p>Relative focus score equals the eye percentile. Ties receive their midpoint rank; a single photo receives 50%.</p>';
+      formula = 'The focus score equals the eye percentile.';
     } else if (evidence.basis === 'detail') {
       // The separation term reads the proxy-scale pair, not the resampled detail.
-      html += '<p>Relative focus score = 70% detail percentile + 30% subject / (subject + background) Tenengrad at proxy scale. Subject Tenengrad: ' +
+      html += '<p>Subject Tenengrad at proxy scale: ' +
         Number(evidence.separation_measurement).toFixed(2) + ', background Tenengrad: ' + Number(evidence.background_measurement).toFixed(2) +
-        '. A measured zero detail receives a score of 0. Ties receive their midpoint rank; a single photo receives 50%.</p>';
+        '.</p>';
+      formula = 'Focus score = 70% detail percentile + 30% subject / (subject + background) Tenengrad at proxy scale. Zero detail scores 0.';
     } else {
-      html += '<p>Relative focus score = 70% subject percentile + 30% subject / (subject + background) Tenengrad. Background Tenengrad: ' +
-        Number(evidence.background_measurement).toFixed(2) + '. Measured zero subject gradients receive a score of 0. Ties receive their midpoint rank; a single photo receives 50%.</p>';
+      html += '<p>Background Tenengrad: ' + Number(evidence.background_measurement).toFixed(2) + '.</p>';
+      formula = 'Focus score = 70% subject percentile + 30% subject / (subject + background) Tenengrad. Zero subject gradients score 0.';
     }
     html += buildFocusCohortHtml(photo, evidence);
+    html += '<details><summary>How to read focus scores</summary><p>' + formula +
+      ' Ties share the midpoint rank. A single photo has a percentile of 50%.</p>' +
+      '<p>Rank depends on the comparison group. Exposure, texture, noise, processing and the selected region can affect edge detail.</p></details>';
   }
-  html += '<p>Absolute sharpness: unvalidated. Relative scores and raw gradients do not establish that a photo is out of focus. ' +
-    'Regrouping can change rank; exposure, texture, noise, processing and the selected region can change Tenengrad. Inspect the image before deciding.</p></section>';
-  return html;
+  return html + '</section>';
 }
 
 /** @param {ReviewPhoto} photo @param {ReviewFocusEvidence} evidence */
@@ -378,7 +381,7 @@ function buildFocusCohortHtml(photo, evidence) {
 /** @param {string} reason */
 export function describeReviewRejectReason(reason) {
   if (/^(out_of_focus|eye_soft)\b/.test(reason)) {
-    return 'Saved relative-focus warning: absolute defocus was not validated. Rerun scoring to refresh this suggestion.';
+    return 'Rerun scoring to refresh this saved focus suggestion.';
   }
   if (reason.startsWith('weak_exposure_crop_and_size')) {
     return reason.replace('weak_exposure_crop_and_size', 'Exposure, crop completeness and subject size together fall below the quality floor')

@@ -114,18 +114,17 @@ export function validRadius(meters) {
 /** @param {HTMLElement} card @param {InatQueueItem} item @param {boolean} quick */
 export function bindCoordinates(card, item, quick) {
   const box = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatIncludeLocation"]'));
-  const hint = /** @type {HTMLElement} */ (card.querySelector('.inat-hint'));
   if (quick) {
-    const refresh = () => {
-      hint.hidden = !box.checked;
-      const link = card.querySelector('a[data-inat-upload]');
+    const link = card.querySelector('a[data-inat-upload]');
+    const clearOmittedLocation = () => {
       // Remove cached coordinates even for the browser's Copy Link action.
       if (link instanceof HTMLAnchorElement && !box.checked) link.href = link.href.split('?')[0] || link.href;
     };
-    box.addEventListener('change', refresh);
-    refresh();
+    box.addEventListener('change', clearOmittedLocation);
+    clearOmittedLocation();
     return;
   }
+  const hint = /** @type {HTMLElement} */ (card.querySelector('.inat-hint'));
   const latitude = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatLat"]'));
   const longitude = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatLng"]'));
   const radius = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatRadius"]'));

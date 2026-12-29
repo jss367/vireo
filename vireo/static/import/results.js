@@ -53,7 +53,7 @@ export function renderResult(res, status) {
     pill.className = res.ok === false ? 'pill pill-bad' : 'pill pill-ok';
     pill.textContent = res.ok === false
       ? 'Import finished with errors'
-      : 'Imported in place — original files stayed where they are';
+      : 'Imported in place';
     const errors = errorsWithoutSidecarFailures(res);
     unsafe.style.display = errors.length ? '' : 'none';
     errors.forEach((msg) => {

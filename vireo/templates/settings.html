@@ -608,7 +608,7 @@
 
       <div style="font-size:13px;font-weight:600;color:var(--text-secondary);margin:12px 0 8px 0;border-bottom:1px solid var(--border-primary);padding-bottom:6px;">Quality Scoring Weights</div>
       <div class="setting-row">
-        <div class="setting-label"><label for="cfgWFocus">Relative focus weight</label><small>Weights relative focus in quality scores and candidate ordering; it does not establish absolute sharpness.</small></div>
+        <div class="setting-label"><label for="cfgWFocus">Relative focus weight</label><small>Weights relative focus in quality scores and candidate ordering.</small></div>
         <div style="display:flex;align-items:center;gap:8px;">
           <input type="range" id="cfgWFocus" data-setting-keys="pipeline.w_focus" min="0" max="100" value="45"
                  style="width:120px;accent-color:var(--accent);"
@@ -716,7 +716,7 @@
       </div>
       <div class="setting-row">
         <div class="setting-label"><label for="cfgMissOofRatio">Focus review ratio (subject / background)</label>
-          <small>When subject Tenengrad is below this ratio of background Tenengrad, suggest focus review. This heuristic does not establish absolute defocus.</small>
+          <small>When subject Tenengrad is below this ratio of background Tenengrad, suggest focus review.</small>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <input type="range" id="cfgMissOofRatio" data-setting-keys="pipeline.miss_oof_ratio" min="30" max="80" step="5" value="50"

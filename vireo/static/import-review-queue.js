@@ -264,7 +264,6 @@
     const box = add(parent, 'section');
     box.className = 'section';
     add(box, 'h3', 'Saved measurement preview');
-    add(box, 'p', 'Check that each crop shows the intended animal. The original comparison and flags stay unchanged.');
     if (!saved.options.length) {
       add(box, 'p', 'No current saved measurements are available for this burst.');
       return;
@@ -359,7 +358,6 @@
       const best = evidence.frames.find(f => f.id === result.ranked_candidate_id);
       if (best) add(parent, 'p', 'Provisional leader · ' + best.filename).className = 'marked';
     }
-    if (queue.task === 'species') add(parent, 'p', 'Check each subject. Matching suggestions do not establish that two frames show the same animal.');
     savedMeasurements(parent, queue, group, evidence);
     if (evidence.retryable_ids.length) add(parent, 'p', evidence.retryable_ids.length + ' open frames can retry analysis.');
     const grid = add(parent, 'div');
