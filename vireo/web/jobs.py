@@ -595,6 +595,50 @@ def create_jobs_blueprint(
             },
         )
 
+    @blueprint.get("/api/visual-search/setup")
+    def visual_search_setup() -> ResponseReturnValue:
+        from services.visual_index import setup_plan
+
+        db = get_db()
+        for job in get_runner().list_jobs():
+            if (job["type"] == "visual-index" and job["workspace_id"] == db.catalog_key
+                    and job["status"] in ("running", "pausing", "paused", "queued")):
+                return jsonify(job_id=job["id"])
+        return jsonify(setup_plan(db))
+
+    @blueprint.post("/api/jobs/visual-index")
+    @background_job
+    def api_job_visual_index(ctx: JobLaunch) -> ResponseReturnValue:
+        from services.visual_index import build_index, setup_plan
+
+        plan = setup_plan(get_db())
+        if request.get_json(silent=True) != plan:
+            return json_error("The library or download changed. Reopen visual search setup.", 409)
+        directory = vireo_dir()
+
+        def work(job: JobDict) -> JsonDict:
+            def report(event: JsonDict) -> None:
+                ctx.runner.push_event(job["id"], "progress", event)
+
+            def download(msg: str, current: int = 0, total: int = 0, rate: float = 0) -> None:
+                ctx.check_cancelled(job)
+                report(progress_event("Downloading " + plan["model"], current, total, msg, unit="files"))
+
+            if plan["download_mb"]:
+                from models import download_model
+
+                download("")
+                with ctx.download_progress(job):
+                    download_model(plan["model_id"], progress_callback=download)
+            with closing(ctx.thread_db()) as db:
+                return build_index(db, plan, directory, lambda: ctx.checkpoint(job), report)
+
+        job_id, joined, _ = ctx.runner.start_singleton(
+            "visual-index", work, singleton_key=plan["catalog"], workspace_id=ctx.workspace_id,
+            config={"model": plan["model"], "photo_count": plan["pending"]},
+        )
+        return jsonify(job_id=job_id, joined=joined)
+
     # -- Model and taxonomy downloads --------------------------------------
 
     @blueprint.post("/api/jobs/download-model")

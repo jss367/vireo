@@ -5,6 +5,7 @@ import {selectionPredictions} from './predictions.js';
 import {runAction} from './batch-actions.js';
 import {embedded} from './metadata.js';
 import {bindInspector,visualSearchStatus} from './inspector.js';
+import {offerVisualSetup,visualSetup} from './visual-setup.js';
 import {disclosure} from './stacks.js';
 import {keywordManager,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison,VireoLoadingStatus} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
@@ -285,6 +286,7 @@ async function openSaved(id, push = true) {
     reloadAxes('View unavailable');
     failure(e);
     errorBox.append(button('Refresh', () => openSaved(id)), button('All photos', () => reset()));
+    offerVisualSetup(e,refresh);
   }
 }
 function reset(id = 0, preserve = false) {
@@ -1279,6 +1281,20 @@ function readPage(target, index, anchor=0) {
 function selectionToCheck() {
   return selected.size && selected.size <= 1000 ? [...selected] : undefined;
 }
+/** @param {Data} data */
+function showCoverage(data) {
+  const coverage = el('coverage');
+  coverage.title = data.visual_search ? 'Visual search uses ' + data.model + '.' : '';
+  coverage.textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
+    data.offline.toLocaleString() + ' offline · ';
+  const line = visualSearchStatus(data).line;
+  const counts = data.coverage || data;
+  if (!data.visual_search || counts.indexed < (counts.candidates ?? data.total)) {
+    const setup = button(line, () => visualSetup(refresh), 'lv-visual-setup');
+    setup.title = data.visual_search ? 'Index more photos with ' + data.model : 'Set up visual search';
+    coverage.append(setup);
+  } else coverage.append(line);
+}
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
 async function load(anchor=0, initial=null, position=undefined, expand=false) {
@@ -1346,8 +1362,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     el('libraryFilters').inert = false;
     window.VireoFilter.setResultTotal(data.total);
     window.VireoFilter.setVisualInfo(data.coverage);
-    el('coverage').textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
-      data.offline.toLocaleString() + ' offline · ' + visualSearchStatus(data).line;
+    showCoverage(data);
     ready = true;
     el('reopenReview').removeAttribute('disabled');
     viewProgress.done();
@@ -1379,6 +1394,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     viewProgress.fail(results.childElementCount ? 'Couldn’t update photos. Previous results are dimmed.' : 'Couldn’t load photos.');
     failure(error);
     errorBox.append(button('Retry',refresh),button('Clear view',()=>reset()));
+    offerVisualSetup(error,refresh);
   }
 }
 async function refresh() {

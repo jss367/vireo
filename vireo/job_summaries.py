@@ -683,6 +683,15 @@ def _exif_search(result: dict, config: dict) -> tuple[str, list[str]]:
     return _n(result.get("indexed"), "photo") + " indexed for camera metadata search", _error_details(result)
 
 
+def _visual_index(result: dict, config: dict) -> tuple[str, list[str]]:
+    parts = [_n(_int(result, "indexed"), "photo") + " indexed for visual search"]
+    if skipped := _int(result, "skipped"):
+        parts.append(f"{skipped:,} skipped after library changes")
+    if failed := _int(result, "failed"):
+        parts.append(f"{failed:,} unreadable")
+    return ", ".join(parts), _error_details(result)
+
+
 def _subject_search(result: dict, config: dict) -> tuple[str, list[str]]:
     details = _list_details(result.get("skipped"), "Unavailable photos:")
     if warning := _text(result.get("warning")):
@@ -1357,6 +1366,7 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "import-parts": _import_parts,
     "metadata-repair": _scan,
     "exif_search_backfill": _exif_search,
+    "visual-index": _visual_index,
     "subject-search": _subject_search,
     "edit-suggestions": _edit_suggestions,
     "prepare-inat": _prepare_inat,

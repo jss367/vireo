@@ -297,7 +297,7 @@ def create_misses_blueprint(
 
         if rules is None:
             rules = []
-        rules = inject_active_visual_model(rules)
+        rules = inject_active_visual_model(db, rules)
         visual = validate_visual_arg(visual_value)
         visual_info = None
         photo_ids = None

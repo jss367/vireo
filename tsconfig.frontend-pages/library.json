@@ -72,6 +72,7 @@
     "../vireo/static/library/view-picker.js",
     "../vireo/static/library/videos.js",
     "../vireo/static/library/viewer.js",
+    "../vireo/static/library/visual-setup.js",
     "../vireo/static/videos/clips.js",
     "../vireo/static/videos/dialog.js",
     "../vireo/static/vireo-library-links.js",

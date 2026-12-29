@@ -13,6 +13,7 @@ from repositories.photo_sql import (
     LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
     PHOTO_DATE_ASC_ORDER,
     PHOTO_DATE_DESC_ORDER,
+    VISUAL_VECTOR,
 )
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
@@ -141,6 +142,53 @@ class LibraryRepository:
             ).fetchone()
         )
 
+    def has_visual_index(self, model: str) -> bool:
+        """Check for a usable photo vector without counting or loading vectors."""
+        return self.conn.execute(
+            f"""SELECT 1 FROM photo_embeddings e JOIN photos p ON p.id=e.photo_id
+                WHERE e.model=? AND {VISUAL_VECTOR} AND {_VISIBLE} IS TRUE LIMIT 1""",
+            (model,),
+        ).fetchone() is not None
+
+    def visual_index_plan(self, model: str) -> dict:
+        """Bound the run to existing library photos, including individual grants."""
+        return dict(self.conn.execute(
+            f"""SELECT count(*) FILTER (WHERE {_ONLINE}) AS pending,
+                       count(*) FILTER (WHERE NOT ({_ONLINE})) AS offline,
+                       coalesce(max(p.id), 0) AS last_id
+                FROM photos p JOIN folders f ON f.id=p.folder_id
+                WHERE {_VISIBLE} AND NOT EXISTS (
+                    SELECT 1 FROM photo_embeddings e
+                    WHERE e.photo_id=p.id AND e.model=? AND e.variant IN ('','visual')
+                )""", (model,),
+        ).fetchone())
+
+    def visual_index_batch(self, model: str, after: int, last_id: int) -> list[dict]:
+        """Release the read snapshot before decoding or waiting for inference."""
+        return [dict(row) for row in self.conn.execute(
+            f"""SELECT p.id, p.folder_id, f.path, p.filename, p.working_copy_path,
+                       p.file_size, p.file_mtime, p.file_hash
+                FROM photos p JOIN folders f ON f.id=p.folder_id
+                WHERE p.id>? AND p.id<=? AND {_ONLINE} AND {_VISIBLE} IS TRUE
+                  AND NOT EXISTS (SELECT 1 FROM photo_embeddings e
+                      WHERE e.photo_id=p.id AND e.model=? AND e.variant IN ('','visual'))
+                ORDER BY p.id LIMIT 128""", (after, last_id, model),
+        )]
+
+    def save_visual_vector(self, photo: dict, model: str, vector: bytes) -> bool:
+        """Discard a delayed result if the source changed or left the library."""
+        return self.conn.execute(
+            f"""INSERT OR IGNORE INTO photo_embeddings(photo_id,model,variant,embedding)
+                SELECT p.id, :model, 'visual', :vector FROM photos p JOIN folders f ON f.id=p.folder_id
+                WHERE p.id=:id AND {_VISIBLE} AND {_ONLINE}
+                  AND p.folder_id=:folder_id AND f.path=:path AND p.filename=:filename
+                  AND p.working_copy_path IS :working_copy_path AND p.file_size IS :file_size
+                  AND p.file_mtime IS :file_mtime AND p.file_hash IS :file_hash
+                  AND NOT EXISTS (SELECT 1 FROM photo_embeddings e
+                      WHERE e.photo_id=p.id AND e.model=:model AND e.variant='')""",
+            {**photo, "model": model, "vector": vector},
+        ).rowcount == 1
+
     def _library_totals(self, model):
         # Count linked folders through the covering folder_id index. The second
         # arm adds only individual grants outside those folders, once per photo.
@@ -161,7 +209,7 @@ class LibraryRepository:
                        coalesce(sum(n) FILTER (WHERE {_ONLINE}), 0) AS available,
                        (SELECT count(*) FROM photo_embeddings e
                         JOIN photos p ON p.id=e.photo_id JOIN folders f ON f.id=p.folder_id
-                        WHERE e.model=? AND e.variant='' AND {_VISIBLE} IS TRUE) AS indexed
+                        WHERE e.model=? AND {VISUAL_VECTOR} AND {_VISIBLE} IS TRUE) AS indexed
                 FROM granted f
                 """,
                 (model,),
@@ -177,7 +225,7 @@ class LibraryRepository:
             SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE {_ONLINE}) AS available,
                    COUNT(*) FILTER (WHERE EXISTS (
                        SELECT 1 FROM photo_embeddings e
-                       WHERE e.photo_id = p.id AND e.model = ? AND e.variant = ''
+                       WHERE e.photo_id = p.id AND e.model = ? AND {VISUAL_VECTOR}
                    )) AS indexed
             FROM ({rel.sql}) s JOIN photos p ON p.id = s.id JOIN folders f ON f.id = p.folder_id
         """,
@@ -190,7 +238,7 @@ class LibraryRepository:
         yield from self.conn.execute(
             f"""
             SELECT e.photo_id, e.embedding FROM ({rel.sql}) s
-            JOIN photo_embeddings e ON e.photo_id = s.id WHERE e.model = ? AND e.variant = ''
+            JOIN photo_embeddings e ON e.photo_id = s.id WHERE e.model = ? AND {VISUAL_VECTOR}
         """,
             [*rel.params, model],
         )

@@ -1238,8 +1238,8 @@
   }
 
   const VISUAL_STATUS_MESSAGES = /** @type {Record<string, string>} */ ({
-    no_model: 'No active model — visual search unavailable',
-    model_no_text_search: 'The active model does not support text search',
+    no_model: 'Install BioCLIP in Settings → Identification to search by description',
+    model_no_text_search: 'Install BioCLIP in Settings → Identification to search by description',
     no_embeddings: 'No visual index for these photos',
     encoding_failed: 'Visual search failed',
   });

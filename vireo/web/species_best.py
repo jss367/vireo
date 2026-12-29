@@ -84,7 +84,7 @@ def scope_from(
             except ValueError:
                 return json_error("rules must be valid JSON", 400)
     if rules is not None:
-        rules = inject_active_visual_model(rules)
+        rules = inject_active_visual_model(db, rules)
     if visual_scope is not None and collection_id is not None:
         row = db.collections.get(collection_id)
         if row is None:

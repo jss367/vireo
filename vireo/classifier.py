@@ -613,7 +613,82 @@ def precompute_label_embeddings(
     return len(classes)
 
 
-class Classifier:
+class ImageEncoder:
+    """The image half of BioCLIP, usable without a species list or text inference."""
+
+    def __init__(self, model_dir):
+        self._rebuild_image_side(
+            os.path.join(model_dir, "image_encoder.onnx"), os.path.join(model_dir, "config.json"),
+        )
+
+    def encode(self, image):
+        return self._get_image_embedding(image).tobytes()
+
+    def _rebuild_image_side(self, image_encoder_path, config_path):
+        """Reload the image session and preprocessing from disk.
+
+        A text-side self-heal replaces the whole model snapshot, so
+        both the in-memory image session and the config values read
+        from the pre-heal files are stale.
+        """
+        self._image_session = onnx_runtime.create_session(
+            image_encoder_path,
+        )
+        self._image_input_name = self._image_session.get_inputs()[0].name
+        with open(config_path) as handle:
+            healed = json.load(handle)
+        self._input_size = tuple(healed["input_size"][-2:])
+        self._mean = healed["mean"]
+        self._std = healed["std"]
+
+    def _preprocess(self, image):
+        """Preprocess a PIL Image for ONNX inference.
+
+        Args:
+            image: PIL Image (will be converted to RGB)
+
+        Returns:
+            numpy float32 array of shape (1, 3, H, W)
+        """
+        return onnx_runtime.preprocess_image(
+            image,
+            size=self._input_size,
+            mean=self._mean,
+            std=self._std,
+            center_crop=True,
+        )
+
+    def _get_image_embedding(self, image):
+        """Compute a normalized image embedding from a PIL Image or file path.
+
+        Args:
+            image: file path (str) or PIL Image
+
+        Returns:
+            numpy float32 array of shape (1, embedding_dim) -- normalized
+        """
+        from PIL import Image as PILImage
+        from pipeline_locks import acquire_inference_resources
+
+        if isinstance(image, str | os.PathLike):
+            with PILImage.open(image) as img:
+                input_arr = self._preprocess(img)
+        else:
+            input_arr = self._preprocess(image)
+
+        # Provider-aware coordination is scoped tightly to the forward pass.
+        # Preprocessing above and normalization below run without a lease.
+        # CPU sessions take configured CPU permits plus cpu_ml; accelerator
+        # sessions take the existing process-wide semaphore.
+        with acquire_inference_resources(self._image_session):
+            features = self._image_session.run(
+                None, {self._image_input_name: input_arr}
+            )[0]
+        features = features.astype(np.float32)
+        return _normalize(features)
+
+
+class Classifier(ImageEncoder):
     """Wraps BioCLIP ONNX models for species classification.
 
     Args:
@@ -729,23 +804,6 @@ class Classifier:
                     f"Known models: {list(_MODEL_DIR_MAP.keys())}"
                 )
             self._model_dir = os.path.join(_MODELS_ROOT, dir_name)
-
-    def _rebuild_image_side(self, image_encoder_path, config_path):
-        """Reload the image session and preprocessing from disk.
-
-        A text-side self-heal replaces the whole model snapshot, so
-        both the in-memory image session and the config values read
-        from the pre-heal files are stale.
-        """
-        self._image_session = onnx_runtime.create_session(
-            image_encoder_path,
-        )
-        self._image_input_name = self._image_session.get_inputs()[0].name
-        with open(config_path) as handle:
-            healed = json.load(handle)
-        self._input_size = tuple(healed["input_size"][-2:])
-        self._mean = healed["mean"]
-        self._std = healed["std"]
 
     def _load_custom_label_embeddings(
         self,
@@ -930,52 +988,6 @@ class Classifier:
         else:
             classes = getattr(self, "_classes", None)
         return len(classes) if classes is not None else None
-
-    def _preprocess(self, image):
-        """Preprocess a PIL Image for ONNX inference.
-
-        Args:
-            image: PIL Image (will be converted to RGB)
-
-        Returns:
-            numpy float32 array of shape (1, 3, H, W)
-        """
-        return onnx_runtime.preprocess_image(
-            image,
-            size=self._input_size,
-            mean=self._mean,
-            std=self._std,
-            center_crop=True,
-        )
-
-    def _get_image_embedding(self, image):
-        """Compute a normalized image embedding from a PIL Image or file path.
-
-        Args:
-            image: file path (str) or PIL Image
-
-        Returns:
-            numpy float32 array of shape (1, embedding_dim) -- normalized
-        """
-        from PIL import Image as PILImage
-        from pipeline_locks import acquire_inference_resources
-
-        if isinstance(image, str | os.PathLike):
-            with PILImage.open(image) as img:
-                input_arr = self._preprocess(img)
-        else:
-            input_arr = self._preprocess(image)
-
-        # Provider-aware coordination is scoped tightly to the forward pass.
-        # Preprocessing above and normalization below run without a lease.
-        # CPU sessions take configured CPU permits plus cpu_ml; accelerator
-        # sessions take the existing process-wide semaphore.
-        with acquire_inference_resources(self._image_session):
-            features = self._image_session.run(
-                None, {self._image_input_name: input_arr}
-            )[0]
-        features = features.astype(np.float32)
-        return _normalize(features)
 
     def _build_custom_results(self, probs, threshold, raw_scores=None):
         """Build sorted prediction dicts from a probability array (custom labels mode).

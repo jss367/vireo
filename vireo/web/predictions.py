@@ -40,7 +40,6 @@ from services.review_cards import (
     reject_review_card,
     validate_review_card,
 )
-from services.visual_scope import inject_active_visual_model
 from web.request_args import (
     MAX_SELECTION_PHOTOS,
     parse_selection_photo_ids,
@@ -338,15 +337,8 @@ def create_predictions_blueprint(
         if err is not None:
             return err
         try:
-            rules = request_rules_arg()
+            rules = request_rules_arg(db)
             visual = request_visual_arg()
-            # Fill in the active visual model on any UI-emitted
-            # ``has_visual_index`` rule that omits it. /api/photos/query
-            # already injects here; the Review GET path must do the same
-            # so a workspace with stale embeddings from an inactive model
-            # doesn't include predictions for photos that aren't indexed
-            # by the currently-active visual model.
-            rules = inject_active_visual_model(rules)
             # Forward ``collection_id`` so ``visual_info`` (matched /
             # candidates / indexed) describes the collection-scoped Review
             # queue the filter bar chip is showing — not a library-wide

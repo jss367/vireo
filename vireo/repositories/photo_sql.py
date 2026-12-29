@@ -13,6 +13,13 @@ empty-subject-mask test (``EMPTY_ACTIVE_MASK_SQL``).
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 
+# Prefer a classifier's subject vector. A separate whole-frame search vector
+# must never become a cached classification or score the same photo twice.
+VISUAL_VECTOR = """e.variant IN ('', 'visual') AND (e.variant = '' OR NOT EXISTS (
+    SELECT 1 FROM photo_embeddings subject
+    WHERE subject.photo_id=e.photo_id AND subject.model=e.model AND subject.variant=''
+))"""
+
 # Separate indexed membership for whole folders and individual photos.
 LIBRARY_VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
               OR p.id IN (SELECT photo_id FROM library_photos))"""

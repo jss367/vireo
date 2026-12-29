@@ -83,44 +83,50 @@ def validate_visual_arg(visual: object) -> VisualClause | None:
     return {"prompt": prompt.strip(), "strength": strength}
 
 
-def inject_active_visual_model(rules: RuleTree) -> RuleTree:
-    """Fill in the active visual model on ``has_visual_index`` leaves
-    that don't name one.
+def visual_search_model(db: Database) -> tuple[JsonDict | None, str | None]:
+    """Return the search model and any reason search is unavailable.
 
-    ``/api/filters/fields`` advertises ``Has visual index`` as a plain
-    boolean field, so the UI-emitted rule has no ``model`` key. The
-    rule engine's fallback then matches any ``photo_embeddings`` row,
-    so a photo with only stale embeddings from a previously-active
-    model satisfies ``has_visual_index is true`` even though visual
-    search (which only loads embeddings for the active model — see
-    ``api_photo_text_search``) can't use it. Inject the current active
-    model here so the filter and visual search agree on what "has an
-    index" means; smart-collection storage paths (POST/PUT
-    ``/api/collections``) also normalize before persisting so a
-    collection's saved rules match what the preview counter showed at
-    save time — otherwise the sidebar
-    count and the reopened result set silently diverge from the
-    preview when embeddings from multiple models exist.
-
-    When no active model is configured (fresh library, or every
-    installed model was removed while cached embeddings remain), the
-    UI-emitted rule must fail closed instead of falling through to
-    "any embedding row" — otherwise ``/api/photos/query`` would
-    report photos as visually indexed while ``/api/photos/search``
-    returns ``no_model``. Inject a sentinel model name that can never
-    match a stored ``photo_embeddings.model`` value, so
-    ``has_visual_index is true`` matches nothing and
-    ``has_visual_index is false`` matches everything — both correct
-    for "there is no usable visual index right now".
+    Keep a compatible classifier. Otherwise prefer an installed encoder with
+    a library index, so narrowing a view never switches embedding spaces.
+    Retain the classifier name for diagnostics when no encoder is installed.
     """
-    try:
-        from models import get_active_model
-        active = get_active_model()
-    except Exception:
-        log.warning("Could not resolve the active visual model; treating it as none", exc_info=True)
-        active = None
-    model_name = active.get("name") if active else None
-    injected_model = model_name or _NO_ACTIVE_VISUAL_MODEL
+    from models import get_active_model, get_models, supports_text_search
+
+    active = get_active_model()
+    if not active:
+        return None, "no_model"
+    if supports_text_search(active):
+        return active, None
+    candidates = [m for m in get_models() if m["downloaded"] and supports_text_search(m)]
+    if not candidates:
+        return active, "model_no_text_search"
+    if len(candidates) > 1:
+        candidates.sort(key=lambda m: m["id"] != "bioclip-2.5-vith14")
+        for model in candidates:
+            if db.library.has_visual_index(model["name"]):
+                return model, None
+    return candidates[0], None
+
+
+def inject_active_visual_model(db: Database, rules: RuleTree) -> RuleTree:
+    """Pin unqualified index filters to the model that would run the search.
+
+    Preserve explicit pins in saved rules. Resolve at most once, and only
+    for a filter that needs a model. Without an encoder the sentinel makes
+    the filter match no index, even when stale vectors remain on disk.
+    """
+    injected_model = None
+
+    def model_name() -> str:
+        nonlocal injected_model
+        if injected_model is None:
+            try:
+                model, error = visual_search_model(db)
+                injected_model = model["name"] if model and not error else _NO_ACTIVE_VISUAL_MODEL
+            except Exception:
+                log.warning("Could not resolve the visual search model", exc_info=True)
+                injected_model = _NO_ACTIVE_VISUAL_MODEL
+        return injected_model
 
     def _walk(node: RuleTree) -> RuleTree:
         if isinstance(node, dict):
@@ -135,7 +141,7 @@ def inject_active_visual_model(rules: RuleTree) -> RuleTree:
                     return node
                 return {**node, "rules": [_walk(r) for r in inner]}
             if node.get("field") == "has_visual_index" and "model" not in node:
-                return {**node, "model": injected_model}
+                return {**node, "model": model_name()}
             return node
         if isinstance(node, list):
             return [_walk(r) for r in node]
@@ -218,15 +224,13 @@ class VisualScope:
         returning ``ok`` with ids that ``locations.get_geolocated_photos`` will
         silently intersect down to zero.
         """
-        from models import get_active_model
-        base = {"prompt": visual["prompt"], "strength": visual["strength"]}
-        active = get_active_model()
-        if not active:
-            return {**base, "status": "no_model", "model": None}, None, None
+        active, error = visual_search_model(db)
+        if error or not active:
+            return {
+                "prompt": visual["prompt"], "strength": visual["strength"],
+                "status": error, "model": active["name"] if active else None,
+            }, None, None
         model_name = active["name"]
-        base["model"] = model_name
-        if active.get("model_type", "bioclip") == "timm":
-            return {**base, "status": "model_no_text_search"}, None, None
         candidates = db.collections.query_photo_ids(
             rules, collection_id=collection_id, folder_id=folder_id,
             include_offline_folders=include_offline_folders,
@@ -235,7 +239,7 @@ class VisualScope:
             restrict = set(candidate_photo_ids)
             candidates = [pid for pid in candidates if pid in restrict]
         emb_pairs = db.masks_features.iter_embeddings(
-            model_name,
+            model_name, variant=None,
             photo_ids=candidates,
             include_offline_folders=include_offline_folders,
         )
