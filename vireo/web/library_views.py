@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from config import config_value
 from filter_fields import SUGGEST_FIELDS
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from library_view import LibraryView, digest, positive
 from photo_payload import (
     attach_detections,
@@ -19,7 +19,7 @@ from photo_payload import (
     render_key_for_recipe,
 )
 from preview_cache import lightbox_fit_preview_sizes
-from services import library_actions, library_highlights
+from services import browse_queries, library_actions, library_highlights
 from services.library_views import ResolvedView, VisualSetupRequired, edit_saved
 from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
@@ -308,7 +308,10 @@ def create_library_blueprint(
             raise ValueError("Choose a section")
 
         def compute() -> JsonDict:
-            return ResolvedView(db, body, visual, section).navigation(section)
+            result = ResolvedView(db, body, visual, section).navigation(section)
+            if section == "folders":
+                browse_queries.mark_staged_folders(result["folders"], current_app.config["THUMB_CACHE_DIR"])
+            return result
 
         if body.get("view") is None or "collection_id" in body:
             with db.transaction():

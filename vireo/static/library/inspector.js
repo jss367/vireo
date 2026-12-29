@@ -7,6 +7,7 @@ import {gpsPanel,placeSuggestion} from './inspector-gps.js';
 import {fileDetails} from './metadata.js';
 
 /** @typedef {Record<string, any>} Data */
+/** @typedef {(action:string, keywordType?:string)=>void} Saved */
 /** @typedef {import('./inspector-tags.js').Selection & {editable:boolean, revision:string, photo:Data|null, gps:LibraryGps|null,
  *  ratings:number[], flags:string[], colors:string[], wildlife_excluded:number}} Metadata */
 /** @typedef {import('./inspector-tags.js').Save} Save */
@@ -14,6 +15,7 @@ import {fileDetails} from './metadata.js';
 const pane = el('libraryInspector');
 const title = el('inspectorTitle');
 const body = el('inspectorBody');
+let histogramOpen = false;
 
 /**
  * How much of the view visual search can reach. A photo can be found by
@@ -162,6 +164,8 @@ function showMetadata(data, save, signal, scope) {
   if (photo) body.append(
     button('Species evidence and predictions…',()=>evidence(scope,photo.id)),
     fileDetails(photo,scope,signal));
+  const plot = body.querySelector('.lv-histogram');
+  if (plot instanceof HTMLDetailsElement) plot.open = histogramOpen;
 }
 
 /** @param {unknown} error @param {()=>void} refresh */
@@ -171,7 +175,7 @@ function retry(error, refresh) {
 }
 
 /** @param {Data} scope @param {number[]} ids @param {AbortSignal} signal
- *  @param {()=>void} refresh @param {()=>void} saved */
+ *  @param {()=>void} refresh @param {Saved} saved */
 async function inspect(scope, ids, signal, refresh, saved) {
   const target = {...scope,selection:ids};
   try {
@@ -197,7 +201,7 @@ async function inspect(scope, ids, signal, refresh, saved) {
           photo_ids:ids,...change,require_editable:true,inspector_revision:data.revision,
         });
         window.showToast?.(result.updated === 1 ? 'Updated 1 photo' : 'Updated ' + result.updated + ' photos','success');
-        saved();
+        saved(action, result.keyword_type);
       } catch (error) {
         if (!signal.aborted) retry(error,refresh);
         else failure(error);
@@ -212,7 +216,7 @@ async function inspect(scope, ids, signal, refresh, saved) {
 }
 
 /** @param {()=>{browse:boolean, ready:boolean, scope:Data, result:Data, selected:Set<number>}} state
- *  @param {()=>void} saved */
+ *  @param {Saved} saved */
 export function bindInspector(state, saved) {
   const syncPanels = bindPanels(refresh);
   let controller = new AbortController();
@@ -221,6 +225,8 @@ export function bindInspector(state, saved) {
     controller = new AbortController();
     const {signal} = controller;
     const {browse,ready,scope,result,selected} = state();
+    const plot = body.querySelector('.lv-histogram');
+    if (plot instanceof HTMLDetailsElement) histogramOpen = plot.open;
     syncPanels(browse);
     body.replaceChildren();
     body.inert = false;

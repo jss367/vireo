@@ -42,9 +42,11 @@ If a view from a previous release has an **Exact text** chip, choose **Search as
 
 Click a thumbnail once to select the photo in the grid. Double-click it or press **Enter** to open it.
 
-Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. **1:1** requests the full-size image at once and shows **Loading full resolution…** until it arrives. If the drive is offline, Vireo uses a cached preview when available, and at 1:1 it names the preview you are looking at. A photo smaller than the window is already enlarged at Fit, and 1:1 says so.
+Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. **1:1** requests the full-size image at once. The preview stays at its current zoom while **Loading full resolution…** is visible. Vireo zooms to the original pixels when they arrive. If the drive is offline, Vireo uses a cached preview when available, and at 1:1 it names the preview you are looking at. A photo smaller than the window is already enlarged at Fit, and 1:1 says so.
 
-Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **G** to return to the grid with the last photo you viewed in focus.
+Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **G** to return to the grid with the last photo you viewed in focus. If you started by double-clicking an unchecked photo or stack and moved to another photo, grid shortcuts follow you to that photo. Opening a photo you already checked keeps your selection.
+
+When changing the sort order takes you to a later page, the toolbar shows how many earlier photos you can load by scrolling up. With **Stacks** on, the count is in cards because one card can contain several frames.
 
 Press **F** from the grid, viewer or Inspect, or choose **Fullscreen** in the viewer, to see just the photograph. Move the pointer to a screen edge to show the controls temporarily. Press **H** to show or hide them. The pointer disappears after two seconds of inactivity over the photo. You can still browse, zoom, rate and flag photos. Press **F** or **Escape** to return to the view you started from.
 
@@ -124,7 +126,9 @@ With no photos checked, the panel summarizes the current view, including its mos
 - Check **No wildlife** to exclude the selected photos from wildlife detection and classification. For mixed selections the Inspector shows how many are excluded. **Include all** clears the exclusion.
 - If any selected photo is offline or has a pending transfer, you can read the selection’s metadata. Uncheck those photos to edit the others. Use **Undo** to reverse an edit.
 
-With one photo checked, **File information** shows camera and exposure details. Open **Histogram** for the thumbnail’s tonal range. The viewer’s histogram follows the rendered image as you zoom. Expand **Metadata and XMP** to search embedded metadata and compare sidecar keywords with catalog tags. You can also step through checked photos with **Actions → Details and metadata**.
+When you add or remove keywords, photos that no longer match your filters leave the grid. You can keep scrolling during the update. Vireo keeps a nearby matching photo in place.
+
+With one photo checked, **File information** shows camera and exposure details. Open **Histogram** for the thumbnail’s tonal range. It stays open as you change photos and reappears when you go from several checked photos back to one. The viewer’s histogram follows the rendered image as you zoom. Expand **Metadata and XMP** to search embedded metadata and compare sidecar keywords with catalog tags. You can also step through checked photos with **Actions → Details and metadata**.
 
 Under **Location**, look for the coordinates, their source and the accuracy radius when known. **Show map** loads the map on demand. Use **Set photo pin** to adjust individual photos, or select several and choose **Actions → Set photo pin**. To change the fallback coordinates for every photo using a saved place, use **Set place pin** beside its name.
 
@@ -141,6 +145,8 @@ In Browse, expand **Folders** and choose **Library folders → Add folder**, or 
 To review an imported batch, open **Library tools → Reopen review**. Choose **Review quality** or **Review species**. Each queue follows the imported photos and remembers your progress. Other photos in the same folder stay outside the review.
 
 Adding a folder is optional. Existing imports stay visible and one-time imports remain available. Upgrading never schedules a new folder. Store exports separately from originals. Vireo skips known website and export destinations within watched folders.
+
+**Staged** marks originals still in local import storage. When a transfer is pending, the folder shows its transfer status. Choose **NAS…** on that row to see the destination and transfer options.
 
 To make a view spanning multiple folders, expand **Folders** and click the first folder. Command-click each other folder to add it (Ctrl-click on Windows and Linux). Command-click a chosen folder to take it out. With the keyboard, press **Command+Enter** or **Ctrl+Enter** on a folder. To omit a branch, point at a subfolder of a chosen folder, or move focus to its row, and choose **⊘**. Choose **⊘** again to stop excluding it. The line above the folders counts the set, such as “3 folders, 1 excluded”, and **Clear** empties it. A plain click opens that one folder and replaces the set. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
 

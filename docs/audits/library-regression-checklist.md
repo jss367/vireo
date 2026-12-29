@@ -26,7 +26,7 @@ These boxes are a repeatable hands-on release check. Browser tests use isolated 
 
 ## Keeping coverage useful
 
-When changing a shared tool, run its tests and follow the route from Library. Add a case to [the default-route tests](../../tests/e2e/test_library_recovery.py) for a new regression, including failure and recovery when relevant. The pull request browser job exercises these journeys in Chromium and WebKit, alongside the existing checks for the detailed grid.
+When changing a shared tool, run its tests and follow the route from Library. Add a case to [the default-route tests](../../tests/e2e/test_library_recovery.py) for a new regression, including failure and recovery when relevant. [Grid and viewer tests](../../tests/e2e/test_library_continuity.py) check which photos actually received an edit, what was visible during a slow load and where the grid settled. Point the corresponding inventory entry to the test that checks the outcome. The pull request browser job exercises these journeys in Chromium and WebKit, alongside the existing checks for the detailed grid.
 
 Use the commands below from the repository root. Run one group at a time.
 

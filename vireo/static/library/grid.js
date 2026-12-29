@@ -2,7 +2,7 @@ import {dialog, el, failure, input, results} from './controls.js';
 import {showSelection} from './actions-menu.js';
 import {compare} from './selection.js';
 import {bindKeys, matches, plain, reviewKey} from './keyboard.js';
-import {firstVisibleCard, keepPosition} from './scroll.js';
+import {firstColumn, firstVisibleCard, keepPosition} from './scroll.js';
 
 /** @typedef {Record<string, any>} Row */
 /** @typedef {ReturnType<typeof import('./scroll.js').showGrid>} Grid */
@@ -132,6 +132,7 @@ function selection(rows, selected, changed) {
     selected.clear();
     for (const id of ids) selected.add(id);
     paint();
+    return true;
   }
   return {activate, toggle, range, clear, all, start, cancelAll, pending:() => selecting};
 }
@@ -160,6 +161,9 @@ function adjacent(from, key) {
 /** @param {AbortSignal} signal @param {ReturnType<typeof selection>} select
  *  @param {(target:Element|null)=>Row|undefined} item @param {Set<number>} selected */
 function bindPointer(signal, select, item, selected) {
+  // A double-click creates a check on its first click. Only that check
+  // follows the viewer. Checks made before opening are a deliberate batch.
+  let firstClick = 0, opened = 0;
   /** @param {MouseEvent} event */
   function pointer(event) {
     if (!(event.target instanceof Element)) return;
@@ -167,6 +171,8 @@ function bindPointer(signal, select, item, selected) {
     const card = event.target.closest('.lv-frame,.lv-card');
     const row = item(card);
     if (!row) return;
+    const first = firstClick;
+    firstClick = opened = 0;
     if (event.type === 'contextmenu') {
       select.activate(row);
       focusCard(card);
@@ -176,13 +182,14 @@ function bindPointer(signal, select, item, selected) {
     // Let the button open on keyboard/assistive activation or the second
     // click of a double-click. The first click selects immediately.
     if (!toggle && !event.shiftKey && (event.detail === 0 || event.detail === 2)) {
+      if (event.detail === 2 && first === row.id) opened = first;
       select.start(row);
       return;
     }
     event.stopPropagation();
     if (event.shiftKey) select.range(row, item(document.activeElement) || row);
     else if (toggle) select.toggle(row);
-    else select.activate(row);
+    else if (select.activate(row)) firstClick = row.id;
     // Scrolling a partially visible card here would move the second click.
     if (selected.size) card?.querySelector('button')?.focus({preventScroll:true});
     else focusCheckbox(card);
@@ -192,6 +199,11 @@ function bindPointer(signal, select, item, selected) {
   results.parentElement?.addEventListener('click', event => {
     if (event.target === results || event.target === event.currentTarget) select.clear();
   }, {signal});
+  /** @param {Element} card */
+  return card => {
+    if (opened && opened !== Number(card.getAttribute('data-photo'))) select.clear();
+    opened = 0;
+  };
 }
 
 /**
@@ -209,7 +221,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     return id ? row?.frames?.find(/** @param {Row} frame */ frame => frame.id === Number(id)) : row;
   }
   const focused = () => document.activeElement?.closest('.lv-card') || null;
-  if (photos) bindPointer(signal, select, item, selected);
+  const returned = photos ? bindPointer(signal, select, item, selected) : undefined;
 
   function targets() {
     if (selected.size) return [...selected];
@@ -276,11 +288,12 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     } else return false;
     return true;
   });
-  return {clear:select.clear, pending:select.pending, move, targets};
+  return {clear:select.clear, pending:select.pending, move, targets, returned};
 }
 
 const size = input('viewSize');
 function resize() {
+  firstColumn();
   results.style.setProperty('--lv-size', size.value + 'px');
 }
 

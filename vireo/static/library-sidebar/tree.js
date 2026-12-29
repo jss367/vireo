@@ -33,7 +33,17 @@ function folderState(selected,rows) {
 function folderRow({axis,mode,direct,choose,manageFolder},r,pick,row,state,choice) {
   const off = state.excluded.has(r.id);
   if (manageFolder) {
-    if (r.activity) pick.append(node('small',r.activity));
+    const status = r.activity?.status || r.staged;
+    if (status) pick.append(node('small',status));
+    if (r.activity?.destination) {
+      const transfer = button('NAS…', () => {
+        window.dispatchEvent(new CustomEvent('vireo:show-pending-archive',{detail:{folderId:r.id}}));
+      });
+      transfer.dataset.row = 'transfer-' + r.id;
+      transfer.title = ['NAS transfer options', r.label, status, r.activity.destination].join(' · ');
+      transfer.setAttribute('aria-label',transfer.title);
+      row.append(transfer);
+    }
     function manage() {
       manageFolder?.(Number(r.id),r.context,more,()=>choose(axis,choice,r.label,'open'));
     }
@@ -127,7 +137,8 @@ export function drawRows(tree,limit=250) {
       pick.setAttribute('aria-pressed', String(selected?.id === value && selected?.op === r.op ||
         axis === 'dates' && hasDay(selected, String(value))));
     }
-    const spoken = state ? [mode.value === 'full' && r.context, state.excluded.has(r.id) && 'Excluded'] : [r.context];
+    const spoken = state ? [mode.value === 'full' && r.context, r.activity?.status || r.staged,
+      r.activity?.destination, state.excluded.has(r.id) && 'Excluded'] : [r.context];
     if (axis === 'dates') {
       markAudit(pick,r.label,count,{audited:r.audited,last_audit:r.last_audit});
       row.title = pick.title;
@@ -211,15 +222,15 @@ export async function folderActivity(signal) {
     const root = Number(item.root_folder_id);
     const id = Number(item.requested_folder_id || root);
     const stage = stages.get(jobs.get(root) || jobs.get(id));
-    if (stage) activity.set(id,stage);
-    else if (item.state === 'recovery' || item.changes_error) activity.set(id,'Local copy needs attention');
-    else if (item.state === 'staging') activity.set(id,'Copying locally');
-    else if (item.state !== 'remote') activity.set(id,'Working locally');
+    if (stage) activity.set(id,{status:stage});
+    else if (item.state === 'recovery' || item.changes_error) activity.set(id,{status:'Local copy needs attention'});
+    else if (item.state === 'staging') activity.set(id,{status:'Copying locally'});
+    else if (item.state !== 'remote') activity.set(id,{status:'Working locally'});
   }
   for (const item of pending?.items || []) {
     const status = item.error || item.source_available === false ? 'Transfer needs attention' :
       item.state === 'sending' ? 'Sending to NAS' : 'Waiting for NAS transfer';
-    for (const id of item.folder_ids || []) activity.set(Number(id),status);
+    for (const id of item.folder_ids || []) activity.set(Number(id),{status,destination:item.destination});
   }
   return activity;
 }
@@ -235,7 +246,7 @@ export function folders(items) {
     for (let i=0; parent && i<100 && redundant(parent); i++) parent = byId.get(parent.parent_id);
     const status = f.status === 'missing' ? ' · Offline' : f.status === 'partial' ? ' · Partial' : '';
     return {id:f.id,label:(f.name || f.path.split('/').pop()) + status, context:f.path,
-      direct:f.total,count:f.subtree,tree_parent:f.parent_id,compactParent:parent?.id ?? null,
+      staged:f.is_staged ? 'Staged' : '',direct:f.total,count:f.subtree,tree_parent:f.parent_id,compactParent:parent?.id ?? null,
       visible:true,op:'under',redundant:redundant(f)};
   });
 }

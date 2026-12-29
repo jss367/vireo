@@ -87,9 +87,12 @@ function suggestions(input, place, signal) {
     const pending = lookup();
     pending.then(tags => {
       if (signal.aborted || pending !== matches || chosen) return;
+      list.replaceChildren();
       for (const tag of tags) list.append(button(describe(tag), () => choose(tag)));
     }).catch(() => {
-      if (!signal.aborted && pending === matches) list.textContent = 'Could not load saved tags. Try typing again.';
+      if (signal.aborted || pending !== matches) return;
+      matches = undefined;
+      list.textContent = 'Could not load saved tags. Try typing again.';
     });
   }
   /** @param {Tag} tag @returns {Choice} */
