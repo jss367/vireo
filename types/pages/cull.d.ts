@@ -10,6 +10,9 @@ interface CullSourcePhoto {
   confirmed_species?: string | string[]; confirmed_species_list?: string[];
   confirmed_species_identities?: CullSpecies[]; species_top5?: CullPrediction[]; subjects?: CullSubject[];
   automatic_keep_eligible?: boolean;
+  ranking_selected?: boolean; selection_eligible?: boolean; analysis_status?: string;
+  reject_reasons?: string[];
+  flag_suggestion?: {flag: string; source?: string | null; reason?: string | null} | null;
   flag_confirmation_status?: 'confirmed' | 'unverified';
   flag?: string; rating?: number; width?: number; height?: number;
   quality_composite?: number | null; subject_sharpness?: number | null; label?: string;
@@ -52,6 +55,7 @@ interface CullSourceResults {species_identities?: CullIdentityIndex; photos: Cul
 interface CullDisplayPhoto {
   photo_id: number; filename: string; quality: number; day: string; burst_id: string;
   action: CullAction; decision_source: string; suggested_action: CullAction;
+  suggestion_reason?: string; ranked_candidate?: boolean;
   favorite?: boolean; group_index?: number; quality_score?: number | null; sharpness?: number | null;
   /** The cross-encounter quality score, null until measured. */
   comparable?: number | null;
@@ -70,12 +74,13 @@ interface CullData {
   species_groups: CullSpeciesGroup[]; total_photos: number; suggested_keepers?: number;
   suggested_reviews?: number; suggested_rejects?: number; pinned_count?: number; confirmed_count?: number;
   saved_flag_count?: number; pinned_offscreen?: number; pipeline_summary?: Record<string, unknown>;
+  proposed_picks?: number; proposed_rejects?: number; pending_count?: number;
   /** Photos listed under more than one species (each counted once in the totals). */
   multi_species_photos?: number;
 }
 /** A scene group by its species and group index (null when nothing is focused). */
 interface CullGroupRef {speciesIdx: number | null; groupIdx: number | null;}
-interface CullDecision {action: CullAction; source: string; suggested: CullAction;}
+interface CullDecision {action: CullAction; source: string; suggested: CullAction; reason?: string;}
 interface CullCompareController {
   refreshMetadata(id: number): Promise<void>;
   open(ids: number[]): Promise<void> | undefined;

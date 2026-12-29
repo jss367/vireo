@@ -1496,6 +1496,7 @@ def create_pipeline_blueprint(
             flag = flag_state.get("flag") or (row["flag"] or "none")
             photos[pid] = {
                 "flag": flag,
+                "flag_suggestion": _flag_suggestion(flag_state),
                 "flag_confirmation_status": (
                     "confirmed" if flag_state.get("confirmed_flag") == flag else "unverified"
                 ),
@@ -1955,6 +1956,14 @@ def _shrink_source_encounter(
         b["species_predictions"] = rebuild_species_predictions(results, b["photo_ids"])
 
 
+def _flag_suggestion(state: JsonDict) -> JsonDict | None:
+    """A current catalog flag for review, including flags with no known author."""
+    flag = state.get("flag")
+    if flag not in ("flagged", "picked", "rejected") or state.get("confirmed_flag") == flag:
+        return None
+    return {"flag": flag, "source": state.get("flag_source"), "reason": state.get("flag_reason")}
+
+
 def _attach_live_flag_confirmations(db: Database, results: JsonDict) -> None:
     """Refresh cached decisions from live attribution, never from a bare flag."""
     from pipeline import refresh_serialized_summary
@@ -1965,8 +1974,14 @@ def _attach_live_flag_confirmations(db: Database, results: JsonDict) -> None:
     )
 
     photos = results.get("photos", [])
-    attach_flag_confirmations(photos, db.photo_review.culling_flag_states([p["id"] for p in photos]))
+    states = db.photo_review.culling_flag_states([p["id"] for p in photos])
+    attach_flag_confirmations(photos, states)
     for photo in photos:
+        # Never reuse attribution from a cached review, including after a clear.
+        photo.pop("flag_suggestion", None)
+        suggestion = _flag_suggestion(states.get(photo["id"], {}))
+        if suggestion:
+            photo["flag_suggestion"] = suggestion
         # Species-only reviews do not carry triage labels.
         if "label" not in photo:
             continue
@@ -1982,7 +1997,8 @@ def _attach_live_flag_confirmations(db: Database, results: JsonDict) -> None:
 def _cull_projection(results: JsonDict) -> JsonDict:
     """Fields consumed by Cull cards, species filters, comparison and Apply."""
     photo_fields = ("id", "filename", "timestamp", "width", "height", "rating", "flag", "sharpness",
-                    "flag_confirmation_status", "automatic_keep_eligible", "label", "quality_composite",
+                    "flag_confirmation_status", "flag_suggestion", "automatic_keep_eligible", "label",
+                    "quality_composite", "analysis_status", "selection_eligible", "ranking_selected", "reject_reasons",
                     "subject_sharpness", "comparable_quality", "focus_evidence", "reject_keeper",
                     "confirmed_species", "confirmed_species_list", "confirmed_species_identities", "species_top5",
                     "orientation", "eye_x", "eye_y", "eye_conf", "eye_tenengrad")

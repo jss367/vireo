@@ -4,7 +4,7 @@
 import { cullOperationPending, rebuildCullDataFromPipeline, updateCullApplyButton } from './analysis.js';
 import { cullCount, manualDecisionCount, unappliedPinCount } from './decisions.js';
 import { syncCullSourceFlags } from './favorites.js';
-import { cullRejectionsPayload, cullSourcePhoto, loadCullOrphans } from './keepers.js';
+import { cullAllDisplayPhotos, cullRejectionsPayload, cullSourcePhoto, loadCullOrphans } from './keepers.js';
 import { confirmInPage, safeFetch } from './shared.js';
 import { state } from './state.js';
 
@@ -34,6 +34,18 @@ export function setCullAction(photoId, action) {
   if (cullOperationPending()) return;
   state.cullManualDecisions[photoId] = action;
   if (action !== 'reject') delete state.cullRejectKeepers[photoId];
+  state.cullDirty = unappliedPinCount() > 0;
+  rebuildCullDataFromPipeline();
+}
+
+/** Stage the suggestions in this scope once, before rebuilding the shortlist. */
+export function acceptCullSuggestions() {
+  if (!state.cullData || cullOperationPending()) return;
+  for (const photo of cullAllDisplayPhotos()) {
+    if (photo.decision_source !== 'suggestion') continue;
+    state.cullManualDecisions[photo.photo_id] = photo.action;
+    delete state.cullRejectKeepers[photo.photo_id];
+  }
   state.cullDirty = unappliedPinCount() > 0;
   rebuildCullDataFromPipeline();
 }
@@ -80,7 +92,7 @@ function collectCullingApplyPayload(data) {
     groups.forEach(function(pg) {
       pg.photos.forEach(function(p) {
         // A photo showing two species is listed under each; send it once.
-        if (seen.has(p.photo_id)) return;
+        if (p.decision_source === 'suggestion' || seen.has(p.photo_id)) return;
         seen.add(p.photo_id);
         if (p.decision_source === 'manual') appliedPins[p.photo_id] = p.action;
         if (p.action === 'keep') keepers.push(p.photo_id);
@@ -130,6 +142,7 @@ function updateCullStateAfterApply(keepers, rejects, unflag, appliedPins) {
     else if (clearedIds.has(photo.id)) photo.flag = 'none';
     if (keeperIds.has(photo.id) || rejectIds.has(photo.id) || clearedIds.has(photo.id)) {
       photo.flag_confirmation_status = 'confirmed';
+      delete photo.flag_suggestion;
     }
   });
   // Pins the write covered are in the database now. Keep/reject ones are
@@ -192,14 +205,16 @@ function describeRejections(rejects, rejections) {
 }
 
 export async function applyCulling() {
-  if (!state.cullData || cullOperationPending()) return;
+  if (!state.cullData || state.cullData.pending_count === 0 || cullOperationPending()) return;
 
-  var payload = collectCullingApplyPayload(state.cullData);
+  const review = state.cullData;
+  var payload = collectCullingApplyPayload(review);
   var keepers = payload.keepers;
   var rejects = payload.rejects;
   var unflag = payload.unflag;
   var rejections = payload.rejections;
   var appliedPins = payload.appliedPins;
+  if (!keepers.length && !rejects.length && !unflag.length) return;
   var split = splitUnflagByCurrentState(unflag);
 
   var changes = [
@@ -209,13 +224,15 @@ export async function applyCulling() {
   ];
   if (split.clearing) changes.push(cullCount(split.clearing, 'photo') + ' cleared back to no flag (moved to Review)');
   if (split.reviewOnly) changes.push(cullCount(split.reviewOnly, 'photo') + ' saved as Review');
+  const skipped = (review.proposed_picks || 0) + (review.proposed_rejects || 0);
+  if (skipped) changes.push(cullCount(skipped, 'unaccepted suggestion') + ' left unchanged');
   if (!(await confirmInPage({
     title: 'Apply culling decisions?',
     message: 'This sets the flag on each photo. Use Undo below to restore the previous flags.',
     details: changes,
     confirmLabel: 'Apply decisions',
   }))) return;
-  if (!state.cullData || cullOperationPending()) return;
+  if (state.cullData !== review || cullOperationPending()) return;
 
   state.cullBusy = true;
   /** @type {HTMLButtonElement} */ (document.getElementById('applyBtn')).disabled = true;

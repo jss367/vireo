@@ -11,7 +11,7 @@ const {moduleAsScript} = require('./module-source.mjs');
 const CULL = path.join(__dirname, '../../vireo/static/cull');
 const FILES = ['state', 'analysis', 'decisions', 'keepers', 'data', 'focus', 'actions', 'favorites'];
 
-function page() {
+function page({render = false} = {}) {
   const nodes = new Map();
   const node = id => {
     if (!nodes.has(id)) nodes.set(id, {id, value: '', textContent: '', innerHTML: '', style: {}, disabled: false, hidden: false});
@@ -24,6 +24,7 @@ function page() {
     historyBusy: () => false,
     escapeHtml: value => String(value),
     escapeAttr: value => String(value),
+    thumbnailUrl: photo => '/thumbnails/' + photo.photo_id + '.jpg',
     confirmInPage: async () => true,
     safeFetch: async (url, options) => {
       if (options && options.body) posted.push([url, JSON.parse(options.body)]);
@@ -39,7 +40,12 @@ function page() {
     vm.runInContext(moduleAsScript(readFileSync(path.join(CULL, file + '.js'), 'utf8')), ctx, {filename: file + '.js'});
   }
   ctx.state = vm.runInContext('state', ctx);
-  vm.runInContext('renderCulling = function() {}; renderCullSpeciesOptions = function() {}; updateCullApplyButton = function() {};', ctx);
+  ctx.renderCullSpeciesOptions = () => {};
+  if (render) {
+    vm.runInContext(moduleAsScript(readFileSync(path.join(CULL, 'render.js'), 'utf8')), ctx);
+  } else {
+    ctx.renderCulling = ctx.updateCullApplyButton = () => {};
+  }
   return {ctx, node, posted};
 }
 
@@ -65,6 +71,140 @@ function results() {
     {photo_ids: [3, 4], bursts: [{photo_ids: [3, 4]}]},
   ]};
 }
+
+function catalogFlag(flag, reason) {
+  return {flag, flag_confirmation_status: 'unverified', flag_suggestion: {flag, source: 'Assistant', reason}};
+}
+
+const ranked = {analysis_status: 'complete', selection_eligible: true, ranking_selected: true, automatic_keep_eligible: false};
+
+test('the review shows all catalog proposals, even over the shortlist limit, without applying or deleting any', async () => {
+  const {ctx, node, posted} = page({render: true});
+  const photos = Array.from({length: 486}, (_, i) => photo(i + 1, {
+    timestamp: '2026-12-27T09:00:00', ...ranked, quality_composite: 0.8,
+    ...(i < 7 ? catalogFlag('flagged', 'Distinct pose') : i < 280 ? catalogFlag('rejected', 'Similar frame') : {}),
+  }));
+  ctx.setPipelineResults({photos, encounters: [{photo_ids: photos.map(p => p.id)}]}, 'Analysis complete!');
+  const data = ctx.state.cullData;
+  assert.deepEqual([data.suggested_keepers, data.suggested_rejects, data.suggested_reviews], [7, 273, 206]);
+  assert.deepEqual([data.proposed_picks, data.proposed_rejects, data.pending_count, data.confirmed_count], [7, 273, 0, 0]);
+  assert.match(node('cullSummary').innerHTML, /Review rejected \(273\)/);
+  assert.match(node('cullSummary').innerHTML, /Accept 280 suggestions/);
+  assert.match(node('cullContent').innerHTML, /Assistant · Distinct pose/);
+  assert.match(node('cullContent').innerHTML, /Assistant · Similar frame/);
+  assert.doesNotMatch(node('cullContent').innerHTML, /Picked by you|Will be rejected/);
+  assert.equal(node('applyBtn').disabled, true);
+  assert.equal(ctx.state.cullDirty, false);
+  assert.equal(ctx.cullRejectedWithKeepers().length, 273);
+  await ctx.applyCulling();
+  await ctx.deleteCullRejected();
+  assert.deepEqual(posted, []);
+});
+
+test('a fixed review loads its own photos directly and reports when the analysis is done', async () => {
+  const {ctx, node} = page({render: true});
+  ctx.state.selectedCollectionId = 42;
+  ctx.getScoringConfig = ctx.getGroupingConfig = () => ({});
+  const requests = [];
+  ctx.safeFetch = async (url, options) => {
+    requests.push([url, JSON.parse(options.body)]);
+    assert.match(node('cullStatus').textContent, /Analyzing/);
+    return results();
+  };
+  await ctx.loadCullingResults(Promise.resolve());
+  assert.deepEqual(requests, [['/api/pipeline/regroup-live', {collection_id: 42, save_cache: false, config: {}}]]);
+  assert.match(node('cullStatus').textContent, /Analysis complete/);
+  assert.equal(node('applyBtn').disabled, true);
+});
+
+test('ranking and quality suggestions require current evidence and never imply a confirmed choice', () => {
+  const {ctx} = page();
+  const input = results();
+  input.photos.forEach(p => Object.assign(p, ranked));
+  Object.assign(input.photos[1], {label: 'REJECT', reject_reasons: ['highlight_clipping (0.81 > 0.5)']});
+  Object.assign(input.photos[2], {flag_confirmation_status: 'confirmed', flag: 'none'});
+  Object.assign(input.photos[3], {selection_eligible: false});
+  ctx.setPipelineResults(input);
+  const data = ctx.state.cullData;
+  assert.deepEqual([data.proposed_picks, data.proposed_rejects, data.suggested_reviews], [1, 1, 2]);
+  assert.match(ctx.cullAllDisplayPhotos()[1].suggestion_reason, /Clipped highlights/);
+  assert.deepEqual(plain(ctx.collectCullingApplyPayload(data)), {
+    keepers: [], rejects: [], unflag: [], rejections: [], appliedPins: {},
+  });
+  ctx.setCullAction(2, 'reject');
+  assert.equal(ctx.collectCullingApplyPayload(ctx.state.cullData).rejections[0].keeper_photo_id, null);
+  ctx.releaseCullDecision(2);
+  assert.equal(ctx.state.cullData.proposed_rejects, 1);
+  for (const p of input.photos) p.analysis_status = 'incomplete';
+  ctx.setPipelineResults(input);
+  assert.equal(ctx.state.cullData.suggested_reviews, 4);
+});
+
+test('the reject dialog lets the photographer accept one proposal without approving the rest', () => {
+  const {ctx, node, posted} = page({render: true});
+  const input = results();
+  for (const p of input.photos) Object.assign(p, catalogFlag('rejected', 'Similar pose'));
+  ctx.setPipelineResults(input);
+  ctx.document.createElement = () => ({
+    children: [], setAttribute() {}, addEventListener(event, callback) { this[event] = callback; },
+    appendChild(el) { this.children.push(el); }, append(...elements) { this.children.push(...elements); },
+  });
+  const list = node('cullRejectedPhotos');
+  list.replaceChildren = () => { list.children = []; };
+  list.appendChild = el => list.children.push(el);
+  node('cullRejectedDialog').showModal = function() { this.open = true; };
+  ctx.reviewCullRejected();
+  assert.equal(node('cullDeleteRejected').disabled, true);
+  assert.equal(list.children.length, 4);
+  assert.match(list.children[0].children[2].textContent, /Similar pose/);
+  list.children[0].children.find(button => button.textContent === 'Accept reject').click();
+  assert.equal(node('cullDeleteRejected').textContent, 'Delete 1 accepted reject…');
+  assert.match(node('cullRejectedSuggestions').textContent, /3 suggestions/);
+  assert.deepEqual(plain(ctx.collectCullingApplyPayload(ctx.state.cullData).rejects), [1]);
+  assert.deepEqual(posted, []);
+});
+
+test('acceptance covers only visible proposals once and preserves overrides, confirmed clears and unreviewed flags', async () => {
+  const {ctx, posted} = page({render: true});
+  const input = results();
+  Object.assign(input.photos[0], catalogFlag('flagged', 'Best pose'), {confirmed_species_list: ['Heron', 'Duck']});
+  Object.assign(input.photos[1], catalogFlag('rejected', 'Similar frame'), {confirmed_species: 'Heron'});
+  Object.assign(input.photos[2], catalogFlag('rejected', 'Soft'), {confirmed_species: 'Robin'});
+  Object.assign(input.photos[3], {flag_confirmation_status: 'confirmed', confirmed_species: 'Heron'});
+  ctx.setPipelineResults(input);
+  assert.equal(ctx.state.cullData.proposed_picks, 1);
+  ctx.state.cullSelectedSpecies.set('name:heron', 'Heron');
+  ctx.setCullAction(2, 'review');
+  ctx.acceptCullSuggestions();
+  assert.equal(ctx.state.cullDirty, true);
+  assert.deepEqual(plain(ctx.state.cullManualDecisions), {1: 'keep', 2: 'review'});
+  assert.deepEqual(posted, []);
+  assert.equal(ctx.state.cullData.pending_count, 2);
+  await ctx.applyCulling();
+  assert.deepEqual(posted, [['/api/culling/apply', {keepers: [1], rejects: [], unflag: [2], rejections: []}]]);
+  assert.equal(input.photos[0].flag_suggestion, undefined);
+  assert.equal(input.photos[2].flag_confirmation_status, 'unverified');
+  assert.equal(ctx.state.cullDirty, false);
+});
+
+test('deletion and Apply exclude unaccepted suggestions even beside a manually rejected frame', async () => {
+  const {ctx, posted} = page();
+  const input = results();
+  Object.assign(input.photos[0], catalogFlag('flagged', 'Best pose'));
+  Object.assign(input.photos[1], catalogFlag('rejected', 'Duplicate'));
+  ctx.setPipelineResults(input);
+  ctx.setCullAction(3, 'reject');
+  let deletions;
+  ctx.showDeleteDialog = ids => { deletions = plain(ids); };
+  await ctx.deleteCullRejected();
+  assert.deepEqual(deletions, [3]);
+  assert.deepEqual(posted, [['/api/photos/companion-count', {photo_ids: [3]}]]);
+  await ctx.applyCulling();
+  assert.deepEqual(posted[1][1].keepers, []);
+  assert.deepEqual(posted[1][1].rejects, [3]);
+  assert.equal(posted[1][1].rejections[0].keeper_photo_id, null);
+  assert.equal(ctx.state.cullData.proposed_rejects, 1);
+});
 
 for (const eligibility of [false, null, undefined, true]) {
   test(`scope reset retains refreshed keeper eligibility: ${eligibility}`, async () => {

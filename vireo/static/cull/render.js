@@ -4,6 +4,7 @@
 // `data-cull-action`; events.js handles the clicks.
 
 import { cullCount, manualDecisionCount } from './decisions.js';
+import { updateCullApplyButton } from './analysis.js';
 import { cullCardHtml, cullFavoritesHtml, hasCullFilters, renderCullScope } from './favorites.js';
 import { cullGroupsForSpecies, normalizeFocusedCullGroup } from './focus.js';
 import { escapeAttr, escapeHtml } from './shared.js';
@@ -71,6 +72,20 @@ function cullDecisionActionsHtml() {
   return '<div class="summary-actions">' + buttons.join('') + '</div>';
 }
 
+/** @param {CullData} data */
+function cullSuggestionsHtml(data) {
+  const picks = data.proposed_picks || 0;
+  const rejects = data.proposed_rejects || 0;
+  if (!picks && !rejects) return '';
+  const parts = [];
+  if (picks) parts.push(cullCount(picks, 'favorite'));
+  if (rejects) parts.push(cullCount(rejects, 'reject'));
+  return '<div class="cull-suggestions"><strong>Suggestions</strong> ' + parts.join(' · ') +
+    ' <button class="summary-link" data-cull-action="accept-suggestions">Accept ' +
+    cullCount(picks + rejects, 'suggestion') + '</button>' +
+    '<span>Review individually or accept together. Apply saves your choices.</span></div>';
+}
+
 export function renderCulling() {
   if (!state.cullData || !state.cullData.species_groups || state.cullData.species_groups.length === 0) {
     /** @type {HTMLElement} */ (document.getElementById('cullSummary')).style.display = 'none';
@@ -102,10 +117,11 @@ export function renderCulling() {
     cullDecisionActionsHtml() +
     '<button class="summary-link" id="cullReviewRejected" data-cull-action="review-rejected"' +
       (state.cullData.suggested_rejects ? '' : ' disabled') + '>Review rejected (' + state.cullData.suggested_rejects + ')</button>' +
-  '</div>';
+  '</div>' + cullSuggestionsHtml(state.cullData);
   /** @type {HTMLElement} */ (document.getElementById('cullSummary')).innerHTML = summaryHtml;
   /** @type {HTMLElement} */ (document.getElementById('cullSummary')).style.display = '';
   /** @type {HTMLButtonElement} */ (document.getElementById('applyBtn')).style.display = '';
+  updateCullApplyButton();
 
   // Species groups
   cullLightboxLists.clear();

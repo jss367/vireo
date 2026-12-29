@@ -453,6 +453,49 @@ def test_classifier_refresh_preserves_burst_label_undo_redo(app_and_db, tmp_path
     assert replayed['encounters'][0]['species'] == ['Current Species', .8]
 
 
+def test_cull_shows_current_flag_suggestions_and_evidence_without_confirming_them(db, tmp_path):
+    from services.photo_review import PhotoReviewService
+
+    ids = [_photo(db, tmp_path, f"frame{i}.jpg") for i in range(5)]
+    pick, reject, manual, ranked, clipped = ids
+    for pid in ids:
+        _analyze(db, tmp_path, pid, crop_complete=0. if pid == clipped else 1.)
+    review = _old_review(ids)
+    for row in review["photos"]:
+        row["flag_suggestion"] = {"flag": "rejected", "reason": "obsolete"}
+    save_results_raw(review, str(tmp_path), db.catalog_key)
+    service = PhotoReviewService(db)
+    service.set_flag(pick, "flagged", source="Assistant", reason="Different pose")
+    service.set_flag(reject, "rejected", source="Assistant", reason="Duplicate")
+    service.set_flag(manual, "flagged")
+    client = create_app(db._db_path, str(tmp_path / "thumbs")).test_client()
+    before = db.photo_review.flag_attributions(ids)
+    cached = client.get("/api/pipeline/cull-results").get_json()["results"]
+    live = client.post("/api/pipeline/regroup-live", json={"photo_ids": ids, "save_cache": False}).get_json()
+    for result in (cached, live):
+        photos = {row["id"]: row for row in result["photos"]}
+        assert photos[pick]["flag_suggestion"] == {
+            "flag": "flagged", "source": "Assistant", "reason": "Different pose",
+        }
+        assert photos[reject]["flag_suggestion"]["reason"] == "Duplicate"
+        assert photos[pick]["flag_confirmation_status"] == photos[reject]["flag_confirmation_status"] == "unverified"
+        assert photos[manual]["flag_confirmation_status"] == "confirmed"
+        assert all("flag_suggestion" not in photos[pid] for pid in (manual, ranked, clipped))
+        assert photos[ranked]["analysis_status"] == "complete"
+        assert photos[ranked]["selection_eligible"]
+        assert "ranking_selected" in photos[ranked]
+        assert not photos[ranked]["automatic_keep_eligible"]
+        assert photos[clipped]["label"] == "REJECT"
+        assert photos[clipped]["reject_reasons"][0].startswith("crop_incomplete")
+    assert db.photo_review.flag_attributions(ids) == before
+    service.set_flag(reject, "rejected")
+    assert client.post("/api/pipeline/group/state", json={"photo_ids": ids}).get_json()[
+        "photos"][str(reject)]["flag_suggestion"] is None
+    assert client.post("/api/undo").status_code == 200
+    restored = client.post("/api/pipeline/group/state", json={"photo_ids": ids}).get_json()["photos"]
+    assert restored[str(reject)]["flag_suggestion"]["reason"] == "Duplicate"
+
+
 def test_cull_reuses_only_current_saved_decisions(db, tmp_path, monkeypatch):
     from services import saved_review
     from services.photo_review import PhotoReviewService

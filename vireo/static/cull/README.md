@@ -107,6 +107,7 @@ to the innermost such element:
 | `data-cull-action` | On | Runs |
 | --- | --- | --- |
 | `clear-pinned` | the summary's Clear N pinned link | `clearPinnedDecisions()` |
+| `accept-suggestions` | the summary's Accept suggestions button | `acceptCullSuggestions()` |
 | `review-rejected` | the summary's Review rejected link | `reviewCullRejected()` |
 | `toggle-species` | a species header (`data-cull-species`) | `toggleSpecies()` |
 | `cycle` | a card's decision badge | `toggleCullAction()` |
@@ -137,6 +138,16 @@ globals, and read state as `ctx.state`.
 
 ## Guards
 
+- An unconfirmed catalog flag appears as a suggestion only when the server
+  supplies a matching live `flag_suggestion`. The card shows any available
+  source and reason. A confirmed decision, including a clear, or a session
+  pin wins. Complete analysis can suggest a reject with measured reasons or
+  fill a species' daily shortlist to three from the encounter rankings.
+  A relative ranking never establishes that a frame is in focus.
+- Suggestions participate in comparison and the reject review. They stay
+  out of Apply, keeper records and deletion until the photographer accepts
+  them. Accepting one or all in the current scope stages pins. Apply saves
+  the choices as one undoable edit. Deletion remains a separate action.
 - A reject is recorded in favor of a photo that is kept. The keeper chosen
   in Compare (`state.cullRejectKeepers`) is remembered only while the decision is
   a reject; changing or releasing the decision drops it, and Apply moves the

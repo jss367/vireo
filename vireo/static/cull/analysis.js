@@ -21,13 +21,12 @@ export function setPipelineResults(data, statusText, scoped) {
   rebuildCullDataFromPipeline();
   state.cullDirty = unappliedPinCount() > 0;
   var kept = state.cullData ? (state.cullData.pinned_count || 0) : 0;
-  var parts = [];
-  if (statusText) parts.push(statusText);
+  var parts = [statusText || 'Review ready.'];
   // Say what the recompute did NOT touch, so a preserved decision never
   // looks like the analysis quietly agreed with you.
   if (kept) parts.push(kept + ' pinned decision' + (kept === 1 ? '' : 's') + ' kept');
   var status = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
-  if (parts.length && status) {
+  if (status) {
     status.textContent = parts.join(' \u00b7 ');
     status.style.color = 'var(--accent)';
   }
@@ -49,7 +48,14 @@ export function cullOperationPending() {
 }
 
 export function updateCullApplyButton() {
-  /** @type {HTMLButtonElement} */ (document.getElementById('applyBtn')).disabled = !!cullOperationPending();
+  const busy = cullOperationPending();
+  const pending = state.cullData?.pending_count || 0;
+  /** @type {HTMLButtonElement} */ (document.getElementById('applyBtn')).disabled = !!busy || !pending;
+  const status = document.getElementById('cullDecisionStatus');
+  if (status) status.textContent = pending ? pending + (pending === 1 ? ' choice' : ' choices') + ' pending Apply' : '';
+  document.querySelectorAll('[data-cull-action="accept-suggestions"]').forEach(function(el) {
+    /** @type {HTMLButtonElement} */ (el).disabled = !!busy;
+  });
   var editing = state.cullBusy || historyBusy() ||
     !!document.querySelector('#deleteModal.open');
   document.querySelectorAll('.cull-filters input, .cull-filters button, #cullCollection').forEach(function(el) { /** @type {HTMLInputElement} */ (el).disabled = !!editing; });
@@ -76,9 +82,6 @@ export function toggleCullSettings() {
 }
 
 export async function runCulling() {
-  var status = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
-  status.textContent = 'Analyzing photos…';
-  status.style.color = 'var(--text-dim)';
   return recomputeCulling('/api/pipeline/regroup-live', 'Analysis complete!', !state.cullSourceResults);
 }
 
@@ -87,6 +90,12 @@ export async function loadCullingResults(defaultsReady) {
   const seq = state.cullAnalysisSeq;
   const host = /** @type {HTMLElement} */ (document.getElementById('cullContent'));
   try {
+    // A fixed review runs its own analysis. Skip the library-wide cache entirely.
+    if (state.selectedCollectionId != null) {
+      await defaultsReady;
+      if (seq === state.cullAnalysisSeq) return runCulling();
+      return;
+    }
     var data = await safeFetch('/api/pipeline/cull-results', reviewReadiness.readOptions(), { toast: false });
     // A scoped recompute reads the sliders, including library defaults.
     await defaultsReady;
@@ -98,10 +107,16 @@ export async function loadCullingResults(defaultsReady) {
     } else {
       if (!data || !('results' in data)) throw new Error('Invalid results response.');
       const readiness = await reviewReadiness.missing();
-      if (seq === state.cullAnalysisSeq) reviewReadiness.show(host, readiness);
+      if (seq === state.cullAnalysisSeq) {
+        document.getElementById('cullStatus')?.replaceChildren();
+        reviewReadiness.show(host, readiness);
+      }
     }
   } catch (error) {
-    if (seq === state.cullAnalysisSeq) reviewReadiness.show(host, null, error);
+    if (seq === state.cullAnalysisSeq) {
+      document.getElementById('cullStatus')?.replaceChildren();
+      reviewReadiness.show(host, null, error);
+    }
   }
 }
 
