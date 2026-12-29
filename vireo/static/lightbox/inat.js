@@ -196,7 +196,7 @@ function _inatQuickOptions(item, idx) {
     <label><input id="inatIncludeDate${idx}" type="checkbox"${hasDate ? ' checked' : ' disabled'}>
       Date <span>${escapeHtml(dateText)}</span></label>
     <label><input id="inatIncludeLocation${idx}" type="checkbox"${hasLocation ? ' checked' : ' disabled'}>
-      Location <span>${escapeHtml(locationText)}</span></label>
+      Location (JPEG and upload link) <span>${escapeHtml(locationText)}</span></label>
     <label><input id="inatIncludeDescription${idx}" type="checkbox"> Description</label>
     <textarea id="inatQuickDescription${idx}" aria-label="Description" placeholder="Optional" rows="2"></textarea>
   </fieldset>
