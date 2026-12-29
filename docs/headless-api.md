@@ -951,8 +951,10 @@ one of the species with a score. Vireo recognizes this case from evidence it
 already stores: the classifier matched the scored region to a background
 prompt about as well as to any species, the detector's confidence in the box
 was under 0.5, the classifier named a species other than the one the photo is
-tagged with, and the user did not choose the region as the subject. Such a
-photo has `scored_region_is_background: true`, `is_analyzed: false`, a
+tagged with, and the user did not choose the region as the subject. It also
+recognizes a subject outline that traced the scenery: one that fills at least
+90% of its detection box, or at least half the frame when the box spans the
+frame. Either photo has `scored_region_is_background: true`, `is_analyzed: false`, a
 `highlight_score` of 0 and the reason "scored on a background-like region";
 it keeps its stored `quality_score` and is ordered by capture time with the
 photos that were not measured. A photo with a measured subject and a null

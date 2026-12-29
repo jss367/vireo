@@ -125,7 +125,13 @@ def _scored_region_is_background(row, species, canonicalize_species=None):
     region the user chose as the subject is theirs, and a region whose
     prediction is ``species`` is supported by the classifier; neither
     counts. A photo with no localized, classified region has no such score.
+
+    A mask that outlines the scenery itself (the row's ``scenery_mask``)
+    counts whatever the classifier named: the measurements describe water or
+    brush even when the animal is somewhere in it.
     """
+    if row.get("scenery_mask"):
+        return True
     localized = [
         s for s in candidate_subjects(row) if not subject_is_whole_frame(s)
     ]
@@ -1029,7 +1035,7 @@ def _species_candidates(candidates, confidence_threshold, confirmation_filter, c
             entry["is_accepted"] = entry["is_accepted"] and is_accepted
             photo = _highlight_candidate_photo(
                 r, membership, confirmed, all_buckets, presence,
-                background_scored=is_accepted and _scored_region_is_background(
+                background_scored=(is_accepted or bool(r.get("scenery_mask"))) and _scored_region_is_background(
                     r, membership.species, canonicalize_species,
                 ),
             )
