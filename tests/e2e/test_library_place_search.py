@@ -2,6 +2,7 @@
 
 import config as cfg
 from playwright.sync_api import expect
+from services import keyword_tagging
 
 # Answers wait for `answerGoogle()` when a test sets `holdGoogle`, so a test
 # can act while a request is in flight.
@@ -112,6 +113,28 @@ def test_set_waits_for_the_picked_place(live_server, page):
     page.evaluate("answerGoogle()")
     expect(inspector.locator(".li-tag").filter(has_text="Torrey Pines State Reserve")).to_be_visible()
     assert db.conn.execute("SELECT COUNT(*) FROM keywords WHERE name = 'Torrey Pines'").fetchone()[0] == 0
+
+
+def test_a_waiting_set_ends_when_another_place_with_the_same_name_is_picked(live_server, page):
+    db = live_server["db"]
+    db.keywords.add("Torrey Pines", kw_type="location")
+    saved = db.keywords.add("Torrey Pines", kw_type="location", parent_id=db.keywords.add("Utah", kw_type="location"))
+    keyword_tagging.tag_photo(db, live_server["data"]["photos"][0], saved)
+    db.commit()
+    inspector, _ = _open(live_server, page)
+    _search(inspector, "torrey")
+    result = inspector.get_by_role("button", name="Torrey Pines · San Diego, CA")
+    expect(result).to_be_visible()
+    page.evaluate("window.holdGoogle = true")
+    result.click()
+    inspector.get_by_role("button", name="Set", exact=True).click()
+    inspector.get_by_placeholder("Add location").fill("Torrey Pine")
+    inspector.get_by_role("button", name="Torrey Pines · Utah · Location").click()
+    expect(inspector.get_by_placeholder("Add location")).to_have_value("Torrey Pines")
+    page.evaluate("""async () => { answerGoogle(); await new Promise(done => setTimeout(done)); }""")
+    inspector.get_by_role("button", name="Set", exact=True).click()
+    expect(inspector.locator(".li-tag").filter(has_text="Torrey Pines")).to_be_visible()
+    assert _place(db) is None
 
 
 def test_editing_the_text_drops_older_results(live_server, page):

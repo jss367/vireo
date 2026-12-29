@@ -66,7 +66,11 @@ function suggestions(input, place, signal) {
   /** @type {Promise<Choice>|undefined} */ let chosen;
   /** @type {Promise<Tag[]>|undefined} */ let matches;
   let timer = 0;
+  // Counts edits and picks. Two places can share a name, so the text alone
+  // cannot show that a waiting submission is out of date.
+  let revision = 0;
   const google = place ? placeSearch(input,choice => {
+    revision++;
     clearTimeout(timer);
     list.replaceChildren();
     chosen = choice;
@@ -92,6 +96,7 @@ function suggestions(input, place, signal) {
   function saved(tag) { return {name:tag.name, change:{keyword_id:tag.id}}; }
   /** @param {Tag} tag */
   function choose(tag) {
+    revision++;
     chosen = Promise.resolve(saved(tag));
     google?.reset();
     input.value = tag.name;
@@ -99,6 +104,7 @@ function suggestions(input, place, signal) {
     input.focus();
   }
   input.addEventListener('input', () => {
+    revision++;
     chosen = undefined;
     list.replaceChildren();
     clearTimeout(timer);
@@ -130,7 +136,7 @@ function suggestions(input, place, signal) {
     if (same.length > 1) throw new Error('Several tags have this name. Choose one from the suggestions.');
     return same[0] && saved(same[0]);
   }
-  return {lists:google ? [list,google.panel] : [list], exact};
+  return {lists:google ? [list,google.panel] : [list], exact, revision:() => revision};
 }
 
 /** @param {Selection} data @param {Save} save @param {AbortSignal} signal @param {boolean} place */
@@ -152,8 +158,9 @@ export function addForm(data, save, signal, place) {
   async function submit(missing) {
     const name = input.value.trim();
     if (!name) return;
+    const revision = choices.revision();
     const choice = await choices.exact();
-    if (signal.aborted || input.value.trim() !== name) return;
+    if (signal.aborted || choices.revision() !== revision) return;
     const body = choice?.change || {name};
     if (!place) return save('keyword',body);
     const replace = data.count - data.unlocated;
