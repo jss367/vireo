@@ -147,14 +147,13 @@ export function drawRows(tree,limit=250) {
   if (id) /** @type {HTMLButtonElement|null} */ (list.querySelector('button[data-row="' + CSS.escape(id) + '"]'))?.focus({preventScroll:true});
 }
 
-/** The sidebar is inert while a chosen row's photos load, which drops focus from that row.
- * Returns the function that puts focus back on the row once the list is drawn again.
- * @param {HTMLElement} list */
-export function holdFocus(list) {
-  const focus = document.activeElement;
-  const id = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.row : null;
+/** The list is inert while its rows refresh. WebKit can leave a clicked button
+ * unfocused, so remember the row the user chose. Respect any intervening focus change.
+ * @param {HTMLElement} list @param {Choice} choice @param {Action} action */
+export function holdFocus(list,choice,action) {
+  const id = (action === 'exclude' ? 'omit-' : '') + choice.id;
   return () => {
-    if (!id || document.activeElement !== document.body) return;
+    if (document.activeElement !== document.body) return;
     /** @type {HTMLButtonElement|null} */ (list.querySelector('button[data-row="' + CSS.escape(id) + '"]'))?.focus({preventScroll:true});
   };
 }
