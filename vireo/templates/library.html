@@ -26,6 +26,14 @@
 <div id="library">
   <aside id="librarySidebar">
     <div class="lv-row lv-home">
+      <div id="viewHistory" role="group" aria-label="View history" hidden>
+        <button type="button" id="previousView" title="Back to previous view" aria-label="Back to previous view" disabled>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
+        </button>
+        <button type="button" id="nextView" title="Forward to next view" aria-label="Forward to next view" disabled>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+        </button>
+      </div>
       <button type="button" class="lv-grow" id="allPhotos" data-view-id="0" disabled>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
           <path d="M1.5 1.5h5v5h-5zM9.5 1.5h5v5h-5zM1.5 9.5h5v5h-5zM9.5 9.5h5v5h-5z"/>

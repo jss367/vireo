@@ -447,8 +447,11 @@ function chips() {
   }
   if (scope.saved_id && scope.view.source.id) {
     bar.append(button('Leave saved view', () => reset(scope.view.source.id)));
-  } else if (!scope.saved_id && hasFilters()) {
-    bar.append(button('Clear filters', () => reset(scope.view.source.id,true)));
+  } else if (!scope.saved_id && bar.childElementCount) {
+    const hasBar = window.VireoFilter.isReady() && (barIndex(scope.view) !== -1 || scope.view.visual || pausedBar());
+    const clear = button(hasBar ? 'Clear all filters' : 'Clear filters', () => reset(scope.view.source.id,true));
+    clear.title = 'Remove sidebar choices, search and filters. Keep selected photos.';
+    bar.append(clear);
   }
 }
 /** @param {Data} rule */
@@ -521,7 +524,6 @@ function predictions(section) {
       if (seq === revision && !signal.aborted) list.replaceChildren(node('span','Predictions unavailable. '),button('Retry',refresh));
     }
   }
-  section.addEventListener('toggle',refresh);
   return refresh;
 }
 

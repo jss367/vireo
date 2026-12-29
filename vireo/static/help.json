@@ -246,6 +246,18 @@
     "answer": "Combine dates, places, folders and species across your library. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership."
   },
   {
+    "question": "How do I hide or reorder sections in Browse?",
+    "category": "Library views",
+    "keywords": ["sidebar", "customize", "collapse", "restore defaults"],
+    "answer": "Choose Customize beside Browse by. Check the sections to show, drag them or use the arrows to change their order, then choose Done. Browse and Website remember this layout on this device. Hiding a section keeps its filter. Remove the filter with the × above the photos."
+  },
+  {
+    "question": "How do I get back to the photos I was browsing?",
+    "category": "Library views",
+    "keywords": ["back", "forward", "history", "clear search", "clear filters"],
+    "answer": "Use the arrows beside All photos to return to an earlier view or go forward again. If you searched within a folder or date, Clear search keeps that sidebar choice and your checked photos. Clear all filters also removes the sidebar choices."
+  },
+  {
     "question": "What do the Browse by sections show?",
     "category": "Library views",
     "keywords": [

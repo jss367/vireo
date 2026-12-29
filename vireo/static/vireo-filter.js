@@ -1023,6 +1023,19 @@
     return group;
   }
 
+  // Library sidebar choices are independent of the search and filter bar.
+  function updateClearButton() {
+    const clear = /** @type {HTMLButtonElement} */ ($('.vf-clear'));
+    if (!clear) return;
+    const invalid = $('.vf-search input')?.getAttribute('aria-invalid') === 'true';
+    clear.hidden = !invalid && !hasUserFilters();
+    if (!viewScope || clear.hidden) return;
+    const search = invalid || state.visual || quickSearchGroup();
+    const filters = state.root.rules.some(rule => !rule._qs);
+    clear.textContent = !search ? 'Clear filters' : filters ? 'Clear search and filters' : 'Clear search';
+    clear.title = 'Keep sidebar choices and selected photos';
+  }
+
   function setSearchError(/** @type {string} */ message) {
     const input = /** @type {HTMLInputElement} */ ($('.vf-search input'));
     const error = /** @type {HTMLElement} */ ($('.vf-search-error'));
@@ -1031,8 +1044,7 @@
       error.textContent = message ? `${message} Showing the last applied filters.` : '';
       error.hidden = !message;
     }
-    const clear = /** @type {HTMLButtonElement} */ ($('.vf-clear'));
-    if (clear) clear.hidden = !message && !hasUserFilters();
+    updateClearButton();
   }
 
   function cancelQuickSearchTimer() {
@@ -1238,7 +1250,7 @@
     const badge = /** @type {HTMLButtonElement} */ ($('.vf-filters-btn .vf-count'));
     badge.textContent = String(count);
     badge.hidden = count === 0;
-    /** @type {HTMLButtonElement} */ ($('.vf-clear')).hidden = !hasUserFilters() && /** @type {HTMLInputElement} */ ($('.vf-search input')).getAttribute('aria-invalid') !== 'true';
+    updateClearButton();
     /** @type {HTMLElement} */ ($('.vf-mute')).hidden = !hasAppliedFilters() && !state.muted;
     const saveBtn = /** @type {HTMLElement} */ ($('.vf-save-collection'));
     if (saveBtn) saveBtn.hidden = state.mediaType === 'videos' || !hasPhotoFilters();

@@ -38,7 +38,8 @@ def test_linked_filters_open_as_editable_filters(live_server, page, query, count
     page.reload()
     _cards(page, count)
     expect(page.locator(".vf-chips")).to_contain_text(chip)
-    page.locator("#filterChips").get_by_role("button", name="Clear filters").click()
+    expect(page.locator("#filterChips button")).to_have_count(0)
+    page.locator("#libraryFilters").get_by_role("button", name="Clear filters", exact=True).click()
     _cards(page, 5)
 
 

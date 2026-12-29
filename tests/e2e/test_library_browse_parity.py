@@ -442,6 +442,6 @@ def test_dates_open_oldest_first_until_an_order_is_picked(live_server, page):
     expect(results).to_have_attribute("aria-busy", "false")
     page.reload()
     expect(cards).to_have_count(5)
-    page.locator("#viewAxes summary", has_text="Dates").click()
+    expect(page.get_by_label("Dates display")).to_be_visible()
     page.locator('#viewAxes [data-row="2024"]').click()
     expect(sort).to_have_value("date")

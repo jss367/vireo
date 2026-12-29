@@ -8,7 +8,11 @@ By default, the grid shows the assigned place name below each thumbnail, even wh
 
 Browse checks for catalog changes about every 20 seconds and when you return to the window. It picks up imports and edits from other windows, Process jobs and connected agents. Updates wait while a photo or dialog is open or photos are checked. Folder availability can still update while photos are checked. A snapshot keeps its original membership.
 
-Choose **Reorder** beside **Browse by** to drag sections into place or use the up and down buttons. Choose **Done** to return to browsing. Vireo remembers the order on this device across Browse and Website. **Reset order** restores the defaults. If you mix sections from different groups, the group headings disappear.
+Choose **Customize** beside **Browse by** to show or hide sections. Drag a section or use the arrows to reorder it. **Collapse all** closes the lists. **Restore defaults** shows every section in its original order with the lists closed. Choose **Done** to return to your photos. Browse and Website share the order, visibility and open sections on this device.
+
+A **Filtered** label beside a section means it limits which photos you see. Hiding or closing the section keeps its filter. Click the **×** on the filter above the photos to remove it. For example, if you search for a bird within a date, **Clear search** keeps the date and your checked photos. **Clear all filters** removes both the search and the date.
+
+Use the back and forward arrows beside **All photos** to revisit views in this tab. They follow the same history as your browser and return you to your place in the grid. Choosing a new filter after going back replaces the forward history.
 
 The buttons at the ends of the Browse toolbar show or hide the **Library sidebar** on the left and the **Inspector** on the right. After clicking a photo, press **Tab** to hide the open panels temporarily. Press **Tab** again to bring back just those panels. When moving through controls with the keyboard, **Tab** still moves focus.
 
@@ -174,7 +178,7 @@ A successful publish saves the destination, source, cover, content and location 
 
 ## Switch tools without losing your place
 
-The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. Use the sidebar to search, organize and pin saved views.
+The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. After you save your first view, use **Saved views** in the sidebar to search, organize and pin views. **Imported views** and **Deleted** start collapsed. Searching saved views opens matching groups. Fixed sets carry a **Snapshot** label. Hover over a view name to see its source and whether it updates as you add photos.
 
 Choose a tab to switch tools. Open **Pages** to see every tool that works with the current photo view, including Map, Dashboard, Keywords and Highlights. Selecting an unpinned tool opens a temporary tab. Use its pin to keep it in the strip. Drag pinned tabs to reorder them. Numbered shortcuts and the command palette use the same view.
 
