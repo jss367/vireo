@@ -4,7 +4,7 @@ import {bindPhotoExport} from './shared.js';
 
 import { saveRecipe } from './save.js';
 import {
-  confirmInPage, hasDirectoryPicker, hasToast, isTauri, pickDirectory, safeFetch, showToast, VireoExportCollisions,
+  hasDirectoryPicker, hasToast, isTauri, pickDirectory, safeFetch, showToast, VireoExportCollisions,
   VireoExportJob, VireoExportPresets, VireoFolderBrowser,
 } from './shared.js';
 import { editorErrorMessage, isEditorDirty, setStatus, state } from './state.js';
@@ -74,13 +74,7 @@ export async function reviewExport(previous) {
     exportBtn.disabled = true;
     let proceed = false;
     try {
-      if (!await confirmInPage({
-        title: 'Save edits before exporting?',
-        message: 'Export uses saved edits. Canceling the export afterward keeps these edits. Your original file stays unchanged.',
-        confirmLabel: 'Save and export',
-      })) return;
-      if (state.loadSeq !== loadSeq || state.versionId !== versionId) return;
-      if (isEditorDirty() && !await saveRecipe('Saved before export')) return;
+      if (!await saveRecipe('Saved before export')) return;
       if (state.loadSeq !== loadSeq || state.versionId !== versionId || isEditorDirty()) return;
       proceed = true;
     } finally {

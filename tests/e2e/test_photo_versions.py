@@ -75,7 +75,6 @@ def test_copy_save_switch_reload_and_export_identity(live_server, page):
     assert page.evaluate("() => editorState.recipe.rotation") == 180
     page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     page.locator("#exportBtn").click()
-    page.get_by_role("button", name="Save and export", exact=True).click()
     expect(page.locator("#exportOverlay")).to_be_visible()
     assert live_server["db"].get_photo_edit_recipe(pid)["rotation"] == 90
     request = page.evaluate("() => pageModules.export.buildExportPreflightRequest()")
