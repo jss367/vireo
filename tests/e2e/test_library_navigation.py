@@ -221,6 +221,72 @@ def test_folder_count_retry_keeps_the_filtered_view(live_server, page):
     expect(page.locator("#grid .grid-card")).to_have_count(3)
 
 
+def test_dates_can_narrow_cull_while_the_first_grid_is_loading(live_server, page):
+    page.set_default_timeout(5000)
+    held = {}
+
+    def hold_first(route):
+        endpoint = route.request.url.rsplit("/", 1)[-1]
+        if endpoint in held:
+            route.continue_()
+        else:
+            held[endpoint] = route
+
+    page.route("**/api/library/resolve", hold_first)
+    page.route("**/api/library/navigation", hold_first)
+    page.add_init_script("localStorage.setItem('vireo.library.viewStacks', 'true')")
+    with page.expect_request("**/api/library/resolve") as initial:
+        page.goto(live_server["url"] + "/library?tool=cull&source=library")
+    assert initial.value.post_data_json["stacks"]
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "true")
+    expect(page.locator("#actionMenu")).to_have_js_property("inert", True)
+
+    with page.expect_request("**/api/library/navigation"):
+        page.locator("#viewAxes summary", has_text="Dates").click()
+    expect(page.get_by_text("Loading dates…", exact=True)).to_be_visible()
+    held["navigation"].continue_()
+    page.get_by_label("Dates display").select_option("list")
+    day = page.locator('#viewAxes [data-row="2024-03-10"]')
+    expect(day).to_be_visible()
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "true")
+    with page.expect_request("**/api/library/resolve") as filtered:
+        day.click()
+    assert filtered.value.post_data_json["view"]["choices"]["dates"] == {"id": "2024-03-10", "op": "under"}
+    expect(page.locator(".lv-card")).to_have_count(3)
+    expect(day).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#actionMenu")).to_have_js_property("inert", False)
+    held["resolve"].abort()
+
+
+def test_dates_wait_for_the_new_saved_view_without_showing_the_old_days(live_server, page):
+    url = live_server["url"]
+    catalog = page.request.get(url + "/api/library/views").json()["catalog"]
+    page.request.post(url + "/api/library/views", data={
+        "action": "create", "catalog": catalog, "name": "Hawks",
+        "view": {"version": 1, "source": {"kind": "library"},
+                 "rules": [{"field": "metadata", "op": "contains", "value": "hawk"}]},
+    })
+    page.goto(url + "/library?source=library")
+    dates = page.locator("#viewAxes summary", has_text="Dates")
+    dates.click()
+    page.get_by_label("Dates display").select_option("list")
+    days = page.locator("#library-list-dates .lv-grow")
+    expect(days).to_have_count(2)
+    dates.click()
+
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.locator("#navPhotoView").select_option(label="Hawks")
+    dates.click()
+    expect(page.locator("#browseSections > details[open]").get_by_text("Opening view…")).to_be_visible()
+    expect(days.first).to_be_hidden()
+    held[0].continue_()
+    expect(days).to_have_count(1)
+    expect(days).to_have_attribute("data-row", "2024-03-10")
+    expect(days).to_be_visible()
+
+
 def test_browse_section_order_preserves_filters_and_selection(live_server, page):
     page.goto(live_server["url"] + "/library?source=library")
     sections = page.locator("#viewAxes details:not(.lv-range) > summary")
