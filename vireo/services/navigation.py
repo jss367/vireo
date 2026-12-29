@@ -87,18 +87,22 @@ def date_navigation(rows: list[Row]) -> JsonDict:
     for row in rows:
         total += row["total"]
         day = row["day"]
-        if not day:
-            nodes["none"] = _node("none", "Unknown date", None, row["total"])
-            children[None].append("none")
-            continue
-        capture = date.fromisoformat(day)
+        periods = (("none", "Unknown date"),)
+        if day:
+            capture = date.fromisoformat(day)
+            periods = ((day[:4], day[:4]), (day[:7], capture.strftime("%B %Y")),
+                       (day, f"{capture:%B} {capture.day}, {capture.year}"))
         parent = None
-        for key, label in ((day[:4], day[:4]), (day[:7], capture.strftime("%B %Y")),
-                           (day, f"{capture:%B} {capture.day}, {capture.year}")):
+        for key, label in periods:
             if key not in nodes:
                 nodes[key] = _node(key, label, parent, 0)
+                nodes[key].update(audited=0, last_audit=None)
                 children[parent].append(key)
-            nodes[key]["count"] += row["total"]
+            node = nodes[key]
+            node["count"] += row["total"]
+            node["audited"] += row["audited"]
+            if row["last_audit"] and row["last_audit"] > (node["last_audit"] or ""):
+                node["last_audit"] = row["last_audit"]
             parent = key
     compact(nodes, children)
     return {"nodes": list(nodes.values()), "total": total}

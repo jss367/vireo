@@ -1,11 +1,12 @@
-import {dateRange,dateLabel,tripLabel,changeDays} from './dates.js';
+import {dateRange,dateLabel,tripLabel,changeDays,auditLegend} from './dates.js';
 import {drawRows,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
 import {el,input,node,button,select,entry,bindDivider} from './controls.js';
 import {bindOrder,groups} from './order.js';
 import {libraryFolders} from './sources.js';
 import {createDateOrder,openHelp,request} from './shared.js';
 
-export {dateLabel};
+export {dateLabel,auditLegend};
+export {markAudit} from './dates.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -226,7 +227,7 @@ function nameDaySet(choice,byId,opened) {
 function dateControls(details,context,rows) {
   const range = dateRange(details,context.choose);
   details.append(node('small','Shift-click chooses a run of days. ' + combineKey + '-click adds or removes one.',
-    'lv-hint'));
+    'lv-hint'),auditLegend());
   return {
     pick: dateChooser(context,rows),
     /** Shows the choice in the range form, and names a range or set of days, which have no row of

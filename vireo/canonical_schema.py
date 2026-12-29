@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 89
+SCHEMA_VERSION = 90
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -640,6 +640,14 @@ def create_audit_reports(conn):
     )""")
     conn.execute("""CREATE INDEX IF NOT EXISTS audit_report_scope
         ON audit_reports(workspace_id, review, ran_at DESC)""")
+
+
+def create_photo_audit_coverage(conn):
+    """Latest completed photo checks, independent of review and job retention."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS photo_audit_coverage (
+        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+        ran_at TEXT NOT NULL
+    )""")
 
 
 def create_library_review_sources(conn):
@@ -1264,6 +1272,7 @@ def create_auxiliary_schema_objects(conn):
     create_photo_metadata_index(conn)
     create_library_review_sources(conn)
     create_audit_reports(conn)
+    create_photo_audit_coverage(conn)
     create_capture_time_history(conn)
     create_publications(conn)
     create_species_choices(conn)

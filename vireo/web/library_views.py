@@ -190,7 +190,7 @@ def create_library_blueprint(
             if body.get("predicted_species") is True:
                 return jsonify(species=db.library.predicted_species(resolved.rel))
             if body.get("calendar") is True:
-                return jsonify(days={row["day"]: row["total"] for row in db.library.days(resolved.rel)})
+                return jsonify(resolved.calendar())
             if body.get("check_edits") is True:
                 ids = body.get("selection")
                 if not isinstance(ids, list) or not ids:

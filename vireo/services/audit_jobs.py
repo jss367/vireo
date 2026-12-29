@@ -97,6 +97,8 @@ class AuditJob:
         self.review = job["config"].get("review")
         self.action = job["config"]["check"]
         self.checks = plan(self.action, self.review)
+        self.last_photo_check = plan("photos", self.review)[-1] if self.action in ("photos", "all") else None
+        self.unchecked: list[str] = []
         self.units = 0
         self.check = ""
         self.interval = ProgressInterval()
@@ -140,12 +142,16 @@ class AuditJob:
     def _scan(self) -> tuple[Any, int]:
         db = self.db
         if self.check == "drift":
+            if self.last_photo_check:
+                with db.transaction():
+                    db.audit.stage_photo_checks()
             rows = audit.check_drift(db, self.progress)
             self.units = self.last_progress.get("total", 0)
             return {"rows": rows, "review_token": drift_token(db, rows)}, len(rows)
         if self.check == "orphans":
             rows = audit.check_orphans(
                 db, cancel_callback=self.checkpoint,
+                unchecked_folders=self.unchecked if self.last_photo_check else None,
                 progress_callback=lambda d: self.progress(
                     d["photos_considered"], d["total_photos"], d["current_folder"]),
             )
@@ -186,7 +192,9 @@ class AuditJob:
         if self.check == self.checks[-1] and not self.runner.begin_uncancellable(self.id):
             raise JobCancelled("Audit cancelled before saving")
         with self.db.transaction():
-            self.db.audit.save_report(self.id, self.review, self.check, count, payload)
+            ran_at = self.db.audit.save_report(self.id, self.review, self.check, count, payload)
+            if self.check == self.last_photo_check:
+                self.db.audit.complete_photo_checks(ran_at, self.unchecked)
             if orphans is not None:
                 self.db.audit.save_report(self.id, self.review, "orphans", len(self.missing), orphans)
             if not self.review:
