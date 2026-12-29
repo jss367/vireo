@@ -82,7 +82,8 @@ async function startMap() {
   try {
     const L = await loadLeaflet();
     if (request !== generation || !dialog.open) return;
-    map = L.map(canvas, {attributionControl:true});
+    // Closing the dialog during a zoom would leave Leaflet using a removed map pane.
+    map = L.map(canvas, {attributionControl:true, zoomAnimation:false});
     map.setView([20,0], 2);
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom:19,

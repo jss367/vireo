@@ -354,6 +354,7 @@ def test_open_review_during_sync_shows_progress_then_loads_remaining(live_server
         route.continue_()
 
     page.route("**/api/sync/status", status)
+    page.route("**/api/sync/status?include_scopes=1", status)
     page.route("**/api/sync/preview?**", preview)
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("void openSyncPreview()")
