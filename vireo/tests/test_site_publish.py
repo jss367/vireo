@@ -1449,6 +1449,40 @@ def test_changed_source_stops_commit_and_preserves_published_site(tmp_path, monk
     db.close()
 
 
+@pytest.mark.parametrize("rejected", [False, True])
+def test_cache_cleanup_during_publishing_does_not_stop_the_website(tmp_path, monkeypatch, rejected):
+    import site_publish
+    from db import Database
+
+    client, db, pid, _, source = _competing_frames(tmp_path, monkeypatch)
+    copy = tmp_path / "vireo/working" / f"{pid}.jpg"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_bytes(source.read_bytes())
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET working_copy_path=? WHERE id=?", (f"working/{pid}.jpg", pid))
+    original = site_publish._write_site_data
+
+    def drop_working_copy(*args, **kwargs):
+        result = original(*args, **kwargs)
+        copy.unlink()
+        other = Database(db._db_path)
+        with other.transaction():
+            other.conn.execute("UPDATE photos SET working_copy_path=NULL WHERE id=?", (pid,))
+            if rejected:
+                other.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (pid,))
+        other.close()
+        return result
+
+    monkeypatch.setattr(site_publish, "_write_site_data", drop_working_copy)
+    job = _automatic_publish(client, tmp_path / "site")
+    if rejected:
+        assert job["status"] == "failed" and "alternate.jpg or its edits changed" in job["error"], job
+    else:
+        assert job["status"] == "completed", job
+        assert job["result"]["exported_images"] >= 1
+    db.close()
+
+
 def test_publication_comparison_gets_an_eta_before_export_and_resets_it(tmp_path, monkeypatch):
     from itertools import count
     from types import SimpleNamespace

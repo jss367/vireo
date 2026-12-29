@@ -173,6 +173,7 @@ class EditSuggestionRepository:
 
     def signatures(
         self, photo_ids: Iterable[int], workspace_id: int, *, publication: bool = False,
+        cached_copy: bool = True,
     ) -> dict[int, str]:
         """One string per photo holding every catalog value a proposal reads.
 
@@ -188,6 +189,7 @@ class EditSuggestionRepository:
         It reads no file, so it is safe on a page load with the originals
         offline. A change it does not need (a new low-confidence region) also
         changes it; that costs one recompute and never keeps a stale proposal.
+        ``cached_copy=False`` leaves out the working copy.
         """
         # Keep the original publication signature for ordinary regions. A
         # reviewer keep must still change it, including below the usual floor.
@@ -197,9 +199,10 @@ class EditSuggestionRepository:
             region = f"""CASE WHEN d.kept_subject THEN {region} ELSE
                          json_array(d.id, d.category, d.detector_model, d.detector_confidence,
                                     d.subject_verdict, d.box_x, d.box_y, d.box_w, d.box_h) END"""
+        working_copy = "p.working_copy_path" if cached_copy else "NULL"
         rows = self.conn.execute(
             f"""SELECT p.id,
-                   json_array(p.file_size, p.file_mtime, p.working_copy_path, p.companion_path,
+                   json_array(p.file_size, p.file_mtime, {working_copy}, p.companion_path,
                               p.width, p.height, p.camera_make, p.camera_model, p.iso,
                               p.active_mask_variant, p.mask_path, p.flag = 'rejected') AS photo,
                    vireo_focus_area(p.exif_data) AS camera_focus,

@@ -118,10 +118,17 @@ def cropped_image(path: str, crop: dict[str, float]) -> bytes:
     return out.getvalue()
 
 
-def fingerprints(db: Database, photo_ids: Iterable[int], *, publication: bool = False) -> dict[int, str]:
-    """``{photo_id: fingerprint}`` of the catalog values a suggestion reads."""
+def fingerprints(
+    db: Database, photo_ids: Iterable[int], *, publication: bool = False, cached_copy: bool = True,
+) -> dict[int, str]:
+    """``{photo_id: fingerprint}`` of the catalog values a suggestion reads.
+
+    ``cached_copy=False`` leaves out the working copy, which cache cleanup can drop.
+    """
     floor = config_value(db.effective_config(), "detector_confidence")
-    signatures = db.edit_suggestions.signatures(photo_ids, db.catalog_key, publication=publication)
+    signatures = db.edit_suggestions.signatures(
+        photo_ids, db.catalog_key, publication=publication, cached_copy=cached_copy,
+    )
     return {
         photo_id: hashlib.sha1(
             f"{rules.RULES_VERSION}|{floor}|{signature}".encode(), usedforsecurity=False,
