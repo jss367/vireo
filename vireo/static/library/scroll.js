@@ -44,6 +44,37 @@ export function firstVisibleCard() {
   return /** @type {HTMLElement|null} */ (cards.item(lo));
 }
 
+// Prefer a neighbor that is not being tagged. The checked photo may leave
+// the view, and the user can keep scrolling while the new page is in flight.
+/** @param {(id:number)=>boolean} keep */
+export function editPosition(keep) {
+  const first = firstVisibleCard();
+  if (!first) return;
+  let item = first;
+  for (let row = first; row && onScreen(row);) {
+    if (row.dataset.photo && keep(Number(row.dataset.photo))) { item = row; break; }
+    const next = row.nextElementSibling;
+    if (!(next instanceof HTMLElement)) break;
+    row = next;
+  }
+  return {photo:item.dataset.photo || '', top:item.getBoundingClientRect().top, page:Number(item.dataset.page)};
+}
+
+// A batch can start halfway across a row. When earlier batches drop out
+// of the DOM, start this batch in the same column until they load again.
+/** @param {Row[]} photos @param {number} page */
+export function survivingPosition(photos, page) {
+  const ids = new Set(photos.map(row => row.id));
+  const position = editPosition(id => ids.has(id));
+  if (!position || !photos[0] || page === 1) return position;
+  const first = results.querySelector('.lv-card[data-photo="' + photos[0].id + '"]');
+  if (!first) return position;
+  const box = first.getBoundingClientRect();
+  const gap = parseFloat(getComputedStyle(results).columnGap);
+  const column = 1 + Math.round((box.left - results.getBoundingClientRect().left) / (box.width + gap));
+  return {...position,column};
+}
+
 // Browser Back and Forward use the same entries and popstate handler.
 const previousView = /** @type {HTMLButtonElement} */ (el('previousView'));
 const nextView = /** @type {HTMLButtonElement} */ (el('nextView'));
@@ -136,10 +167,16 @@ function draw(batch, page, card, group = '') {
   return fragment;
 }
 
+export function firstColumn(column = 1) {
+  const first = cards.item(0);
+  if (first instanceof HTMLElement) first.style.gridColumnStart = column > 1 ? String(column) : '';
+}
+
 function trackWidth() {
   let width = results.clientWidth;
   let pinned = false;
   return () => {
+    if (width !== results.clientWidth) firstColumn();
     if (width !== results.clientWidth && pinned && engaged?.isConnected && !document.querySelector('dialog[open]')) {
       engaged.scrollIntoView({block:'nearest'});
     }
@@ -161,6 +198,7 @@ function insert(rows, batch, page, earlier, card) {
   if (!batch.length) return;
   if (!rows.length) results.replaceChildren();
   if (earlier) {
+    firstColumn();
     const group = rows[0]?.browse_group;
     if (group && group === batch.at(-1)?.browse_group) results.firstElementChild?.remove();
     results.prepend(draw(batch, page, card));
@@ -186,6 +224,21 @@ function watchGrid(schedule, signal, cancel) {
   }, {once:true});
 }
 
+/** @param {Row} data @param {number} size @param {AbortSignal} signal */
+function earlierResults(data, size, signal) {
+  const notice = node('small','','lv-earlier');
+  notice.setAttribute('role','status');
+  signal.addEventListener('abort', () => notice.remove(), {once:true});
+  /** @param {number} first */
+  function earlierNotice(first) {
+    if (first <= 1 || !data.photos) return notice.remove();
+    const unit = data.card_total == null ? 'photos' : 'cards';
+    notice.textContent = 'Scroll up for ' + ((first - 1) * size).toLocaleString() + ' earlier ' + unit;
+    toolbar.querySelector('.lv-view-controls')?.append(notice);
+  }
+  return earlierNotice;
+}
+
 /**
  * @param {{data:Row, page:number, size:number, signal:AbortSignal,
  *   card:(row:Row)=>HTMLElement, read:(page:number,anchor?:number)=>Promise<Row>,
@@ -195,6 +248,8 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
   const rows = /** @type {Row[]} */ (data.photos || data.groups);
   const seen = new Set(rows.map(row => row.id));
   results.append(draw(rows, page, card));
+  const earlierNotice = earlierResults(data,size,signal);
+  earlierNotice(page);
 
   // A viewer step and a scroll can need the same batch at the same time.
   // Each end owns one request, including its retry after a failure.
@@ -221,6 +276,7 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
         const batch = next.photos ? next.photos.filter(/** @param {Row} row */ row => !seen.has(row.id)) : next.groups;
         change(() => {
           status.replaceChildren();
+          if (earlier) earlierNotice(target);
           insert(rows, batch, target, earlier, card);
         });
         for (const row of batch) seen.add(row.id);
@@ -268,13 +324,14 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
   schedule();
   // The saved card can be on the last row of this batch. Scrolling clamps
   // at the current end until the adjacent batch arrives.
-  /** @param {{photo:string, group?:string, top:number}} position */
+  /** @param {{photo:string, group?:string, top:number, column?:number}} position */
   async function restore(position) {
     // Separate groups can use the same cover, or acquire a new one.
     const item = position.group ?
       results.querySelector('[data-group="' + CSS.escape(position.group) + '"]') :
       results.querySelector('[data-photo="' + CSS.escape(position.photo) + '"]');
     if (!item) return;
+    firstColumn(position.column);
     align(item, position.top);
     const clamped = item.getBoundingClientRect().top;
     if (Math.abs(clamped - position.top) < 1) return;

@@ -294,7 +294,8 @@ function folderBadges(details) {
       if (signal.aborted || mine !== latest) return;
       activity = status;
       checkedAt = Date.now();
-      if (!rows.some(row=>row.activity !== activity.get(row.id))) return;
+      if (!rows.some(row=>row.activity?.status !== activity.get(row.id)?.status ||
+        row.activity?.destination !== activity.get(row.id)?.destination)) return;
       for (const row of rows) row.activity = activity.get(row.id);
       render();
     });

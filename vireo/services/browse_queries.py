@@ -28,6 +28,12 @@ if TYPE_CHECKING:
 
 
 def folder_tree(db: Database, thumb_dir: str) -> list[JsonDict]:
+    folders = [dict(row) for row in db.folders.tree()]
+    mark_staged_folders(folders, thumb_dir)
+    return folders
+
+
+def mark_staged_folders(folders: list[JsonDict], thumb_dir: str) -> None:
     """Identify staged originals even before a transfer is registered.
 
     Compare catalog paths lexically. Resolving every folder on disk would
@@ -35,12 +41,10 @@ def folder_tree(db: Database, thumb_dir: str) -> list[JsonDict]:
     """
     base = staging_base(media_root(thumb_dir))
     prefix = os.path.normcase(os.path.abspath(base)) + os.sep
-    folders = [dict(row) for row in db.folders.tree()]
     for folder in folders:
         path = folder["path"]
         if path and os.path.normcase(os.path.abspath(path)).startswith(prefix):
             folder["is_staged"] = True
-    return folders
 
 
 def get_browse_summary(

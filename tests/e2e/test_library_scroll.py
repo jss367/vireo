@@ -225,16 +225,23 @@ def test_scroll_retries_in_place_and_cancels_on_filter_change(live_server, page,
     assert requests == [1, 2, 2, 3, 1]
 
 
-def test_scroll_up_after_reverse_sort_keeps_anchored_photo(live_server, page, large_library):
+@pytest.mark.parametrize("checked", [False, True])
+def test_scroll_up_after_reverse_sort_keeps_anchored_photo(live_server, page, large_library, checked):
     page.add_init_script("localStorage.setItem('vireo.library.viewGroup', 'folder')")
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(80)
     newest = page.locator(f'.lv-card[data-photo="{large_library[-1]}"]')
+    if checked:
+        newest.locator("input").check()
     page.locator("#viewSort").select_option("date")
     expect(cards).to_have_count(87)
+    notice = page.locator(".lv-earlier")
+    expect(notice).to_have_text("Scroll up for 80 earlier photos")
+    expect(notice).to_be_in_viewport()
     expect(newest).to_be_in_viewport()
     expect(newest.locator("button")).to_be_focused()
+    expect(newest.locator("input")).to_be_checked(checked=checked)
     held = []
     page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/library/resolve"):
@@ -243,11 +250,26 @@ def test_scroll_up_after_reverse_sort_keeps_anchored_photo(live_server, page, la
     top = anchor.bounding_box()["y"]
     held[0].continue_()
     expect(cards).to_have_count(167)
+    expect(notice).to_have_count(0)
     assert anchor.bounding_box()["y"] == pytest.approx(top, abs=1)
     expect(page.locator("#viewResults h3")).to_have_text(["/photos/park", "/photos/yard"])
     assert cards.evaluate_all("els => els.map(el => +el.dataset.photo)") == [
         *live_server["data"]["photos"][:3], *large_library, *live_server["data"]["photos"][3:],
     ]
+
+
+def test_earlier_results_count_cards_when_stacked(live_server, page, large_library):
+    seed_browse_stack(live_server["db"], large_library[:8])
+    page.add_init_script("localStorage.setItem('vireo.library.viewStacks', 'true')")
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(80)
+    page.locator("#viewSort").select_option("date")
+    notice = page.locator(".lv-earlier")
+    expect(notice).to_have_text("Scroll up for 80 earlier cards")
+    expect(notice).to_be_in_viewport()
+    page.locator("#library main").evaluate("el => el.scrollTop = 0")
+    expect(page.locator(".lv-card")).to_have_count(160)
+    expect(notice).to_have_count(0)
 
 
 def test_narrow_library_scroll_stops_at_stack_count(live_server, page, large_library):
