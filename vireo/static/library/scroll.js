@@ -65,7 +65,9 @@ export function savePosition() {
 function align(item, top) {
   const delta = item.getBoundingClientRect().top - top;
   const viewport = main.scrollHeight > main.clientHeight ? main : library;
-  viewport.scrollTop += delta;
+  // WebKit truncates fractional offsets. Round in both directions so a
+  // collapse and reopen don't move the same photo farther down each time.
+  viewport.scrollTop += Math.round(delta);
 }
 
 // Measuring the same card on both sides of a prepend accounts for partial

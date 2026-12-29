@@ -1,6 +1,11 @@
 #library { height:calc(100dvh - 80px); display:grid; grid-template-columns:clamp(225px,22vw,330px) 1fr;
   grid-template-rows:minmax(0,1fr); color:var(--text-primary); font-size:13px; line-height:1.45; }
-#library:has(> #libraryDivider) { grid-template-columns:var(--lv-sidebar,clamp(225px,22vw,330px)) 5px 1fr; }
+#library:has(> #libraryDivider) {
+  --lv-left:var(--lv-sidebar,clamp(225px,22vw,330px));
+  --lv-content:var(--lv-left) 5px minmax(0,1fr);
+  grid-template-columns:var(--lv-content);
+}
+#library:has(> #librarySidebar[hidden]) { --lv-left:0px; --lv-content:minmax(0,1fr); }
 #libraryDivider { cursor:col-resize; touch-action:none; user-select:none; }
 #libraryDivider:is(:focus-visible,:hover,:active) { background:var(--accent); }
 #library:has(#libraryDivider:active) { user-select:none; }
@@ -15,7 +20,7 @@
 #library :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 #library :is(button.lv-primary,button[aria-pressed=true]):not(:where(.vf-bar *)) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
 #library :is(.lv-title,.lv-view-controls,form,#refinements,.lv-loading,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
-#library .lv-search { display:flex; gap:6px; align-items:flex-start; }
+#library .lv-search { display:flex; gap:6px; align-items:flex-start; margin-inline:-12px; }
 #library .lv-view-controls { min-width:0; }
 #library .lv-title { margin-bottom:12px; }
 #library .lv-home { position:sticky; top:-18px; z-index:1; padding-block:8px; margin-top:-8px; background:var(--bg-secondary); font-weight:600; }
@@ -206,6 +211,7 @@
   #libraryDivider { display:none; }
   #library { display:block; overflow:auto; }
   #library main:has(.lv-grid) { overflow:visible; }
+  #library .lv-search { margin-inline:-4px; }
   #library main:has(.lv-grid) .lv-search { top:0; }
   #library .lv-card { scroll-margin-top:130px; }
   #library aside { max-height:35vh; padding-bottom:6px; }
@@ -316,11 +322,13 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
   font-size:10.5px; line-height:15px; font-weight:700; font-variant-numeric:tabular-nums;
   background:var(--accent); color:var(--accent-text,#111); }
 #library #actionMenu[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
-#library #toggleInspector { display:grid; place-items:center; flex:none; margin-left:auto; width:calc(1lh + 12px); aspect-ratio:1;
-  padding:0; border-color:transparent; background:transparent; }
-#library #toggleInspector[aria-expanded=true] { background:color-mix(in srgb,var(--accent) 18%,var(--bg-primary)); }
-#library #toggleInspector[aria-expanded=true] path { fill:currentColor; }
-#library #toggleInspector:hover { background:color-mix(in srgb,var(--accent) 28%,var(--bg-primary)); }
+#library button.lv-panel-toggle { display:grid; place-items:center; flex:none; width:calc(1lh + 12px); aspect-ratio:1;
+  padding:0; border-color:transparent; background:transparent; color:var(--text-secondary); }
+#library button.lv-panel-toggle[aria-expanded=true] { color:var(--text-primary); }
+#library button.lv-panel-toggle[aria-expanded=true] path { fill:currentColor; fill-opacity:.4; }
+#library button.lv-panel-toggle:hover { background:var(--bg-tertiary); border-color:transparent; }
+#toggleSidebar svg { transform:scaleX(-1); }
+#toggleInspector { margin-left:auto; }
 #inspectorDivider { cursor:col-resize; touch-action:none; user-select:none; }
 #inspectorDivider:is(:focus-visible,:hover,:active) { background:var(--accent); }
 #library:has(#inspectorDivider:active) { user-select:none; }
@@ -362,9 +370,11 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 .li-add :is(small,.li-choices) { flex-basis:100%; }
 #libraryInspector .li-choices button { width:100%; text-align:left; border-color:transparent; overflow-wrap:anywhere; }
 @media(min-width:1050px) {
+  /* The narrow overlay covers its toolbar toggle and needs its own close button. */
+  #closeInspector { display:none; }
   #library:has(> #libraryInspector:not([hidden])) {
-    grid-template-columns:var(--lv-sidebar,clamp(225px,22vw,330px)) 5px minmax(0,1fr) 5px
-      clamp(270px,var(--lv-inspector,315px),calc(100% - var(--lv-sidebar,clamp(225px,22vw,330px)) - 420px));
+    grid-template-columns:var(--lv-content) 5px
+      clamp(270px,var(--lv-inspector,315px),calc(100% - var(--lv-left) - 420px));
   }
 }
 @media(max-width:1049px) {

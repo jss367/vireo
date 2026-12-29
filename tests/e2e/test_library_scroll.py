@@ -127,6 +127,24 @@ def test_fast_scroll_limits_abandoned_renders_and_retries_visible_photos(
     page.wait_for_function("document.querySelectorAll('.lv-card img')[48].naturalWidth > 0")
 
 
+def test_panel_changes_keep_the_selected_photo_in_place(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    target = cards.nth(35)
+    target.evaluate("card => card.scrollIntoView({block:'center'})")
+    target.locator("img").click()
+    top = target.bounding_box()["y"]
+    # Repeated round trips should not accumulate fractional scroll offsets.
+    for selector in ("#toggleSidebar", "#toggleInspector"):
+        toggle = page.locator(selector)
+        for _ in range(4):
+            expect(toggle).to_be_in_viewport()
+            toggle.click()
+            expect(target.locator("input")).to_be_checked()
+            assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
+
+
 def test_scroll_appends_in_order_preserving_groups_selection_and_position(live_server, page, large_library):
     page.add_init_script("localStorage.setItem('vireo.library.viewGroup', 'folder')")
     requests = _pages(page)

@@ -211,21 +211,71 @@ def test_menu_edit_on_the_whole_view_or_a_large_selection_confirms_its_count(liv
     assert not db.conn.execute("SELECT id FROM photos WHERE flag='flagged'").fetchall()
 
 
-def test_inspector_toggle_stays_at_the_right_of_the_first_toolbar_row(live_server, page):
+def test_panel_toggles_frame_the_first_toolbar_row_even_when_controls_wrap(live_server, page):
     page.set_viewport_size({"width": 1100, "height": 800})
     expect(_open(live_server, page)).to_have_count(5)
-    toggle = page.get_by_role("button", name="Toggle inspector", exact=True)
-    expect(toggle).to_have_attribute("title", "Toggle inspector")
-    expect(toggle).to_have_text("")
-    expect(toggle.locator("svg")).to_be_visible()
-    for expanded in ("false", "true"):
-        toggle.press("Enter")
-        expect(toggle).to_have_attribute("aria-expanded", expanded)
+    left = page.get_by_role("button", name="Toggle Library sidebar", exact=True)
+    right = page.get_by_role("button", name="Toggle inspector", exact=True)
+    for toggle in (left, right):
+        expect(toggle).to_have_attribute("title", toggle.get_attribute("aria-label"))
+        expect(toggle).to_have_text("")
+        expect(toggle.locator("svg")).to_be_visible()
+    expect(page.locator("#closeInspector")).to_be_hidden()
+    for button, sidebar, inspector in (
+        (left, False, True), (right, False, False), (left, True, False), (right, True, True),
+    ):
+        button.press("Enter")
         bar = page.locator(".lv-search").bounding_box()
         sort = page.locator("#viewSort").bounding_box()
-        button = toggle.bounding_box()
-        assert button["x"] + button["width"] == pytest.approx(bar["x"] + bar["width"], abs=1)
-        assert sort["y"] <= button["y"] + button["height"] / 2 <= sort["y"] + sort["height"]
+        for toggle, shown in ((left, sidebar), (right, inspector)):
+            expect(toggle).to_have_attribute("aria-expanded", str(shown).lower())
+            expect(page.locator("#" + toggle.get_attribute("aria-controls"))).to_be_visible(visible=shown)
+            box = toggle.bounding_box()
+            assert sort["y"] <= box["y"] + box["height"] / 2 <= sort["y"] + sort["height"]
+        assert left.bounding_box()["x"] == pytest.approx(bar["x"], abs=1)
+        edge = right.bounding_box()
+        assert edge["x"] + edge["width"] == pytest.approx(bar["x"] + bar["width"], abs=1)
+        if not sidebar and not inspector:
+            assert page.locator("#library main").bounding_box()["width"] == 1100
+
+
+def test_tab_temporarily_hides_and_restores_the_open_panels(live_server, page):
+    page.set_viewport_size({"width": 1360, "height": 800})
+    cards = _open(live_server, page)
+    sidebar = page.locator("#librarySidebar")
+    inspector = page.locator("#libraryInspector")
+    cards.first.locator("img").click()
+    page.keyboard.press("Tab")
+    expect(sidebar).to_be_hidden()
+    expect(inspector).to_be_hidden()
+    expect(cards.first.locator("input")).to_be_checked()
+    page.keyboard.press("Tab")
+    expect(sidebar).to_be_visible()
+    expect(inspector).to_contain_text("1 photo selected")
+
+    # Hiding Library should leave edits in the Inspector alone.
+    draft = inspector.get_by_placeholder("Add keyword")
+    draft.fill("Waterfowl")
+    page.locator("#toggleSidebar").click()
+    expect(draft).to_have_value("Waterfowl")
+    cards.first.locator("img").click()
+    page.keyboard.press("Tab")
+    expect(inspector).to_be_hidden()
+    page.keyboard.press("Tab")
+    expect(inspector).to_be_visible()
+    expect(sidebar).to_be_hidden()
+    page.keyboard.press("Tab")
+    expect(inspector).to_be_hidden()
+    page.reload()
+    expect(cards).to_have_count(5)
+    expect(sidebar).to_be_hidden()
+    expect(inspector).to_be_visible()
+    page.locator("#toggleSidebar").click()
+    expect(sidebar).to_be_visible()
+    page.locator("#viewSort").press("Tab")
+    expect(page.locator("#viewGroup")).to_be_focused()
+    expect(sidebar).to_be_visible()
+    expect(inspector).to_be_visible()
 
 
 @pytest.mark.parametrize("width", [1440, 1100])
@@ -235,10 +285,8 @@ def test_toolbar_keeps_its_height_when_the_selection_changes(live_server, page, 
     cards = _open(live_server, page)
     expect(cards).to_have_count(5)
     pane = page.locator("#libraryInspector")
-    if inspector and not pane.is_visible():
+    if pane.is_visible() != inspector:
         page.locator("#toggleInspector").click()
-    elif not inspector and pane.is_visible():
-        pane.get_by_role("button", name="Close inspector").click()
     expect(pane).to_be_visible(visible=inspector)
 
     def layout():

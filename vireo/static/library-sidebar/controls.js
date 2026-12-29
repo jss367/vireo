@@ -64,8 +64,8 @@ dialog.addEventListener('close', () => {
 el('closeViewDialog').addEventListener('click', () => dialog.close());
 
 /** @param {HTMLElement} handle @param {HTMLElement} pane
- * @param {{storage:string, max:()=>number, apply:(value:string)=>void, direction?:number}} options */
-export function bindDivider(handle, pane, {storage, max, apply, direction = 1}) {
+ * @param {{storage:string, max:()=>number, apply:(value:string)=>void, direction?:number, collapse?:()=>void}} options */
+export function bindDivider(handle, pane, {storage, max, apply, direction = 1, collapse}) {
   const horizontal = handle.getAttribute('aria-orientation') === 'horizontal';
   const decrease = horizontal ? 'ArrowUp' : 'ArrowLeft';
   const increase = horizontal ? 'ArrowDown' : 'ArrowRight';
@@ -106,12 +106,18 @@ export function bindDivider(handle, pane, {storage, max, apply, direction = 1}) 
     if (handle.hasPointerCapture(event.pointerId)) resize(start + position(event));
   });
   handle.addEventListener('lostpointercapture',persist);
-  handle.addEventListener('dblclick', () => {
+  function reset() {
     preferred = 0;
     layout();
     localStorage.removeItem(storage);
-  });
+  }
+  handle.addEventListener('dblclick', collapse ?? reset);
   handle.addEventListener('keydown', event => {
+    if (collapse && event.key === 'Enter') {
+      event.preventDefault();
+      reset();
+      return;
+    }
     const step = event.shiftKey ? 50 : 10;
     if (event.key === decrease) resize(size() - step * direction);
     else if (event.key === increase) resize(size() + step * direction);
