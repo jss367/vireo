@@ -126,7 +126,7 @@ function renderDetailKeywords(/** @type {BrowsePhoto} */ photo) {
 
 /** @param {string} tool */
 function revealPhotoTools(tool) {
-  const panel = document.getElementById(tool === 'location' ? 'locationSection' : 'detailKeywords');
+  const panel = document.getElementById('detailKeywords');
   if (!panel) return;
   if (tool === 'evidence') {
     for (const row of panel.querySelectorAll('details.species-provenance')) row.setAttribute('open','');
