@@ -186,6 +186,7 @@ def _preflight_summary(db: Database, preview: JsonDict, metadata: JsonDict, list
         "rename_count": len(renames),
         "renames": renames[:20],
         "truncated": len(renames) > 20,
+        "first_output_path": preview["files"][0]["path"] if preview["files"] else None,
         "destination_folder_count": len(folders),
         "destination_folders": folders[:20],
         "metadata": metadata,
@@ -448,6 +449,7 @@ def create_export_blueprint(
     def api_job_export_preflight() -> ResponseReturnValue:
         """Preview filenames, destinations and the explicit metadata selection.
 
+        ``first_output_path`` is the first planned file after numbering conflicts.
         ``list_files`` adds every output path with its location and edit state,
         and the photos that would not be written.
         """

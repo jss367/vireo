@@ -1171,6 +1171,7 @@ def test_job_export_preflight_reports_numbered_collision_name(
             "destination": str(destination),
         }],
         "truncated": False,
+        "first_output_path": str(destination / "bird1_2.jpg"),
         "destination_folder_count": 1,
         "destination_folders": [str(destination)],
     }
@@ -1212,6 +1213,7 @@ def test_job_export_preflight_reports_destination_folders(
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["location_summary"] == {"photo_count": 2, "gps_count": 1, "place_count": 0}
+    assert data["first_output_path"] == str(folders[0] / "exported" / "bird1.jpg")
     assert data["destination_folder_count"] == 2
     assert data["destination_folders"] == [str(folders[0]), str(folders[1])]
 

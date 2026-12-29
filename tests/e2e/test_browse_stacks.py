@@ -17,7 +17,7 @@ def test_browse_stack_count_zero_and_toggle(live_server, page):
     expect(summary).not_to_contain_text("stacks")
 
 
-def test_browse_stacks_collapse_expand_and_select(live_server, page):
+def test_browse_stacks_collapse_expand_and_select(live_server, page, export_originals):
     db = live_server["db"]
     burst_ids = live_server["data"]["photos"][:3]
     seed_browse_stack(db, burst_ids)
@@ -171,7 +171,7 @@ def test_browse_stacks_collapse_expand_and_select(live_server, page):
 
     page.locator("#batchBar button", has_text="Export").click()
     expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    expect(page.locator("#exportPreview")).to_contain_text("hawk3")
+    expect(page.locator("#exportLocation")).to_have_text(f"Location: {export_originals / 'park' / 'hawk3_2.jpg'}")
     page.locator("#exportOverlay button", has_text="Cancel").click()
 
     other_card_id = live_server["data"]["photos"][3]
@@ -2423,7 +2423,7 @@ def test_shift_click_stack_member_from_grid_anchor_range_selects(live_server, pa
     expect(hidden_member).to_have_class("browse-stack-member selected")
 
 
-def test_export_preview_resolves_unloaded_stack_member(live_server, page):
+def test_export_preview_resolves_unloaded_stack_member(live_server, page, export_originals):
     """The export preview must name the photo that will actually be written.
 
     Select-all-matching (and the stack "select all" action) puts hidden
@@ -2455,11 +2455,8 @@ def test_export_preview_resolves_unloaded_stack_member(live_server, page):
 
     page.evaluate("id => pageModules.export.openExportModal([id])", burst_ids[0])
     expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    preview = page.locator("#exportPreview")
-    # Resolved from the server: the hidden member's own filename.
-    expect(preview).to_have_text("Preview: hawk1.jpg")
-    # And never the cover's — that would name a file the export won't write.
-    assert "hawk2" not in preview.inner_text()
+    # The hidden member's own numbered filename, even with the tray collapsed.
+    expect(page.locator("#exportLocation")).to_have_text(f"Location: {export_originals / 'park' / 'hawk1_2.jpg'}")
 
     page.locator("#exportOverlay button", has_text="Cancel").click()
 
@@ -2537,16 +2534,7 @@ def test_color_label_chunk_failure_marks_nothing_fetched(live_server, page):
 
 
 def test_export_preview_ignores_response_from_a_closed_modal(live_server, page):
-    """A pending preview fetch must not repaint the next modal session.
-
-    ``openExportModal`` drops ``_exportPreviewPhotos`` so a renamed photo
-    cannot be previewed from a stale entry, but closing the modal does not
-    cancel a request already in flight. Left unstamped, that response lands
-    after the reopen, refills the cache that was just cleared, and shows the
-    pre-rename filename the clearing existed to remove — and its surviving
-    in-flight marker stops the new session from asking for itself
-    (CodeRabbit on PR #1561).
-    """
+    """A late preflight from the closed dialog cannot replace the new location."""
     db = live_server["db"]
     burst_ids = live_server["data"]["photos"][:3]
     seed_browse_stack(db, burst_ids)
@@ -2560,72 +2548,32 @@ def test_export_preview_ignores_response_from_a_closed_modal(live_server, page):
     page.locator("#browseStacksToggle").check()
     expect(page.locator("#grid > .grid-card")).to_have_count(3)
 
-    outcome = page.evaluate(
-        r"""async (photoId) => {
-          var originalSafeFetch = safeFetch;
-          var pending = [];
-          safeFetch = function(url) {
-            if (/^\/api\/photos\/\d+$/.test(url)) {
-              var settle;
-              var promise = new Promise(function(resolve) { settle = resolve; });
-              pending.push({url: url, resolve: settle});
-              return promise;
-            }
-            return originalSafeFetch.apply(this, arguments);
+    page.evaluate(
+        """photoId => {
+          const original = window.safeFetch;
+          window.pendingChecks = [];
+          window.safeFetch = (url, ...args) => {
+            if (url !== '/api/jobs/export/preflight') return original(url, ...args);
+            return new Promise(resolve => window.pendingChecks.push(resolve));
           };
-          var tick = function() {
-            return new Promise(function(resolve) { setTimeout(resolve, 0); });
-          };
-          var previewText = function() {
-            return document.getElementById('exportPreview').textContent;
-          };
-          try {
-            pageModules.export.openExportModal([photoId]);
-            await tick();
-            var firstSessionFetches = pending.length;
-            pageModules.export.closeExportModal();
-            pageModules.export.openExportModal([photoId]);
-            await tick();
-            var fetchesAfterReopen = pending.length;
-            // The first session's response finally arrives.
-            pending[0].resolve({
-              id: photoId, filename: 'renamed-before.jpg',
-              timestamp: null, species: [],
-            });
-            await tick();
-            await tick();
-            var afterStale = previewText();
-            // The reopened session's own request resolves normally.
-            if (pending.length > 1) {
-              pending[1].resolve({
-                id: photoId, filename: 'hawk1.jpg',
-                timestamp: null, species: [],
-              });
-              await tick();
-              await tick();
-            }
-            return {
-              firstSessionFetches: firstSessionFetches,
-              fetchesAfterReopen: fetchesAfterReopen,
-              afterStale: afterStale,
-              afterFresh: previewText(),
-            };
-          } finally {
-            safeFetch = originalSafeFetch;
-            pageModules.export.closeExportModal();
-          }
+          pageModules.export.openExportModal([photoId]);
         }""",
         burst_ids[0],
     )
-
-    # The superseded response never reaches the preview...
-    assert "renamed-before" not in outcome["afterStale"]
-    assert "loading" in outcome["afterStale"]
-    # ...and the current session's own response still does.
-    assert outcome["afterFresh"] == "Preview: hawk1.jpg"
-    assert outcome["firstSessionFetches"] == 1
-    # The reopened modal asks for itself instead of adopting the orphan.
-    assert outcome["fetchesAfterReopen"] == 2
+    page.wait_for_function("window.pendingChecks.length === 1")
+    page.evaluate(
+        """photoId => {
+          pageModules.export.closeExportModal();
+          pageModules.export.openExportModal([photoId]);
+        }""",
+        burst_ids[0],
+    )
+    page.wait_for_function("window.pendingChecks.length === 2")
+    location = page.locator("#exportLocation")
+    page.evaluate("window.pendingChecks[0]({first_output_path: '/old/renamed-before.jpg', rename_count: 0})")
+    expect(location).to_have_text("Location: checking…")
+    page.evaluate("window.pendingChecks[1]({first_output_path: '/new/hawk1.jpg', rename_count: 0})")
+    expect(location).to_have_text("Location: /new/hawk1.jpg")
 
 
 def test_select_all_matching_puts_stack_cover_first_outside_collections(

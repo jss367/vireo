@@ -110,7 +110,6 @@ export const requestLightboxFullscreen = forward('requestLightboxFullscreen');
 export const exitLightboxFullscreen = forward('exitLightboxFullscreen');
 export const showDeleteDialog = forward('showDeleteDialog');
 export const submitToInatBatch = forward('submitToInatBatch');
-export const _lbPhotoData = forward('_lbPhotoData');
 export const vireoThumbnailUrl = forward('vireoThumbnailUrl');
 export const vireoRememberPhotoEditRecipe = forward('vireoRememberPhotoEditRecipe');
 export const vireoPhotoHasOrientationEdit = forward('vireoPhotoHasOrientationEdit');

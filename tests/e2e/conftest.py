@@ -113,6 +113,20 @@ def seed_e2e_data(db, thumb_dir):
     return {"photos": photos, "folders": [f1, f2]}
 
 
+@pytest.fixture
+def export_originals(live_server, tmp_path):
+    """Give the seeded photos real originals so export can plan their output paths."""
+    db = live_server["db"]
+    with db.transaction():
+        for folder_id, name in zip(live_server["data"]["folders"], ("park", "yard"), strict=True):
+            folder = tmp_path / name
+            folder.mkdir()
+            db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(folder), folder_id))
+            for row in db.conn.execute("SELECT filename FROM photos WHERE folder_id=?", (folder_id,)):
+                Image.new("RGB", (100, 100), color="green").save(folder / row["filename"])
+    return tmp_path
+
+
 @pytest.fixture(scope="session")
 def browser_type_launch_args(browser_type_launch_args, browser_name, connect_options):
     """Use the same sans-serif metrics on hosted and local Linux WebKit."""

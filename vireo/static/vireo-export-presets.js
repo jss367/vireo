@@ -210,31 +210,6 @@ var VireoExportPresets = (function() {
     $('exportQualityVal').textContent = $('exportQuality').value;
   }
 
-  /** Match resolve_template in export.py for the first photo in a batch.
-   * @param {string} template
-   * @param {{id:number,filename:string,timestamp?:string|null,rating?:number|null,folder_name?:string,
-   *   species?:string[],export_taxon?:{name:string|null,scientific_name:string|null}}} photo
-   */
-  function previewName(template, photo) {
-    const timestamp = photo.timestamp || '';
-    const date = timestamp ? timestamp.slice(0, 10) : 'unknown-date';
-    const time = timestamp.length >= 19 ? timestamp.slice(11, 19).replace(/:/g, '') : '000000';
-    const species = template.includes('{scientific_name}') ? photo.export_taxon?.name : photo.species?.[0];
-    const unsafe = /[<>:"/|?*\\]/g;
-    /** @type {Record<string,string>} */
-    const values = {
-      original: (photo.filename || 'photo-' + photo.id).replace(/\.[^.]+$/, ''),
-      date,
-      datetime: date + '_' + time,
-      species: (species || 'unknown').replace(unsafe, '_'),
-      scientific_name: (photo.export_taxon?.scientific_name || 'unknown').replace(unsafe, '_'),
-      rating: String(photo.rating || 0),
-      seq: '0001',
-      folder: (photo.folder_name || '').replace(unsafe, '_'),
-    };
-    return template.replace(/\{([a-z_]+)\}/g, (token, key) => Object.hasOwn(values, key) ? values[key] || '' : token);
-  }
-
   /** @returns {SavedExportSettings} */
   function collectSettings() {
     var resizeValue = $('exportResize').value;
@@ -876,10 +851,6 @@ var VireoExportPresets = (function() {
         if (!target.matches || !target.matches('input, select, textarea')) return;
         markCustom();
         if (target.id === 'exportSubfolder') syncSubfolderNameState();
-        var updateNamePreview = Vireo.pageHook('updateExportPreview');
-        if ((target.id === 'exportSubfolder' || target.id === 'exportSubfolderName') && updateNamePreview) {
-          updateNamePreview();
-        }
       });
     });
     // A hidden Library panel only needs a fetch once it opens.
@@ -890,7 +861,6 @@ var VireoExportPresets = (function() {
   return {
     applyBuiltin: applyBuiltin,
     collectSettings: collectSettings,
-    previewName: previewName,
     applySettings: applySettings,
     modalOpened: modalOpened,
     selectedSavedName: selectedSavedName,

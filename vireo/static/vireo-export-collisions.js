@@ -21,11 +21,9 @@
  * This replaces a window.confirm, which the desktop webview never shows
  * (it returns a truthy promise, so the export started unannounced).
  *
- * The same preflight reports the folder(s) the export writes into, which
- * #exportLocation shows under the filename preview. Only the photos and the
- * destination decide that folder, so editing the template or format keeps
- * the location on screen; changing the destination shows "checking" until
- * the server answers.
+ * The first planned output includes template directories, the optional
+ * subfolder and any collision suffix. Metadata choices alone leave that
+ * path in place while the counts refresh.
  */
 /* exported VireoExportCollisions */
 
@@ -40,8 +38,7 @@ var VireoExportCollisions = (function() {
   // The request describes filenames and the selected metadata categories.
   /** @type {string | null} */
   var checkedKey = null;
-  // The photos + destination the location line describes; null while it
-  // is pending, failed, or blank.
+  // The settings behind the displayed path, or null while checking.
   /** @type {string | null} */
   var locationShownKey = null;
 
@@ -61,27 +58,30 @@ var VireoExportCollisions = (function() {
       capture_time: 'Capture time', rating: 'Rating', location: 'Location (GPS)',
       camera: 'Camera & exposure', export_id: 'Export ID'};
     var fields = (body && body.metadata_fields) || [];
-    el.textContent = body ? 'Metadata: ' + (preflight && preflight.metadata
-      ? preflight.metadata.description
-      : fields.length ? fields.map(function(field) { return labels[field] || field; }).join(', ')
-      : 'None selected — metadata-free export') : '';
+    el.textContent = body ? (fields.length ? 'Metadata:' : 'Metadata: None selected — metadata-free export') : '';
     el.hidden = !body;
+    if (fields.length) {
+      const list = document.createElement('ul');
+      for (const field of fields) {
+        const item = document.createElement('li');
+        item.textContent = labels[field] || field;
+        list.appendChild(item);
+      }
+      el.appendChild(list);
+    }
     const privacy = $('exportPrivacy');
     if (!privacy) return;
-    const counts = preflight?.location_summary;
-    const included = fields.includes('location');
-    privacy.hidden = !body;
-    privacy.textContent = !body ? '' : (counts
-      ? counts.gps_count + ' of ' + counts.photo_count + ' with GPS · ' + counts.place_count + ' with place names. '
-      : '') + (included
-      ? 'Anyone with the files can read available place names and full GPS coordinates. Uncheck Location to omit both.'
-      : 'Place names and GPS omitted.');
-
+    const counts = fields.includes('location') && preflight?.location_summary;
+    privacy.hidden = !counts;
+    privacy.textContent = counts
+      ? counts.gps_count + ' of ' + counts.photo_count + ' with GPS\n' +
+        counts.place_count + ' of ' + counts.photo_count + ' with place names'
+      : '';
   }
 
   /** @param {ExportPreflightRequest | null} body */
   function locationKey(body) {
-    return body ? JSON.stringify([body.photo_ids, body.destination]) : null;
+    return body ? JSON.stringify({...body, metadata_fields: undefined}) : null;
   }
 
   /** @param {string} text */
@@ -92,22 +92,28 @@ var VireoExportCollisions = (function() {
     el.hidden = !text;
   }
 
-  /** @param {ExportPreflightResult | null} preflight @param {string | null} key */
+  /** @param {ExportPreflightResult} preflight @param {string | null} key */
   function renderLocation(preflight, key) {
-    var folders = (preflight && preflight.destination_folders) || [];
-    var count = (preflight && preflight.destination_folder_count) || 0;
     locationShownKey = key;
-    if (!count || !folders.length) {
+    if (!preflight.first_output_path) {
       setLocation('Location unavailable: Vireo could not find the original files.');
       return;
     }
-    var text = 'Location: ' + folders[0];
-    if (count > 1) {
-      var others = count - 1;
-      text += ' and ' + others.toLocaleString() + ' other folder' + (others === 1 ? '' : 's') +
-        ' (each photo is saved next to its original)';
+    const el = locationLine();
+    if (!el) return;
+    el.hidden = false;
+    el.textContent = 'Location: ';
+    const path = document.createElement('span');
+    path.className = 'export-path';
+    // Keep separators in the copied path and wrap between names when possible.
+    for (const part of preflight.first_output_path.split(/(?<=[\\/])/)) {
+      path.appendChild(filenameSpan(part));
     }
-    setLocation(text);
+    el.appendChild(path);
+    const count = preflight.destination_folder_count || 0;
+    if (count > 1) {
+      el.append(count.toLocaleString() + ' original folders');
+    }
   }
 
   /** @param {ExportPreflightResult} preflight */
@@ -123,11 +129,11 @@ var VireoExportCollisions = (function() {
     el.textContent = '';
   }
 
-  // Wrap between the two names, not inside one, in the narrow summary column.
+  // A name wider than the summary column can still wrap inside it.
   /** @param {string} name */
   function filenameSpan(name) {
     var span = document.createElement('span');
-    span.className = 'export-collision-name';
+    span.className = 'export-path-part';
     span.textContent = name;
     return span;
   }

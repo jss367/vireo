@@ -25,7 +25,11 @@
   background: var(--bg-primary);
   align-self: start;
 }
-#exportPreview { overflow-wrap: anywhere; line-height: 1.6; }
+#exportMetadataSummary ul {
+  margin: 0;
+  padding-inline-start: 1.5em;
+  list-style: disc;
+}
 .export-location {
   font-size: 11px;
   color: var(--text-muted);
@@ -35,6 +39,7 @@
   line-height: 1.6;
 }
 .export-location[hidden] { display: none; }
+#exportPrivacy { white-space: pre-line; }
 .export-collision-notice {
   font-size: 11px;
   color: var(--text-secondary);
@@ -52,10 +57,16 @@
   list-style: none;
   font-family: monospace;
 }
-.export-collision-name {
+.export-path {
+  display: block;
+  white-space: pre-wrap;
+}
+.export-path-part {
   display: inline-block;
+  vertical-align: top;
+  word-break: break-all;
+  text-wrap: balance;
   max-width: 100%;
-  overflow-wrap: anywhere;
 }
 .export-settings-grid {
   display: grid;

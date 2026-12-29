@@ -84,7 +84,7 @@ def test_lightbox_right_click_opens_menu(live_server, page):
     assert menu.locator(".vireo-ctx-chip").count() > 5
 
 
-def test_lightbox_export_resolves_photo_when_action_is_invoked(live_server, page):
+def test_lightbox_export_resolves_photo_when_action_is_invoked(live_server, page, export_originals):
     """Lightbox Export targets the displayed photo even after menu-open nav."""
     url = live_server["url"]
     _open_lightbox(page, url)
@@ -97,12 +97,13 @@ def test_lightbox_export_resolves_photo_when_action_is_invoked(live_server, page
             window.__exportRequest = null;
             window.__resolveExport = null;
             window.__rejectPreflight = true;
+            const original = window.safeFetch;
             window.safeFetch = async function(url, options) {
                 if (url === '/api/jobs/export/preflight') {
                     // The modal's live filename check sends only naming
                     // settings; the check Export runs also carries quality.
                     if (!('quality' in JSON.parse(options.body))) {
-                        return {rename_count: 0, renames: []};
+                        return original(url, options);
                     }
                     if (window.__rejectPreflight) {
                         window.__rejectPreflight = false;
@@ -130,8 +131,7 @@ def test_lightbox_export_resolves_photo_when_action_is_invoked(live_server, page
             vireoLightboxSession.begin(next.id);
             vireoLightboxSession.commit(vireoLightboxSession.capture());
             // Simulate opening a Find Similar result that is not present in
-            // Browse's currently loaded page. The lightbox retains its own
-            // photo list for metadata-backed export previews.
+            // Browse's currently loaded page.
             browseState.photos = browseState.photos.filter(photo => photo.id !== next.id);
             return {id: next.id, filename: next.filename};
         }"""
@@ -143,7 +143,7 @@ def test_lightbox_export_resolves_photo_when_action_is_invoked(live_server, page
     expect(page.locator("#exportOverlay")).to_be_visible()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay")
     expect(page.locator("#exportSubmitBtn")).to_have_text("Export 1 photo")
-    expect(page.locator("#exportPreview")).to_contain_text(
+    expect(page.locator("#exportLocation")).to_contain_text(
         export_photo["filename"].rsplit(".", 1)[0]
     )
     assert export_photo["id"] != current_id

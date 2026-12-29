@@ -70,7 +70,7 @@ def test_photo_editor_saves_and_restores_advanced_color(live_server, page):
 
 
 def test_photo_editor_export_saves_current_edits_and_exports_current_photo(
-    live_server, page,
+    live_server, page, export_originals,
 ):
     url = live_server["url"]
     photo_id = live_server["data"]["photos"][0]
@@ -89,17 +89,15 @@ def test_photo_editor_export_saves_current_edits_and_exports_current_photo(
     assert save_response.value.status == 200
     expect(page.locator("#saveBtn")).to_be_disabled()
     expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    expect(page.locator("#exportPreview")).to_have_text("Preview: hawk1.jpg")
+    location = page.locator("#exportLocation")
+    folder = export_originals / "park"
+    expect(location).to_have_text(f"Location: {folder / 'hawk1_2.jpg'}")
     page.locator("#exportTemplate").fill("{species}")
-    expect(page.locator("#exportPreview")).to_have_text(
-        "Preview: Red-tailed Hawk.jpg"
-    )
+    expect(location).to_have_text(f"Location: {folder / 'Red-tailed Hawk.jpg'}")
     page.locator("#exportTemplate").fill(
         "{folder}_{folder}_{species}_{species}"
     )
-    expect(page.locator("#exportPreview")).to_have_text(
-        "Preview: park_park_Red-tailed Hawk_Red-tailed Hawk.jpg"
-    )
+    expect(location).to_have_text(f"Location: {folder / 'park_park_Red-tailed Hawk_Red-tailed Hawk.jpg'}")
     page.locator("#exportTemplate").fill("{original}")
 
     page.get_by_role("button", name="Browse…", exact=True).click()
