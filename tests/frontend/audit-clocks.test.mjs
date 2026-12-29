@@ -67,6 +67,31 @@ test('missing evidence keeps offsets explicit and older reports still open', () 
   assert.doesNotMatch(locked, /data-action="apply"/);
 });
 
+test('the optional day trip has its own photo range, confirmation and preview token', () => {
+  const ctx = harness();
+  const day = {...fix, same_day:true, refs:[2,1,3], count:3, first:after.filename, last:'end.NEF',
+    expected_state:'day', explanation:'Check <Cabin> before changing both places.', recommended:false};
+  const trip = {...finding, photo_count:3, fixes:[fix, day], breaks:[
+    {...finding.breaks[0], kind:'place_start'}, {...finding.breaks[0], kind:'place_end'},
+  ]};
+  const html = ctx.findingHtml(trip, 0);
+  assert.match(html, /Start of the visit.*End of the visit/s);
+  assert.match(html, /Mapped place only · 1 photo · last&lt;shot>/);
+  assert.match(html, /Both places · 3 photos · first.NEF – end.NEF/);
+  assert.match(html, /Check &lt;Cabin> before changing both places/);
+  assert.doesNotMatch(html, /Suggested|Where the correction/);
+  ctx.state.clockData = {findings:[trip]};
+  const actions = {};
+  const row = {dataset:{finding:'0', fix:'1'}, querySelector:() => actions};
+  ctx.confirmFix(row);
+  assert.match(actions.innerHTML, /Rewrite the capture time in 3 original files/);
+  const request = ctx.captureTimeBody(ctx.fixFor(row));
+  assert.deepEqual(request.photo_ids, [2,1,3]);
+  assert.equal(request.expected_state, 'day');
+  row.dataset.fix = '0';
+  assert.deepEqual(ctx.captureTimeBody(ctx.fixFor(row)).photo_ids, [1]);
+});
+
 test('Camera Clocks explains tag-based changes and keeps daylight-only findings read-only', () => {
   const context = harness();
   const finding = {

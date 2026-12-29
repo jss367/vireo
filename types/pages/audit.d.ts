@@ -17,12 +17,12 @@ interface AuditClockPhoto {
   offset: string | null; zone: string | null; gps_zone: string | null; gps_offset: string | null;
 }
 interface AuditClockBreak {
-  kind: 'jump' | 'switch' | 'start' | 'end' | 'previous' | 'next';
+  kind: 'jump' | 'switch' | 'start' | 'end' | 'previous' | 'next' | 'place_start' | 'place_end';
   before: AuditClockPhoto; after: AuditClockPhoto; order: string;
 }
 interface AuditClockFix {
   recorded_zone?: string | null; target_zone?: string | null; keeps_instant?: boolean;
-  dependent_fixes?: AuditClockFix[]; example?: string;
+  dependent_fixes?: AuditClockFix[]; example?: string; same_day?: boolean;
   expected_state: string; group: string; count: number; first: string; last: string; refs: number[];
   recorded_offset: string | null; target_offset: string | null; shift_minutes: number;
   label: string; explanation: string; recommended: boolean;

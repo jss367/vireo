@@ -26,6 +26,11 @@ function fixRange(fix) {
   return fix.count === 1 ? fix.first : fix.first + ' – ' + fix.last;
 }
 
+/** @param {AuditClockFix} fix */
+function scopeTitle(fix) {
+  return photoCount(fix.count) + ' · ' + escapeHtml(fixRange(fix));
+}
+
 /** @param {AuditClockFix[]} fixes */
 function groupFixes(fixes) {
   /** @type {Map<string, {fix: AuditClockFix, index: number}[]>} */
@@ -78,6 +83,7 @@ function fixHtml(fix, findingIndex, fixIndex, pick) {
   const why = '<div class="clock-fix-why">' + escapeHtml(fix.explanation) + (fix.dependent_fixes || []).map(
     step => '<br>' + escapeHtml(fixRange(step) + ' · ' + step.label)).join('') + '</div>';
   return '<div class="clock-fix" data-finding="' + findingIndex + '" data-fix="' + fixIndex + '">' +
+    (fix.same_day ? '<div class="clock-fix-group-title">Both places · ' + scopeTitle(fix) + '</div>' : '') +
     '<div class="clock-fix-label">' + escapeHtml(shiftLabel(fix)) +
     ((pick || fix.example) && fix.recommended ? ' <span class="clock-suggested">Suggested</span>' : '') + '</div>' +
     (fix.example ? '<div class="clock-example">' + escapeHtml(fix.first) + ' · ' +
@@ -97,7 +103,7 @@ function evidenceHtml(finding) {
   const orders = Array.from(new Set(pairs.map(pair => pair.order))).join(' or ');
   return '<details class="clock-details"><summary>How Vireo checked the clock</summary>' +
     '<p>Photos are in ' + escapeHtml(orders) + ' order. The camera records UTC offsets. ' +
-    'Place names come from matching GPS positions while the camera used that offset.</p>' + list + '</details>';
+    'Time zone names on the photos come from matching GPS positions while the camera used that offset.</p>' + list + '</details>';
 }
 
 /** @param {AuditClockFinding} finding @param {number} findingIndex */
@@ -118,9 +124,11 @@ function findingHtml(finding, findingIndex) {
   groupFixes(finding.fixes).forEach(function(entries) {
     const first = /** @type {{fix: AuditClockFix}} */ (entries[0]).fix;
     const pick = entries.length > 1;
-    html += '<div class="clock-fix-group"><div class="clock-fix-group-title">' +
-      photoCount(first.count) + ' · ' + escapeHtml(fixRange(first)) +
-      (pick ? ' · Choose at most one correction. Vireo cannot tell which reading is right.' : '') + '</div>';
+    const wider = entries.some(entry => entry.fix.same_day);
+    html += '<div class="clock-fix-group">' +
+      (wider ? '<p class="clock-note">Choose one correction. Compare the photos at the start and end of the visit first.</p>' : '') +
+      '<div class="clock-fix-group-title">' + (wider ? 'Mapped place only · ' : '') + scopeTitle(first) +
+      (pick && !wider ? ' · Choose at most one correction. Vireo cannot tell which reading is right.' : '') + '</div>';
     entries.forEach(function(entry) { html += fixHtml(entry.fix, findingIndex, entry.index, pick); });
     html += '</div>';
   });

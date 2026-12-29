@@ -66,6 +66,15 @@ camera. Untracked Files and Stray Sidecars scan library folder roots, so
 they run only for the whole library. Adding a single photo does not include
 its siblings in a folder scan.
 
+Camera Clocks can offer **Both places** alongside the corrections for a
+mapped place. This applies when one camera returns to the same manually
+tagged place without coordinates on the same day. The camera must have
+kept the same offset in shutter order, with no conflicting GPS or clock
+evidence. The wider choice keeps the moment of capture and shows its own
+photo count, file range and preview. Confirm that the places shared a time
+zone before applying it. The comparison photos show the boundaries of the
+mapped visit, and each correction stays within the audited set.
+
 ## Bulk keyword repairs
 
 The saved Drift report carries the rows and a `review_token` for the catalog

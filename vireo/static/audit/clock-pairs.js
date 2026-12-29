@@ -23,6 +23,8 @@ function title(pair) {
   switch (pair.kind) {
     case 'start': return 'Where the correction starts';
     case 'end': return 'Where the correction ends';
+    case 'place_start': return 'Start of the visit to the mapped place';
+    case 'place_end': return 'End of the visit to the mapped place';
     case 'previous': return 'Previous time-zone change';
     case 'next': return 'Next time-zone change';
     case 'switch': return 'Camera time zone changed';
