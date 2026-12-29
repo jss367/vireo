@@ -95,7 +95,7 @@ def request_location_status_filter() -> str | None:
     return value
 
 
-def request_rules_arg() -> RuleTree | None:
+def request_rules_arg(db: Database) -> RuleTree | None:
     """Parse the optional ``rules`` query param (a JSON universal-filter
     rule tree). Returns None when absent; raises ValueError on invalid
     JSON so callers surface a 400. The active visual model is injected
@@ -109,7 +109,7 @@ def request_rules_arg() -> RuleTree | None:
         rules = json.loads(raw)
     except ValueError as exc:
         raise ValueError("rules must be valid JSON") from exc
-    return inject_active_visual_model(rules)
+    return inject_active_visual_model(db, rules)
 
 
 def request_visual_arg() -> VisualClause | None:

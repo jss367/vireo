@@ -3598,7 +3598,7 @@ class _RuleQueryBuilder:
         model = rule.get("model")
         if model:
             has = ("EXISTS (SELECT 1 FROM photo_embeddings pe "
-                   "WHERE pe.photo_id = p.id AND pe.model = ?)")
+                   "WHERE pe.photo_id = p.id AND pe.model = ? AND pe.variant = '')")
             params = [model]
         else:
             has = ("EXISTS (SELECT 1 FROM photo_embeddings pe "

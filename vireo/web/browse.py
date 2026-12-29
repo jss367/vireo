@@ -544,7 +544,7 @@ def create_browse_blueprint(
         if err is not None:
             return err
         try:
-            rules = request_rules_arg()
+            rules = request_rules_arg(db)
             visual = request_visual_arg()
             rules, _visual_info = visual_scope.apply_to_rules(
                 db, rules, visual,
@@ -669,7 +669,7 @@ def create_browse_blueprint(
             limit_raw = 20
         limit_cap = 10000 if field == "folder" else 500
         limit = max(1, min(limit_raw, limit_cap))
-        rules = inject_active_visual_model(rules)
+        rules = inject_active_visual_model(db, rules)
         try:
             visual = request_visual_arg()
             rules, _visual_info = visual_scope.apply_to_rules(

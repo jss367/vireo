@@ -1323,6 +1323,9 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     el('libraryFilters').inert = false;
     window.VireoFilter.setResultTotal(data.total);
     window.VireoFilter.setVisualInfo(data.coverage);
+    el('coverage').title = data.visual_search
+      ? 'Visual search uses ' + data.model + '. To include more photos, run Classify with this model in Process.'
+      : 'Install BioCLIP in Settings → Identification → Manage models. You can keep your species model.';
     el('coverage').textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
       data.offline.toLocaleString() + ' offline · ' + visualSearchStatus(data).line;
     ready = true;

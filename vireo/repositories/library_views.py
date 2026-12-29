@@ -141,6 +141,14 @@ class LibraryRepository:
             ).fetchone()
         )
 
+    def has_visual_index(self, model: str) -> bool:
+        """Check for a usable photo vector without counting or loading vectors."""
+        return self.conn.execute(
+            f"""SELECT 1 FROM photo_embeddings e JOIN photos p ON p.id=e.photo_id
+                WHERE e.model=? AND e.variant='' AND {_VISIBLE} IS TRUE LIMIT 1""",
+            (model,),
+        ).fetchone() is not None
+
     def _library_totals(self, model):
         # Count linked folders through the covering folder_id index. The second
         # arm adds only individual grants outside those folders, once per photo.

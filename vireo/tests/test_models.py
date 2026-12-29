@@ -344,6 +344,33 @@ def test_get_active_model_prefers_default(tmp_path, monkeypatch):
     assert models.get_active_model()["id"] == "bioclip-vit-b-16"
 
 
+def test_visual_search_uses_bioclip_without_changing_the_default(tmp_path, monkeypatch, app_and_db):
+    import models
+    from services.visual_scope import visual_search_model
+
+    _, db = app_and_db
+    monkeypatch.setattr(models, "DEFAULT_MODELS_DIR", str(tmp_path / "models"))
+    _install_known_model(tmp_path, models, "timm-inat21-eva02-l")
+    _install_known_model(tmp_path, models, "bioclip-2.5-vith14")
+    models._save_config({"models": [], "active_model": None})
+    model, error = visual_search_model(db)
+    assert error is None and model["name"] == "BioCLIP-2.5"
+    assert models.get_active_model()["id"] == "timm-inat21-eva02-l"
+    assert models._load_config()["active_model"] is None
+
+
+def test_custom_model_needs_both_text_files_for_visual_search(tmp_path):
+    import models
+
+    model = {"source": "custom", "weights_path": str(tmp_path)}
+    assert not models.supports_text_search(model)
+    (tmp_path / "text_encoder.onnx").write_bytes(b"encoder")
+    (tmp_path / "tokenizer.json").touch()
+    assert not models.supports_text_search(model)
+    (tmp_path / "tokenizer.json").write_text("{}")
+    assert models.supports_text_search(model)
+
+
 def test_legacy_fallback_without_inat_skips_incomplete_tol(tmp_path, monkeypatch):
     """BioCLIP-only installs retain their previous fallback."""
     import models

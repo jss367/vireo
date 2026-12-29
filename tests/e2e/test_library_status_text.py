@@ -55,9 +55,9 @@ def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, 
           "coverage": {"status": "ok", "indexed": 3, "candidates": 5, "matched": 5}},
          "visual search compared 3 of 5 photos", "Compared by visual search"),
         ({"model": "classifier", "visual_search": False, "indexed": 5, "coverage": None},
-         "visual search unavailable: the active model cannot search by description", None),
+         "install BioCLIP to search by description", None),
         ({"model": None, "visual_search": False, "indexed": 0, "coverage": None},
-         "visual search unavailable: no active model", None),
+         "install BioCLIP to search by description", None),
     ],
 )
 def test_count_line_says_what_visual_search_can_reach(live_server, page, summary, line, stat):
@@ -73,6 +73,8 @@ def test_count_line_says_what_visual_search_can_reach(live_server, page, summary
     coverage = page.locator("#coverage")
     expect(coverage).to_have_text("5 photos · 5 available · 0 offline · " + line)
     expect(coverage).not_to_contain_text("indexed")
+    hint = coverage.get_attribute("title")
+    assert ("Visual search uses demo" if stat else "Settings → Identification → Manage models") in hint
     inspector = page.locator("#inspectorBody")
     expect(inspector).to_contain_text("Photos")
     expect(inspector).not_to_contain_text("Indexed")

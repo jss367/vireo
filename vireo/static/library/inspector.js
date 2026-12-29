@@ -21,8 +21,8 @@ const preference = 'vireo.library.inspectorOpen';
 
 /**
  * How much of the view visual search can reach. A photo can be found by
- * description once the Classify stage has stored its features for the active
- * model. `line` goes in the count line and `stat` in the Inspector.
+ * description once Classify has stored features for the search model.
+ * `line` goes in the count line and `stat` in the Inspector.
  * @param {Data} result @returns {{line:string, stat?:[string, number]}}
  */
 export function visualSearchStatus(result) {
@@ -31,8 +31,7 @@ export function visualSearchStatus(result) {
     return {line:'visual search compared ' + indexed.toLocaleString() + ' of ' + photos(candidates),
       stat:['Compared by visual search', indexed]};
   }
-  if (!result.model) return {line:'visual search unavailable: no active model'};
-  if (!result.visual_search) return {line:'visual search unavailable: the active model cannot search by description'};
+  if (!result.visual_search) return {line:'install BioCLIP to search by description'};
   return {line:result.indexed.toLocaleString() + ' of ' + result.total.toLocaleString() + ' ready for visual search',
     stat:['Ready for visual search', result.indexed]};
 }
