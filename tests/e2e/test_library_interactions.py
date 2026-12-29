@@ -369,10 +369,98 @@ def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(
     assert len(plans) == 2
 
 
+def test_keep_zoom_switches_directly_between_originals(live_server, page, tmp_path):
+    second, first = live_server["data"]["photos"][-2:]
+    original = tmp_path / "original.jpg"
+    Image.new("RGB", (3200, 2400)).save(original)
+    held = []
+    page.route("**/api/library/media/*/*/original?v=*", lambda route: held.append(route))
+    page.route(f"**/{first}/original?v=*", lambda route: route.fulfill(path=original), times=1)
+    cards = _open(live_server, page)
+    cards.first.locator("img").dblclick()
+    viewer = page.locator("#dialogBody")
+    image = viewer.locator(".lv-stage img")
+    page.get_by_label("Keep zoom").check()
+    page.keyboard.press("z")
+    expect(image).to_have_attribute("src", re.compile(rf"/{first}/original\?v="))
+    page.mouse.move(400, 275)
+    page.mouse.down()
+    page.mouse.move(500, 355)
+    page.mouse.up()
+    expect(image).to_have_attribute("style", re.compile(r"translate\(100px, 80px\)"))
+    transform = image.get_attribute("style")
+    first_src = image.get_attribute("src")
+
+    with page.expect_request(f"**/{second}/original?v=*"):
+        page.keyboard.press("ArrowRight")
+    expect(viewer).to_have_js_property("inert", True)
+    expect(page.locator(".lv-switching")).to_have_text("Loading robin1.jpg…")
+    expect(viewer.locator("h2")).to_have_text("robin2.jpg")
+    expect(image).to_have_attribute("style", transform)
+    expect(image).to_have_attribute("src", first_src)
+    held.pop().fulfill(path=original)
+    expect(image).to_have_attribute("src", re.compile(rf"/{second}/original\?v="))
+    expect(image).to_have_attribute("style", transform)
+    second_src = image.get_attribute("src")
+
+    # Any new request would stall here. Record every frame inserted, even
+    # one that disappears too quickly for a locator assertion to catch it.
+    frames = viewer.evaluate_handle("""body => {
+        const shown = [];
+        new MutationObserver(() => {
+            const img = body.querySelector('.lv-stage img');
+            shown.push([img.getAttribute('src'), img.getAttribute('style')]);
+        }).observe(body, {childList: true});
+        return shown;
+    }""")
+    for key, src in [("ArrowLeft", first_src), ("ArrowRight", second_src)]:
+        page.keyboard.press(key)
+        expect(image).to_have_attribute("src", src)
+    assert not held
+    assert frames.json_value() == [[first_src, transform], [second_src, transform]]
+
+    # A fresh detail response can invalidate the grid's render key.
+    db = live_server["db"]
+    with db.transaction():
+        db.set_photo_edit_recipe(first, {"adjustments": {"exposure": 1}})
+    page.route(f"**/{first}/original?v=*", lambda route: route.abort(), times=1)
+    with page.expect_request(f"**/{first}/original?v=*"):
+        page.keyboard.press("ArrowLeft")
+    expect(viewer).to_have_js_property("inert", False)
+    expect(viewer.locator("h2")).to_have_text("robin2.jpg")
+    expect(viewer).to_contain_text("Original unavailable")
+
+
+def test_reversing_while_the_next_original_loads_keeps_the_visible_photo(live_server, page, tmp_path):
+    second, first = live_server["data"]["photos"][-2:]
+    original = tmp_path / "original.jpg"
+    Image.new("RGB", (2400, 1600)).save(original)
+    held = []
+    page.route(f"**/{first}/original?v=*", lambda route: route.fulfill(path=original), times=1)
+    page.route(f"**/{second}/original?v=*", lambda route: held.append(route))
+    cards = _open(live_server, page)
+    cards.first.locator("img").dblclick()
+    viewer = page.locator("#dialogBody")
+    image = viewer.locator(".lv-stage img")
+    page.get_by_label("Keep zoom").check()
+    page.keyboard.press("z")
+    expect(image).to_have_js_property("naturalWidth", 2400)
+    visible = image.element_handle()
+    with page.expect_request(f"**/{second}/original?v=*"):
+        page.keyboard.press("ArrowRight")
+    expect(page.locator(".lv-switching")).to_be_visible()
+    page.keyboard.press("ArrowLeft")
+    expect(viewer).to_have_js_property("inert", False)
+    expect(page.locator(".lv-switching")).to_have_count(0)
+    held.pop().fulfill(path=original)
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(first))
+    assert image.evaluate("(image, previous) => image === previous", visible)
+
+
 def test_zoom_pan_and_fullscreen(live_server, page, tmp_path):
     original = tmp_path / "original.jpg"
     Image.new("RGB", (3200, 2400)).save(original)
-    page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=original))
+    page.route("**/api/library/media/*/*/original?v=*", lambda route: route.fulfill(path=original))
     cards = _open(live_server, page)
     keys = page.keyboard
     cards.first.locator("button").focus()
@@ -386,7 +474,7 @@ def test_zoom_pan_and_fullscreen(live_server, page, tmp_path):
     assert stage.evaluate("s => s.clientWidth === innerWidth && s.clientHeight === innerHeight")
     keys.press("z")
     image = stage.locator("img")
-    expect(image).to_have_attribute("src", re.compile("/original$"))
+    expect(image).to_have_attribute("src", re.compile(r"/original\?v="))
     expect(stage).to_have_class(re.compile("lv-zoomed"))
     rect = stage.bounding_box()
     assert rect["width"] >= 1030
