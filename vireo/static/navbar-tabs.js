@@ -3,14 +3,14 @@ import { vireoSyncNumberedNavigation } from './navbar-command-palette-open.js';
 import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
 
 /* ---------- Unified tab strip + ephemeral slot + overflow ---------- */
-// Focus the current edit within the returning Library view. A photo_id
-// link would open a different view even when the photo still matches.
+// Browse always opens the Library, including from a tab that has not opened
+// it yet. Leaving the editor focuses the current photo within the returning
+// view. A photo_id link would open a different view even when the photo
+// still matches.
 /** @type {NavbarApi['vireoResolveNavigationHref']} */ export function vireoResolveNavigationHref(path) {
   if (path === '/browse') {
     const match = window.location.pathname.match(/^\/edit\/(\d+)\/?$/);
-    if (match) {
-      return '/library?tool=browse&focus=' + encodeURIComponent(match[1] || '');
-    }
+    return '/library?tool=browse' + (match ? '&focus=' + encodeURIComponent(match[1] || '') : '');
   }
   const tool = document.documentElement.dataset.libraryMode && window.libraryToolForPath(path);
   return tool ? '/library?tool=' + tool : path;

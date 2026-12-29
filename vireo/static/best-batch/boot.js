@@ -15,7 +15,7 @@ function onClick(id, action) {
   byId(id).addEventListener('click', function() { action(); });
 }
 
-onClick('backToBrowseBtn', function() { window.location.href = '/browse'; });
+onClick('backToBrowseBtn', function() { window.location.href = '/library?tool=browse'; });
 onClick('wholeBurstBtn', function() { return loadBatch(true); });
 onClick('reviewBtn', openReviewBurst);
 onClick('flagBtn', flagBest);

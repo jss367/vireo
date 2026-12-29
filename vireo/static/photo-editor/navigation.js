@@ -21,7 +21,7 @@ export async function goBackToBrowse() {
   state.suppressUnloadPrompt = true;
   setTimeout(function() { state.suppressUnloadPrompt = false; }, 1000);
   if (window.history.length > 1) window.history.back();
-  else window.location.href = '/browse';
+  else window.location.href = '/library?tool=browse';
 }
 
 export function initUnloadGuard() {

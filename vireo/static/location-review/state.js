@@ -12,7 +12,7 @@
   photoPage: 0,
   thumbnailGroup: null,
   savedLocations: [],
-  returnUrl: '/browse',
+  returnUrl: '/library?tool=browse',
   collections: [],
   groups: [],
   currentIndex: 0,

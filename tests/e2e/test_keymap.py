@@ -276,7 +276,7 @@ def test_modified_navigation_shortcut_still_navigates(live_server, page):
     _wait_for_nav_shortcuts(page)
     with page.expect_request(
         lambda request: (
-            request.url == f"{url}/browse" and request.is_navigation_request()
+            request.url == f"{url}/library?tool=browse" and request.is_navigation_request()
         ),
         timeout=3000,
     ):
@@ -308,7 +308,7 @@ def test_navigation_shortcuts_bind_when_config_beats_later_scripts(live_server, 
     _wait_for_nav_shortcuts(page)
     with page.expect_request(
         lambda request: (
-            request.url == f"{url}/browse" and request.is_navigation_request()
+            request.url == f"{url}/library?tool=browse" and request.is_navigation_request()
         ),
         timeout=3000,
     ):

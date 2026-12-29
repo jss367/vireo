@@ -223,7 +223,7 @@ def test_rapid_review_protects_pending_changes(live_server, page, exit_action):
     if exit_action == "sidebar":
         expect(page.locator("#filename")).to_have_text("3.jpg")
     elif exit_action in ("desktop", "tab"):
-        page.wait_for_url("**/browse")
+        page.wait_for_url("**/library*")
     elif exit_action == "See in encounter":
         page.wait_for_url("**/pipeline/review?enc=0&burst=0")
     else:
