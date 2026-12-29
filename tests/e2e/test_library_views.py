@@ -333,7 +333,7 @@ def test_stale_saved_view_is_closed_until_refresh(live_server, page):
     _open_page(page, "Dashboard")
     expect(page.locator("#viewError")).to_contain_text("changed")
     expect(page.locator("#actionMenu")).to_have_attribute("inert", "")
-    page.locator("#refreshView").click()
+    page.locator("#viewError").get_by_role("button", name="Retry").click()
     expect(page.locator("#navPhotoView option:checked")).to_contain_text("Renamed")
     expect(page.get_by_role("button", name="Renamed, show all photos")).to_be_visible()
     expect(page.locator("#viewResults tbody td").nth(1)).to_have_text("5")

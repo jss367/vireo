@@ -30,7 +30,7 @@ import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
-import {anchorCard, firstVisibleCard, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
+import {anchorCard, onScreen, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
 import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -285,7 +285,7 @@ async function openSaved(id, push = true) {
     showView(undefined, 'View unavailable');
     reloadAxes('View unavailable');
     failure(e);
-    errorBox.append(button('Refresh', () => openSaved(id)), button('All photos', () => reset()));
+    errorBox.append(button('Retry', refresh), button('All photos', () => reset()));
     offerVisualSetup(e,refresh);
   }
 }
@@ -534,7 +534,10 @@ function savedRows() {
   syncSidebar();
 }
 async function catalogInfo() {
-  const data = await request('library/views');
+  applyCatalog(await request('library/views'));
+}
+/** @param {Data} data */
+function applyCatalog(data) {
   if (catalog && data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
   if (!catalog) initSize(data.thumb_default);
   catalog = data;
@@ -1297,7 +1300,7 @@ function showCoverage(data) {
 }
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
-async function load(anchor=0, initial=null, position=undefined, expand=false) {
+async function load(anchor=0, initial=null, position=undefined, expand=false, focus=true) {
   const gen = ++generation;
   refreshCovers = false;
   // Validate small selections against the same read snapshot as the page.
@@ -1370,7 +1373,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     results.inert = false;
     results.setAttribute('aria-busy','false');
     setActionsInert(false);
-    if (anchor && data.photos) {
+    if (focus && anchor && data.photos) {
       const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
       const card = target && results.querySelector('[data-photo="' + target.id + '"]');
       if (card) {
@@ -1397,19 +1400,34 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     offerVisualSetup(error,refresh);
   }
 }
-async function refresh() {
-  await catalogInfo();
+/** @param {boolean} [automatic] */
+async function refresh(automatic = false) {
+  const gen = generation;
+  const data = await request('library/views');
+  if (gen !== generation || (automatic && !idleBrowse())) return;
+  applyCatalog(data);
   if (opening) return openSaved(opening, false);
-  if (grid) savePosition();
+  const position = grid ? savePosition() : undefined;
   if (selected.size) dirty = true;
   if (scope?.saved_id) {
     const id = scope.saved_id;
     const row = catalog.saved.find(/** @param {Data} r */ r => r.id === id);
-    if (!row || row.deleted || row.revision !== scope.revision) return openSaved(id,false);
+    if (!row || row.deleted || row.revision !== scope.revision) {
+      if (automatic && (pausedBar() || savedCopy !== JSON.stringify(scope.view))) {
+        failure(new Error('This saved view changed. Reopening it will clear your temporary filters.'));
+        errorBox.append(button('Reopen view', refresh));
+        return;
+      }
+      return openSaved(id,false);
+    }
   }
-  await load();
+  // A focused photo the user has scrolled away from must not pull the grid
+  // back to it; anchor on the saved visible position instead.
+  const active = document.activeElement?.closest('[data-photo]');
+  const focused = onScreen(active) ? active : null;
+  const anchor = Number(focused?.getAttribute('data-photo') || position?.photo || 0);
+  await load(anchor, null, position, false, !!focused);
 }
-el('refreshView').addEventListener('click', () => refresh().catch(failure));
 
 
 /** @param {string} action @param {number[]} [ids] @param {Data} [previous] @param {import('./keyboard.js').Edit} [edit] */
@@ -1663,20 +1681,38 @@ async function start() {
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();
 }
-// Follow imports only when the visible grid is idle. Do not close an
-// inspector, move a selection, or interrupt a review to show new photos.
-async function followImports() {
+function idleBrowse() {
+  return ready && tool === 'browse' && !document.hidden && !inspecting() && !selected.size &&
+    el('keywordManager').hidden && !document.querySelector('dialog[open]');
+}
+
+// Keep checking folder health during a review. Its existing reconciliation
+// waits for the viewer to close and revalidates checked photos.
+async function followCatalog() {
   if (!ready || document.hidden || tool !== 'browse') return;
   const gen = generation;
-  const state = await request('library/folders?activity=1');
+  const state = await request('library/views?activity=1');
   if (gen !== generation || !ready || state.catalog !== catalog.catalog) return;
   if (state.health !== result.folder_health) return metadataChanged();
-  if (state.latest === result.latest_import || inspecting() || dialog.open || selected.size || result.saved?.snapshot) return;
-  const anchor = document.activeElement?.closest('[data-photo]') || (page > 1 ? firstVisibleCard() : null);
-  await load(anchor instanceof HTMLElement ? Number(anchor.dataset.photo) : 0);
+  if (!idleBrowse()) return;
+  const changed = state.catalog_revision && state.catalog_revision !== result.catalog_revision;
+  if (changed || state.latest !== result.latest_import) await refresh(true);
 }
-window.setInterval(()=>followImports().catch(()=>{ /* The next check retries. */ }),20000);
-document.addEventListener('visibilitychange',()=>followImports().catch(()=>{ /* The next check retries. */ }));
+let checkingCatalog = false;
+async function checkCatalog() {
+  if (checkingCatalog) return;
+  checkingCatalog = true;
+  try {
+    await followCatalog();
+  } catch {
+    // The next check retries.
+  } finally {
+    checkingCatalog = false;
+  }
+}
+window.setInterval(checkCatalog,20000);
+document.addEventListener('visibilitychange',checkCatalog);
+window.addEventListener('focus',checkCatalog);
 window.addEventListener('popstate',event=>{
   if (!event.state?.scope) return location.reload();
   try {

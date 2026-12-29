@@ -22,7 +22,7 @@ def visit(ui, page, control):
             if page == "Keywords":
                 ui.click("Manage keywords", within="toolSummary")
             elif page == "Dashboard":
-                control = "refreshView"
+                control = "saveView"
             else:
                 # Open the disposable catalog's fixed selection in Cull.
                 def start_review():

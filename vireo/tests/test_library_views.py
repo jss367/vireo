@@ -42,6 +42,24 @@ def post(client, **opts):
     return result.get_json()
 
 
+def test_browse_activity_tracks_committed_edits_without_imports(shared):
+    client, db, *_ = shared
+
+    def activity():
+        return client.get("/api/library/views?activity=1").get_json()
+
+    grid = post(client, view=view(), tool="browse")
+    before = activity()
+    assert before["catalog_revision"] and before["catalog_revision"] == grid["catalog_revision"]
+    with db.transaction():
+        db.photo_review.set_rating(1, 5)
+        assert activity() == before
+    after = activity()
+    assert after["latest"] == before["latest"]
+    assert after["catalog_revision"] != before["catalog_revision"]
+    assert post(client, view=view(), tool="browse")["catalog_revision"] == after["catalog_revision"]
+
+
 def test_calendar_respects_the_whole_scope_and_excludes_invalid_dates(shared):
     client, db, _, remote, _ = shared
     with db.transaction():

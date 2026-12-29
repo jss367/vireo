@@ -9,7 +9,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -152,19 +151,7 @@ def import_and_flag(ui, source):
     )
     press(ui.control("closeViewDialog"))
 
-    # The library doesn't refresh itself when the asynchronous import finishes.
-    next_refresh = 0.0
-
-    def refresh():
-        nonlocal next_refresh
-        if card := photo_card(ui):
-            return card
-        if time.monotonic() >= next_refresh:
-            press(ui.control("refreshView"))
-            next_refresh = time.monotonic() + 2
-        return None
-
-    ui.wait("imported photo in grid", refresh, timeout=60)
+    ui.wait("imported photo in grid", lambda: photo_card(ui), timeout=60)
     print("Mark the imported photo as a pick")
     press(ui.named(f"Select {PHOTO}", "AXCheckBox", "viewResults"))
     press(ui.control("actionMenu"))
