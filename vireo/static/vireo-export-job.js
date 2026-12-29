@@ -168,7 +168,7 @@ var VireoExportJob = (function() {
       /** @param {ExportJobDone} done */
       onComplete: function(done) {
         if (typeof document !== 'undefined') {
-          document.querySelectorAll('.export-history[open]').forEach(panel => {
+          document.querySelectorAll('.export-history').forEach(panel => {
             panel.dispatchEvent(new Event('vireo:exports-changed'));
           });
         }

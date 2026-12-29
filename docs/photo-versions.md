@@ -7,8 +7,10 @@ In **Browse**, right-click one photo and choose **Create virtual copy**.
 The editor opens the new copy with the original’s saved adjustments. Save
 any edits you want to carry over before creating the copy.
 
-Choose **View versions** in the same menu to open the editor. Use **Editing**
-to switch between the original and its copies. Save changes before switching
+Choose **View versions** in the same menu to open the editor with **Versions**
+expanded. When editing a photo, find **Versions** beside **Edit History**.
+The active version appears under the filename. Use **Editing** to switch
+between the original and its copies. Save changes before switching
 or confirm that you want to discard unsaved changes. Each copy has independent
 geometry, color, detail, and subject/background adjustments. The underlying
 file, species, location, ratings, and analysis remain shared. Browse shows the
@@ -28,7 +30,8 @@ and deleting versions can be undone through Edit History.
 Open a copy and choose **Export** to export that version. Vireo saves unsaved
 changes first, checks filename collisions, and captures the selected recipe
 when starting the export. Metadata settings, including location, work as for
-the original. Direct iNaturalist submission uses the original photo; export a
+the original. The arrow next to **Export** opens **Publication history**.
+Direct iNaturalist submission uses the original photo; export a
 virtual copy first if you want to upload that rendition.
 
 All views of a photo share its versions. A bookmarked editor URL keeps

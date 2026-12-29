@@ -13,6 +13,13 @@ def test_photo_editor_layout_uses_available_image_width(client_with_photo):
     panel = html.split('<aside class="editor-panel">', 1)[1].split("</aside>", 1)[0]
     assert panel.index(">Adjustments</div>") < panel.index(">Transform</div>")
     assert "history-panel" not in panel
+    assert 'id="editorVersions"' not in panel
+    assert 'id="editorExports"' not in panel
+    assert panel.index('id="presetSelect"') < panel.index('data-section="adjustments"')
+    assert '<details class="panel-band editor-presets">' in panel
+    bands = panel.split('<div class="panel-band">')
+    histogram = next(i for i, band in enumerate(bands) if 'id="histogramCanvas"' in band)
+    assert 'data-section="tone_curve"' in bands[histogram + 1]
 
     stage = html.split('<section class="editor-stage">', 1)[1].split("</section>", 1)[0]
     history = re.search(r'<details\b[^>]*class="history-panel"[^>]*>', stage)

@@ -221,6 +221,18 @@ def test_composites_capture_exactly_the_checked_frames(live_server, page):
     _assert_targets(page, ids)
 
 
+@pytest.mark.parametrize("menu", ["card", "actions"])
+def test_view_versions_opens_the_picker(live_server, page, menu):
+    card = _home(live_server, page).first
+    if menu == "card":
+        card.click(button="right")
+        page.get_by_role("menuitem", name="View versions", exact=True).click()
+    else:
+        card.locator("input").first.check()
+        _action(page, "View versions")
+    expect(page.locator("#editorVersionSelect")).to_be_visible()
+
+
 def test_create_virtual_copy_in_library_and_reopen_it(live_server, page):
     cards = _home(live_server, page)
     card = cards.first

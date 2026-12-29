@@ -45,6 +45,7 @@ def create_copy(page, name):
     page.locator(".vireo-ctx-menu").get_by_text("Create virtual copy", exact=True).click()
     page.wait_for_function("() => typeof editorState !== 'undefined' && !editorState.loading && !!editorState.versionId")
     expect(page.locator("#editorVersionSelect option")).to_have_count(2)
+    page.locator(".versions-panel summary").click()
     answer_dialogs(page, text=name, times=1)
     page.locator("#editorVersions").get_by_role("button", name="Rename", exact=True).click()
     expect(page.locator("#editorVersionSelect option:checked")).to_have_text(name)
@@ -84,7 +85,8 @@ def test_copy_save_switch_reload_and_export_identity(live_server, page):
     page.reload()
     page.wait_for_function("() => !editorState.loading && !!editorState.versionId")
     assert page.evaluate("() => editorState.recipe.rotation") == 270
-    page.locator("#editorVersions").scroll_into_view_if_needed()
+    page.locator(".versions-panel summary").click()
+    expect(page.locator("#editorVersionSelect option:checked")).to_have_text("Portrait crop")
     page.screenshot(path=str(Path(__file__).resolve().parents[2] / ".context" / "photo-versions.png"))
 
 
@@ -104,21 +106,35 @@ def test_snapshot_restore_does_not_change_original(live_server, page):
     assert live_server["db"].get_photo_edit_recipe(pid) is None
 
 
-def test_history_panel_refits_the_photo_and_stacks_on_narrow_screens(live_server, page):
+def test_view_versions_in_browse_opens_the_picker(live_server, page):
+    pid = open_editor(live_server, page)
+    expect(page.locator("#editorVersionSelect")).to_be_hidden()
+    page.goto(live_server["url"] + "/browse")
+    page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_text("View versions", exact=True).click()
+    expect(page.locator("#editorVersionSelect")).to_be_visible()
+    expect(page.locator("#editorSubhead")).to_contain_text("Original")
+
+
+@pytest.mark.parametrize("panel_selector, content", [
+    (".history-panel", "#historyList"),
+    (".versions-panel", "#editorVersions"),
+])
+def test_history_panel_refits_the_photo_and_stacks_on_narrow_screens(live_server, page, panel_selector, content):
     page.set_viewport_size({"width": 1200, "height": 900})
     open_editor(live_server, page)
-    history = page.locator(".history-panel")
+    history = page.locator(panel_selector)
     toggle = history.locator("summary")
     image = page.locator("#editorImg")
     canvas = page.locator("#editorCanvasWrap")
     tools = page.locator(".editor-panel")
-    checkpoints = history.locator("#historyList")
-    expect(checkpoints).to_be_hidden()
+    controls = history.locator(content)
+    expect(controls).to_be_hidden()
     expect(image).to_have_css("width", "600px")
     initial_tools = tools.bounding_box()
 
     toggle.press("Enter")
-    expect(checkpoints).to_be_visible()
+    expect(controls).to_be_visible()
     panel = history.bounding_box()
     assert panel["x"] + panel["width"] <= canvas.bounding_box()["x"]
     assert tools.bounding_box() == initial_tools
@@ -127,12 +143,12 @@ def test_history_panel_refits_the_photo_and_stacks_on_narrow_screens(live_server
         return img.clientWidth > 0 && img.clientWidth < 600 && Math.abs(img.clientWidth - img.clientHeight * 1.5) <= 1;
     }""")
     toggle.press("Space")
-    expect(checkpoints).to_be_hidden()
+    expect(controls).to_be_hidden()
     expect(image).to_have_css("width", "600px")
 
     page.set_viewport_size({"width": 700, "height": 900})
     toggle.click()
-    expect(checkpoints).to_be_visible()
+    expect(controls).to_be_visible()
     panel = history.bounding_box()
     preview = canvas.bounding_box()
     assert panel["y"] >= preview["y"] + preview["height"]
@@ -244,6 +260,7 @@ def test_copy_selector_keeps_current_version_when_discard_is_canceled(live_serve
 
 def test_snapshot_picker_supports_restore_rename_and_delete(live_server, page):
     pid = open_editor(live_server, page)
+    page.locator(".versions-panel summary").click()
     page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     answer_dialogs(page, text="Quarter turn", times=1)
     page.get_by_role("button", name="Save Snapshot", exact=True).click()

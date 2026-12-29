@@ -105,7 +105,7 @@ body {
 }
 .editor-shell.editor-loading .editor-canvas-wrap,
 .editor-shell.editor-loading .editor-panel,
-.editor-shell.editor-loading .history-panel {
+.editor-shell.editor-loading .editor-history {
   pointer-events: none;
   opacity: 0.55;
 }
@@ -119,7 +119,48 @@ body {
   cursor: pointer;
 }
 /* Reserve the longer "Save and export…" label before the first edit. */
-#exportBtn { min-width: 11em; }
+#exportBtn { min-width: 11em; border-radius: 4px 0 0 4px; }
+.editor-export-group { display: flex; }
+#publicationHistoryBtn {
+  display: grid;
+  place-items: center;
+  margin-left: -1px;
+  border-radius: 0 4px 4px 0;
+  padding: 0 7px;
+  anchor-name: --publication-history;
+}
+/* Older desktop WebViews use the same disclosure as Browse and Library. */
+@supports not selector(:popover-open) {
+  #publicationHistoryBtn { display: none; }
+  #exportBtn { border-radius: 4px; }
+  #editorExports { margin-left: 10px; }
+  #editorExports details > div {
+    position: fixed;
+    z-index: 10;
+    top: 30vh;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+#editorExports details > div,
+#publicationHistory {
+  width: min(380px, 100vw - 24px);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 16px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .2);
+}
+#publicationHistory h3 { margin: 0 0 8px; color: var(--text-primary); font-size: 13px; }
+@supports (top: anchor(bottom)) {
+  #publicationHistory {
+    position-anchor: --publication-history;
+    margin: 0;
+    inset: min(calc(anchor(bottom) + 6px), 38vh) max(12px, min(anchor(right), 100vw - 392px)) auto auto;
+  }
+}
 .editor-btn:hover { border-color: var(--accent); }
 .editor-btn.active {
   border-color: var(--accent);
@@ -413,7 +454,7 @@ body {
 }
 #previewSource.degraded { color: var(--warning); }
 .editor-panel,
-.history-panel {
+.editor-history {
   min-width: 0;
   overflow-y: auto;
   background: var(--bg-primary);
@@ -653,11 +694,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .crop-meta input:disabled { opacity: 0.55; }
-.history-panel {
+.editor-history {
   width: 300px;
   border-right: 1px solid var(--border-primary);
 }
-.history-panel > summary {
+.editor-history summary {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -670,26 +711,33 @@ body {
   cursor: pointer;
   list-style: none;
 }
-.history-panel > summary::-webkit-details-marker { display: none; }
-.history-panel > summary:hover { background: var(--bg-tertiary); }
-.history-panel > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.history-panel > summary::after {
+.editor-history summary::-webkit-details-marker { display: none; }
+.editor-history summary:hover { background: var(--bg-tertiary); }
+.editor-history summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.editor-history summary::after {
   content: "";
+  margin-inline-start: auto;
   width: 6px;
   height: 6px;
   border: solid var(--text-muted);
   border-width: 1.5px 1.5px 0 0;
   transform: rotate(45deg);
 }
-.history-panel[open] > summary::after { margin-left: auto; transform: rotate(225deg); }
+.editor-history [open] > summary::after { transform: rotate(225deg); }
 @media (width > 1100px) {
-  .history-panel:not([open]) { width: 40px; }
-  .history-panel:not([open]) > summary {
+  .editor-history:not(:has([open])) { width: 40px; }
+  .editor-history:not(:has([open])) summary {
     writing-mode: vertical-rl;
+    white-space: nowrap;
     width: 100%;
     padding: 14px 0;
   }
 }
+.versions-panel { border-bottom: 1px solid var(--border-primary); }
+.version-controls { padding: 0 16px 16px; }
+#editorVersions { margin-bottom: 10px; color: var(--text-secondary); font-size: 12px; }
+.editor-presets { padding-block: 12px; }
+.editor-presets summary { cursor: pointer; margin: 0; }
 .history-header {
   padding: 0 16px 14px;
   color: var(--text-muted);
@@ -744,15 +792,15 @@ body {
     border-bottom: 1px solid var(--border-primary);
   }
   .editor-stage { grid-template-columns: minmax(0, 1fr); }
-  .history-panel {
+  .editor-history {
     grid-row: 4;
     width: auto;
     max-height: 45vh;
     border-right: 0;
     border-top: 1px solid var(--border-primary);
   }
-  .history-panel > summary::after { margin-left: auto; transform: rotate(135deg); }
-  .history-panel[open] > summary::after { transform: rotate(-45deg); }
+  .editor-history summary::after { transform: rotate(135deg); }
+  .editor-history [open] > summary::after { transform: rotate(-45deg); }
   .editor-search {
     flex-basis: 100%;
     order: 2;
@@ -771,8 +819,8 @@ body {
   #previewSource { max-width: none; }
   #previewStatus { min-width: 0; text-align: left; }
 }
-.editor-version-picker { display:grid; gap:8px; margin:10px 0; }
-.editor-version-picker label { color:var(--text-secondary); font-size:12px; }
+.editor-version-picker { display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; }
+.editor-version-picker + .editor-version-picker { margin-top:10px; }
 .editor-version-actions { display:flex; gap:6px; flex-wrap:wrap; }
 </style>
 <link rel="stylesheet" href="/static/vireo-export.css">
@@ -829,21 +877,43 @@ body {
       <button class="editor-btn" id="copySettingsBtn" type="button" data-editor-on="click:copyEditSettings" title="Copy these edit settings to paste onto other photos">Copy edit settings</button>
       <button class="editor-btn" id="resetAllBtn" type="button" data-editor-on="click:resetAllEdits">Reset All</button>
       <button class="editor-btn primary" id="saveBtn" type="button" data-editor-on="click:saveRecipe" disabled>Save Changes</button>
-      <button class="editor-btn" id="exportBtn" type="button" data-editor-on="click:openExportModal" disabled>Export&hellip;</button>
+      <div class="editor-export-group">
+        <button class="editor-btn" id="exportBtn" type="button" data-editor-on="click:openExportModal" disabled>Export&hellip;</button>
+        <button class="editor-btn" id="publicationHistoryBtn" type="button" popovertarget="publicationHistory" aria-label="Publication history" title="Publication history" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div id="editorExports"></div>
+      </div>
     </div>
 
-    <details class="history-panel">
-      <summary class="panel-title">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 4v6h6M3.3 10a9 9 0 1 1 2.1 8M12 7v5l3 2"/>
-        </svg>
-        Edit History
-      </summary>
-      <p class="history-header">Restoring an edit adds a new entry to this photo’s history.</p>
-      <div class="history-list" id="historyList">
-        <div class="history-empty">Loading history...</div>
-      </div>
-    </details>
+    <aside class="editor-history" aria-label="Versions and edit history">
+      <details class="versions-panel" id="versions">
+        <summary class="panel-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 3 10 5-10 5L2 8Z M2 12l10 5 10-5 M2 16l10 5 10-5"/>
+          </svg>
+          Versions
+        </summary>
+        <div class="version-controls">
+          <div id="editorVersions" aria-label="Photo versions" aria-live="polite"></div>
+          <button class="editor-btn" type="button" data-editor-on="click:saveEditorSnapshot">Save Snapshot</button>
+        </div>
+      </details>
+      <details class="history-panel">
+        <summary class="panel-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 4v6h6M3.3 10a9 9 0 1 1 2.1 8M12 7v5l3 2"/>
+          </svg>
+          Edit History
+        </summary>
+        <p class="history-header">Restoring an edit adds a new entry to this photo’s history.</p>
+        <div class="history-list" id="historyList">
+          <div class="history-empty">Loading history...</div>
+        </div>
+      </details>
+    </aside>
 
     <div class="editor-canvas-wrap" id="editorCanvasWrap">
       <div id="maskBrushCursor" class="mask-brush-cursor" aria-hidden="true" hidden></div>
@@ -869,6 +939,21 @@ body {
   </section>
 
   <aside class="editor-panel">
+    <details class="panel-band editor-presets">
+      <summary class="panel-title">Presets</summary>
+      <div class="preset-row">
+        <select id="presetSelect" aria-label="Edit preset" data-editor-on="change:onPresetSelected">
+          <option value="">Select a preset...</option>
+        </select>
+        <input id="presetNameInput" type="text" maxlength="80" placeholder="Preset name" aria-label="Preset name">
+      </div>
+      <div class="button-row">
+        <button class="editor-btn" type="button" id="applyPresetBtn" data-editor-on="click:applySelectedPreset" disabled>Apply</button>
+        <button class="editor-btn" type="button" id="savePresetBtn" data-editor-on="click:saveCurrentAsPreset">Save</button>
+        <button class="editor-btn" type="button" id="deletePresetBtn" data-editor-on="click:deleteSelectedPreset" disabled>Delete</button>
+      </div>
+    </details>
+
     <div class="panel-band">
       <div class="panel-title" data-section="adjustments" data-keys="blacks clarity contrast dehaze exposure highlights saturation shadows texture vibrance whites white_balance">Adjustments</div>
       <div class="button-row">
@@ -998,33 +1083,6 @@ body {
         </div>
       </div>
       <div class="feedback-note" id="feedbackNote">Current preview</div>
-    </div>
-
-    <div class="panel-band">
-      <div class="panel-title">Versions</div>
-      <div id="editorVersions" aria-label="Photo versions" aria-live="polite"></div>
-      <div class="button-row">
-        <button class="editor-btn" type="button" data-editor-on="click:saveEditorSnapshot">Save Snapshot</button>
-      </div>
-    </div>
-
-    <div class="panel-band">
-      <div id="editorExports"></div>
-    </div>
-
-    <div class="panel-band">
-      <div class="panel-title">Presets</div>
-      <div class="preset-row">
-        <select id="presetSelect" data-editor-on="change:onPresetSelected">
-          <option value="">Select a preset...</option>
-        </select>
-        <input id="presetNameInput" type="text" maxlength="80" placeholder="Preset name" aria-label="Preset name">
-      </div>
-      <div class="button-row">
-        <button class="editor-btn" type="button" id="applyPresetBtn" data-editor-on="click:applySelectedPreset" disabled>Apply</button>
-        <button class="editor-btn" type="button" id="savePresetBtn" data-editor-on="click:saveCurrentAsPreset">Save</button>
-        <button class="editor-btn" type="button" id="deletePresetBtn" data-editor-on="click:deleteSelectedPreset" disabled>Delete</button>
-      </div>
     </div>
 
     <div class="panel-band">

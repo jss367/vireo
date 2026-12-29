@@ -163,7 +163,7 @@ export function initCropDrag() {
     state.drag = null;
   });
   window.addEventListener('resize', resizeEditorCanvas);
-  document.querySelector('.history-panel')?.addEventListener('toggle', resizeEditorCanvas);
+  document.querySelectorAll('.editor-history > details').forEach(panel => panel.addEventListener('toggle', resizeEditorCanvas));
   window.addEventListener('blur', function() {
     applySpacePan(false);
     finishPan();

@@ -172,11 +172,17 @@ function publication(row) {
   return item;
 }
 
-/** @param {number} photoId @param {Repeat} [repeat] */
-export function exportHistory(photoId, repeat) {
-  const root = node('details');
+/** @param {number} photoId @param {Repeat} [repeat] @param {string} [popoverId] */
+export function exportHistory(photoId, repeat, popoverId) {
+  const root = node(popoverId ? 'div' : 'details');
   root.className = 'export-history';
-  const heading = node('summary','Publication history');
+  if (popoverId) {
+    root.id = popoverId;
+    root.popover = 'auto';
+    root.setAttribute('role', 'region');
+    root.setAttribute('aria-label', 'Publication history');
+  }
+  const heading = node(popoverId ? 'h3' : 'summary', 'Publication history');
   const list = node('div');
   root.append(heading, list);
   const base = '/api/photos/' + photoId + '/exports';
@@ -224,7 +230,10 @@ export function exportHistory(photoId, repeat) {
       if (active === generation) list.textContent = error instanceof Error ? error.message : 'Could not load exports.';
     }
   }
-  root.addEventListener('toggle', () => { if (root.open) void refresh(); });
-  root.addEventListener('vireo:exports-changed', () => { if (root.open) void refresh(); });
+  function refreshIfOpen() {
+    if (root instanceof HTMLDetailsElement ? root.open : root.matches(':popover-open')) void refresh();
+  }
+  root.addEventListener('toggle', refreshIfOpen);
+  root.addEventListener('vireo:exports-changed', refreshIfOpen);
   return root;
 }

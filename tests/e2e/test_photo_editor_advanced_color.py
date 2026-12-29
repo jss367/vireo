@@ -485,6 +485,7 @@ def test_new_color_controls_survive_presets_and_copy(live_server, page, color_ph
     page.locator('#pointColorCustom').evaluate("el => {el.value='#c08040'; el.dispatchEvent(new Event('change'));}")
     _set_range(page, '#pointColor_hue', -25)
     expected = page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments')
+    page.locator('.editor-presets summary').click()
     page.locator('#presetNameInput').fill('Warm wildlife colors')
     page.locator('#savePresetBtn').click()
     page.get_by_role('dialog').get_by_role('button', name='Save preset', exact=True).click()

@@ -223,14 +223,14 @@ export async function copyPhotoPaths(/** @type {number[]} */ photoIds) {
 // Open a single grid photo straight in the in-app editor, skipping the
 // lightbox. Hand off the current grid's ordered list so the editor can offer
 // Prev/Next, mirroring the lightbox "Edit Photo" handoff.
-function openPhotoEditor(/** @type {number} */ photoId) {
+function openPhotoEditor(/** @type {number} */ photoId, showVersions = false) {
   var navigationPhotos = browsePhotoNavigationList(photoId);
   var nav = editNav();
   if (nav) {
     nav.setList(navigationPhotos, photoId);
     nav.setLastPhoto(photoId);
   }
-  window.location.href = '/edit/' + photoId;
+  window.location.href = '/edit/' + photoId + (showVersions ? '#versions' : '');
 }
 
 /** @param {number[]} photoIds @param {boolean} one @param {string|undefined} hint */
@@ -260,7 +260,7 @@ function photoVersionMenuItems(photoIds, one, hint) {
         } catch (error) { showToast(error instanceof Error ? error.message : 'Could not create virtual copy', 'error'); }
       } },
     { label: 'View versions', disabled: !one, disabledHint: hint,
-      onClick: function() { if (photoIds[0] != null) openPhotoEditor(photoIds[0]); } },
+      onClick: function() { if (photoIds[0] != null) openPhotoEditor(photoIds[0], true); } },
   ]);
 }
 
