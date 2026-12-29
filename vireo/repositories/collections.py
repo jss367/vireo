@@ -205,9 +205,8 @@ PREDICTION_CONFIDENCE_SORTS = {
 
 # Species / location keyword sets, folded to one stable string per photo
 # so two frames compare equal exactly when they carry the same keywords
-# of that kind. A photo with no keyword of that kind has no row here at
-# all and reads as NULL (compared as '' below), so two untagged frames
-# match each other.
+# of that kind. A missing kind reads as NULL (compared as '' below), so
+# two untagged frames match each other.
 #
 # One grouped pass over ``photo_keywords`` rather than a correlated
 # subquery per photo: at catalog scale the correlated form cost ~20s on
@@ -227,36 +226,21 @@ PREDICTION_CONFIDENCE_SORTS = {
 # taxonomy keywords, and a keyword added between scans can be typed
 # before it is flagged.
 STACK_KEYWORD_SET_CTES = """
-    photo_stack_species AS (
-        SELECT photo_id, GROUP_CONCAT(keyword_id) AS keyword_set
+    photo_stack_keywords AS (
+        SELECT photo_id,
+               GROUP_CONCAT(keyword_id) FILTER (WHERE is_species) AS species,
+               GROUP_CONCAT(keyword_id) FILTER (WHERE is_location) AS location
         FROM (
-            SELECT pk.photo_id, pk.keyword_id
+            SELECT pk.photo_id, pk.keyword_id,
+                   k.type = 'taxonomy' OR k.is_species = 1 AS is_species,
+                   k.type = 'location' AS is_location
             FROM photo_keywords pk
             JOIN keywords k ON k.id = pk.keyword_id
-            WHERE k.type = 'taxonomy' OR k.is_species = 1
-            ORDER BY pk.photo_id, pk.keyword_id
-        )
-        GROUP BY photo_id
-    ), photo_stack_location AS (
-        SELECT photo_id, GROUP_CONCAT(keyword_id) AS keyword_set
-        FROM (
-            SELECT pk.photo_id, pk.keyword_id
-            FROM photo_keywords pk
-            JOIN keywords k ON k.id = pk.keyword_id
-            WHERE k.type = 'location'
+            WHERE k.type IN ('taxonomy', 'location') OR k.is_species = 1
             ORDER BY pk.photo_id, pk.keyword_id
         )
         GROUP BY photo_id
     )
-"""
-
-
-# Attaches the two folds to a row set exposing ``id``.
-STACK_KEYWORD_JOINS = """
-    LEFT JOIN photo_stack_species
-           ON photo_stack_species.photo_id = {alias}.id
-    LEFT JOIN photo_stack_location
-           ON photo_stack_location.photo_id = {alias}.id
 """
 
 
@@ -358,8 +342,8 @@ STACK_SORT_SPECS = {
         ),
     },
     # ``_prediction_confidence`` is not a photos column — it is projected
-    # into ``scoped`` by ``_browse_stack_query_parts`` only for these two
-    # sorts, so the correlated subquery behind it never runs for a grid
+    # into the member rows only for these two sorts, so the correlated
+    # subquery behind it never runs for a grid
     # ordered by anything else. ``NULLS LAST`` mirrors the unstacked
     # clause in ``_photo_sort_clause``: a stack whose leading member
     # carries no prediction sinks to the end in both directions rather
@@ -1172,16 +1156,8 @@ class CollectionRepository:
 
     def _browse_stack_query_parts(self, rules, collection_id=None, folder_id=None,
                                   include_offline_folders=False,
-                                  stack_config=None, sort=None):
+                                  stack_config=None):
         """Build the scoped CTE shared by stacked Browse list/count queries.
-
-        ``sort`` is the sort the caller will order by. It only matters for
-        the prediction-confidence sorts, which rank on a value that is not a
-        ``photos`` column: for those the per-photo score is projected into
-        ``scoped`` as ``_prediction_confidence`` so the window functions
-        downstream can read it. Every other sort (and ``count_browse_stacks``,
-        which does not sort at all) leaves the column — and its correlated
-        subquery — out entirely.
 
         Stacks are a presentation of the current result set, not durable
         catalog state: filters apply to members first, then exact duplicates
@@ -1239,87 +1215,42 @@ class CollectionRepository:
         folder_join, join_clause, where, params = self._scoped_rules(
             rules, collection_id, folder_id, include_offline_folders,
         )
-        pcols = ", ".join(f"p.{c.strip()}" for c in PHOTO_COLS.split(","))
-        if include_offline_folders:
-            pcols += ", f.status AS folder_status"
-            offline_expr = (
-                "CASE WHEN f.status IN ('ok', 'partial') THEN 0 ELSE 1 END"
-            )
-        else:
-            offline_expr = "0"
-        scoped_extra = ""
-        scoped_params = []
-        if grouped_order(sort)[1] in PREDICTION_CONFIDENCE_SORTS:
-            scoped_extra = (
-                f",\n                       {TOP_PREDICTION_CONFIDENCE_EXPR}"
-                " AS _prediction_confidence"
-            )
-            scoped_params = self.top_prediction_confidence_params()
+        online = "f.status IN ('ok', 'partial')" if include_offline_folders else "1"
         run_ctes, run_params = self._burst_run_ctes(settings)
-        ctes = self._browse_stack_ctes(
-            pcols, offline_expr, scoped_extra, folder_join, join_clause, where,
-            run_ctes,
-        )
-        # ``scoped``'s select list precedes its FROM/JOIN/WHERE, and the
-        # keyword-set CTEs ahead of it are parameterless, so the optional
-        # confidence parameter binds before the scope's.
-        return ctes, [*scoped_params, *params, *run_params]
+        ctes = self._browse_stack_ctes(online, folder_join, join_clause, where, run_ctes)
+        return ctes, [*params, *run_params]
 
-    def _browse_stack_ctes(
-        self, pcols, offline_expr, scoped_extra, folder_join, join_clause, where,
-        run_ctes,
-    ):
-        """The ``scoped`` ... ``keyed`` CTE text of a stacked Browse query."""
+    def _browse_stack_ctes(self, online, folder_join, join_clause, where, run_ctes):
+        # Keep the projection narrow until callers actually need photo metadata.
+        # Fixed keys never participate in a burst, even as a gap between frames.
         return f"""
             WITH {STACK_KEYWORD_SET_CTES}
             , scoped AS (
-                SELECT DISTINCT {pcols},
-                       p.file_hash AS _stack_file_hash,
-                       {offline_expr} AS _stack_offline{scoped_extra}
-                FROM photos p
-                {folder_join}
-                {join_clause}
-                {where}
-            ), duplicate_counts AS (
-                SELECT scoped.*,
-                       CASE WHEN _stack_offline = 1
-                                 OR NULLIF(_stack_file_hash, '') IS NULL THEN 0 ELSE
-                           SUM(CASE WHEN _stack_offline = 0 THEN 1 ELSE 0 END)
-                           OVER (PARTITION BY _stack_file_hash)
-                       END AS _duplicate_count
+                SELECT DISTINCT p.id, p.folder_id, p.timestamp, p.file_hash, {online} AS online
+                FROM photos p {folder_join} {join_clause} {where}
+            ), copies AS (
+                SELECT file_hash FROM scoped
+                WHERE online AND file_hash <> ''
+                GROUP BY file_hash HAVING COUNT(*) > 1
+            ), marked AS (
+                SELECT id, folder_id, timestamp,
+                       CASE WHEN online IS NOT TRUE THEN 'photo:' || id
+                            WHEN file_hash IN copies THEN 'duplicate:' || file_hash
+                            WHEN timestamp IS NULL THEN 'photo:' || id
+                       END AS fixed_key
                 FROM scoped
             ), burst_candidates AS (
-                -- Only photos a burst could actually claim take part in the
-                -- sequence, so members lost to a duplicate stack (or to the
-                -- offline rule) neither split a run nor pad its count.
-                SELECT duplicate_counts.id, duplicate_counts.folder_id,
-                       duplicate_counts.timestamp,
-                       photo_stack_species.keyword_set AS _stack_species,
-                       photo_stack_location.keyword_set AS _stack_location
-                FROM duplicate_counts
-                {STACK_KEYWORD_JOINS.format(alias="duplicate_counts")}
-                WHERE _stack_offline = 0
-                  AND _duplicate_count < 2
-                  AND timestamp IS NOT NULL
+                SELECT m.id, m.folder_id, m.timestamp,
+                       k.species AS _stack_species, k.location AS _stack_location
+                FROM marked m LEFT JOIN photo_stack_keywords k ON k.photo_id = m.id
+                WHERE m.fixed_key IS NULL
             {run_ctes}
             , keyed AS (
-                SELECT duplicate_counts.*,
-                       CASE
-                         WHEN _duplicate_count >= 2
-                           THEN 'duplicate:' || _stack_file_hash
-                         WHEN burst_sizes._burst_count >= 2
-                           THEN burst_keys._burst_key
-                         ELSE 'photo:' || duplicate_counts.id
-                       END AS _stack_key,
-                       CASE
-                         WHEN _duplicate_count >= 2 THEN 'duplicate'
-                         WHEN burst_sizes._burst_count >= 2 THEN 'burst'
-                         ELSE NULL
-                       END AS _stack_kind
-                FROM duplicate_counts
-                LEFT JOIN burst_keys ON burst_keys.id = duplicate_counts.id
-                LEFT JOIN burst_sizes
-                       ON burst_sizes._burst_key = burst_keys._burst_key
+                -- A one-frame run already has a unique key. Its size determines
+                -- whether it gets a burst badge, so no join to burst_sizes here.
+                SELECT id, _burst_key AS _stack_key, 'burst' AS _kind_if_stacked FROM burst_keys
+                UNION ALL
+                SELECT id, fixed_key, 'duplicate' FROM marked WHERE fixed_key IS NOT NULL
             )
         """
 
@@ -1344,15 +1275,25 @@ class CollectionRepository:
         ctes, params = self._browse_stack_query_parts(
             rules, collection_id=collection_id, folder_id=folder_id,
             include_offline_folders=include_offline_folders,
-            stack_config=stack_config, sort=sort,
+            stack_config=stack_config,
         )
+        pcols = ", ".join(f"p.{c.strip()}" for c in PHOTO_COLS.split(","))
+        if include_offline_folders:
+            pcols += ", f.status AS folder_status"
+        if grouped_order(sort)[1] in PREDICTION_CONFIDENCE_SORTS:
+            pcols += f", {TOP_PREDICTION_CONFIDENCE_EXPR} AS _prediction_confidence"
+            params.extend(self.top_prediction_confidence_params())
         cover_order = STACK_COVER_ORDER
         spec = self._stack_sort_spec(sort)
         member_order = spec["member"]
         lead_key = spec["key"]
         ranked = ctes + f"""
-            , ranked AS (
-                SELECT keyed.*,
+            , members AS (
+                SELECT {pcols}, keyed._stack_key, keyed._kind_if_stacked
+                FROM keyed JOIN photos p ON p.id = keyed.id
+                {"JOIN folders f ON f.id = p.folder_id" if include_offline_folders else ""}
+            ), ranked AS (
+                SELECT members.*,
                        ROW_NUMBER() OVER (
                            PARTITION BY _stack_key ORDER BY {cover_order}
                        ) AS _stack_cover_rank,
@@ -1378,7 +1319,7 @@ class CollectionRepository:
                        FIRST_VALUE(id) OVER (
                            PARTITION BY _stack_key ORDER BY {member_order}
                        ) AS _stack_lead_id
-                FROM keyed
+                FROM members
             )
         """
         return ranked, params
@@ -1419,7 +1360,8 @@ class CollectionRepository:
         offset = (page - 1) * per_page
         query = ranked + f"""
             SELECT ranked.*,
-                   _stack_kind AS _browse_stack_kind{lead_confidence}{group_column}
+                   CASE WHEN _browse_stack_count > 1 THEN _kind_if_stacked END
+                       AS _browse_stack_kind{lead_confidence}{group_column}
             FROM ranked
             WHERE _stack_cover_rank = 1
             ORDER BY {order}
@@ -1437,10 +1379,8 @@ class CollectionRepository:
         )
         row = self.conn.execute(
             ctes + """
-                SELECT COUNT(DISTINCT _stack_key) AS total,
-                       COUNT(DISTINCT CASE WHEN _stack_kind IS NOT NULL
-                             THEN _stack_key END) AS stack_count
-                FROM keyed
+                SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE n > 1) AS stack_count
+                FROM (SELECT COUNT(*) AS n FROM keyed GROUP BY _stack_key)
             """,
             params,
         ).fetchone()
@@ -1582,11 +1522,11 @@ class CollectionRepository:
                 WITH {STACK_KEYWORD_SET_CTES}
                 , burst_candidates AS (
                     SELECT p.id, p.folder_id, p.timestamp,
-                           photo_stack_species.keyword_set AS _stack_species,
-                           photo_stack_location.keyword_set AS _stack_location
+                           photo_stack_keywords.species AS _stack_species,
+                           photo_stack_keywords.location AS _stack_location
                     FROM photos p
                     JOIN _burst_scope scope ON scope.id = p.id
-                    {STACK_KEYWORD_JOINS.format(alias="p")}
+                    LEFT JOIN photo_stack_keywords ON photo_stack_keywords.photo_id = p.id
                     WHERE p.timestamp IS NOT NULL
                 {run_ctes}
                 SELECT burst_keys.id AS id, burst_keys._burst_key AS burst_key

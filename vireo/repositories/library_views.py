@@ -4,7 +4,7 @@ import json
 import os
 from typing import Any, NamedTuple
 
-from repositories.collections import CollectionRepository
+from repositories.collections import PHOTO_SORT_ORDERS, STACK_COVER_ORDER, CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import (
     LIBRARY_VISIBLE as _VISIBLE,
@@ -51,6 +51,55 @@ class _EntireLibrary(CollectionRepository):
         # Evaluate membership on the scan or narrower filter's index. SQLite's
         # multi-index OR otherwise constructs both full grant lists first.
         return _VISIBLE + " IS TRUE", []
+
+    def stack_page(self, rules, folder, sort, page, size, anchor, stack_config):
+        """Page by the first member in the requested order, then pick covers.
+
+        Ungrouped photo sorts let us place cards without knowing their covers.
+        Number narrow rows once for the page, its count and any anchor (even a
+        hidden member). Only expand the selected cards for quality ranking and
+        chronological member lists. The bounds row survives an empty page.
+        """
+        ctes, params = self._browse_stack_query_parts(
+            rules, folder_id=folder, include_offline_folders=True, stack_config=stack_config,
+        )
+        rows = self.conn.execute(
+            ctes + f"""
+            , ordered AS (
+                SELECT p.id, _stack_key, ROW_NUMBER() OVER (ORDER BY {PHOTO_SORT_ORDERS[sort]}) AS position
+                FROM keyed JOIN photos p USING (id)
+            ), cards AS MATERIALIZED (
+                SELECT ROW_NUMBER() OVER (ORDER BY MIN(position)) AS card,
+                       JSON_GROUP_ARRAY(id) AS ids, MAX(id = ?) AS anchored
+                FROM ordered GROUP BY _stack_key
+            ), bounds AS (
+                SELECT COUNT(*) AS total,
+                       COALESCE(MAX((card - 1) / ? + 1) FILTER (WHERE anchored), ?) AS page
+                FROM cards
+            ), wanted AS (
+                SELECT card, ids FROM cards ORDER BY card
+                LIMIT ? OFFSET (SELECT (page - 1) * ? FROM bounds)
+            ), members AS (
+                SELECT card, p.id, timestamp, filename, flag, quality_score,
+                       subject_sharpness, sharpness, rating, width, height, file_size
+                FROM wanted CROSS JOIN json_each(wanted.ids) j JOIN photos p ON p.id = j.value
+            ), ranked AS (
+                SELECT card, p.id, ROW_NUMBER() OVER (PARTITION BY card ORDER BY {STACK_COVER_ORDER}) AS rank
+                FROM members p ORDER BY card, {PHOTO_DATE_ASC_ORDER}
+            ), covers AS (
+                SELECT card, MAX(id) FILTER (WHERE rank = 1) AS cover_id, GROUP_CONCAT(id) AS member_ids
+                FROM ranked GROUP BY card
+            )
+            SELECT b.page, b.total, c.member_ids AS _browse_stack_member_ids,
+                   p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
+                   p.sharpness, p.width, p.height, p.file_size, p.extension, p.companion_path, p.quality_score
+            FROM bounds b LEFT JOIN covers c ON TRUE
+            LEFT JOIN photos p ON p.id = c.cover_id LEFT JOIN folders f ON f.id = p.folder_id
+            ORDER BY c.card
+            """,
+            [*params, anchor, size, page, size, size],
+        ).fetchall()
+        return rows[0]["page"], rows[0]["total"], [row for row in rows if row["id"] is not None]
 
     def get_folder_subtree_ids(self, folder_id):
         return [
@@ -246,8 +295,12 @@ class LibraryRepository:
             [*params, size, (page - 1) * size],
         ).fetchall()
 
-    def page(self, rules, folder, sort, page, size, stacks, anchor=None, stack_config=None):
+    def _page_rows(self, rules, folder, sort, page, size, stacks, anchor, stack_config):
         repo = self.source()
+        if stacks and sort in PHOTO_SORT_ORDERS:
+            return repo.stack_page(rules, folder, sort, page, size, anchor, stack_config)
+        # Group labels depend on the cover, and prediction sorts also need the
+        # leading member's confidence. Use the full projection for those stacks.
         read = repo.query_browse_stacks if stacks else repo.query_photos
         args: dict[str, Any] = dict(folder_id=folder, include_offline_folders=True)
         if stacks:
@@ -263,6 +316,11 @@ class LibraryRepository:
             rows = self._by_date(repo, rules, page, size, sort)
         else:
             rows = read(rules, page=page, per_page=size, sort=sort, **args)
+        total = repo.browse_stack_totals(rules, **args)["total"] if stacks else None
+        return page, total, rows
+
+    def page(self, rules, folder, sort, page, size, stacks, anchor=None, stack_config=None):
+        page, total, rows = self._page_rows(rules, folder, sort, page, size, stacks, anchor, stack_config)
         result = []
         for row in rows:
             item = dict(row)
@@ -295,7 +353,6 @@ class LibraryRepository:
                        if "_stack_lead_prediction_confidence" in item else {}),
                 }
             )
-        total = repo.browse_stack_totals(rules, **args)["total"] if stacks else None
         return {"photos": result, "card_total": total, "page": page}
 
     def retained(self, rel, ids):
