@@ -787,5 +787,5 @@ def test_folder_local_copy_uses_the_selected_root(live_server, page, tmp_path):
         _action(page, "Export…")
     assert preview.value.request.post_data_json["selection"] == ids
     assert preview.value.json()["blocked"]
-    expect(page.locator("#dialogBody")).to_contain_text("Finish local work")
+    expect(page.locator("#dialogBody")).to_contain_text("Finish Work Locally on these folders")
     expect(page.locator("#libraryExportEditor")).to_be_hidden()
