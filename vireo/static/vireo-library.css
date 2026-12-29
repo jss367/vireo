@@ -41,6 +41,7 @@
 /* Leave the list's height and scroll position intact while replacing its rows. */
 #browseSections > details { position:relative; }
 #browseSections .lv-list-status { position:absolute; }
+#browseSections .lv-list-status:has(+ #library-list-dates) { position:static; overflow-wrap:anywhere; }
 #browseSections .lv-list[aria-busy=true] { visibility:hidden; }
 #sectionRows { margin:8px 0; }
 #sectionRows .lv-row { padding:3px 0; border-bottom:1px solid var(--border-secondary); }

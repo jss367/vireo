@@ -6,7 +6,7 @@ import {runAction} from './batch-actions.js';
 import {embedded} from './metadata.js';
 import {bindInspector,visualSearchStatus} from './inspector.js';
 import {disclosure} from './stacks.js';
-import {keywordManager,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
+import {keywordManager,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison,VireoLoadingStatus} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {showDashboard} from './dashboard.js';
 import {lifeControls,lifeOrdering,lifeMode} from './life-list.js';
@@ -55,6 +55,7 @@ let opening = 0;
 let generation = 0;
 let page = 1;
 /** @type {ReturnType<typeof showGrid>|undefined} */ let grid;
+const viewProgress = VireoLoadingStatus.create(el('viewLoading'), {content:results});
 let ready = false;
 let savedCopy = '';
 let lostChecks = false;
@@ -259,6 +260,9 @@ async function openSaved(id, push = true) {
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
   dialog.close();
   results.replaceChildren();
+  viewProgress.done();
+  results.setAttribute('aria-busy','true');
+  viewProgress.start('Opening saved view…');
   errorBox.hidden = true;
   showView(id, 'Opening view…');
   try {
@@ -275,6 +279,8 @@ async function openSaved(id, push = true) {
     await load(0, data);
   } catch (e) {
     if (generation !== seq) return;
+    viewProgress.done();
+    results.setAttribute('aria-busy','false');
     showView(undefined, 'View unavailable');
     reloadAxes('View unavailable');
     failure(e);
@@ -345,10 +351,24 @@ function choose(axis, choice, label = '') {
   if (choice) change();
   else relax();
 }
-function hasFilters() {
+/** @param {...string} skip */
+function hasFilters(...skip) {
   const {choices,rules,visual} = scope.view;
   // A collection still loading, or one that failed to, is no whole library.
-  return !!(scope.collection_id || Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
+  return !!(scope.collection_id || Object.keys(choices).some(axis => !skip.includes(axis)) ||
+    (Array.isArray(rules) ? rules.length : rules) || visual);
+}
+// Dates offers alternatives to the date selection. Only the other filters,
+// the source and a snapshot's fixed membership can narrow that list.
+function dateSource() {
+  const {view,saved_id:id} = scope;
+  const saved = id && catalog.saved.find(/** @param {Data} row */ row => row.id === id);
+  if (saved && !view.choices.dates && savedCopy === JSON.stringify(view)) return saved.name;
+  const name = saved?.snapshot ? saved.name :
+    catalog.origins.find(/** @param {Data} row */ row => row.id === view.source.id)?.name;
+  if (!hasFilters('dates')) return name || 'All photos';
+  if (name) return name + ' · Filtered';
+  return hasFilters('dates','folders') ? 'Filtered photos' : 'Filtered by folder';
 }
 // True when the tab can open its tool with no review set on the photos of this view.
 /** @param {string} name */
@@ -1284,7 +1304,10 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   el('earlierResults').replaceChildren();
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
-  el('coverage').textContent = 'Loading photos…';
+  el('coverage').replaceChildren();
+  viewProgress.start(results.childElementCount ? 'Loading photos… Previous results are dimmed.' : 'Loading photos…', {
+    hint:scope.collection_id ? '' : 'You can choose a date in the sidebar while photos load.',
+  });
   setActionsInert(true);
   toolbar();
   reloadAxes(scope.collection_id ? 'Opening collection…' : '');
@@ -1327,6 +1350,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
       data.offline.toLocaleString() + ' offline · ' + visualSearchStatus(data).line;
     ready = true;
     el('reopenReview').removeAttribute('disabled');
+    viewProgress.done();
     render(position);
     results.inert = false;
     results.setAttribute('aria-busy','false');
@@ -1351,7 +1375,8 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     if (gen !== generation) return;
     el('libraryFilters').inert = false;
     if (scope.collection_id) reloadAxes('Collection unavailable');
-    el('coverage').textContent = 'Results unavailable · previous results may be stale';
+    results.setAttribute('aria-busy','false');
+    viewProgress.fail(results.childElementCount ? 'Couldn’t update photos. Previous results are dimmed.' : 'Couldn’t load photos.');
     failure(error);
     errorBox.append(button('Retry',refresh),button('Clear view',()=>reset()));
   }
@@ -1579,7 +1604,7 @@ async function start() {
   await catalogInfo();
   reloadAxes = bindAxes({
     manageFolder:(id,path,anchor,filter)=>folderMenu(id,path,anchor,filter,()=>reset(),cancel.signal).catch(failure),
-    read:readSidebar, choose, labels, chips, sessionKey,
+    read:readSidebar, choose, labels, chips, sessionKey, dateSource,
   }, predictions);
   const stored = sessionStorage.getItem(sessionKey());
   let position;
