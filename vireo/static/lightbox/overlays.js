@@ -1,3 +1,4 @@
+import { photoFullscreen } from '../photo-viewer/fullscreen.js';
 import { closeContextMenu } from '../navbar-report-context-menu.js';
 import { safeFetch } from '../navbar-shared-helpers.js';
 import { lbState } from './shared-state.js';
@@ -140,15 +141,39 @@ export function resizeLightboxLayout(/** @type {() => void} */ change) {
   }
 }
 
-export function toggleLightboxChrome() {
-  lbOverlays.chromeVisible = !lbOverlays.chromeVisible;
+/** @param {boolean} visible */
+function setChrome(visible) {
+  lbOverlays.chromeVisible = visible;
   if (!lbOverlays.chromeVisible) {
     closeContextMenu();
     toggleLightboxViewMenu(false);
     vireoLightboxViewport.setPopoverOpen(false);
   }
-  _lbPersistBool('vireo.lb.chromeVisible', lbOverlays.chromeVisible);
   resizeLightboxLayout(_lbApplyChromeVisibility);
+}
+
+// Fullscreen temporarily overrides the user's normal Inspect layout.
+export function beginPhotoFullscreen(/** @type {HTMLElement} */ overlay) {
+  const previous = lbOverlays.chromeVisible;
+  const presentation = photoFullscreen(overlay, '#lightboxWrap', visible => {
+    setChrome(visible);
+    if (!visible) document.getElementById('lightboxImg')?.focus({preventScroll:true});
+  });
+  activePresentation = presentation;
+  return () => {
+    presentation.stop();
+    activePresentation = undefined;
+    setChrome(previous);
+  };
+}
+
+/** @type {ReturnType<typeof photoFullscreen>|undefined} */
+let activePresentation;
+
+export function toggleLightboxChrome() {
+  if (activePresentation) return activePresentation.toggle();
+  setChrome(!lbOverlays.chromeVisible);
+  _lbPersistBool('vireo.lb.chromeVisible', lbOverlays.chromeVisible);
 }
 
 function _lbPositionViewPanel() {

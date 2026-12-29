@@ -271,7 +271,15 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-fullscreen #viewSurface { height:100%; background:#111; }
 #library .lv-fullscreen #dialogBody { height:100%; display:flex; flex-direction:column; }
 #library .lv-fullscreen #dialogBody > :not(.lv-stage,.lv-controls,.lv-review,.lv-photo-title,h2) { display:none; }
-#library .lv-fullscreen #closeViewDialog { position:absolute; top:6px; right:10px; z-index:1; }
+#library #viewSurface.photo-idle .lv-stage { cursor:none; }
+#library .lv-photo-only #closeViewDialog,
+#library .lv-photo-only #dialogBody > :not(.lv-stage) { display:none; }
+/* Edge controls float over the photo so hovering never changes the fit or pan. */
+#library .lv-fullscreen .photo-peek .lv-stage { position:absolute; inset:0; }
+#library .lv-fullscreen .photo-peek :is(.lv-photo-title,.lv-controls,.lv-review) {
+  position:relative; z-index:1; margin:0; padding:8px 12px; background:#111e; }
+#library .lv-fullscreen .photo-peek .lv-photo-title { margin-bottom:auto; padding-right:50px; }
+#library .lv-fullscreen #closeViewDialog { position:absolute; top:6px; right:10px; z-index:2; }
 #library .lv-fullscreen .lv-photo-title { margin:8px 50px 8px 14px; }
 #library .lv-fullscreen h2 { margin:8px 50px 8px 14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #library .lv-fullscreen .lv-photo-title h2 { margin:0; }

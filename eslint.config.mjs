@@ -328,6 +328,7 @@ export default [
   ...modulePageConfig('burst-review', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('google-photos', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('export-history', {pageHooks: [], sharedWrites: []}),
+  ...modulePageConfig('photo-viewer', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('photo-pins', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('life-export', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('videos', {pageHooks: [], sharedWrites: []}),

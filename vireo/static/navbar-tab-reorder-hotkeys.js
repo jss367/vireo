@@ -409,7 +409,7 @@ function applyBindings(shortcuts) {
     details: 'Toggle photo details',
     toggle_boxes: 'Toggle detection boxes',
     toggle_ui: 'Toggle photo-only view',
-    fullscreen: 'Enter fullscreen',
+    fullscreen: 'Toggle fullscreen photo',
     close_return: 'Close and return',
   },
 };

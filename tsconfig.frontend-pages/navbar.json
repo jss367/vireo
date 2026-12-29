@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../vireo/static/photo-viewer/fullscreen.js",
     "../types/pages/shared.d.ts",
     "../types/pages/navbar.d.ts",
     "../types/frontend.d.ts",

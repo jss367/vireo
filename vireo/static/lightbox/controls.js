@@ -41,7 +41,7 @@ function leaveFullscreenForDialog() {
 
 export function closeLightbox(/** @type {Event | undefined} */ e = undefined) {
   if (e && e.target instanceof Element && e.target.tagName === 'IMG') return;
-  leaveFullscreenForDialog();
+  exitLightboxFullscreen();
   var ownedFocus = document.getElementById('lightboxOverlay')?.contains(document.activeElement);
   var returnFocus = lbState.returnFocus;
   lbState.returnFocus = null;

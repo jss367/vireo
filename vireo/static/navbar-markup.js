@@ -21,7 +21,7 @@ import {
   toggleLightboxEye, toggleLightboxInfo, toggleLightboxMasks, toggleLightboxTrackEye,
   toggleLightboxViewMenu,
 } from './lightbox/overlays.js';
-import { lightboxNav } from './lightbox/navigation.js';
+import { lightboxNav, toggleLightboxFullscreen } from './lightbox/navigation.js';
 import {
   closeLightbox, setLightboxZoomFromSlider, setLightboxZoomToFit, setLightboxZoomToOneToOne,
   stepLightboxZoom, toggleLightboxZoom, toggleLightboxZoomPopover,
@@ -127,7 +127,7 @@ const HANDLERS = {
   // handled this click (the latch the viewport's handledClick sets).
   lightboxImageClick: function(event) {
     event.stopPropagation();
-    if (!lbOverlays.chromeVisible) {
+    if (!lbOverlays.chromeVisible && !lbState.zoomHandled) {
       toggleLightboxChrome();
     } else if (!lbState.visualTransitionPending && Math.abs(vireoLightboxViewport.zoom() - 1.0) < 0.001 && !lbState.zoomHandled) {
       toggleLightboxZoom(/** @type {MouseEvent} */ (event));
@@ -155,6 +155,7 @@ const HANDLERS = {
   toggleLightboxEye: function() { toggleLightboxEye(); },
   toggleLightboxTrackEye: function() { toggleLightboxTrackEye(); },
   toggleLightboxInfo: function() { toggleLightboxInfo(); },
+  toggleLightboxFullscreen: function() { toggleLightboxFullscreen(); },
   toggleLightboxChrome: function() { toggleLightboxChrome(); },
   hideDeleteModal: function() { hideDeleteModal(); },
   confirmDelete: function() { confirmDelete(); },

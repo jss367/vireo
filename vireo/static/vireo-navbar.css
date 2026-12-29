@@ -501,6 +501,15 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   line-height: 1.4;
 }
 .lightbox-overlay.active { display: grid; }
+#lightboxOverlay.lb-hide-chrome #lightboxImg { border-radius: 0; outline: none; }
+#lightboxOverlay.photo-idle :is(#lightboxWrap, #lightboxImg) { cursor: none; }
+.lightbox-overlay.photo-peek :is(.lightbox-topline, .lightbox-bottom-bar) {
+  position: absolute; left: 0; right: 0; z-index: 2; grid-area: auto;
+}
+.lightbox-overlay.photo-peek .lightbox-topline { top: 0; }
+.lightbox-overlay.photo-peek .lightbox-bottom-bar { bottom: 0; }
+.lightbox-overlay.photo-peek :is(#lightboxSidebar, #lightboxPins, .lightbox-zoom-control) { display: none; }
+.lightbox-overlay.photo-peek :is(#lightboxDetections, #lightboxEye, #lightboxMaskOverlay) { visibility: hidden; }
 .lightbox-img-wrap {
   grid-area: 2 / 1;
   min-width: 0;

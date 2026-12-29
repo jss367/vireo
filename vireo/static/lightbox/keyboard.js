@@ -9,7 +9,7 @@ import { _lbApplyFlag } from './flags.js';
 import { toggleLightboxBoxes, toggleLightboxChrome } from './overlays.js';
 import {
   lightboxKeyMatchesConfiguredBrowseShortcut, lightboxNav,
-  requestLightboxFullscreen,
+  toggleLightboxFullscreen,
 } from './navigation.js';
 import { closeLightbox, toggleLightboxZoom } from './controls.js';
 
@@ -67,7 +67,7 @@ function handleArrowKey(e, editable) {
 function handleFullscreenKey(e, editable) {
   if (editable || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || lightboxKeyMatchesConfiguredBrowseShortcut(e)) return false;
   if (e.key.toLowerCase() === 'f') {
-    requestLightboxFullscreen();
+    if (!e.repeat) toggleLightboxFullscreen();
     consumeKey(e);
     return true;
   }
@@ -95,7 +95,7 @@ function handleViewToggleKey(e, editable) {
   }
   var uiKey = photoKey(navbarState.shortcuts?.browse, 'toggle_ui');
   if (matchesShortcut(e, uiKey)) {
-    toggleLightboxChrome();
+    if (!e.repeat) toggleLightboxChrome();
     consumeKey(e);
     return true;
   }
@@ -178,7 +178,7 @@ function onLightboxKeydown(e) {
       return;
     }
   }
-  if (handleArrowKey(e, editable)) return;
+  if (handleArrowKey(e, editable) || handleFullscreenKey(e, editable)) return;
   // The outgoing photo is still visible while the incoming source decodes.
   // Suppress photo-targeted shortcuts until the visible identity commits so
   // ratings, edits, and zoom operations cannot affect a hidden photo.
@@ -186,7 +186,7 @@ function onLightboxKeydown(e) {
     consumeKey(e);
     return;
   }
-  if (handleFullscreenKey(e, editable) || handleViewToggleKey(e, editable) ||
+  if (handleViewToggleKey(e, editable) ||
       handleZoomToggleKey(e, editable) || handleFlagKey(e, editable)) return;
   if (!editable && !matchesShortcut(e, '0')) {
     for (let value = 0; value <= 5; value++) {
