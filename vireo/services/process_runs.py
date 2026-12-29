@@ -40,7 +40,7 @@ NOT_STAGE_SETTINGS = frozenset({
     "scan_roots", "scan_workers", "setup_complete", "rsync_bin", "ssh_bin", "remote_targets",
     "external_editor", "external_editors", "export_presets",
     "open_in_browser", "time_format", "browse_card_fields", "filter_shortcuts",
-    "photos_per_page", "working_copy_cache_max_mb", "preview_cache_max_mb", "browse_thumb_default",
+    "photos_per_page", "media_cache_max_mb", "working_copy_cache_max_mb", "preview_cache_max_mb", "browse_thumb_default",
     "browse_stack_time_gap", "browse_stack_split_mode", "cull_time_window", "cull_phash_threshold",
     "ingest", "numbered_navigation_mode", "keyboard_shortcuts",
 })

@@ -857,8 +857,11 @@ def _load_raw_with_retry(path, max_size, raw_decode=RAW_DECODE_JPEG_FIRST):
     retry is sequential (no backoff) since these failures are usually
     contention-related and resolve immediately.
     """
+    from raw_cache import decode_input
+
     try:
-        return _load_raw(path, max_size, raw_decode=raw_decode)
+        with decode_input(path) as local:
+            return _load_raw(local, max_size, raw_decode=raw_decode)
     except Exception as e:  # broad: anything but a transient LibRawIOError re-raises unchanged
         # Identify libraw I/O errors by class name so we don't have to
         # import rawpy at module scope (it's only present when a RAW

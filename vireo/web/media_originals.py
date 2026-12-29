@@ -28,6 +28,7 @@ from flask import (
     make_response,
     request,
 )
+from media_budget import note_review
 from render_fingerprint import cache_matches as _optical_cache_matches
 from render_fingerprint import cache_save_options as _optical_cache_save_options
 from render_fingerprint import render_cache_fields as _camera_render_cache_fields
@@ -1043,6 +1044,8 @@ class OriginalRoutes:
             return "Not found", 404
 
         vireo_dir = media_root(self._config["THUMB_CACHE_DIR"])
+        if _prepare_source is None and request.args.get("prefetch") != "1":
+            note_review(db, photo_id)
         recipe = db.get_photo_edit_recipe(photo_id)
         from image_loader import RAW_EXTENSIONS
 

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from artifact_flight import ArtifactProducerFailed
 from config import config_value
+from preview_cache import PREVIEW_QUOTA_BATCH
 from preview_cache import evict_if_over_quota as evict_preview_cache_if_over_quota
 from preview_materializer import PreviewMaterializationError, materialize_preview
 
@@ -101,7 +102,12 @@ class _PreviewWarmup:
         for i, photo in enumerate(photos):
             if runner.is_cancelled(job["id"]):
                 break
+            before = self.generated
             rendered = self._warm_photo(photo)
+            if before != self.generated and self.generated % PREVIEW_QUOTA_BATCH == 0 and i + 1 < total:
+                if runner.is_cancelled(job["id"]):
+                    return self._result(total)
+                evict_preview_cache_if_over_quota(thread_db, vireo_dir)
             now = time.monotonic()
             if not rendered and i + 1 != total and now - last_report < 0.5:
                 continue
@@ -129,8 +135,7 @@ class _PreviewWarmup:
         if runner.is_cancelled(job["id"]):
             return self._result(total)
 
-        # Run a single eviction pass at the end so the batch doesn't
-        # fsync after every photo.
+        # Enforce the final partial batch, including adopted files.
         evict_preview_cache_if_over_quota(thread_db, vireo_dir)
 
         return self._result(total)

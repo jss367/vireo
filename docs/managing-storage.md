@@ -54,6 +54,27 @@ working folders intact.
 A thumbnail or preview cannot replace an original. Verify transfers and
 keep a separate [backup](backup-and-restore.md) of your photos.
 
+## How Vireo makes room for your photos
+
+Search **Settings** for **Shared photo cache limit**. The default is 102400 MB
+(100 GiB). Working JPEGs and previews each have their own maximum and share
+this space with temporary RAW copies. **Storage** shows their combined use.
+The catalog, backups, models, offline originals, incoming photos and finished
+exports use additional space.
+
+- Vireo removes rejected photos’ cached copies and previews unused for
+  30 days first. It favors flagged and edited photos, and gives extra
+  priority to photos reviewed in the past hour. Within each group, older
+  accesses go first. Even a favorite can lose its preview under pressure.
+- When an edit or export reads a RAW from another drive, Vireo can reuse a
+  temporary copy for up to ten minutes after the last read. It sets aside
+  1% of the shared limit, up to 512 MiB, for these copies. The source
+  must still be connected. For travel, use **Cache originals for offline use**.
+- When checking the caches or preparing a staged import or catalog backup,
+  Vireo aims to leave 20 GiB or 5% of the volume free, whichever is smaller.
+  Jobs also check their own space requirements. Other apps and filesystem
+  snapshots can affect how much space is available.
+
 ## Choose a storage policy
 
 Choose **Storage policy** to set the limits below for the app.
@@ -66,7 +87,7 @@ Choose **Storage policy** to set the limits below for the app.
 | Offline editing | 64 GB | 80 GB | 30 GB | 90 days |
 
 **Custom** lets you set individual limits in the controls below. Lower limits
-can remove older working copies and previews immediately, including
+can remove working copies and previews immediately, including
 previews you use offline. Routine maintenance can remove older renders
 and imported results later. Protected
 files can exceed the limits. Policies leave grouping history, original

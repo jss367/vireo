@@ -393,6 +393,14 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
 }
 
 /** @param {SettingsQuotaError} data */ function confirmWorkingCopyQuotaReduction(data) {
+  if (data.requested_media_cache_max_mb != null) {
+    return confirmInPage({
+      title: 'Lower the shared photo cache limit to ' + formatBytes(data.requested_media_cache_max_mb * 1024 * 1024) + '?',
+      message: 'Vireo may remove previews, working copies and temporary RAW copies. You may need to reconnect the originals to view some photos. Originals and saved edits stay intact.',
+      confirmLabel: 'Lower limit',
+      danger: true,
+    });
+  }
   var quotaMb = Number(data.requested_working_copy_quota_mb);
   var usageBytes = Number(data.current_working_copy_usage_bytes);
   var quotaBytes = Number.isFinite(quotaMb) ? quotaMb * 1024 * 1024 : 0;
@@ -401,8 +409,8 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
     : null;
   var detail = removalBytes != null && removalBytes > 0
     ? 'This will remove approximately ' + formatBytes(removalBytes) +
-      ' of the oldest generated working copies.'
-    : 'If current usage exceeds the new limit, Vireo will remove the oldest generated working copies.';
+      ' of generated working copies, starting with lower-priority photos.'
+    : 'If current usage exceeds the new limit, Vireo will remove generated working copies, starting with lower-priority photos.';
   return confirmInPage({
     title: 'Lower the working-copy storage limit to ' + formatBytes(quotaBytes) + '?',
     message: detail + '\n\nYour original photos will not be deleted.',

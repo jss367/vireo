@@ -602,10 +602,12 @@ def _enforce_working_copy_cache_quota_at_startup(app):
     fall inside the concurrent-writer grace window is still reclaimed on the
     first pass — no cache writer can be active this early.
     """
+    from raw_cache import sweep_abandoned
     from working_copy_cache import sweep_abandoned_render_tempfiles
 
     vireo_dir = media_root(app.config["THUMB_CACHE_DIR"])
     sweep_abandoned_render_tempfiles(vireo_dir)
+    sweep_abandoned(vireo_dir)
     db = Database(app.config["DB_PATH"])
     try:
         evict_working_copy_cache_if_over_quota(db, vireo_dir, startup=True)

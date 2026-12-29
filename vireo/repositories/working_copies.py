@@ -124,7 +124,7 @@ class WorkingCopyRepository:
     def candidate_rows(
         self, candidate_where: str, scope_clause: str, params: Sequence[Any],
     ) -> list[sqlite3.Row]:
-        """The rows matching ``candidate_where`` and ``scope_clause``, newest import first."""
+        """Eligible rows by review priority, newest import first within a group."""
         return self.conn.execute(
             f"""
         SELECT p.id, p.folder_id, p.filename, p.companion_path,
@@ -136,14 +136,18 @@ class WorkingCopyRepository:
           JOIN folders f ON f.id = p.folder_id
          WHERE {candidate_where}
            {scope_clause}
-         -- Newest import first. A library whose working copies do not all
+         -- Within each priority group, newest import first. A library whose working copies do not all
          -- fit under the quota gets partial coverage no matter what, so the
          -- order decides *which* photos are covered — and unordered means
          -- rowid order, which walks the oldest imports first and leaves the
          -- shoot the user just brought in for last. Import recency (id) is
          -- the right proxy here rather than capture time: an archive of
          -- decade-old files imported today is what is being culled today.
-         ORDER BY p.id DESC
+         ORDER BY CASE
+             WHEN p.flag='flagged' OR EXISTS (
+                 SELECT 1 FROM photo_edit_recipes e WHERE e.photo_id=p.id
+             ) THEN 0
+             WHEN p.flag='rejected' THEN 2 ELSE 1 END, p.id DESC
         """,
             params,
         ).fetchall()
@@ -252,9 +256,11 @@ class WorkingCopyRepository:
     # -- quota eviction (working_copy_cache) ----------------------------------
 
     def eviction_rows(self) -> list[sqlite3.Row]:
-        """``(id, working_copy_path, file_mtime)`` of every photo, for the quota scan."""
+        """Include user decisions in the quota snapshot."""
         return self.conn.execute(
-            "SELECT id, working_copy_path, file_mtime FROM photos "
+            """SELECT p.id, p.working_copy_path, p.file_mtime, p.flag,
+                      e.photo_id IS NOT NULL AS edited
+                 FROM photos p LEFT JOIN photo_edit_recipes e ON e.photo_id=p.id"""
         ).fetchall()
 
     def clear_missing_tracked(self, rows: Iterable[tuple[int, str]]) -> None:

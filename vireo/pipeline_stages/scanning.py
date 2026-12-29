@@ -1086,6 +1086,8 @@ class _ScanPass:
             plan, remote_summary_bits = self._plan_storage(
                 selected_files, archive_space_path,
             )
+            if self._reclaim_staging_space(plan):
+                plan, remote_summary_bits = self._plan_storage(selected_files, archive_space_path)
             self._record_storage_plan(plan)
             if plan["batching_required"]:
                 self._bail_insufficient_space(plan, archive_parent)
@@ -1419,6 +1421,21 @@ class _ScanPass:
                 str(indexed_folder / row["filename"]),
             )
         return indexed
+
+    def _reclaim_staging_space(self, plan: dict[str, Any]) -> bool:
+        from app_paths import media_root
+        from media_budget import same_volume, shortage
+        from working_copy_cache import make_room
+
+        thumbs = self.settings.effective_thumb_cache_dir
+        if not thumbs or plan.get("archive_enough") is False:
+            return False
+        root = media_root(thumbs)
+        needed, reserve = plan["required_bytes"], plan["reserved_free_bytes"]
+        if not same_volume(root, self._destination()) or not shortage(root, needed, reserve):
+            return False
+        make_room(self.thread_db, root, self._destination(), needed, reserve)
+        return True
 
     def _plan_storage(
         self, selected_files: list[Path], archive_space_path: str | None,

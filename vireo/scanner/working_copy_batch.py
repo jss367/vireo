@@ -146,8 +146,10 @@ def _snapshot_row_still_current(db: Database, row: sqlite3.Row) -> bool:
 def _working_copy_quota_mb(load_config: Callable[[], Mapping[str, Any]]) -> int:
     """The working-copy cache ceiling in MB from ``load_config()``."""
     try:
-        return int(
-            config_value(load_config(), "working_copy_cache_max_mb")
+        settings = load_config()
+        return min(
+            int(config_value(settings, "working_copy_cache_max_mb")),
+            int(config_value(settings, "media_cache_max_mb")),
         )
     except (TypeError, ValueError):
         return 20480
@@ -1385,10 +1387,8 @@ class _WorkingCopyBatch:
         ceiling evenly (ten ~110 KB files under a 1 MB quota, say). If we
         defer to the unconditional ``evict_if_over_quota`` afterwards, it
         sorts by ascending mtime and reclaims the first-generated,
-        highest-ID copy — the newest import — undoing the DESC-ID priority
-        the batch was built around. Trim the overshoot ourselves in
-        ascending-ID order (lowest-priority batch files first) so the
-        newest imports survive. ``evict_if_over_quota`` reconciles the
+        highest-priority copy. Trim in reverse candidate order so picks
+        and edits survive ahead of newer unreviewed imports. ``evict_if_over_quota`` reconciles the
         now-missing ``working_copy_path`` rows on its next pass.
         """
         if not (self.retained_new_files and self.quota_bytes > 0):
@@ -1508,14 +1508,16 @@ class _WorkingCopyBatch:
             return 0
 
     def _remove_lowest_priority(self, batch_over: int) -> list[_TrimmedRow]:
-        """Unlink batch output in ascending id order until under the ceiling.
+        """Unlink the last-priority candidates first until under the ceiling.
 
         Returns ``[(photo_id, snapshot)]`` for the files removed.
         """
         trimmed = []
+        order = {row["id"]: index for index, row in enumerate(self.rows)}
         for path, size in sorted(
-            list(self.retained_new_files.items()),
-            key=lambda kv: _working_copy_id_from_path(kv[0]),
+            self.retained_new_files.items(),
+            key=lambda kv: order[_working_copy_id_from_path(kv[0])],
+            reverse=True,
         ):
             if batch_over <= 0:
                 break

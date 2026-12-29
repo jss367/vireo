@@ -431,9 +431,11 @@ class EditRenderSource:
         if source.is_working_copy:
             with working_copy_publication_guard():
                 touch_working_copy_access(self.trusted_wc_path)
-        img = load_image(
-            source.path, max_size=None, **load_kwargs,
-        )
+        from raw_cache import cache_raw_reads
+        with cache_raw_reads(self.original.vireo_dir):
+            img = load_image(
+                source.path, max_size=None, **load_kwargs,
+            )
         if (
             img is not None
             and source.ext in RAW_EXTENSIONS
@@ -564,9 +566,11 @@ class EditRenderSource:
                 if retry_ext in RAW_EXTENSIONS
                 else {}
             )
-            img = load_image(
-                original_retry_path, max_size=None, **retry_kwargs,
-            )
+            from raw_cache import cache_raw_reads
+            with cache_raw_reads(self.original.vireo_dir):
+                img = load_image(
+                    original_retry_path, max_size=None, **retry_kwargs,
+                )
             if img is not None:
                 source.path = original_retry_path
                 source.ext = retry_ext

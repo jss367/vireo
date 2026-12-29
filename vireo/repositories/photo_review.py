@@ -142,7 +142,9 @@ class PhotoReviewRepository:
         if verify_workspace:
             self._verify_photo(photo_id)
         self.conn.execute(
-            "UPDATE photos SET flag = ? WHERE id = ?", (flag, photo_id)
+            """UPDATE photos SET flag = ?,
+               working_copy_evicted_mtime = CASE WHEN ?='flagged' AND flag IS NOT 'flagged'
+                   THEN NULL ELSE working_copy_evicted_mtime END WHERE id = ?""", (flag, flag, photo_id)
         )
 
     def set_wildlife_excluded(self, photo_id: int, excluded: bool) -> None:
@@ -161,7 +163,7 @@ class PhotoReviewRepository:
         if self.workspace_id is None:
             raise RuntimeError("Catalog unavailable")
         changed = self.conn.execute(
-            """UPDATE photos SET flag='flagged' WHERE id=? AND (flag='none' OR flag IS NULL)
+            """UPDATE photos SET flag='flagged', working_copy_evicted_mtime=NULL WHERE id=? AND (flag='none' OR flag IS NULL)
                AND EXISTS (SELECT 1 FROM photo_workspace_visibility
                            WHERE photo_id=photos.id AND workspace_id=?)
                AND NOT EXISTS (SELECT 1 FROM current_flag_attribution a
@@ -215,6 +217,11 @@ class PhotoReviewRepository:
                 self._verify_photo(photo_id)
         for chunk in self._chunks(photo_ids):
             placeholders = ",".join("?" for _ in chunk)
+            if column == "flag" and value == "flagged":
+                self.conn.execute(
+                    f"""UPDATE photos SET working_copy_evicted_mtime=NULL
+                        WHERE flag IS NOT 'flagged' AND id IN ({placeholders})""", chunk,
+                )
             self.conn.execute(
                 f"UPDATE photos SET {column} = ? WHERE id IN ({placeholders})",
                 [value, *chunk],

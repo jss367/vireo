@@ -2,8 +2,7 @@
 
 Working copies are edit-quality JPEG renditions generated from RAW files (and
 oversized JPEGs).  Unlike preview-cache entries they do not have a dedicated
-LRU table, so quota eviction uses the files' modification times: the oldest
-generated files leave first.
+LRU table, so eviction combines catalog decisions with file access stamps.
 
 An evicted row keeps ``working_copy_path`` NULL and records the source mtime in
 ``working_copy_evicted_mtime``.  The scanner uses that marker to distinguish a
@@ -15,7 +14,11 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 
+from media_budget import MIB, active_reviews, jpeg_limit, preview_share, priority, same_volume, shortage
+from preview_eviction import _preview_entries, trim_previews
 from working_copy_access import _eviction_lock
 from working_copy_access import touch_working_copy_access as touch_working_copy_access
 from working_copy_access import working_copy_publication_guard as working_copy_publication_guard
@@ -195,10 +198,85 @@ def working_copy_stats(vireo_dir, quota_mb=None):
     }
 
 
+# Updated on every working-copy pass. Preview publication must not walk the
+# entire working directory to decide that another JPEG still fits.
+_working_usage = {}
+
+
+@dataclass
+class _Pressure:
+    needed: int = 0
+    minimum: int = 0
+    checkpoint: Callable[[], None] | None = None
+    previews_removed: int = 0
+
+
+def enforce_shared_limit(db, root, previews, settings, checkpoint=None):
+    with _eviction_lock:
+        key = os.path.abspath(root)
+        if key not in _working_usage:
+            _working_usage[key] = working_copy_stats(root)["size"]
+        if _working_usage[key] + previews <= jpeg_limit(settings) and not shortage(root):
+            return 0
+        pressure = _Pressure(checkpoint=checkpoint)
+        evict_if_over_quota(db, root, pressure=pressure)
+        return pressure.previews_removed
+
+
+def prepare_job_space(db_path, root, destination, needed, minimum):
+    """Open a worker connection only if this job needs to reclaim space."""
+    from db import Database
+
+    if same_volume(root, destination) and shortage(root, needed, minimum):
+        with Database(db_path, initialize_schema=False) as db:
+            make_room(db, root, destination, needed, minimum)
+
+
+def make_room(db, root, destination, needed, minimum=0):
+    """Reclaim regenerable content only on the volume a job needs.
+
+    Callers repeat their existing capacity check. A failed unlink, a busy
+    catalog or a filesystem snapshot can all leave the disk short of space.
+    """
+    if not same_volume(root, destination) or not shortage(root, needed, minimum):
+        return
+    from raw_cache import release_idle
+
+    release_idle(root)
+    if shortage(root, needed, minimum):
+        evict_if_over_quota(db, root, pressure=_Pressure(needed, minimum))
+
+
+def _effective_limit(db, root, total, entries, limit, protected, pressure):
+    import config as cfg
+
+    settings = cfg.load()
+    previews = db.caches.preview_total_bytes()
+    budget = jpeg_limit(settings)
+    disk = shortage(root, pressure.needed, pressure.minimum, reclaimable=total + previews)
+    excess = max(total + previews - budget, disk)
+    if excess <= 0:
+        return limit
+    # Avoid rescanning a large catalog per preview near the shared limit.
+    if pressure.needed == 0 and total:
+        excess += min(128 * MIB, budget // 200)
+    # Per-cache overage already has to come out of working copies.
+    owed = excess - max(0, total - limit)
+    if previews and owed > 0:
+        snapshot = _preview_entries(db)
+        trim = preview_share(entries, snapshot, excess, protected)
+        if trim:
+            pressure.previews_removed += trim_previews(
+                db, root, previews, previews - min(trim, owed), snapshot, pressure.checkpoint,
+            )
+            excess -= previews - db.caches.preview_total_bytes()
+    return min(limit, max(0, total - excess))
+
+
 def evict_if_over_quota(
-    db, vireo_dir, quota_mb=None, *, startup=False, protect_paths=None,
+    db, vireo_dir, quota_mb=None, *, startup=False, protect_paths=None, pressure=None,
 ):
-    """Delete oldest canonical working copies until usage is within quota.
+    """Remove lower-priority canonical copies until usage is within quota.
 
     Legacy Vireo versions wrote ``working/<photo_id>.jpg`` without recording
     ``working_copy_path``. Those canonical files participate too, otherwise a
@@ -230,7 +308,11 @@ def evict_if_over_quota(
     """
     max_bytes = working_copy_quota_bytes(quota_mb)
     working_dir = os.path.join(vireo_dir, "working")
-    if not os.path.isdir(working_dir):
+    pressure = pressure or _Pressure()
+    if not os.path.isdir(working_dir) or os.path.islink(working_dir):
+        with _eviction_lock:
+            _working_usage[os.path.abspath(vireo_dir)] = 0
+            _effective_limit(db, vireo_dir, 0, [], max_bytes, (), pressure)
         return {
             "evicted": 0, "freed_bytes": 0, "remaining_bytes": 0,
             "quota_bytes": max_bytes, "evicted_paths": [],
@@ -242,9 +324,10 @@ def evict_if_over_quota(
         for _snapshot_attempt in range(_EVICTION_SNAPSHOT_RETRIES):
             result = _evict_once(
                 db, working_dir, max_bytes,
-                startup=startup, protect_paths=protected,
+                startup=startup, protect_paths=protected, pressure=pressure,
             )
             if result is not None:
+                _working_usage[os.path.abspath(vireo_dir)] = result["remaining_bytes"]
                 return result
         # A concurrent catalog writer kept invalidating our snapshot. Report
         # deferral honestly so callers can log or retry later; another
@@ -320,7 +403,13 @@ def _scan_working_dir(working_dir):
     return files, total
 
 
-def _eviction_candidates(rows, files, working_dir, *, startup):
+def _rank(row, st, active):
+    accessed = max(st.st_mtime_ns, st.st_atime_ns) / 1e9
+    reviewed = row["id"] in active
+    return priority(row["flag"], row["edited"], accessed, reviewed=reviewed), accessed
+
+
+def _eviction_candidates(rows, files, working_dir, *, startup, active):
     """Return ``(entries, stale_tracked_ids)`` for one eviction pass.
 
     ``entries`` are the LRU-sortable candidates; ``stale_tracked_ids`` the
@@ -371,7 +460,7 @@ def _eviction_candidates(rows, files, working_dir, *, startup):
         # side lying about the other.
         entries.append(
             (
-                max(st.st_mtime_ns, st.st_atime_ns),
+                _rank(row, st, active),
                 row["id"], st.st_size, path,
                 expected_rel, _file_identity(st),
             )
@@ -391,7 +480,7 @@ def _eviction_candidates(rows, files, working_dir, *, startup):
             photo_id = int(stem)
             entries.append(
                 (
-                    max(st.st_mtime_ns, st.st_atime_ns),
+                    (-1, max(st.st_mtime, st.st_atime)),
                     photo_id, st.st_size, path,
                     f"working/{photo_id}.jpg", _file_identity(st),
                 )
@@ -423,7 +512,7 @@ def _remove_eviction_candidates(entries, total, max_bytes, protect_paths):
     evicted = []
     freed_bytes = 0
     for (
-        _mtime_ns, photo_id, size, path, expected_rel, sampled_identity,
+        _rank_key, photo_id, size, path, expected_rel, sampled_identity,
     ) in sorted(entries):
         if total <= max_bytes:
             break
@@ -473,7 +562,7 @@ def _record_evictions(db, evicted):
 
 
 def _evict_once(
-    db, working_dir, max_bytes, *, startup, protect_paths=frozenset(),
+    db, working_dir, max_bytes, *, startup, pressure, protect_paths=frozenset(),
 ):
     """One snapshot-consistent eviction pass; ``None`` on data_version change.
 
@@ -491,12 +580,15 @@ def _evict_once(
     rows = db.working_copies.eviction_rows()
     files, total = _scan_working_dir(working_dir)
     entries, stale_tracked_ids = _eviction_candidates(
-        rows, files, working_dir, startup=startup,
+        rows, files, working_dir, startup=startup, active=active_reviews(db),
     )
 
     if stale_tracked_ids:
         _clear_stale_tracked_rows(db, stale_tracked_ids)
 
+    max_bytes = _effective_limit(
+        db, os.path.dirname(working_dir), total, entries, max_bytes, protect_paths, pressure,
+    )
     if total <= max_bytes:
         return {
             "evicted": 0, "freed_bytes": 0, "remaining_bytes": total,
