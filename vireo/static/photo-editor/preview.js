@@ -155,6 +155,18 @@ export function previewRenderSize() {
   return editorRenderSizeForPercent(percent);
 }
 
+/** @param {string} message */
+function setPreviewStatus(message, rendering = false) {
+  const status = /** @type {HTMLElement} */ (document.getElementById('previewStatus'));
+  status.classList.toggle('rendering', rendering);
+  status.textContent = message;
+}
+
+/** @param {EditorPreviewRequest} request */
+function showPreviewProgress(request) {
+  setPreviewStatus(request.interactive ? 'Rendering quick preview…' : 'Refining preview…', true);
+}
+
 /** @param {HTMLImageElement} img */ function previewStatusText(img) {
   // At and above 100% the render size is the whole point of the view — state
   // the delivered dimensions rather than implying "100%" on its own.
@@ -226,6 +238,7 @@ export function retryEditorPreview() {
   editorPreviewQueue.pending = null;
   hidePreviewRetry();
   if (options && options.abortActive) {
+    if (editorPreviewQueue.active) setPreviewStatus('');
     comparisonFrame = null;
     detachEditorPreview(true);
   }
@@ -246,7 +259,7 @@ export function retryEditorPreview() {
   if (request.serverSequence !== undefined) image.dataset.previewServerSequence = String(request.serverSequence);
   var status = previewStatusText(image);
   if (request.interactive) status = 'Quick preview — detail will refine when editing pauses';
-  /** @type {HTMLElement} */ (document.getElementById('previewStatus')).textContent = status;
+  setPreviewStatus(status);
   if (!request.interactive) rememberRefinedFrame();
   applyEditorZoom();
   updateEditorZoomControl();
@@ -288,16 +301,14 @@ function pumpEditorPreview() {
     if (request.seq === state.previewSeq && !state.loading) {
       if (ok) presentEditorPreview(request, image);
       else {
-        /** @type {HTMLElement} */ (document.getElementById('previewStatus')).textContent =
-          timedOut ? 'Preview timed out. Retry or keep editing.' :
-            'Could not render preview. Retry or keep editing.';
+        setPreviewStatus(timedOut ? 'Preview timed out. Retry or keep editing.' :
+          'Could not render preview. Retry or keep editing.');
         /** @type {HTMLButtonElement} */ (document.getElementById('previewRetryBtn')).hidden = false;
         clearHistogramFeedback();
       }
     }
     if (!ok && editorPreviewQueue.pending) {
-      /** @type {HTMLElement} */ (document.getElementById('previewStatus')).textContent = editorPreviewQueue.pending.interactive
-        ? 'Rendering quick preview…' : 'Refining preview…';
+      showPreviewProgress(editorPreviewQueue.pending);
     }
     pumpEditorPreview();
   }
@@ -351,8 +362,7 @@ function pumpEditorPreview() {
     presentEditorPreview(request, img);
     return;
   }
-  /** @type {HTMLElement} */ (document.getElementById('previewStatus')).textContent = request.interactive
-    ? 'Rendering quick preview…' : 'Refining preview…';
+  showPreviewProgress(request);
   // Identical active requests can serve a newer revision without re-rendering.
   if (editorPreviewQueue.active && editorPreviewQueue.active.url === url) {
     Object.assign(editorPreviewQueue.active, request);
