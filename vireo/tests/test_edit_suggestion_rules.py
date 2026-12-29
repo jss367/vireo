@@ -2,7 +2,8 @@
 
 import edit_suggestion_rules as rules
 import pytest
-from edit_suggestion_rules import Evidence, decide_subject, propose_crop
+from edit_suggestion_rules import Evidence, decide_subject, faint_and_off_focus, propose_crop
+from focus_point import FocusArea
 
 FRAME = (6000, 4000)
 
@@ -28,6 +29,7 @@ def test_a_trusted_single_region_is_framed_and_metered():
 @pytest.mark.parametrize("evidence, note", [
     (Evidence(regions=(BIRD,), background_like=frozenset({1})), rules.NOTE_UNCERTAIN),
     (Evidence(regions=(BIRD,), nested_focus=True), rules.NOTE_UNCERTAIN),
+    (Evidence(regions=(BIRD,), far_from_focus=True), rules.NOTE_FAR_FROM_FOCUS),
     # A leaf the classifier called a butterfly on a photo tagged as a bird.
     (Evidence(regions=(BIRD,), species_count=1, confirmed_class="Aves", predicted_class="Insecta"),
      rules.NOTE_WRONG_ANIMAL),
@@ -40,6 +42,19 @@ def test_doubtful_subjects_keep_the_full_frame(evidence, note):
     assert plan.box is None and not plan.single and plan.note == note
 
 
+@pytest.mark.parametrize("confidence, focus, doubtful", [
+    # A firecrest: the blurred patch above it was detected, the camera focused beside the bird.
+    (.37, FocusArea(.531, .447, .035, .059), True),
+    (None, FocusArea(.531, .447, .035, .059), True),
+    (.5, FocusArea(.531, .447, .035, .059), False),   # a detection this sure stands on its own
+    (.37, FocusArea(.531, .40, .035, .059), False),   # near enough for a hunting focus point
+    (.37, None, False),                                # the camera recorded no focus point
+])
+def test_a_faint_region_is_doubted_when_the_camera_focused_elsewhere(confidence, focus, doubtful):
+    region = {**_region(1, .493, .176, .055, .112), "detector_confidence": confidence}
+    assert faint_and_off_focus(region, focus) is doubtful
+
+
 def test_the_wrong_species_of_the_right_class_is_still_trusted():
     plan = decide_subject(Evidence(
         regions=(BIRD,), species_count=1, confirmed_class="Mammalia", predicted_class="mammalia",
@@ -50,7 +65,7 @@ def test_the_wrong_species_of_the_right_class_is_still_trusted():
 def test_a_region_the_reviewer_chose_is_trusted_over_the_classifier():
     plan = decide_subject(Evidence(
         regions=(BIRD,), primary_chosen=True, background_like=frozenset({1}), nested_focus=True,
-        species_count=1, confirmed_class="Aves", predicted_class="Insecta",
+        far_from_focus=True, species_count=1, confirmed_class="Aves", predicted_class="Insecta",
     ))
     assert plan.single and plan.note is None
 

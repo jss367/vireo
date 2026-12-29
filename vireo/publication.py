@@ -891,8 +891,18 @@ class Publication:
             self.changed.append(f"{name} — {photos[0]['filename']} → {selected[0]['filename']}")
         return selected
 
+    def note_off_focus(self, photo):
+        """List a photo whose full frame was kept because its subject is in doubt."""
+        problem = edit_suggestions.off_focus_note(self.db, photo["id"])
+        note = f"{photo['filename']} — {problem}"
+        # The life list and Highlights can both show the photo.
+        if problem and note not in self.review:
+            self.review.append(note)
+
     def _review_detail(self, entry, selected, cover):
         # Report even on cache hits, after any species-verification swaps.
+        for photo in selected:
+            self.note_off_focus(photo)
         automatic = _automatic_photos(entry, selected, cover)
         if not automatic:
             return
@@ -1142,6 +1152,8 @@ def _prepare_species_selection(run, groups, cover):
             run.checkpoint()
             if run.explicit(pid) is None:
                 problems.append(f"{photos[pid]['filename']} is unavailable. Review the species selection.")
+            else:
+                run.note_off_focus(photos[pid])
         if problems:
             raise ReviewNeeded(problems)
     subjects = WebsiteSubjects(run.db, run.checkpoint)

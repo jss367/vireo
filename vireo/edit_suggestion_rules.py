@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
+from focus_point import FocusArea, FocusMatch
 from retained_regions import is_kept
 from species_memberships import detector_covers_frame, subject_spans_frame
 from species_presence import CO_SUBJECT_AREA_RATIO, FRAME_EDGE_MARGIN
@@ -24,7 +25,7 @@ from subject_framing import frame_subject
 
 #: Bump when a rule here changes what is proposed for the same catalog
 #: values, so stored proposals are computed again.
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 #: Padding around the framed region, as a fraction of its size on each side.
 MARGIN = 0.35
@@ -56,6 +57,9 @@ NOISE_REDUCTION_STEPS = ((6400, 40), (800, 30))
 
 NOTE_NO_SUBJECT = "No subject located."
 NOTE_UNCERTAIN = "Subject location uncertain, so the full frame was kept."
+NOTE_FAR_FROM_FOCUS = (
+    "The detected region is faint and away from the camera's focus point, so the full frame was kept."
+)
 NOTE_WRONG_ANIMAL = "Kept the full frame because the region may be the wrong animal."
 NOTE_SEVERAL_SPECIES = "Kept the full frame because the photo has more than one species."
 NOTE_FILLS_FRAME = "The detected region covers nearly the whole photo."
@@ -74,14 +78,16 @@ class Evidence:
     ``regions`` are the retained animal regions, the primary first, each with
     ``id`` and its box. ``primary_chosen`` is true when the reviewer picked
     the primary. ``background_like`` holds the ids of regions whose classifier
-    run matched background as well as any species. The two classes are read
-    only for a photo with exactly one species.
+    run matched background as well as any species. ``far_from_focus`` is the
+    primary's ``faint_and_off_focus``. The two classes are read only for a
+    photo with exactly one species.
     """
 
     regions: tuple[dict[str, Any], ...] = ()
     primary_chosen: bool = False
     background_like: frozenset[int] = frozenset()
     nested_focus: bool = False
+    far_from_focus: bool = False
     species_count: int = 0
     confirmed_class: str | None = None
     predicted_class: str | None = None
@@ -104,6 +110,20 @@ class SubjectPlan:
 
 def box_of(region: dict[str, Any]) -> Box:
     return {key: float(region["box_" + key]) for key in "xywh"}
+
+
+def faint_and_off_focus(region: dict[str, Any], focus: FocusArea | None) -> bool:
+    """True when the detector was unsure of a region the camera did not focus near.
+
+    A faint detection can be a blurred wall or a patch of leaves while the
+    animal goes undetected. The photographer's focus point is the evidence
+    against it: cropping to such a region can cut the real animal out of the
+    photo. The classifier is no help, since it names a species for any patch.
+    """
+    return (
+        focus is not None and (region.get("detector_confidence") or 0) < SURE_REGION
+        and focus.match(box_of(region)) == FocusMatch.NONE
+    )
 
 
 def _area(box: Box) -> float:
@@ -185,6 +205,8 @@ def decide_subject(evidence: Evidence, *, publication: bool = False) -> SubjectP
     if not evidence.primary_chosen:
         if primary["id"] in evidence.background_like or evidence.nested_focus:
             return SubjectPlan(note=NOTE_UNCERTAIN, primary=primary)
+        if evidence.far_from_focus:
+            return SubjectPlan(note=NOTE_FAR_FROM_FOCUS, primary=primary)
         if _wrong_animal(evidence, publication):
             return SubjectPlan(note=NOTE_WRONG_ANIMAL, primary=primary)
     if evidence.species_count > 1:

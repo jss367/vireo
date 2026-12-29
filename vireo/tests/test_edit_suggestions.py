@@ -747,8 +747,9 @@ def test_interactive_scene_rule_preserves_publication_inputs_but_keeps_still_mat
     signature[2] = json.dumps([region], separators=(",", ":"))
     floor = config_value(db.effective_config(), "detector_confidence")
     old = hashlib.sha1(f"1|{floor}|{json.dumps(signature)}".encode(), usedforsecurity=False).hexdigest()
-    assert edit_suggestions.fingerprints(db, [pid], publication=True)[pid] == old
+    assert edit_suggestions.fingerprints(db, [pid], publication=True)[pid] != old
     assert edit_suggestions.fingerprints(db, [pid])[pid] != old
+    old = edit_suggestions.fingerprints(db, [pid], publication=True)[pid]
 
     with db.transaction():
         db.edit_suggestions.publish(pid, status="open", revision="first", fingerprint=old,
@@ -762,7 +763,7 @@ def test_interactive_scene_rule_preserves_publication_inputs_but_keeps_still_mat
 
     inputs, revision = catalog_inputs(db, [pid]), _revision(db, pid)
     with monkeypatch.context() as changed:
-        changed.setattr(edit_suggestions.rules, "RULES_VERSION", 3)
+        changed.setattr(edit_suggestions.rules, "RULES_VERSION", edit_suggestions.rules.RULES_VERSION + 1)
         assert catalog_inputs(db, [pid]) != inputs and _revision(db, pid) != revision
     with db.transaction():
         db.conn.execute("UPDATE detections SET kept_subject=1 WHERE photo_id=?", (pid,))
@@ -782,3 +783,45 @@ def test_scene_box_stops_vetoing_the_crop_unless_explicitly_kept(pick):
     assert _status(app.test_client(), pid)["missing"] == [pid]
     assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
     assert not _status(app.test_client(), pid)["photos"][str(pid)]["crop"]
+
+
+def test_a_faint_region_away_from_the_focus_point_keeps_the_full_frame(pick):
+    """The detector can miss the bird and box a blurred patch. Cropping to it
+    would cut the bird out of a suggestion and out of a published photo."""
+    from publication import Publication
+
+    app, db, pid = pick
+    directory = _media_dir(app)
+    patch = dict(BIRD, box=dict(x=.45, y=.1, w=.1, h=.1), confidence=.37)
+    (region,) = db.detections.save(pid, [patch], detector_model="MDV6")
+
+    def focus_at(y):
+        tags = {"AFImageWidth": 6000, "AFImageHeight": 4500, "AFAreaXPosition": 3000,
+                "AFAreaYPosition": y * 4500, "AFAreaWidth": 200, "AFAreaHeight": 200}
+        db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (json.dumps({"MakerNotes": tags}), pid))
+        db.commit()
+
+    def published():
+        photo = db.photos.get(pid)
+        plan = edit_suggestions.publication_plan(db, photo, db.folders.get(photo["folder_id"]), directory)
+        run = Publication(db, directory, db.effective_config())
+        for _ in range(2):  # the life list and Highlights both choose the photo
+            run.note_off_focus({"id": pid, "filename": photo["filename"]})
+        return plan.balanced.get("crop"), run.review
+
+    focus_at(.15)
+    crop, review = published()
+    assert crop and not review
+    focus_at(.7)
+    crop, review = published()
+    assert not crop
+    assert len(review) == 1 and "focus point" in review[0]
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    entry = _status(app.test_client(), pid)["photos"][str(pid)]
+    assert not entry["crop"] and any("focus point" in note for note in entry["notes"])
+
+    # The reviewer's own choice of subject settles it.
+    with db.transaction():
+        db.conn.execute("INSERT INTO photo_subject_choices (photo_id, detection_id) VALUES (?, ?)", (pid, region))
+    crop, review = published()
+    assert crop and not review

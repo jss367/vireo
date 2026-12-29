@@ -121,14 +121,10 @@ def cropped_image(path: str, crop: dict[str, float]) -> bytes:
 def fingerprints(db: Database, photo_ids: Iterable[int], *, publication: bool = False) -> dict[int, str]:
     """``{photo_id: fingerprint}`` of the catalog values a suggestion reads."""
     floor = config_value(db.effective_config(), "detector_confidence")
-    # Rule 2 filters secondary scene boxes only for interactive suggestions.
-    # Publication still measures the original evidence. New rules default to
-    # expiring both until their effect on publication has been checked.
-    version = 1 if publication and rules.RULES_VERSION == 2 else rules.RULES_VERSION
     signatures = db.edit_suggestions.signatures(photo_ids, db.catalog_key, publication=publication)
     return {
         photo_id: hashlib.sha1(
-            f"{version}|{floor}|{signature}".encode(), usedforsecurity=False,
+            f"{rules.RULES_VERSION}|{floor}|{signature}".encode(), usedforsecurity=False,
         ).hexdigest()
         for photo_id, signature in signatures.items()
     }
@@ -209,6 +205,33 @@ def states(
     }
 
 
+def _chosen(db: Database, photo_id: int, primary: dict[str, Any]) -> bool:
+    """Whether the reviewer picked or drew the primary region."""
+    import subjects
+
+    choice = db.subjects.choice(photo_id)
+    return primary.get("detector_model") == subjects.REVIEWER_MODEL or bool(
+        choice and choice["detection_id"] == primary["id"]
+    )
+
+
+def off_focus_note(db: Database, photo_id: int) -> str | None:
+    """Why an automatic edit keeps the full frame of a photo whose subject is in doubt.
+
+    None when the region is trusted, and when the photographer's own edit
+    already decides the framing.
+    """
+    import subjects
+
+    if db.edit_suggestions.photos_with_recipe_row([photo_id]):
+        return None
+    primary = next(iter(subjects.retained(db, photo_id)), None)
+    if primary is None or _chosen(db, photo_id, primary):
+        return None
+    doubtful = rules.faint_and_off_focus(primary, db.subjects.focus_point(photo_id))
+    return rules.NOTE_FAR_FROM_FOCUS if doubtful else None
+
+
 def _gather(db: Database, photo_id: int) -> _Gathered | None:
     """The photo's subject evidence, or None when Highlights would not show it."""
     import subjects
@@ -223,16 +246,13 @@ def _gather(db: Database, photo_id: int) -> _Gathered | None:
     if not regions:
         return _Gathered(rules.Evidence(species_count=len(species)), False)
     primary = regions[0]
-    choice = db.subjects.choice(photo_id)
-    chosen = primary.get("detector_model") == subjects.REVIEWER_MODEL or bool(
-        choice and choice["detection_id"] == primary["id"]
-    )
+    chosen = _chosen(db, photo_id, primary)
     predictions = {subject["detection_id"]: subject for subject in row["subject_predictions"]}
-    nested = False
+    nested = off_focus = False
     if not chosen:
-        nested = nested_focus_candidate(
-            primary, subjects.retained(db, photo_id, min_conf=0), db.subjects.focus_point(photo_id),
-        ) is not None
+        focus = db.subjects.focus_point(photo_id)
+        nested = nested_focus_candidate(primary, subjects.retained(db, photo_id, min_conf=0), focus) is not None
+        off_focus = rules.faint_and_off_focus(primary, focus)
     confirmed = predicted = None
     if len(species) == 1:
         top = predictions.get(primary["id"])
@@ -248,6 +268,7 @@ def _gather(db: Database, photo_id: int) -> _Gathered | None:
             if subject_is_background_like(subject)
         ),
         nested_focus=nested,
+        far_from_focus=off_focus,
         species_count=len(species),
         confirmed_class=confirmed,
         predicted_class=predicted,
