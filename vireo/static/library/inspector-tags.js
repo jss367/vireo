@@ -70,7 +70,7 @@ function suggestions(input, place, signal) {
     clearTimeout(timer);
     list.replaceChildren();
     chosen = choice;
-    // Set then reads the typed text, never a place that failed to load.
+    // After a failed load, Set uses the text in the field again.
     choice.catch(() => { if (chosen === choice) chosen = undefined; });
   },signal) : undefined;
   signal.addEventListener('abort',() => clearTimeout(timer),{once:true});

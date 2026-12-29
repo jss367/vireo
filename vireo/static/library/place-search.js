@@ -36,11 +36,12 @@ export function placeSearch(input, choose, signal) {
   }
   async function find() {
     const run = ++current;
+    const text = input.value.trim();
     const stale = () => signal.aborted || run !== current;
     list.replaceChildren();
     status.textContent = 'Searching Google Maps…';
     try {
-      const places = await (await googlePlaces()).searchPlaces(input.value.trim());
+      const places = await (await googlePlaces()).searchPlaces(text);
       if (stale()) return;
       status.textContent = places.length ? 'Results from Google Maps' : 'No places found on Google Maps.';
       for (const place of places) {
