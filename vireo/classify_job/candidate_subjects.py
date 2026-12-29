@@ -71,6 +71,7 @@ class CandidateOutcome:
     """Regions the classifier answered about, kept or not."""
     kept_photo_ids: set[int] = field(default_factory=set)
     """Photos whose region was kept as an animal subject by this pass."""
+    kept_detection_ids: set[int] = field(default_factory=set)
     unread: int = 0
     """Regions whose crop could not be loaded or scored; they are asked
     about again on the next run."""
@@ -274,7 +275,7 @@ def _candidate_evidence(predictions: Sequence[Prediction], model_type: str, fain
     return stats, kept
 
 
-def _score_kept_region(
+def score_kept_region(
     db: Database, photo_id: int, detection_id: int, min_conf: float,
     should_stop: Callable[[], object] | None,
 ) -> None:
@@ -383,9 +384,10 @@ def examine_candidates(
         outcome.examined += 1
         if kept:
             outcome.kept_photo_ids.add(row["photo_id"])
+            outcome.kept_detection_ids.add(row["id"])
             # Read the original only after committing the promotion.
             try:
-                _score_kept_region(db, row["photo_id"], row["id"], min_conf, should_stop)
+                score_kept_region(db, row["photo_id"], row["id"], min_conf, should_stop)
             except ResourceWaitCancelled:
                 break
     if outcome.examined or outcome.unread:

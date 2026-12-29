@@ -283,3 +283,18 @@ def test_standalone_classify_checks_a_faint_box_before_using_the_whole_photo(db,
     assert run.keep_recognized_candidates() is None
     assert run.detection_map[photo["id"]][0]["id"] == rid
     assert "1 faint region kept" in run.faint_notice
+
+
+def test_inat21_sends_a_faint_subject_back_to_bioclip_once(db):
+    duck = _photo(db, "duck.jpg")
+    (rid,) = _detect(db, duck, [_region("animal", .14)])
+    spec = _spec_pass(1, MODEL, _classifier(), "timm")
+    spec.spec["id"] = INAT21_ID
+    stage = _stage_pass(db, [duck], [{"id": "bioclip-2", "name": "BioCLIP"}, spec.spec])
+    stage.pipeline_cfg = {}
+    stage.cached_detections = {duck["id"]: []}
+    stage._keep_recognized_candidates(spec)
+    stage._keep_recognized_candidates(spec)
+    assert stage.late_regions == {0: {rid}}
+    assert stage.late_photos == {duck["id"]}
+    assert [d["id"] for d in stage.cached_detections[duck["id"]]] == [rid]

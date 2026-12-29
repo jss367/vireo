@@ -624,7 +624,7 @@ def _sidecar_target_identities(resolved_paths):
 
 
 def sync_to_xmp(db, progress_callback=None, change_ids=None, create_missing_sidecars=False,
-                folder_paths=None, require_workspace_membership=True, status_callback=None):
+                folder_paths=None, require_workspace_membership=True, status_callback=None, scope=None, revision=None):
     """Write pending changes to XMP sidecars.
 
     Args:
@@ -635,6 +635,8 @@ def sync_to_xmp(db, progress_callback=None, change_ids=None, create_missing_side
             Called on the caller's thread; a checkpoint means successful queue
             cleanup committed. A photo with supported and unsupported changes
             can count as both synced and failed.
+        scope: a saved import or single folder selected in Review Changes.
+        revision: expected snapshot of pending changes within that scope.
         change_ids: optional pending_changes ids to sync. When provided, any
             other queued changes are left pending.
         create_missing_sidecars: write a sidecar for a rating-only photo
@@ -664,11 +666,17 @@ def sync_to_xmp(db, progress_callback=None, change_ids=None, create_missing_side
     Returns:
         dict with synced, failed, failures counts
     """
-    changes = db.pending_changes.list_all()
-    if change_ids is not None:
-        changes = _select_changes(changes, change_ids)
-    # Durable boundary: the claim commits before any sidecar is touched.
-    with db.transaction():
+    # Validate again after waiting for the job lock, under the same
+    # writer lock as the claim. Never expand a stale selection.
+    from services import sync_scope
+
+    if scope is None:
+        changes = db.pending_changes.list_all()
+        if change_ids is not None:
+            changes = _select_changes(changes, change_ids)
+    with db.transaction(immediate=scope is not None):
+        if scope is not None:
+            changes = _select_changes(sync_scope.checked_rows(db, scope, revision, change_ids), change_ids)
         changes = pending_changes.claim_pending_changes_for_sync(db, changes)
     if not changes:
         return _sync_result(0, [])

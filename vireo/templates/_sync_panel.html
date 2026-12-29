@@ -21,6 +21,12 @@
         <span id="syncThumbSizeVal" style="min-width:32px;">120px</span>
       </label>
     </div>
+    <label style="display:flex;gap:10px;align-items:center;margin-bottom:12px;font-size:13px;">
+      Review
+      <select id="syncPreviewScope" style="min-width:0;max-width:85%;font:inherit;">
+        <option value="">All pending changes</option>
+      </select>
+    </label>
     <div id="syncPreviewProgress" class="sync-preview-progress" role="status" aria-live="polite">
       <div style="display:flex;align-items:center;gap:12px;">
         <strong id="syncPreviewProgressText" style="color:var(--text-primary);font-size:13px;">Preparing review...</strong>

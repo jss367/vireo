@@ -3682,3 +3682,31 @@ def test_sync_from_xmp_leaves_outer_transaction_to_caller(tmp_path, db, monkeypa
     db.rollback()
     assert db.photos.get(pids[0])['rating'] == old_rating
     assert not db.photo_keywords.get_for_photo(pids[0])
+
+
+@pytest.mark.parametrize("kind", ["folder", "import"])
+def test_scoped_review_writes_only_the_selected_sidecar(app_and_db, tmp_path, kind):
+    from wait import wait_for_job_via_runner
+    from xmp import read_keywords
+
+    app, db = app_and_db
+    first, first_xmp = _setup_photo_with_xmp(tmp_path / "one", db)
+    second, second_xmp = _setup_photo_with_xmp(tmp_path / "two", db)
+    original = Path(second_xmp).read_bytes()
+    collection = db.collections.add_import("Recent", [first])
+    for pid in (first, second):
+        db.pending_changes.queue(pid, "keyword_add", "Sandpiper")
+    db.commit()
+    scope = f"folder:{db.photos.get(first)['folder_id']}" if kind == "folder" else f"import:{collection}"
+    data = app.test_client().get("/api/sync/preview", query_string={"scope": scope}).get_json()
+    assert [p["photo_id"] for p in data["photos"]] == [first]
+    response = app.test_client().post("/api/jobs/sync", json={
+        "change_ids": [data["photos"][0]["changes"][0]["id"]], "scope": scope, "revision": data["revision"],
+    })
+    assert response.status_code == 200
+    job = wait_for_job_via_runner(app._job_runner, response.get_json()["job_id"])
+    assert job["status"] == "completed"
+    assert job["result"]["synced"] == 1 and job["result"]["failed"] == 0
+    assert "Sandpiper" in read_keywords(first_xmp)
+    assert Path(second_xmp).read_bytes() == original
+    assert [r["photo_id"] for r in db.pending_changes.list_all()] == [second]

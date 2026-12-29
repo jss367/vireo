@@ -22,6 +22,7 @@ No method here commits: the route, job or service that queues or retires
 a change owns the unit of work (``db.transaction()``).
 """
 
+import json
 import os
 import sqlite3
 import uuid
@@ -90,23 +91,42 @@ class SyncRepository:
             (self.workspace_id,),
         ).fetchall()
 
-    def list_for_review(self, workspace_id: int) -> list[sqlite3.Row]:
+    def pending_folders(self) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """SELECT DISTINCT f.id, f.path FROM pending_changes pc
+               JOIN photos p ON p.id = pc.photo_id
+               JOIN folders f ON f.id = p.folder_id
+               WHERE pc.workspace_id = ? ORDER BY f.path""",
+            (self.workspace_id,),
+        ).fetchall()
+
+    def list_for_review(
+        self, workspace_id: int, *, folder_id: int | None = None, photo_ids: Sequence[int] | None = None,
+    ) -> list[sqlite3.Row]:
         """``workspace_id``'s pending changes with each photo's filename and folder.
 
         Oldest first (``created_at``, then ``id``). Each row is the full
         ``pending_changes`` row plus ``filename``, ``folder_id`` and
         ``folder_path`` (None when the folder row is gone).
         """
+        # Keep a large import in one bound parameter, and an empty import empty.
+        extra, params = "", []
+        if folder_id is not None:
+            extra = " AND p.folder_id = ?"
+            params.append(folder_id)
+        if photo_ids is not None:
+            extra += " AND pc.photo_id IN (SELECT value FROM json_each(?))"
+            params.append(json.dumps(photo_ids))
         return self.conn.execute(
-            """
+            f"""
             SELECT pc.*, p.filename, p.folder_id, f.path AS folder_path
             FROM pending_changes pc
             JOIN photos p ON p.id = pc.photo_id
             LEFT JOIN folders f ON f.id = p.folder_id
-            WHERE pc.workspace_id = ?
+            WHERE pc.workspace_id = ?{extra}
             ORDER BY pc.created_at, pc.id
             """,
-            (workspace_id,),
+            (workspace_id, *params),
         ).fetchall()
 
     def status_counts(self) -> list[sqlite3.Row]:

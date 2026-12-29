@@ -3335,3 +3335,52 @@ def test_photo_payloads_carry_render_key(app_and_db):
     assert second["detail"] != first["detail"], (
         "changing only the local section left the render key unchanged"
     )
+
+
+def test_xmp_review_scopes_pages_writes_and_discard(app_and_db):
+    from services.sync_scope import StaleReview
+    from sync import sync_to_xmp
+
+    app, db = app_and_db
+    client = app.test_client()
+    photos = db.photos.list_page()[:3]
+    pids = [p["id"] for p in photos]
+    collection = db.collections.add_import("Winter walk", pids[:2])
+    for pid in pids:
+        db.pending_changes.queue(pid, "rating", "3")
+    db.commit()
+    scope = f"import:{collection}"
+    folder = f"folder:{photos[0]['folder_id']}"
+    choices = client.get("/api/sync/status?include_scopes=1").get_json()["scopes"]
+    assert {scope, folder} <= {item["value"] for item in choices}
+    url = "/api/sync/preview?limit=1&scope=" + scope
+    page = client.get(url).get_json()
+    assert page["total_photos"] == 2 and page["change_type_counts"] == {"rating": 2}
+    revision = page["revision"]
+    last = client.get(url + "&offset=1&revision=" + revision).get_json()
+    assert {page["photos"][0]["photo_id"], last["photos"][0]["photo_id"]} == set(pids[:2])
+    assert not last["has_more"]
+    assert client.get(f"/api/sync/preview?scope={folder}&revision={revision}").status_code == 409
+    folder_data = client.get("/api/sync/preview?scope=" + folder).get_json()
+    assert {p["photo_id"] for p in folder_data["photos"]} == {
+        p["id"] for p in photos if p["folder_id"] == photos[0]["folder_id"]
+    }
+    changes = {r["photo_id"]: r["id"] for r in db.pending_changes.list_all()}
+    guard = dict(scope=scope, revision=revision)
+    for endpoint in ("/api/jobs/sync", "/api/sync/discard"):
+        assert client.post(endpoint, json=dict(**guard, change_ids=[changes[pids[2]]])).status_code == 409
+        assert client.post(endpoint, json=guard).status_code == 400
+    assert client.post("/api/sync/discard", json=dict(**guard, discard_all=True)).status_code == 400
+    assert client.post("/api/sync/discard", json=dict(**guard, change_ids=[changes[pids[0]]])).status_code == 200
+    # The preview was valid at submission, but a change disappeared before the worker got its turn.
+    with pytest.raises(StaleReview):
+        sync_to_xmp(db, **guard, change_ids=[changes[pids[1]]])
+    assert {r["photo_id"] for r in db.pending_changes.list_all()} == set(pids[1:])
+
+
+@pytest.mark.parametrize("scope", ["", "folder:0", "import:-2", "import:999999", "all", "folder:9223372036854775808"])
+def test_bad_sync_scope_never_falls_back_to_entire_library(app_and_db, scope):
+    app, db = app_and_db
+    db.pending_changes.queue(db.photos.list_page()[0]["id"], "rating", "3")
+    db.commit()
+    assert app.test_client().get("/api/sync/preview", query_string={"scope": scope}).status_code == 400

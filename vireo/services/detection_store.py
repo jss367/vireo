@@ -177,7 +177,7 @@ def guard_reviewer_results[Entry: Mapping[str, Any]](
 
 def get_detections_for_photos(
     db: Database, photo_ids: Iterable[int], min_conf: float | None = None,
-    detector_model: str | None = None,
+    detector_model: str | None = None, *, include_rejected: bool = False,
 ) -> dict[int, list[dict[str, Any]]]:
     """Return {photo_id: [det_dict, ...]} for a batch of photos.
 
@@ -186,7 +186,8 @@ def get_detections_for_photos(
     photo's primary subject first. The detections table is global —
     threshold filtering happens at read time. Photos with no retained
     detections above ``min_conf`` are omitted from the result; regions the
-    user rejected as background are not retained (see ``get_detections``).
+    user rejected as background are omitted unless ``include_rejected``
+    is set to preserve their decisions during a detector refresh.
 
     Args:
         photo_ids: iterable of photo ids
@@ -198,7 +199,7 @@ def get_detections_for_photos(
     if not photo_ids:
         return {}
     floor = detector_floor(db, min_conf)
-    return db.detections.get_for_photos(photo_ids, floor, detector_model)
+    return db.detections.get_for_photos(photo_ids, floor, detector_model, include_rejected=include_rejected)
 
 
 def get_predictions_for_detection(

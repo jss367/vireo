@@ -3683,6 +3683,94 @@ def test_grouped_burst_consensus_equals_each_row_species(tmp_path, monkeypatch):
     assert result["species"] == rows[0]["species"] == "Robin"
 
 
+def test_late_publication_burst_groups_get_their_own_namespace(
+    tmp_path, monkeypatch
+):
+    """A second publication for the same job, model and fingerprint (the
+    late-region pass) keeps the ordinary pass's rows, so its burst groups
+    must not reuse the ordinary pass's ids — otherwise a group action on one
+    burst would expand to the unrelated other burst.
+    """
+    from datetime import datetime
+
+    import classify_job
+    from db import Database
+
+    db = Database(str(tmp_path / "test.db"))
+    folder_id = workspace_folders.add_folder(db, str(tmp_path))
+    ws = db.catalog_key
+    db.commit()
+    db.verify_catalog_key(ws)
+    workspace_folders.add_workspace_folder(db, ws, folder_id)
+    photo_ids = [
+        photo_ingest.add_photo(
+            db, folder_id, f"{i}.jpg", extension=".jpg",
+            file_size=100, file_mtime=1.0,
+        )
+        for i in range(4)
+    ]
+    det_ids = [
+        db.detections.save(
+            pid,
+            [{
+                "box": {"x": 0, "y": 0, "w": 1, "h": 1},
+                "confidence": 0.9,
+                "category": "animal",
+            }],
+            detector_model="MDV6",
+        )[0]
+        for pid in photo_ids
+    ]
+
+    class Tax:
+        def get_hierarchy(self, _species):
+            return {}
+
+    monkeypatch.setattr("compare.categorize", lambda *_a, **_k: "new")
+
+    def raw_for(indices, hour):
+        return [
+            {
+                "photo": {
+                    "id": photo_ids[i], "filename": f"{i}.jpg",
+                    "folder_id": folder_id, "timestamp": None,
+                    "burst_id": None,
+                },
+                "folder_path": str(tmp_path),
+                "detection_id": det_ids[i],
+                "prediction": "Robin",
+                "confidence": 0.9 - (0.01 * n),
+                "alternatives": [],
+                "taxonomy": {},
+                "timestamp": datetime(2024, 1, 1, hour, 0, n),
+            }
+            for n, i in enumerate(indices)
+        ]
+
+    common = dict(
+        job_id="job-late", model_name="bioclip-2", grouping_window=10,
+        similarity_threshold=0.99, tax=Tax(), db=db,
+        labels_fingerprint="fp-active",
+    )
+    classify_job._store_grouped_predictions(raw_results=raw_for([0, 1], 12), **common)
+    classify_job._store_grouped_predictions(
+        raw_results=raw_for([2, 3], 15), group_scope="late", **common,
+    )
+
+    rows = {r["detection_id"]: r for r in db.predictions.get_rows(photo_ids=photo_ids)}
+    ordinary_gids = {rows[d]["group_id"] for d in det_ids[:2]}
+    late_gids = {rows[d]["group_id"] for d in det_ids[2:]}
+    assert len(ordinary_gids) == 1 and all(ordinary_gids)
+    assert len(late_gids) == 1 and all(late_gids)
+    assert ordinary_gids.isdisjoint(late_gids)
+
+    late_row = rows[det_ids[2]]
+    members = db.predictions.burst_group_members(
+        late_row["group_id"], "bioclip-2", late_row["id"],
+    )
+    assert [m["photo_id"] for m in members] == [photo_ids[3]]
+
+
 def test_ungrouped_burst_clears_stale_group_id_on_reuse(
     tmp_path, monkeypatch
 ):

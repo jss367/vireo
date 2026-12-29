@@ -765,6 +765,8 @@ def _stage_pass(db, photos, specs):
     stage.detector_confidence = FLOOR
     stage.cached_detections = {}
     stage.total_candidates_kept = 0
+    stage.late_regions = {}
+    stage.late_photos = set()
     stage.candidate_check_models = {}
     stage.run = MagicMock()
     stage._read_image = lambda spec, photo, region: (_crop(photo["id"]), "", "", False)
@@ -783,9 +785,7 @@ def _spec_pass(index, name, clf, model_type="bioclip"):
     )
 
 
-def test_a_region_kept_by_a_later_model_is_noted_for_the_models_that_ran_first(db):
-    """The earlier model's pass is not reopened, so the run says the region
-    still needs it; the first model to run has nobody before it to name."""
+def test_later_promotions_queue_only_the_new_region_for_earlier_models(db):
     duck = _photo(db, "duck.jpg")
     _detect(db, duck, [_region("person", 0.44)])
     specs = [{"id": "a", "name": "Model A"}, {"id": "b", "name": "Model B"}]
@@ -801,11 +801,10 @@ def test_a_region_kept_by_a_later_model_is_noted_for_the_models_that_ran_first(d
 
     assert second.candidates_kept == 1
     assert stage.total_candidates_kept == 1
-    (message,), _ = stage.run.note.call_args
-    assert message == (
-        "[kept_regions] Model B kept 1 person/vehicle region as subjects after "
-        "Model A had run. Run Process again to classify it with Model A."
-    )
+    rid = db.detections.get(duck["id"], FLOOR)[0]["id"]
+    assert stage.late_regions == {0: {rid}}
+    assert stage.late_photos == {duck["id"]}
+    stage.run.note.assert_not_called()
 
 
 def test_af_candidate_gets_checked_with_a_bystander_in_frame(db):
