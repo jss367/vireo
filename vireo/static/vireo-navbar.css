@@ -2185,7 +2185,7 @@ html[data-library-mode] #navLibrary { display:inline-flex; }
 }
 .missing-photos-action-status.error { color: var(--danger); }
 /* Shared right-click context menu */
-.vireo-ctx-menu {
+.vireo-ctx-menu, .vireo-ctx-submenu {
   position: fixed; z-index: 99999;
   box-sizing: border-box;
   background: var(--bg-secondary);
@@ -2211,8 +2211,14 @@ html[data-library-mode] #navLibrary { display:inline-flex; }
   content: ''; margin-left: auto;
   border: 4px solid transparent; border-left-color: currentColor;
 }
-.vireo-ctx-section [aria-expanded="true"]::after { transform: rotate(90deg); }
-.vireo-ctx-section [role="group"] { padding-left: 12px; }
+.vireo-ctx-submenu {
+  width: max-content;
+  min-width: min(180px, 100vw - 8px);
+  max-width: calc(100vw - 8px);
+  overflow-wrap: anywhere;
+}
+.vireo-ctx-section .opens-left::after { transform: rotate(180deg); }
+.vireo-ctx-section [aria-expanded="true"],
 .vireo-ctx-item:hover:not(.vireo-ctx-disabled) {
   background: var(--bg-tertiary);
 }
