@@ -152,7 +152,7 @@ function showMetadata(data, save, signal, scope) {
     if (photo.timestamp) info.append(node('small',window.VireoTime.captureDateTime(photo.timestamp)));
     body.append(info);
   }
-  if (!data.editable) body.append(node('p','Read only. Some selected photos are offline or have pending transfers.'));
+  if (!data.editable) body.append(node('p','Read only. Some selected photos are offline or in a Work Locally folder.'));
   const editor = node('fieldset');
   editor.disabled = !data.editable;
   reviewControls(editor,data,save);
@@ -190,7 +190,7 @@ async function inspect(scope, ids, signal, refresh, saved) {
         title.textContent = 'Saving changes…';
         const check = await request('library/resolve',{...target,check_edits:true},signal);
         if (signal.aborted) return;
-        if (!check.editable) throw new Error('Some photos are offline or have pending transfers.');
+        if (!check.editable) throw new Error('Some photos are offline or in a Work Locally folder.');
         // After dispatch the write can commit even if the selection changes.
         // Always reconcile the current grid, never restore the old selection.
         const result = await request('batch/' + action, {

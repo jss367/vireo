@@ -28,6 +28,11 @@ All notable changes to Vireo are documented in this file.
 - **Search Google Maps for a place in Browse.** Type a name under **Location**
   in the Inspector or the batch location form and choose **Search Google
   Maps**. Before, this needed the older photo grid.
+- **Review an import in Browse before you send it to the NAS.** **Review
+  photos** in the transfer panel now opens Browse, where you can rate, flag,
+  tag, edit, process and export the photos still on your computer. Before,
+  Browse made them read-only and the link opened the older photo grid. Ratings
+  and flags also work in Browse while a transfer is running.
 - **More tools in Browse.** Create virtual copies, combine exposures or focus
   brackets, stitch panoramas and inspect species evidence. Open Library tools
   for smart collections, detection boxes and the calendar heatmap.

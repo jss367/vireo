@@ -465,6 +465,31 @@ def test_transfer_allows_review_edits_and_replay(active_transfer, prefix, field,
             assert changes[-1]["value"] == str(value)
 
 
+@pytest.mark.parametrize("field, value", [("flag", "flagged"), ("rating", 4)])
+def test_transfer_allows_library_review_of_its_own_photos(active_transfer, field, value):
+    client, db = active_transfer
+    photo = db.photos.list_page()[0]
+    pid = photo["id"]
+    folder = db.folders.get(photo["folder_id"])
+    with db.transaction():
+        db.pending_archives.register("move", "/safe", folder["path"], {})
+        db.pending_archives.set_state("move", "sending")
+    preview = client.post("/api/library/preview", json={"view": _LIBRARY, "selection": [pid], "action": field})
+    assert preview.status_code == 200, preview.get_json()
+    saved = client.post(f"/api/batch/{field}", json={"library_manifest": preview.get_json()["token"], field: value})
+    assert saved.status_code == 200, saved.get_json()
+    assert db.photos.get(pid)[field] == value
+
+
+@pytest.mark.parametrize("action", ["process", "export", "collection", "color_label"])
+def test_transfer_refuses_other_library_previews(active_transfer, action):
+    client, db = active_transfer
+    response = client.post("/api/library/preview", json={"view": _LIBRARY, "selection": [1], "action": action})
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "workspace_busy"
+    assert not db.conn.execute("SELECT 1 FROM library_manifests").fetchone()
+
+
 def test_transfer_keeps_review_conflicts_and_file_guards(active_transfer):
     client, db = active_transfer
     photo = db.photos.list_page()[0]

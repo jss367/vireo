@@ -122,6 +122,8 @@ TRANSFER_SCOPED_ENDPOINTS = frozenset({
     "photo_review.set_flag", "photo_review.set_flags", "v1_set_flag", "v1_set_flags",
     "photo_review.set_rating", "photo_review.set_ratings",
     "history.api_undo", "history.api_redo",
+    # Pins the photos for a rating or flag; refuses other actions itself.
+    "library.preview_targets",
 })
 
 

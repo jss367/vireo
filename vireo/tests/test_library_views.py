@@ -672,6 +672,35 @@ def test_view_comparison_includes_differences_and_group_organization(shared):
     assert post(client, saved_id=saved["id"])["total"] == 2
 
 
+def _work_locally(db, photo_id):
+    folder = dict(db.folders.get(db.photos.get(photo_id)["folder_id"]))
+    db.local_folders.create_staging(folder["id"], 0)
+    db.local_folders.add_mapping(folder["id"], {
+        "folder_id": folder["id"], "source_path": folder["path"], "local_path": "/local",
+        "status": "ok", "is_root": 1,
+    })
+
+
+@pytest.mark.parametrize("state", ["pending", "sending"])
+def test_photos_waiting_for_the_nas_stay_editable(shared, state):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        db.pending_archives.register("move", "/safe", "/photos/2024", {})
+        db.pending_archives.set_state("move", state)
+    assert client.post("/api/library/inspector", json=dict(view=view(), selection=[1])).get_json()["editable"]
+    detail = post(client, view=view(), photo_id=1)
+    assert not detail["inspection_read_only"]
+    for action in ("process", "export", "collection", "rating", "flag", "color_label"):
+        plan = client.post("/api/library/preview", json=dict(view=view(), selection=[1], action=action)).get_json()
+        assert not plan["blocked"] and plan["token"], action
+    response = client.post("/api/batch/rating", json={"photo_ids": [1], "rating": 5, "require_editable": True})
+    assert response.status_code == 200
+    assert db.photos.get(1)["rating"] == 5
+    response = client.post("/api/photos/1/flag", json={"flag": "flagged", "require_editable": True})
+    assert response.status_code == 200
+    assert db.photos.get(1)["flag"] == "flagged"
+
+
 def test_local_transition_and_changed_settings_block_actions(shared):
     client, db, owner, _, _ = shared
     data = dict(view=view(), selection=[1], action="rating")
@@ -683,11 +712,7 @@ def test_local_transition_and_changed_settings_block_actions(shared):
     response = client.post("/api/batch/rating", json=dict(library_manifest=token, rating=2))
     assert response.status_code == 409
     with db.transaction():
-        db.conn.execute(
-            """INSERT INTO pending_archives(id,workspace_id,destination,staging_destination,target_json)
-                        VALUES ('move',?,'/safe','/photos/2024','{}')""",
-            (owner,),
-        )
+        _work_locally(db, 1)
     blocked = client.post("/api/library/preview", json=data).get_json()
     assert blocked["blocked"] and "token" not in blocked
 
@@ -1404,19 +1429,19 @@ def test_retained_selection_is_limited_to_requested_visible_ids_in_scope(shared)
     assert set(post(client, view=view(), retain=selected)["retained"]) == {1, 2, remote}
 
 
-def test_library_paste_checks_for_a_transfer_started_during_composition(shared, monkeypatch):
+def test_library_paste_checks_for_local_work_started_during_composition(shared, monkeypatch):
     from web import photo_edit_recipes
 
     client, db, _, _, _ = shared
     compose = photo_edit_recipes._compose_bulk_targets
 
-    def start_transfer(*args, **kwargs):
+    def start_local_work(*args, **kwargs):
         targets = compose(*args, **kwargs)
         with db.transaction():
-            db.pending_archives.register("move", "/safe", "/photos/2024", {})
+            _work_locally(db, 1)
         return targets
 
-    monkeypatch.setattr(photo_edit_recipes, "_compose_bulk_targets", start_transfer)
+    monkeypatch.setattr(photo_edit_recipes, "_compose_bulk_targets", start_local_work)
     history = db.edit_history.list_recent()
     changes = db.pending_changes.list_all()
     res = client.post("/api/photos/edit-recipe/apply", json={

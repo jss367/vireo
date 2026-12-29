@@ -236,7 +236,7 @@
     row.appendChild(actions);
     if (item.collection_id) {
       const review = document.createElement('a');
-      review.href = '/browse?collection_id=' + encodeURIComponent(String(item.collection_id));
+      review.href = '/library?collection_id=' + encodeURIComponent(String(item.collection_id));
       review.textContent = 'Review photos';
       actions.appendChild(review);
     }

@@ -821,7 +821,13 @@ class LibraryRepository:
 
     @staticmethod
     def editable_targets(rows):
-        return all(r["status"] in ("ok", "partial") and not r["local_state"] and not r["staged"] for r in rows)
+        """Online photos outside a Work Locally copy.
+
+        Originals waiting for Send to NAS stay editable. While a transfer
+        runs, the job runner's reservation refuses every change that could
+        disturb it and admits ratings and flags.
+        """
+        return all(r["status"] in ("ok", "partial") and not r["local_state"] for r in rows)
 
     def can_edit(self, ids):
         return self.editable_targets(self.selection_targets(ids))
@@ -869,10 +875,10 @@ class LibraryRepository:
         )]
 
     def inspection_restrictions(self, ids):
-        """Use the same local and archive restrictions as Library actions, one page at a time."""
-        if not self.conn.execute("SELECT EXISTS(SELECT 1 FROM local_folders) OR EXISTS(SELECT 1 FROM pending_archives)").fetchone()[0]:
+        """Use the same Work Locally restriction as Library actions, one page at a time."""
+        if not self.conn.execute("SELECT EXISTS(SELECT 1 FROM local_folders)").fetchone()[0]:
             return set()
-        return {r["id"] for r in self.selection_targets(ids) if r["local_state"] or r["staged"]}
+        return {r["id"] for r in self.selection_targets(ids) if r["local_state"]}
 
     def targets(self, rel):
         return [
@@ -881,10 +887,7 @@ class LibraryRepository:
                 f"""
             SELECT p.id, p.filename, p.folder_id, p.file_size, p.file_mtime, p.file_hash,
                 p.companion_path, p.working_copy_path, p.rating, p.flag, f.path, f.status,
-                edit.recipe_json, l.state AS local_state,
-                EXISTS(SELECT 1 FROM pending_archives a WHERE
-                    f.path = a.staging_destination OR
-                    substr(f.path,1,length(a.staging_destination)+1) = a.staging_destination || '/') AS staged
+                edit.recipe_json, l.state AS local_state
             FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
             LEFT JOIN photo_edit_recipes edit ON edit.photo_id=p.id
             LEFT JOIN local_folder_mappings lm ON lm.folder_id=f.id

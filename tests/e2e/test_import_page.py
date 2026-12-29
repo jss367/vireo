@@ -2807,7 +2807,7 @@ def test_pending_archive_panel_sends_remembered_destination(live_server, page, p
     expect(panel).to_contain_text("48 GB estimated")
     expect(panel).to_contain_text("Kept locally for 23 days")
     expect(panel).to_contain_text("Awaiting NAS transfer")
-    expect(panel.get_by_role("link", name="Review photos")).to_have_attribute("href", "/browse?collection_id=123")
+    expect(panel.get_by_role("link", name="Review photos")).to_have_attribute("href", "/library?collection_id=123")
     page.reload()
     expect(panel).to_be_visible()
     panel.get_by_role("button", name="Send to NAS", exact=True).click()

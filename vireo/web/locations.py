@@ -344,7 +344,7 @@ def create_locations_blueprint(
                 except ValueError as exc:
                     return json_error(str(exc), 409)
                 if not db.library.can_edit(ids):
-                    return json_error("Some photos are offline or have pending transfers.", 409)
+                    return json_error("Some photos are offline or in a Work Locally folder.", 409)
             result = photo_pins.preview(db, ids, library_scope=scope)
             if result is None:
                 return json_error("Some photos are no longer available in this library.", 404)

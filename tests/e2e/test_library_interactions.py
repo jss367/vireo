@@ -7,6 +7,7 @@ from PIL import Image
 from playwright.sync_api import expect
 
 from e2e.library_filters import add_rating_filter
+from e2e.local_copy_seed import work_locally
 from e2e.stack_seed import seed_browse_stack
 
 
@@ -317,16 +318,14 @@ def test_viewer_review_row_writes_like_the_shortcuts_and_follows_undo(live_serve
     expect(facts).not_to_contain_text("T10:01")
 
 
-def test_viewer_review_row_is_disabled_with_its_reason_for_pending_archive(live_server, page):
+def test_viewer_review_row_is_disabled_with_its_reason_in_a_work_locally_folder(live_server, page):
     db = live_server["db"]
     pid = live_server["data"]["photos"][-1]
-    folder = db.folders.get(db.photos.get(pid)["folder_id"])
-    with db.transaction():
-        db.pending_archives.register("move", "/safe", folder["path"], {})
+    work_locally(db, pid)
     cards = _open(live_server, page)
     cards.first.locator("img").dblclick()
     row = page.locator("#dialogBody .lv-review")
-    reason = "Finish local work or pending archive changes before editing this photo."
+    reason = "Finish Work Locally on this folder before editing this photo."
     expect(row.locator("small")).to_have_text("Read only. " + reason)
     expect(row.locator("button")).to_have_count(12)
     expect(row.locator("button:disabled")).to_have_count(12)

@@ -710,7 +710,7 @@ function cardField(row, field) {
 function cardDetails(row, fields) {
   const offline = row.folder_status === 'missing' && 'Offline';
   const color = row.color_label && row.color_label + ' label';
-  if (fields) return [offline, row.inspection_read_only && 'Local work pending', color,
+  if (fields) return [offline, row.inspection_read_only && 'Working locally', color,
     ...fields.map(field => cardField(row,field))];
   const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
   return [choice, offline, row.total && photoCount(row.total), row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), color];
@@ -1109,7 +1109,7 @@ async function checkEdits(ids) {
   const signal = cancel.signal;
   const data = await request('library/resolve',{...scope,selection:ids,check_edits:true},signal);
   if (signal.aborted) return false;
-  if (!data.editable) throw new Error('All photos must be online and free of pending transfers to paste edits.');
+  if (!data.editable) throw new Error('All photos must be online and outside Work Locally folders to paste edits.');
   return true;
 }
 
@@ -1170,7 +1170,7 @@ async function fixReviewSet() {
   const data = await request('library/preview',{...scope,action:'collection',...(ids.length ? {selection:ids} : {})});
   // The user moved on while the photos were being fixed, so nothing is made.
   if (gen !== generation) return;
-  if (data.blocked) throw new Error('Finish local work or pending archive changes before reviewing these photos.');
+  if (data.blocked) throw new Error('Finish Work Locally on these folders before reviewing their photos.');
   if (!data.token || data.count !== expected) {
     void load();
     throw new Error('These photos changed. Check the grid, then start the review again.');
@@ -1451,7 +1451,7 @@ async function previewAction(action,ids=[...selected],version='',previous,edit,w
   modal.append(node('p',data.count + (data.count === 1 ? ' photo · ' : ' photos · ') + data.offline + (job ? ' offline skipped' : ' offline included')));
   if (!data.count) return;
   if (data.blocked) {
-    modal.append(node('p','Finish local work or pending archive changes before using this selection.'));
+    modal.append(node('p','Finish Work Locally on these folders before using this selection.'));
     return;
   }
   if (!data.token || (ids.length && data.count + (job ? data.offline : 0) !== ids.length)) {
