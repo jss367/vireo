@@ -8,7 +8,8 @@ import {
 } from './actions.js';
 import { openCullComparison, reviewCullRejected, selectCullReference } from './favorites.js';
 import { openCullInspection } from './inspection.js';
-import { cullLightboxPhotos } from './render.js';
+import { cullLightboxPhotos, renderCulling } from './render.js';
+import { state } from './state.js';
 import { openLightbox } from './shared.js';
 
 /**
@@ -56,15 +57,43 @@ function runCullCardAction(control, card, event) {
   }
 }
 
+/** @param {HTMLElement} control */
+function switchCullView(control) {
+  const view = control.dataset.view;
+  if (view !== 'keep' && view !== 'suggested' && view !== 'review' && view !== 'all') return;
+  state.cullView = view;
+  state.expandedSpecies = {};
+  renderCulling();
+  const tab = /** @type {HTMLButtonElement} */ (document.querySelector('.summary-bar [aria-pressed="true"]'));
+  tab.focus({preventScroll: true});
+  // The toolbar stays put while the photographer scrolls through a long grid.
+  // A different queue should start at its first photo, even from halfway down.
+  const toolbar = /** @type {HTMLElement} */ (document.getElementById('cullToolbar'));
+  const content = /** @type {HTMLElement} */ (document.getElementById('cullContent'));
+  const offset = content.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
+  if (offset < 0) window.scrollBy(0, offset);
+  toolbar.scrollIntoView({block: 'nearest'});
+}
+
 /** Delegated listeners for the summary bar and the species sections. */
 export function bindCullRenderedMarkup() {
   onActionClick('cullSummary', function(control) {
     var action = control.dataset.cullAction;
-    if (action === 'clear-pinned') clearPinnedDecisions();
+    if (action === 'view-queue') switchCullView(control);
+    else if (action === 'clear-pinned') clearPinnedDecisions();
     else if (action === 'accept-suggestions') acceptCullSuggestions();
     else if (action === 'review-rejected') reviewCullRejected();
   });
   onActionClick('cullContent', function(control, event) {
+    if (control.dataset.cullAction === 'view-queue') return switchCullView(control);
+    if (control.dataset.cullAction === 'group') {
+      state.groupByEncounter = !state.groupByEncounter;
+      const id = control.closest('.species-body')?.id;
+      renderCulling();
+      const button = id && document.getElementById(id)?.querySelector('button[data-cull-action="group"]');
+      if (button instanceof HTMLButtonElement) button.focus();
+      return;
+    }
     if (control.dataset.cullAction === 'toggle-species') {
       toggleSpecies(Number(control.dataset.cullSpecies));
       return;

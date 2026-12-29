@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const {moduleAsScript} = require('./module-source.mjs');
 
 const CULL = path.join(__dirname, '../../vireo/static/cull');
-const FILES = ['state', 'decisions', 'keepers', 'data', 'focus', 'actions', 'favorites'];
+const FILES = ['state', 'analysis', 'decisions', 'keepers', 'data', 'focus', 'actions', 'favorites'];
 
 function page({renderSpecies = false} = {}) {
   const nodes = new Map();

@@ -9,12 +9,21 @@ export function cullGroupsForSpecies(speciesGroup) {
   return (speciesGroup && (speciesGroup.scene_groups || speciesGroup.pose_groups)) || [];
 }
 
+/** The comparison and the grid step through the same candidates.
+ * @param {CullDisplayPhoto} photo */
+export function cullCandidateVisible(photo) {
+  if (photo.favorite || state.cullView === 'keep') return false;
+  if (state.cullView === 'suggested') return photo.action === 'reject' && photo.decision_source === 'suggestion';
+  return state.cullView === 'all' || photo.action === 'review';
+}
+
 function cullGroupRefs() {
   /** @type {CullGroupRef[]} */
   var refs = [];
   if (!state.cullData || !state.cullData.species_groups) return refs;
   state.cullData.species_groups.forEach(function(sg, si) {
-    cullGroupsForSpecies(sg).forEach(function(_group, /** @type {number} */ gi) {
+    cullGroupsForSpecies(sg).forEach(function(group, gi) {
+      if (state.cullView !== 'all' && !group.photos.some(cullCandidateVisible)) return;
       refs.push({ speciesIdx: si, groupIdx: gi });
     });
   });
@@ -67,6 +76,7 @@ function focusCullGroup(ref, shouldScroll) {
 
 /** @param {number} delta */
 export function moveFocusedCullGroup(delta) {
+  if (!state.groupByEncounter || state.cullView === 'keep') return false;
   var refs = normalizeFocusedCullGroup();
   if (!refs.length) return false;
   var current = refs.findIndex(cullGroupMatches);
@@ -79,6 +89,7 @@ export function moveFocusedCullGroup(delta) {
 /** @param {EventTarget | null} target */
 export function cullKeyTargetIsEditable(target) {
   if (!(target instanceof Element)) return false;
-  if (target.closest && target.closest('input, textarea, select, button')) return true;
+  if (target.closest('[data-cull-action="group"]')) return false;
+  if (target.closest('input, textarea, select, button, summary')) return true;
   return target instanceof HTMLElement && target.isContentEditable;
 }

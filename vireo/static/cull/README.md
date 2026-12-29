@@ -97,6 +97,23 @@ in `data-cull-on="event:name"`; `boot.js` binds it from `CULL_HANDLERS`,
 passing the element (the sliders hand themselves to `onScoringChange` /
 `onGroupingChange`). An unknown name throws.
 
+## Review flow
+
+A fixed selection opens with filters collapsed. The header describes the
+photos in the result using their camera-local dates. A spinner identifies a
+running analysis. A finished analysis can legitimately have no suggestions.
+
+**All photos** shows keepers first. **Keepers**, **Suggested rejects** and
+**Undecided** change `state.cullView` locally without a pipeline request.
+The grid and the comparison use the same candidate filter. **Group by
+encounter** enables encounter headings and left/right keyboard navigation.
+The flat grid preserves each photo's original group for View and Inspect burst.
+
+The bulk action accepts only suggestions in the selected tab, including
+collapsed species. **Save flags** covers pending choices across tabs for the
+current collection, species and dates. **Review rejected** lists accepted
+rejects only and offers a separate file deletion confirmation.
+
 ## Rendered markup
 
 `render.js` and `favorites.js` build the summary, the species sections and the
@@ -106,6 +123,8 @@ to the innermost such element:
 
 | `data-cull-action` | On | Runs |
 | --- | --- | --- |
+| `view-queue` | review tabs and review shortcuts | `switchCullView()` |
+| `group` | Group by encounter | toggles `state.groupByEncounter` |
 | `clear-pinned` | the summary's Clear N pinned link | `clearPinnedDecisions()` |
 | `accept-suggestions` | the summary's Accept suggestions button | `acceptCullSuggestions()` |
 | `review-rejected` | the summary's Review rejected link | `reviewCullRejected()` |
@@ -113,7 +132,7 @@ to the innermost such element:
 | `cycle` | a card's decision badge | `toggleCullAction()` |
 | `release` | a card's Pinned label | `releaseCullDecision()` |
 | `select-reference` / `compare` | a favorite's / another card's image | `selectCullReference()` / `openCullComparison()` |
-| `set` (`data-cull-decision`) | Add favorite, Remove favorite, Undecided, Reject | `setCullAction()` |
+| `set` (`data-cull-decision`) | Accept, Keep, Undecided, Reject | `setCullAction()` |
 | `inspect` | Inspect burst | `openCullInspection()` |
 | `view` | View | `openLightbox()` with `cullLightboxPhotos()` |
 
@@ -144,10 +163,10 @@ globals, and read state as `ctx.state`.
   pin wins. Complete analysis can suggest a reject with measured reasons or
   fill a species' daily shortlist to three from the encounter rankings.
   A relative ranking never establishes that a frame is in focus.
-- Suggestions participate in comparison and the reject review. They stay
-  out of Apply, keeper records and deletion until the photographer accepts
-  them. Accepting one or all in the current scope stages pins. Apply saves
-  the choices as one undoable edit. Deletion remains a separate action.
+- Suggestions appear in comparisons. They stay out of saved flags, keeper
+  records and deletion until the photographer accepts them. Accepting one
+  or all in the current tab stages pins. **Save flags** writes the choices
+  as one undoable edit.
 - A reject is recorded in favor of a photo that is kept. The keeper chosen
   in Compare (`state.cullRejectKeepers`) is remembered only while the decision is
   a reject; changing or releasing the decision drops it, and Apply moves the
@@ -196,5 +215,5 @@ Measurements are hidden until requested so the photographer can judge focus
 first. Edge hints refer to the detected animal’s box. Grid, Pair and Single use the shared burst comparison view. Keep, Reject and
 Clear pin the same photo decisions as the overview, with the favorite or
 pinned reference recorded for a rejection. Release pin restores the previous
-suggestion or saved flag. Only Apply on the overview writes catalog flags.
+suggestion or saved flag. Use **Save flags** on the overview to write these decisions.
 Inspecting focus never changes subject choices or edits.

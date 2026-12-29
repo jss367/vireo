@@ -62,7 +62,7 @@ def test_reject_is_recorded_in_favor_of_the_kept_photo(live_server, page):
     expect(keeper).to_have_attribute("title", "Instead of enc1-a.jpg · eye Tenengrad 610 vs 1840 (same encounter)")
 
     page.click("#applyBtn")
-    expect(page.locator("#cullStatus")).to_contain_text("Applied!")
+    expect(page.locator("#cullStatus")).to_contain_text("Flags saved")
     assert applied[0]["rejections"] == [{
         "photo_id": 2, "keeper_photo_id": 1,
         "comparison": {"basis": "eye", "measurement_name": "Tenengrad", "photo": 610, "keeper": 1840,
@@ -70,7 +70,7 @@ def test_reject_is_recorded_in_favor_of_the_kept_photo(live_server, page):
     }]
     # Saved now: the card keeps saying what it lost to, in the past tense.
     expect(_card(page, 2).locator(".cull-keeper")).to_have_text("rejected instead of enc1-a.jpg")
-    expect(_card(page, 2).locator(".cull-card-source")).to_have_text("Applied")
+    expect(_card(page, 2).locator(".cull-card-source")).to_have_text("Saved")
 
 
 def test_orphaned_rejects_are_listed_and_can_go_back_to_undecided(live_server, page):

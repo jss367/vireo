@@ -1,7 +1,7 @@
 // Changing decisions: expanding a species, cycling and setting a photo's
 // action, releasing and clearing pins, and Apply.
 
-import { cullOperationPending, rebuildCullDataFromPipeline, updateCullApplyButton } from './analysis.js';
+import { cullOperationPending, rebuildCullDataFromPipeline, showCullStatus, updateCullApplyButton } from './analysis.js';
 import { cullCount, manualDecisionCount, unappliedPinCount } from './decisions.js';
 import { syncCullSourceFlags } from './favorites.js';
 import { cullAllDisplayPhotos, cullRejectionsPayload, cullSourcePhoto, loadCullOrphans } from './keepers.js';
@@ -12,7 +12,8 @@ import { state } from './state.js';
 export function toggleSpecies(idx) {
   state.expandedSpecies[idx] = !state.expandedSpecies[idx];
   var body = /** @type {HTMLElement} */ (document.getElementById('speciesBody' + idx));
-  body.style.display = body.style.display === 'none' ? '' : 'none';
+  body.style.display = state.expandedSpecies[idx] ? '' : 'none';
+  body.previousElementSibling?.setAttribute('aria-expanded', String(state.expandedSpecies[idx]));
 }
 
 /** @param {number} speciesIdx @param {number} poseIdx @param {number} photoId */
@@ -41,7 +42,10 @@ export function setCullAction(photoId, action) {
 /** Stage the suggestions in this scope once, before rebuilding the shortlist. */
 export function acceptCullSuggestions() {
   if (!state.cullData || cullOperationPending()) return;
+  if (state.cullView === 'review') return;
   for (const photo of cullAllDisplayPhotos()) {
+    if (state.cullView === 'keep' && photo.action !== 'keep') continue;
+    if (state.cullView === 'suggested' && photo.action !== 'reject') continue;
     if (photo.decision_source !== 'suggestion') continue;
     state.cullManualDecisions[photo.photo_id] = photo.action;
     delete state.cullRejectKeepers[photo.photo_id];
@@ -69,11 +73,7 @@ export function clearPinnedDecisions() {
   state.cullRejectKeepers = {};
   state.cullDirty = false;
   rebuildCullDataFromPipeline();
-  var status = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
-  if (status) {
-    status.textContent = 'Pinned decisions cleared \u2014 showing the current suggestions.';
-    status.style.color = 'var(--text-dim)';
-  }
+  showCullStatus('Pinned decisions cleared', 'ready');
 }
 
 /** @param {CullData} data @returns {{keepers: number[], rejects: number[], unflag: number[], rejections: CullRejection[], appliedPins: Record<string, CullAction>}} */
@@ -227,15 +227,16 @@ export async function applyCulling() {
   const skipped = (review.proposed_picks || 0) + (review.proposed_rejects || 0);
   if (skipped) changes.push(cullCount(skipped, 'unaccepted suggestion') + ' left unchanged');
   if (!(await confirmInPage({
-    title: 'Apply culling decisions?',
-    message: 'This sets the flag on each photo. Use Undo below to restore the previous flags.',
+    title: 'Save photo flags for this selection?',
+    message: 'This saves choices across all review tabs. No files will be deleted. You can undo flag changes.',
     details: changes,
-    confirmLabel: 'Apply decisions',
+    confirmLabel: 'Save flags',
   }))) return;
   if (state.cullData !== review || cullOperationPending()) return;
 
   state.cullBusy = true;
-  /** @type {HTMLButtonElement} */ (document.getElementById('applyBtn')).disabled = true;
+  updateCullApplyButton();
+  showCullStatus('Saving flags…', 'running');
   try {
     var resp = /** @type {{ok?: boolean, keepers?: number, rejects?: number, cleared?: number} | null | undefined} */ (
       await safeFetch('/api/culling/apply', {
@@ -249,13 +250,12 @@ export async function applyCulling() {
     loadCullOrphans();
     var serverCleared = resp && typeof resp.cleared === 'number' ? resp.cleared : split.clearing;
     var serverReview = Math.max(0, unflag.length - serverCleared);
-    var statusMsg = 'Applied! ' + keepers.length + ' keepers, ' + rejects.length + ' rejected';
+    var statusMsg = 'Flags saved · ' + cullCount(keepers.length, 'keeper') + ', ' + rejects.length + ' rejected';
     if (serverCleared) statusMsg += ', ' + serverCleared + ' cleared';
     if (serverReview) statusMsg += ', ' + serverReview + ' saved as Review';
-    /** @type {HTMLElement} */ (document.getElementById('cullStatus')).textContent = statusMsg;
-    /** @type {HTMLElement} */ (document.getElementById('cullStatus')).style.color = 'var(--accent)';
+    showCullStatus(statusMsg, 'ready');
   } catch(e) {
-    /** @type {HTMLElement} */ (document.getElementById('cullStatus')).textContent = 'Error: ' + (e instanceof Error ? e.message : String(e));
+    showCullStatus('Could not save flags. ' + (e instanceof Error ? e.message : String(e)), 'save-error');
   } finally {
     state.cullBusy = false;
     updateCullApplyButton();

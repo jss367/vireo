@@ -11,6 +11,8 @@ export async function loadCollections() {
   if (requested) {
     if (!/^[1-9][0-9]*$/.test(requested)) throw new Error('Invalid culling collection');
     state.selectedCollectionId = Number(requested);
+    /** @type {HTMLElement} */ (document.getElementById('cullFilters')).hidden = true;
+    document.getElementById('cullFiltersBtn')?.setAttribute('aria-expanded', 'false');
   }
   try {
     var options = /** @type {{collections: {id: number, name: string, degraded: boolean, has_visual: boolean}[]}} */ (
@@ -52,13 +54,15 @@ async function onCullCollectionChange() {
   var val = /** @type {HTMLSelectElement} */ (document.getElementById('cullCollection')).value;
   var parsed = val ? parseInt(val, 10) : NaN;
   state.selectedCollectionId = isFinite(parsed) ? parsed : null;
+  state.cullView = 'all';
+  state.expandedSpecies = {};
   // Re-run analysis whenever the scope changes so KEEP/REVIEW/REJECT
   // labels are computed against the selected collection's photos only.
   // Filtering the existing library-wide results client-side would
   // leave the labels influenced by photos outside the collection.
   if (state.pipelineResults || state.cullSourceResults) {
     state.cullScopeFailed = true;
-    recomputeCulling('/api/pipeline/regroup-live', 'Analysis complete!', true);
+    recomputeCulling('/api/pipeline/regroup-live', 'Analysis complete', true);
   }
 }
 

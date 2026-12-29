@@ -14,7 +14,7 @@ function load(context, files) {
 }
 function page() {
   const context = vm.createContext({document: {}, captureTime: value => value, historyBusy: () => false});
-  load(context, ['state', 'decisions', 'favorites']);
+  load(context, ['state', 'decisions', 'favorites', 'analysis']);
   context.state = vm.runInContext('state', context);
   return context;
 }
@@ -99,7 +99,7 @@ test('Apply status distinguishes photos actually cleared from already-none Revie
     cullOperationPending: () => false,
     confirmInPage: async options => { prompts.push(options.details.join('\n')); return true; },
     safeFetch: async () => ({ok: true, keepers: 0, rejects: 0, cleared: 1}),
-    document: {getElementById: (id) => id === 'applyBtn' ? applyBtn : statusEl},
+    document: {getElementById: (id) => id === 'cullStatus' ? statusEl : applyBtn},
     rebuildCullDataFromPipeline() {}, updateCullApplyButton() {},
     syncCullSourceFlags() {},
   });

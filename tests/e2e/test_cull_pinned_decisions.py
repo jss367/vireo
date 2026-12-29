@@ -137,14 +137,14 @@ def test_applied_flags_win_over_fresh_suggestion(live_server, page):
     # Photo 1 was rejected by an earlier apply, so that decision shows even
     # though this run's label says KEEP.
     expect(_card(page, 1)).to_have_class(re.compile(r"\breject\b"))
-    expect(_card(page, 1).locator(".cull-card-source")).to_have_text("Applied")
-    expect(page.locator(".summary-stat", has_text="Already applied")).to_contain_text("1")
+    expect(_card(page, 1).locator(".cull-card-source")).to_have_text("Saved")
+    expect(page.locator(".summary-stat", has_text="Already saved")).to_contain_text("1")
 
     # Saved picks/rejections are always honored in the favorites-first flow.
     expect(page.locator(".summary-link", has_text="Ignore 1 saved flags")).to_have_count(0)
     _nudge_scoring_slider(page, _results({1: {"flag": "rejected", "flag_confirmation_status": "confirmed"}}))
     expect(_card(page, 1)).to_have_class(re.compile(r"\breject\b"))
-    expect(_card(page, 1).locator(".cull-card-source")).to_have_text("Applied")
+    expect(_card(page, 1).locator(".cull-card-source")).to_have_text("Saved")
 
 
 def test_applied_flags_survive_recompute(live_server, page):
@@ -158,7 +158,7 @@ def test_applied_flags_survive_recompute(live_server, page):
 
     expect(_card(page, 2)).to_have_class(re.compile(r"\bkeep\b"))
     expect(_card(page, 1)).to_have_class(re.compile(r"\breject\b"))
-    expect(_card(page, 1).locator(".cull-card-source")).to_have_text("Applied")
+    expect(_card(page, 1).locator(".cull-card-source")).to_have_text("Saved")
 
 
 def test_apply_clears_the_flag_behind_a_review_decision(live_server, page):
@@ -205,10 +205,10 @@ def test_apply_turns_keep_and_reject_pins_into_saved_flags(live_server, page):
     expect(_card(page, 2).locator(".cull-card-source")).to_have_text("Pinned")
 
     page.click("#applyBtn")
-    expect(page.locator("#cullStatus")).to_contain_text("Applied!")
+    expect(page.locator("#cullStatus")).to_contain_text("Flags saved")
 
     # The decision is a saved flag now, not a session override.
     expect(_card(page, 2)).to_have_class(re.compile(r"\breject\b"))
-    expect(_card(page, 2).locator(".cull-card-source")).to_have_text("Applied")
+    expect(_card(page, 2).locator(".cull-card-source")).to_have_text("Saved")
     expect(page.locator(".summary-stat", has_text="Pinned by you")).to_have_count(0)
     assert page.evaluate("cullState.cullDirty") is False

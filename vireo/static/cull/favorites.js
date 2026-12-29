@@ -4,13 +4,13 @@
 
 import {
   cullOperationPending, pipelineBody, rebuildCullDataFromPipeline, runCulling, setPipelineResults,
-  updateCullApplyButton,
+  showCullStatus, updateCullApplyButton,
 } from './analysis.js';
 import { setCullAction } from './actions.js';
 import { cullCount, speciesListForEncounter, speciesListForPhoto, unappliedPinCount } from './decisions.js';
-import { cullGroupsForSpecies } from './focus.js';
+import { cullCandidateVisible, cullGroupsForSpecies } from './focus.js';
 import { openCullInspection } from './inspection.js';
-import { cullCardKeeper, cullDetailLine, cullQualityOrder, isCullKeeper, loadCullOrphans } from './keepers.js';
+import { cullCardKeeper, cullDetailLine, cullQualityOrder, cullSourcePhoto, isCullKeeper, loadCullOrphans } from './keepers.js';
 import { renderCulling } from './render.js';
 import { getGroupingConfig, getScoringConfig } from './settings.js';
 import {
@@ -149,13 +149,30 @@ export function renderCullSpeciesOptions() {
     ? Array.from(state.cullSelectedSpecies.values()).join(', ') : 'All species';
 }
 
+/** Use only the photos in the analysis, preserving camera-local days. */
 export function renderCullScope() {
-  var names = state.cullSelectedSpecies.size ? Array.from(state.cullSelectedSpecies.values()).join(', ') : 'All species';
-  var from = /** @type {HTMLInputElement} */ (document.getElementById('cullDateFrom')).value;
-  var to = /** @type {HTMLInputElement} */ (document.getElementById('cullDateTo')).value;
-  var dates = from && to ? from + ' through ' + to : from ? 'From ' + from : to ? 'Through ' + to : 'All dates';
-  /** @type {HTMLElement} */ (document.getElementById('cullScope')).textContent = names + ' · ' + dates + ' · ' +
-    cullCount(state.cullData ? state.cullData.total_photos : 0, 'photo') + ' with processing results';
+  const groups = state.cullData?.species_groups || [];
+  const single = groups.length === 1 ? groups[0] : null;
+  const title = /** @type {HTMLElement} */ (document.getElementById('cullTitle'));
+  title.textContent = single ? single.species : 'Cull';
+  const parts = [];
+  if (groups.length > 1) parts.push(groups.length + ' species');
+  const days = new Set(groups.flatMap(sg => cullGroupsForSpecies(sg).flatMap(g => g.photos.map(p => p.day))));
+  const dates = [...days].filter(Boolean).sort();
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  if (first && last) {
+    const format = new Intl.DateTimeFormat('en-US', {month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
+    const start = new Date(first + 'T00:00:00Z');
+    const end = new Date(last + 'T00:00:00Z');
+    if (Number.isFinite(+start) && Number.isFinite(+end)) {
+      parts.push(first === last ? format.format(start) : format.format(start) + ' – ' + format.format(end));
+    }
+  }
+  if (days.has('')) parts.push(dates.length ? 'Some dates unknown' : 'Date unknown');
+  parts.push(cullCount(state.cullData?.total_photos || 0, 'photo'));
+  /** @type {HTMLElement} */ (document.getElementById('cullScope')).textContent = parts.join(' · ');
+  /** @type {HTMLElement} */ (document.getElementById('cullFiltersBtn')).textContent = hasCullFilters() ? 'Filters on' : 'Filters';
 }
 
 export function clearCullSpecies() {
@@ -179,6 +196,7 @@ export function onCullScopeChange() {
   if (state.browseCompare) state.browseCompare.close();
   closeCullRejected();
   state.expandedSpecies = {};
+  state.cullView = 'all';
   renderCullSpeciesOptions();
   state.pipelineResults = state.cullSourceResults;
   rebuildCullDataFromPipeline();
@@ -186,13 +204,16 @@ export function onCullScopeChange() {
   var to = /** @type {HTMLInputElement} */ (document.getElementById('cullDateTo')).value;
   if (from && to && from > to) {
     state.cullScopeFailed = true;
-    /** @type {HTMLElement} */ (document.getElementById('cullStatus')).textContent = 'Choose an end date on or after the start date.';
+    showCullStatus('Choose an end date on or after the start date.', 'invalid');
     updateCullApplyButton();
     return;
   }
   state.cullScopeFailed = false;
   if (state.cullSourceCollectionId !== state.selectedCollectionId || (state.cullSourceResults && cullScopePhotoIds().length)) { state.cullScopeFailed = true; runCulling(); }
-  else updateCullApplyButton();
+  else {
+    showCullStatus(state.cullSourceResults ? 'No matching photos' : '', 'idle');
+    updateCullApplyButton();
+  }
 }
 
 /** @param {CullEncounter} enc @param {number} id @param {number} encounterIndex */
@@ -313,18 +334,29 @@ export function cullFavoritesHtml(sg, si) {
       favorites.slice().sort(cullQualityOrder)[0];
     state.cullFavoriteReferences[sg.species_key] = pick ? pick.photo_id : null;
   }
-  // With no favorites the block is one line, so the photos below start higher.
-  if (!favorites.length) {
-    return '<div class="cull-favorites cull-favorites-empty"><div class="cull-favorites-heading">Favorites <span>0</span></div>' +
-      '<p class="cull-hint">No favorites yet. Add your own picks from the photos below.</p></div>';
+  if (state.cullView === 'suggested' || state.cullView === 'review') {
+    const current = favorites.find(p => p.photo_id === state.cullFavoriteReferences[sg.species_key]);
+    if (!current) return '<p class="cull-hint">Open a photo to inspect it, or add a favorite to compare side by side.</p>';
+    return '<div class="cull-reference"><img src="' + escapeAttr(thumbnailUrl(current)) + '" alt="">' +
+      '<span>Compare with <strong>' + escapeHtml(current.filename) + '</strong></span>' +
+      '<span class="cull-hint">Select a photo below to compare. You can switch keepers in the comparison.</span></div>';
   }
-  var html = '<div class="cull-favorites"><div class="cull-favorites-top"><div class="cull-favorites-heading">Favorites <span>' +
-    favorites.length + '</span></div><p class="cull-hint">Select a favorite, then a remaining photo to compare them side by side.</p></div>';
+  if (!favorites.length) {
+    return '<div class="cull-favorites cull-favorites-empty"><h2>No favorites yet</h2>' +
+      '<p class="cull-hint">Add a favorite below to compare photos side by side.</p></div>';
+  }
+  const recommended = favorites.every(p => p.decision_source === 'suggestion' || p.decision_source === 'auto');
+  var html = '<div class="cull-favorites"><div class="cull-favorites-top"><h2>' +
+    (recommended ? 'Recommended keepers' : 'Keepers') + ' <span>' + favorites.length +
+    '</span></h2><p class="cull-hint">Select a keeper to use as your comparison reference.</p></div>';
   /** @type {Record<string, CullDisplayPhoto[]>} */
   var days = Object.create(null);
   favorites.forEach(function(p) { (days[p.day] || (days[p.day] = [])).push(p); });
-  Object.keys(days).sort().forEach(function(day) {
-    html += '<div class="cull-favorite-day"><div class="cull-day-label">' + escapeHtml(day || 'Date unknown') + '</div><div class="pose-strip">';
+  const sortedDays = Object.keys(days).sort();
+  sortedDays.forEach(function(day) {
+    html += '<div class="cull-favorite-day">';
+    if (sortedDays.length > 1) html += '<div class="cull-day-label">' + escapeHtml(day || 'Date unknown') + '</div>';
+    html += '<div class="pose-strip">';
     (days[day] || []).sort(function(a, b) {
       return Number(isCullKeeper(b)) - Number(isCullKeeper(a)) || cullQualityOrder(a, b);
     }).forEach(function(p) {
@@ -333,6 +365,21 @@ export function cullFavoritesHtml(sg, si) {
     html += '</div></div>';
   });
   return html + '</div>';
+}
+
+/** Keep the full evidence and attribution available without repeating the scorer on every tile.
+ * @param {CullDisplayPhoto} photo */
+function cardEvidence(photo) {
+  const scores = cullDetailLine(photo.photo_id);
+  const reason = photo.decision_source === 'suggestion' ? photo.suggestion_reason : '';
+  if (!reason && !scores) return '';
+  const note = reason && cullSourcePhoto(photo.photo_id)?.flag_suggestion?.reason;
+  const preview = note ? note.split(/(?<=[.!?])\s/)[0] : reason?.split(/ \(\d/)[0];
+  const summary = preview ? '<span>' + escapeHtml(preview) + '</span>' : 'Scores';
+  return '<details class="cull-detail"><summary>' + summary + '</summary>' +
+    (reason ? '<p class="cull-reason">' + escapeHtml(reason) + '</p>' : '') +
+    (scores ? '<p title="' + escapeAttr(scores.title) + '">' + escapeHtml(scores.text) + '</p>' : '') +
+    '</details>';
 }
 
 /**
@@ -354,25 +401,25 @@ export function cullCardHtml(photo, si, pi, favorite) {
   if (photo.decision_source === 'manual') {
     source = '<button class="cull-card-source manual" title="Your decision is preserved when suggestions change. Click to release it." data-cull-action="release">Pinned</button>';
   } else if (photo.decision_source === 'confirmed') {
-    source = '<span class="cull-card-source confirmed" title="Saved photo flag">Applied</span>';
+    source = '<span class="cull-card-source confirmed" title="Saved photo flag">Saved</span>';
   }
   var thumb = thumbnailUrl(photo);
   const proposed = photo.decision_source === 'suggestion';
-  if (proposed) {
-    source = '<span class="cull-card-source suggested">Suggested</span>';
-    cardClass += ' proposed';
+  if (proposed) cardClass += ' proposed';
+  var status = 'Undecided';
+  if (favorite) {
+    status = proposed ? 'Suggested keeper' : photo.decision_source === 'auto' ? 'Suggested · ready to save' : 'Picked by you';
+  } else if (photo.action === 'reject') {
+    status = proposed ? 'Suggested reject' : 'Rejected';
   }
-  var status = favorite ? (proposed || photo.decision_source === 'auto' ? 'Suggested favorite' : 'Picked by you')
-    : photo.action === 'reject' ? (proposed ? 'Suggested reject' : 'Rejected') : 'Undecided';
   if (favorite && photo.suggested_for && photo.suggested_for !== sg.species) status += ' for ' + escapeHtml(photo.suggested_for);
   // The same photo is listed under each species it shows; one decision covers all.
   var also = (photo.also_species || []).length
     ? '<div class="cull-also-species" title="This photo shows more than one species. Its decision is the same under each.">Also under ' + escapeHtml((photo.also_species || []).join(', ')) + '</div>' : '';
   var click = favorite ? 'select-reference' : 'compare';
+  const photoAction = favorite ? 'Select reference: ' : sg.keepers ? 'Compare: ' : 'Open photo: ';
   var keeper = '';
-  if (proposed && photo.suggestion_reason) {
-    keeper = '<div class="cull-reason">' + escapeHtml(photo.suggestion_reason) + '</div>';
-  } else if (photo.action === 'reject') {
+  if (!proposed && photo.action === 'reject') {
     var group = (sg.scene_groups || sg.pose_groups || [])[pi];
     var chosen = group ? cullCardKeeper(photo, group, sg) : null;
     keeper = chosen
@@ -381,23 +428,22 @@ export function cullCardHtml(photo, si, pi, favorite) {
         '<span>' + (chosen.saved ? '' : 'Will be ') + 'rejected instead of ' + escapeHtml(chosen.name) + '</span></div>'
       : '<div class="cull-keeper none">Nothing kept to compare against</div>';
   }
-  var detailLine = cullDetailLine(id);
-  var detail = detailLine
-    ? '<div class="cull-detail" title="' + escapeAttr(detailLine.title) + '">' + escapeHtml(detailLine.text) + '</div>' : '';
   var html = '<div class="' + cardClass + '" data-photo-id="' + id + '" data-filename="' + escapeAttr(photo.filename) +
     '" data-cull-species="' + si + '" data-cull-group="' + pi + '">' +
-    '<div class="cull-card-image">' + badge + source + '<button class="cull-image-button" data-cull-action="' + click + '" aria-label="' + escapeAttr((favorite ? 'Select reference: ' : 'Compare: ') + photo.filename) + '">' +
-    '<img src="' + escapeAttr(thumb) + '" alt="' + escapeAttr(photo.filename) + '" loading="lazy"></button></div>' +
-    '<div class="cull-card-info"><div class="cull-quality">' + status + (reference ? ' · Reference' : '') + '</div>' +
-    '<div class="cull-filename">' + escapeHtml(photo.filename) + '</div>' + detail + also + keeper + '<div class="cull-card-controls">';
+    '<div class="cull-card-image">' + source + (reference ? '<span class="reference-label">Reference</span>' : '') +
+    '<button class="cull-image-button" data-cull-action="' + click + '" aria-label="' + escapeAttr(photoAction + photo.filename) + '">' +
+    '<img src="' + escapeAttr(thumb) + '" alt="' + escapeAttr(photo.filename) + '" loading="lazy"></button>' +
+    '<div class="cull-tools-row"><button data-cull-action="view">View</button>' +
+    '<button data-cull-action="inspect">Inspect burst</button></div></div>' +
+    '<div class="cull-card-info"><div class="cull-card-caption">' + badge + '<span class="cull-quality">' + status + '</span>' +
+    '<div class="cull-filename" title="' + escapeAttr(photo.filename) + '">' + escapeHtml(photo.filename) + '</div></div>' +
+    also + keeper + cardEvidence(photo) + '<div class="cull-card-controls">';
   if (proposed) html += '<button class="accept-suggestion" data-cull-action="set" data-cull-decision="' +
-    photo.action + '">' + (favorite ? 'Accept pick' : 'Accept reject') + '</button>';
-  if (!favorite) html += '<button data-cull-action="set" data-cull-decision="keep">Add favorite</button>';
-  else html += '<button data-cull-action="set" data-cull-decision="review">Remove favorite</button>';
+    photo.action + '" aria-label="' + (favorite ? 'Accept pick' : 'Accept reject') + '">Accept</button>';
+  if (!favorite) html += '<button data-cull-action="set" data-cull-decision="keep" aria-label="Add favorite">Keep</button>';
+  else html += '<button data-cull-action="set" data-cull-decision="review">Undecided</button>';
   html += photo.action === 'reject' ? '<button data-cull-action="set" data-cull-decision="review">Undecided</button>'
     : '<button data-cull-action="set" data-cull-decision="reject">Reject</button>';
-  html += '<button data-cull-action="inspect">Inspect burst</button>';
-  html += '<button title="Open photo" data-cull-action="view">View</button>';
   return html + '</div></div></div>';
 }
 
@@ -409,20 +455,18 @@ export function selectCullReference(si, id) {
   renderCulling();
 }
 
-/** @param {number} si @param {number} id */
-export function openCullComparison(si, id) {
+/** @param {number} si @param {number} id @param {boolean} [acceptedOnly] */
+export function openCullComparison(si, id, acceptedOnly = false) {
   var sg = state.cullData && state.cullData.species_groups[si];
   if (!sg) return;
   var refs = cullFavoritesForSpecies(sg);
   if (!refs.length) {
-    var p = cullGroupsForSpecies(sg).flatMap(function(g) { return g.photos; }).find(function(p) { return p.photo_id === id; });
-    if (!p) return;
-    openLightbox(id, p.filename, cullGroupsForSpecies(sg).flatMap(function(g) {
-      return g.photos.map(function(p) { return {id: p.photo_id, filename: p.filename}; });
-    }));
+    const photos = cullGroupsForSpecies(sg).flatMap(g => g.photos).filter(acceptedOnly ? isDecidedReject : cullCandidateVisible);
+    const current = photos.find(p => p.photo_id === id);
+    if (current) openLightbox(id, current.filename, photos.map(p => ({id: p.photo_id, filename: p.filename})));
     return;
   }
-  state.cullCompareState = {species: sg.species_key, photoId: id};
+  state.cullCompareState = {species: sg.species_key, photoId: id, acceptedOnly};
   renderCullComparison();
 }
 
@@ -430,7 +474,7 @@ function cullComparePhotos() {
   const shown = state.cullCompareState;
   if (!shown || !state.cullData) return [];
   var sg = state.cullData.species_groups.find(function(g) { return g.species_key === shown.species; });
-  return sg ? cullGroupsForSpecies(sg).flatMap(function(g) { return g.photos; }).filter(function(p) { return !p.favorite; }) : [];
+  return sg ? cullGroupsForSpecies(sg).flatMap(function(g) { return g.photos; }).filter(shown.acceptedOnly ? isDecidedReject : cullCandidateVisible) : [];
 }
 
 export async function renderCullComparison() {
@@ -478,7 +522,8 @@ function decideCullComparison(action) {
   candidates = cullComparePhotos();
   if (!candidates.length) return state.browseCompare.close();
   // Advance after each decision while preserving the reference photo.
-  var nextIndex = action === 'keep' ? Math.min(index, candidates.length - 1) : Math.min(index + 1, candidates.length - 1);
+  const staysInView = candidates[index]?.photo_id === id;
+  var nextIndex = Math.min(index + Number(staysInView), candidates.length - 1);
   var nextPhoto = candidates[nextIndex];
   if (nextPhoto) shown.photoId = nextPhoto.photo_id;
   renderCullComparison();
@@ -537,7 +582,7 @@ export function closeCullRejected() {
 }
 
 /**
- * Every reject on screen, once, with the keeper its card shows.
+ * Every accepted reject in this selection, once, with the keeper its card shows.
  *
  * @returns {{photo: CullDisplayPhoto, speciesIndex: number, keeper: ReturnType<typeof cullCardKeeper>}[]}
  */
@@ -548,7 +593,7 @@ function cullRejectedWithKeepers() {
   (state.cullData ? state.cullData.species_groups : []).forEach(function(sg, speciesIndex) {
     cullGroupsForSpecies(sg).forEach(function(group) {
       group.photos.forEach(function(p) {
-        if (p.action !== 'reject' || seen.has(p.photo_id)) return;
+        if (!isDecidedReject(p) || seen.has(p.photo_id)) return;
         seen.add(p.photo_id);
         out.push({photo: p, speciesIndex, keeper: cullCardKeeper(p, group, sg)});
       });
@@ -591,31 +636,19 @@ export function reviewCullRejected() {
     inspect.appendChild(img);
     inspect.addEventListener('click', function() {
       closeCullRejected();
-      openCullComparison(entry.speciesIndex, p.photo_id);
+      openCullComparison(entry.speciesIndex, p.photo_id, true);
     });
     var name = document.createElement('div'); name.textContent = p.filename;
     var why = document.createElement('div'); why.className = 'cull-hint';
     why.textContent = entry.keeper ? entry.keeper.text : 'Nothing kept to compare against';
     card.append(inspect, name, why);
-    if (!isDecidedReject(p)) {
-      why.textContent = 'Suggested reject · ' + p.suggestion_reason;
-      const accept = document.createElement('button');
-      accept.textContent = 'Accept reject';
-      accept.addEventListener('click', function() { setCullAction(p.photo_id, 'reject'); reviewCullRejected(); });
-      card.appendChild(accept);
-    }
     var restore = document.createElement('button'); restore.textContent = 'Keep undecided';
     restore.addEventListener('click', function() { setCullAction(p.photo_id, 'review'); reviewCullRejected(); });
     card.appendChild(restore); list.appendChild(card);
   });
-  const decided = rejected.filter(entry => isDecidedReject(entry.photo)).length;
-  const suggested = rejected.length - decided;
-  const message = /** @type {HTMLElement} */ (document.getElementById('cullRejectedSuggestions'));
-  message.hidden = !suggested;
-  message.textContent = cullCount(suggested, 'suggestion') + ' awaiting your choice. Only accepted rejects can be deleted.';
   const remove = /** @type {HTMLButtonElement} */ (document.getElementById('cullDeleteRejected'));
-  remove.disabled = !decided;
-  remove.textContent = suggested && decided ? 'Delete ' + cullCount(decided, 'accepted reject') + '…' : 'Delete rejected photos…';
+  remove.disabled = !rejected.length;
+  remove.textContent = 'Delete ' + cullCount(rejected.length, 'rejected photo') + '…';
   /** @type {HTMLElement} */ (document.getElementById('cullRejectedCount')).textContent = cullCount(rejected.length, 'rejected photo') + ' in this selection';
   if (!dialog.open) dialog.showModal();
   list.scrollTop = scrollTop;
@@ -697,6 +730,7 @@ export function initializeCullFavorites() {
   /** @type {HTMLSelectElement} */ (document.getElementById('cullCompareReference')).addEventListener('change', function(e) {
     if (!state.cullCompareState) return;
     state.cullFavoriteReferences[state.cullCompareState.species] = Number(/** @type {HTMLSelectElement} */ (e.target).value);
+    renderCulling();
     renderCullComparison();
   });
   document.addEventListener('keydown', function(e) {
@@ -750,13 +784,11 @@ export async function recomputeCulling(endpoint, statusText, sourceOnly) {
   sourceOnly = sourceOnly || state.cullSourceCollectionId !== state.selectedCollectionId;
   var scoped = !sourceOnly && hasCullFilters();
   if (scoped && !cullScopePhotoIds().length) {
-    /** @type {HTMLElement} */ (document.getElementById('cullStatus')).textContent = 'No photos match the selected species and dates.';
+    showCullStatus('No photos match the selected species and dates.', 'idle');
     return;
   }
   var seq = ++state.cullAnalysisSeq;
-  const message = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
-  message.textContent = 'Analyzing photos…';
-  message.style.color = 'var(--text-dim)';
+  showCullStatus('Analyzing photos…', 'running');
   if (sourceOnly && hasCullFilters()) state.cullScopeFailed = true;
   state.cullAnalysisPending++;
   updateCullApplyButton();
@@ -775,9 +807,7 @@ export async function recomputeCulling(endpoint, statusText, sourceOnly) {
     }
   } catch (error) {
     if (seq === state.cullAnalysisSeq) {
-      var status = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
-      status.textContent = 'Error: ' + (error instanceof Error ? error.message : String(error));
-      status.style.color = 'var(--danger)';
+      showCullStatus('Analysis failed. ' + (error instanceof Error ? error.message : String(error)), 'error');
     }
   } finally {
     state.cullAnalysisPending--;

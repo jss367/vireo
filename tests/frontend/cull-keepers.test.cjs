@@ -88,14 +88,22 @@ test('the review shows all catalog proposals, even over the shortlist limit, wit
   const data = ctx.state.cullData;
   assert.deepEqual([data.suggested_keepers, data.suggested_rejects, data.suggested_reviews], [7, 273, 206]);
   assert.deepEqual([data.proposed_picks, data.proposed_rejects, data.pending_count, data.confirmed_count], [7, 273, 0, 0]);
-  assert.match(node('cullSummary').innerHTML, /Review rejected \(273\)/);
+  assert.equal(node('cullTitle').textContent, 'Black Phoebe');
+  assert.equal(node('cullScope').textContent, 'December 27, 2026 · 486 photos');
+  assert.match(node('cullSummary').innerHTML, /Review suggested rejects/);
+  assert.doesNotMatch(node('cullSummary').innerHTML, /review-rejected/);
   assert.match(node('cullSummary').innerHTML, /Accept 280 suggestions/);
   assert.match(node('cullContent').innerHTML, /Assistant · Distinct pose/);
   assert.match(node('cullContent').innerHTML, /Assistant · Similar frame/);
   assert.doesNotMatch(node('cullContent').innerHTML, /Picked by you|Will be rejected/);
   assert.equal(node('applyBtn').disabled, true);
   assert.equal(ctx.state.cullDirty, false);
-  assert.equal(ctx.cullRejectedWithKeepers().length, 273);
+  assert.equal(ctx.cullRejectedWithKeepers().length, 0);
+  ctx.state.cullView = 'suggested';
+  ctx.renderCulling();
+  assert.equal(node('cullContent').innerHTML.match(/data-photo-id=/g).length, 273);
+  assert.match(node('cullSummary').innerHTML, /Accept 273 rejects/);
+  assert.doesNotMatch(node('cullSummary').innerHTML, /Accept 280 suggestions/);
   await ctx.applyCulling();
   await ctx.deleteCullRejected();
   assert.deepEqual(posted, []);
@@ -140,7 +148,7 @@ test('ranking and quality suggestions require current evidence and never imply a
   assert.equal(ctx.state.cullData.suggested_reviews, 4);
 });
 
-test('the reject dialog lets the photographer accept one proposal without approving the rest', () => {
+test('the deletion review only shows accepted rejects and can return them to undecided', () => {
   const {ctx, node, posted} = page({render: true});
   const input = results();
   for (const p of input.photos) Object.assign(p, catalogFlag('rejected', 'Similar pose'));
@@ -155,12 +163,16 @@ test('the reject dialog lets the photographer accept one proposal without approv
   node('cullRejectedDialog').showModal = function() { this.open = true; };
   ctx.reviewCullRejected();
   assert.equal(node('cullDeleteRejected').disabled, true);
-  assert.equal(list.children.length, 4);
-  assert.match(list.children[0].children[2].textContent, /Similar pose/);
-  list.children[0].children.find(button => button.textContent === 'Accept reject').click();
-  assert.equal(node('cullDeleteRejected').textContent, 'Delete 1 accepted reject…');
-  assert.match(node('cullRejectedSuggestions').textContent, /3 suggestions/);
+  assert.equal(list.children.length, 0);
+  ctx.setCullAction(1, 'reject');
+  ctx.reviewCullRejected();
+  assert.equal(list.children.length, 1);
+  assert.equal(node('cullDeleteRejected').textContent, 'Delete 1 rejected photo…');
   assert.deepEqual(plain(ctx.collectCullingApplyPayload(ctx.state.cullData).rejects), [1]);
+  list.children[0].children.find(button => button.textContent === 'Keep undecided').click();
+  assert.equal(list.children.length, 0);
+  assert.equal(node('cullDeleteRejected').disabled, true);
+  assert.equal(ctx.state.cullData.proposed_rejects, 3);
   assert.deepEqual(posted, []);
 });
 
@@ -485,4 +497,33 @@ test('mixing measured and unmeasured photos sorts transitively', () => {
   for (const result of sorted) assert.deepEqual(result, sorted[0]);
   // Measured photos lead unmeasured ones regardless of encounter rank.
   assert.deepEqual(sorted[0], [1, 2, 3]);
+});
+
+test('the keeper queue accepts only picks while the undecided queue cannot stage any suggestions', () => {
+  const {ctx, node, posted} = page({render: true});
+  const input = results();
+  Object.assign(input.photos[0], catalogFlag('flagged', 'Sharp eye'));
+  Object.assign(input.photos[1], catalogFlag('rejected', 'Soft'));
+  ctx.setPipelineResults(input);
+  ctx.state.cullView = 'review';
+  ctx.renderCulling();
+  assert.doesNotMatch(node('cullSummary').innerHTML, /accept-suggestions/);
+  ctx.acceptCullSuggestions();
+  assert.deepEqual(plain(ctx.state.cullManualDecisions), {});
+  ctx.state.cullView = 'keep';
+  ctx.renderCulling();
+  assert.match(node('cullSummary').innerHTML, /Accept 1 pick/);
+  ctx.acceptCullSuggestions();
+  assert.deepEqual(plain(ctx.state.cullManualDecisions), {1: 'keep'});
+  assert.equal(ctx.state.cullData.proposed_rejects, 1);
+  assert.deepEqual(posted, []);
+});
+
+test('a completed review without suggestions explains that the photographer can choose manually', () => {
+  const {ctx, node} = page({render: true});
+  ctx.setPipelineResults(results());
+  assert.equal(node('cullStatus').className, 'is-ready');
+  assert.match(node('cullDecisionStatus').textContent, /No suggestions/);
+  assert.equal(node('applyBtn').hidden, true);
+  assert.doesNotMatch(node('cullSummary').innerHTML, /accept-suggestions|review-rejected/);
 });
