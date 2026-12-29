@@ -85,7 +85,8 @@ export function renderDrives(volumes) {
       }
       for (const row of rows) {
         const line = document.createElement('code');
-        line.textContent = row.name+' · '+bytes(row.size)+' · '+row.path;
+        const backup = row.name === 'External editor files' ? ' · Separate backup required' : '';
+        line.textContent = row.name+backup+' · '+bytes(row.size)+' · '+row.path;
         details.append(line);
       }
       details.append(driveActions(rows, group.action));
