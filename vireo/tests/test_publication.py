@@ -28,6 +28,7 @@ def _fake_run(monkeypatch, *, scores=None):
         return {pid: [{**BOX, "category": "animal", "detector_model": "MDV6"}] for pid in ids}
 
     monkeypatch.setattr(publication.detection_store, "get_detections_for_photos", detections)
+    monkeypatch.setattr(publication.edit_suggestions, "off_focus_note", lambda db, pid: None)
     db = SimpleNamespace(photos=SimpleNamespace(review_rows=rows),
                          photo_versions=SimpleNamespace(publication_copies=lambda ids: {}))
     run = Publication(db, "/cache", {})

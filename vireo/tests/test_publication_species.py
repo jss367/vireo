@@ -474,6 +474,16 @@ def test_publishing_chosen_photos_again_reuses_their_edits(db, chosen_site, tmp_
     assert ids[0] in changed.overrides(ids)
 
 
+def test_cached_edits_still_report_off_focus_photos(chosen_site, monkeypatch):
+    rows, publish = chosen_site
+    pid = rows[0]["photos"][0]["id"]
+    monkeypatch.setattr("publication.edit_suggestions.off_focus_note",
+                        lambda db, photo_id: "Full frame kept" if photo_id == pid else None)
+    assert publish().review == ["goose0.jpg — Full frame kept"]
+    assert publish().review == ["goose0.jpg — Full frame kept"]
+    assert publish.edited == []
+
+
 def test_an_interrupted_publish_keeps_the_edits_it_finished(chosen_site, monkeypatch):
     rows, publish = chosen_site
     ids = [row["photos"][0]["id"] for row in rows]

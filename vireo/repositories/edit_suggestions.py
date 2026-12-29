@@ -177,9 +177,9 @@ class EditSuggestionRepository:
         """One string per photo holding every catalog value a proposal reads.
 
         The source file's recorded size and time, the files a decode can fall
-        back to, the frame and camera, the active mask, every detector region
-        with its verdict, the chosen subject, the species keywords and the
-        taxon each is linked to, each
+        back to, the frame and camera, the camera's recorded focus area, the
+        active mask, every detector region with its verdict, the chosen
+        subject, the species keywords and the taxon each is linked to, each
         region's predictions (species, confidence, class and review status in
         ``workspace_id``) and each classifier run's match and background
         scores, which decide whether a region is trusted as the animal, and
@@ -202,6 +202,7 @@ class EditSuggestionRepository:
                    json_array(p.file_size, p.file_mtime, p.working_copy_path, p.companion_path,
                               p.width, p.height, p.camera_make, p.camera_model, p.iso,
                               p.active_mask_variant, p.mask_path, p.flag = 'rejected') AS photo,
+                   vireo_focus_area(p.exif_data) AS camera_focus,
                    (SELECT detection_id FROM photo_subject_choices c WHERE c.photo_id = p.id) AS choice,
                    (SELECT json_group_array({region})
                     FROM (SELECT * FROM detections WHERE photo_id = p.id ORDER BY id) d) AS regions,
@@ -237,7 +238,7 @@ class EditSuggestionRepository:
         return {
             row["id"]: json.dumps(
                 [row["photo"], row["choice"], row["regions"], row["species"], row["predictions"],
-                 row["matches"], row["focus"]],
+                 row["matches"], row["focus"], row["camera_focus"]],
             )
             for row in rows
         }

@@ -893,8 +893,18 @@ class Publication:
             self.changed.append(f"{name} — {photos[0]['filename']} → {selected[0]['filename']}")
         return selected
 
+    def note_off_focus(self, photo):
+        """List a photo whose full frame was kept because its subject is in doubt."""
+        problem = edit_suggestions.off_focus_note(self.db, photo["id"])
+        note = f"{photo['filename']} — {problem}"
+        # The life list and Highlights can both show the photo.
+        if problem and note not in self.review:
+            self.review.append(note)
+
     def _review_detail(self, entry, selected, cover):
         # Report even on cache hits, after any species-verification swaps.
+        for photo in selected:
+            self.note_off_focus(photo)
         automatic = _automatic_photos(entry, selected, cover)
         if not automatic:
             return
@@ -1128,7 +1138,7 @@ def _check_prepared(run, subjects, entry, photos, cover, noted):
         run._site_checks.append((entry, agreed, False))
 
 
-def _prepare_each(run, ids):
+def _prepare_each(run, ids, photos):
     """Prepare photos one by one and return the unavailable ones.
 
     Finished photos are saved along the way, so a run that is cancelled, fails
@@ -1140,6 +1150,8 @@ def _prepare_each(run, ids):
             run.checkpoint()
             if run.explicit(pid) is None:
                 unavailable.append(pid)
+            else:
+                run.note_off_focus(photos[pid])
             if run.prepared and count % _SAVE_EVERY == 0:
                 run.prepared.save()
     finally:
@@ -1164,7 +1176,7 @@ def _prepare_species_selection(run, groups, cover):
     doubtful = {pid for pid in photos if pid not in rows or rows[pid]["flag"] == "rejected"}
     for batch in ([pid for pid in photos if pid in doubtful], [pid for pid in photos if pid not in doubtful]):
         problems = [f"{photos[pid]['filename']} is unavailable. Review the species selection."
-                    for pid in _prepare_each(run, batch)]
+                    for pid in _prepare_each(run, batch, photos)]
         if problems:
             raise ReviewNeeded(problems)
     subjects = WebsiteSubjects(run.db, run.checkpoint)
