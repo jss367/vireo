@@ -211,6 +211,23 @@ def test_menu_edit_on_the_whole_view_or_a_large_selection_confirms_its_count(liv
     assert not db.conn.execute("SELECT id FROM photos WHERE flag='flagged'").fetchall()
 
 
+def test_inspector_toggle_stays_at_the_right_of_the_first_toolbar_row(live_server, page):
+    page.set_viewport_size({"width": 1100, "height": 800})
+    expect(_open(live_server, page)).to_have_count(5)
+    toggle = page.get_by_role("button", name="Toggle inspector", exact=True)
+    expect(toggle).to_have_attribute("title", "Toggle inspector")
+    expect(toggle).to_have_text("")
+    expect(toggle.locator("svg")).to_be_visible()
+    for expanded in ("false", "true"):
+        toggle.press("Enter")
+        expect(toggle).to_have_attribute("aria-expanded", expanded)
+        bar = page.locator(".lv-search").bounding_box()
+        sort = page.locator("#viewSort").bounding_box()
+        button = toggle.bounding_box()
+        assert button["x"] + button["width"] == pytest.approx(bar["x"] + bar["width"], abs=1)
+        assert sort["y"] <= button["y"] + button["height"] / 2 <= sort["y"] + sort["height"]
+
+
 @pytest.mark.parametrize("width", [1440, 1100])
 @pytest.mark.parametrize("inspector", [True, False])
 def test_toolbar_keeps_its_height_when_the_selection_changes(live_server, page, width, inspector):
