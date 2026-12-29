@@ -1595,6 +1595,8 @@ def test_discovery_rechecks_transfer_priority_after_an_empty_final_root(db_with_
 
 def test_transfer_wait_is_not_mistaken_for_an_offline_root(tmp_path, monkeypatch):
     import threading
+    import time
+    from types import SimpleNamespace
 
     import new_images as module
 
@@ -1604,8 +1606,16 @@ def test_transfer_wait_is_not_mistaken_for_an_offline_root(tmp_path, monkeypatch
     results = []
     gate = _FakeReachability()
     monkeypatch.setattr(module, "_WALK_POLL_SECONDS", 0.01)
+    # Only the transfer wait advances the watchdog's clock, so a slow runner
+    # cannot make the walk that follows look stalled.
+    stall_timeout = 60
+    now = [0.0]
+    monkeypatch.setattr(module, "time", SimpleNamespace(
+        monotonic=lambda: now[0], sleep=time.sleep, time=time.time,
+    ))
 
     def checkpoint():
+        now[0] += stall_timeout * 2
         entered.set()
         assert release.wait(synchronization_timeout(5))
 
@@ -1613,7 +1623,7 @@ def test_transfer_wait_is_not_mistaken_for_an_offline_root(tmp_path, monkeypatch
         try:
             results.append(module._walk_root_bounded(
                 module._RootWalk(str(root), gate.mount_root, gate), set(), set(),
-                module._WalkProgress(None, 1, 0, 0, 0, checkpoint), 0.03,
+                module._WalkProgress(None, 1, 0, 0, 0, checkpoint), stall_timeout,
             ))
         finally:
             finished.set()
@@ -1622,8 +1632,9 @@ def test_transfer_wait_is_not_mistaken_for_an_offline_root(tmp_path, monkeypatch
     thread.start()
     try:
         assert entered.wait(synchronization_timeout(5))
-        # An intentional parked interval longer than the watchdog window
-        # must neither abandon the root nor publish an offline verdict.
+        # The clock is now past the watchdog window. Give the watchdog time
+        # to poll: it must neither abandon the root nor publish an offline
+        # verdict while the walk is parked.
         assert not finished.wait(0.15)
         assert gate.marked_offline == []
     finally:
