@@ -26638,7 +26638,7 @@ def test_get_filter_field_values_keeps_requested_clip_species_beyond_limit(tmp_p
         for name in ("Avocet", "Heron", "Osprey"):
             keyword_tagging.tag_photo(db, photo, db.keywords.add(name, is_species=True))
 
-    values = db.collections.get_filter_field_values
+    values = db.library.source().filter_choices
     first = {"value": "Avocet", "count": 1}
     assert values("species", limit=1) == [first]
     assert values("species", limit=1, include_species=["osprey"]) == [first, {"value": "Osprey", "count": 1}]

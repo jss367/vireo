@@ -95,9 +95,9 @@ def _filter_choices(db: Database, resolved: ResolvedView, facet: object) -> Resp
     limit = positive(facet.get("limit", 20))
     mixed = facet["field"] == "species" and facet.get("videos") is True
     clips = library_videos.species_counts(resolved) if mixed else []
-    values = db.library.source().get_filter_field_values(
+    values = db.library.source().filter_choices(
         facet["field"], rules=resolved.rules, folder_id=resolved.folder,
-        q=query, limit=limit, include_offline_folders=True,
+        q=query, limit=limit,
         include_species=(clip["value"] for clip in clips),
     )
     if mixed:

@@ -1846,8 +1846,7 @@ class CollectionRepository:
         return aggregate(self.conn, query, params)
 
     def get_filter_field_values(self, field, rules=None, q=None, limit=20,
-                                 folder_id=None, collection_id=None, *, include_offline_folders=False,
-                                 include_species: Iterable[str] = ()):
+                                 folder_id=None, collection_id=None, *, include_offline_folders=False):
         """Distinct values (with photo counts) for a suggest-capable field.
 
         Counts respect the supplied rule tree, so the caller can pass the
@@ -1861,6 +1860,12 @@ class CollectionRepository:
         (or zero) grid results than the badge promised. Raises ValueError
         for fields without value suggestions or malformed rules.
         """
+        return self._filter_field_values(
+            field, rules, q, limit, folder_id, collection_id, include_offline_folders=include_offline_folders,
+        )
+
+    def _filter_field_values(self, field, rules, q, limit, folder_id, collection_id, *,
+                             include_offline_folders, include_species: Iterable[str] = ()):
         folder_join, join_clause, where, params = self.build_query_from_rules(
             rules if rules is not None else [], include_offline_folders=include_offline_folders,
         )

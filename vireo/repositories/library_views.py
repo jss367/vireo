@@ -38,6 +38,13 @@ class _EntireLibrary(CollectionRepository):
         # catalog key, so metadata, color and prediction rules bind it.
         super().__init__(conn, lambda: catalog_key)
 
+    def filter_choices(self, field, *, rules=None, folder_id=None, q=None, limit=20, include_species=()):
+        """Include offline photos and the species needed to rank photos alongside clips."""
+        return self._filter_field_values(
+            field, rules, q, limit, folder_id, collection_id=None,
+            include_offline_folders=True, include_species=include_species,
+        )
+
     def _owns_navigation_rule(self, owner):
         # Views store navigation rules without an owner. Earlier selections
         # may still name this catalog; any other owner is a different catalog.
