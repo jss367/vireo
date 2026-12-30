@@ -304,6 +304,18 @@ If you have multiple whole-library local copies in progress, finish syncing them
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
 4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
+## Watch videos among your photos
+
+Browse shows your video clips between the photos, where their capture time puts them. Click a clip to play it, rate it, flag it or name the species in it. **Previous** and **Next** step through the clips in the view. The arrow keys reach clips too. The line above the grid counts them, such as “3 videos”. Click that count to open **Manage videos**, where you can scan a folder for clips.
+
+Clips follow the filters that make sense for them: dates, trips, folders, rating, flag, file name, type and size, keywords, species you confirmed in the clip, and words in the search box. Any other filter, such as **Place** or **Camera**, applies only to photos. While one is on, the grid leaves clips out and says so, for example “3 videos hidden by the Place filter”. Imported views, snapshots and visual search also show photos only.
+
+Newest, Oldest, Filename and Rating mix clips with photos. Clips have no quality, sharpness or species score, so other orders put them after the last photo. Grouping by day gives each clip its day. Grouping by place, species or folder lists the clips first, under **Videos**.
+
+Selecting, editing, processing and exporting apply to photos only. Photo counts leave clips out. Sidebar sections list and count photos, so a species you confirmed only in a clip has no row there.
+
+## Browse dates and saved views
+
 **Dates** shows the source and the earliest and latest capture years above the list. Other filters, such as a folder, can limit those dates. Selecting a date leaves the other days available so you can switch or combine them. **Find dates** searches within this list.
 
 When you switch to **All photos**, you can choose a date as soon as it appears. If the grid takes longer, Vireo dims the previous results until the new photos arrive.
@@ -318,7 +330,7 @@ The saved link opens the named definition. Extra filters stay in the current tab
 
 | Choice | Membership and behavior |
 | --- | --- |
-| All photos | Cataloged photos, including earlier folder and individual grants and photos added from library folders. Each photo appears once. Individual imports keep unselected siblings out. Videos are outside these views. |
+| All photos | Cataloged photos, including earlier folder and individual grants and photos added from library folders. Each photo appears once. Individual imports keep unselected siblings out. Browse also shows matching videos, which are never part of the set. |
 | Original photo set | The photos in that selection when the catalog was upgraded. |
 | Live view | A source and matching rules. Match by capture date, assigned place, species, folder, equipment, metadata or visual search. An unavailable visual model or index can block a search. |
 | Snapshot | The matching photos at save time. New matches stay out. Photos still have to belong to the source to appear. |

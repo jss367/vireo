@@ -242,9 +242,9 @@ function earlierResults(data, size, signal) {
 /**
  * @param {{data:Row, page:number, size:number, signal:AbortSignal,
  *   card:(row:Row)=>HTMLElement, read:(page:number,anchor?:number)=>Promise<Row>,
- *   remember:(page:number)=>void}} options
+ *   remember:(page:number)=>void, videos?:ReturnType<typeof import('./videos.js').videoTiles>}} options
  */
-export function showGrid({data, page, size, signal, card, read, remember}) {
+export function showGrid({data, page, size, signal, card, read, remember, videos}) {
   const rows = /** @type {Row[]} */ (data.photos || data.groups);
   const seen = new Set(rows.map(row => row.id));
   results.append(draw(rows, page, card));
@@ -274,15 +274,17 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
         // A live import can shift an offset. Separate groups can legitimately
         // share a cover photo, so only deduplicate individual photos.
         const batch = next.photos ? next.photos.filter(/** @param {Row} row */ row => !seen.has(row.id)) : next.groups;
-        change(() => {
-          status.replaceChildren();
-          if (earlier) earlierNotice(target);
-          insert(rows, batch, target, earlier, card);
-        });
-        for (const row of batch) seen.add(row.id);
         index = target;
         more = earlier ? index > 1 : index * size < (next.card_total ?? next.total);
         if (!(next.photos || next.groups).length) more = false;
+        change(() => {
+          status.replaceChildren();
+          if (earlier) earlierNotice(target);
+          videos?.lift();
+          insert(rows, batch, target, earlier, card);
+          placeVideos();
+        });
+        for (const row of batch) seen.add(row.id);
         failed = false;
         schedule();
       } catch (error) {
@@ -303,6 +305,8 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
 
   const previous = edge(true, el('earlierResults'));
   const next = edge(false, el('laterResults'));
+  function placeVideos() { videos?.place(rows, !previous.more(), !next.more()); }
+  placeVideos();
   let frame = 0;
   const keepVisible = trackWidth();
   function check() {

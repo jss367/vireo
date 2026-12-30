@@ -10,6 +10,7 @@ import { clipDuration } from './clips.js';
  * @property {URLSearchParams} link the address the page opened with; video_id, version and seconds name one moment
  * @property {(clips: Clip[], play: (clip: Clip, ordered: Clip[]) => void) => void} [changed]
  * @property {() => void} [unavailable]
+ * @property {() => void} [edited] a clip was reviewed or identified, or a scan finished
  */
 const { safeFetch, VireoTextSearch } = window;
 const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('videoLibrary'));
@@ -35,6 +36,8 @@ let session = 0;
 /** @type {VideoPage} */
 let host;
 let linkedVideo = 0;
+// The page is showing clips it read itself, so this list may be older or empty.
+let outdated = false;
 // Position to restore whenever the current clip's source (re)loads, e.g. after a proxy fallback.
 let startAt = 0;
 const speciesInput = field('sightingSpecies');
@@ -136,6 +139,7 @@ async function refresh() {
   const result = await safeFetch('/api/videos');
   if (token !== session) return;
   clips = result.clips;
+  outdated = false;
   host.changed?.(clips, play);
   if (dialog.open) renderGrid();
 }
@@ -188,6 +192,7 @@ async function scan() {
     const result = await waitForJob(started.job_id, token);
     if (token !== session || !result) return;
     status.textContent = [result.indexed + ' indexed', ...result.errors, ...result.warnings].join(' · ');
+    host.edited?.();
     await refresh();
   } catch (error) {
     if (token === session) status.textContent = String(error);
@@ -208,6 +213,7 @@ async function saveReview() {
     });
     Object.assign(clip, review);
     host.changed?.(clips, play);
+    host.edited?.();
     if (token !== session) return;
     details(clip);
     status.textContent = 'Saved to ' + clip.name + '.xmp';
@@ -240,6 +246,12 @@ function play(clip, ordered) {
   openClip(clip);
 }
 
+/** Play a clip the page read itself. @param {Clip} clip @param {Clip[]} ordered */
+export function playClip(clip, ordered) {
+  outdated = true;
+  play(clip, ordered);
+}
+
 /** Open the moment the address names, or read the clips for a page that shows them. @param {VideoPage} page */
 export function connectVideos(page) {
   host = page;
@@ -260,7 +272,12 @@ export function manageVideos(scan = false) {
 dialog.addEventListener('keydown', event => event.stopPropagation());
 dialog.addEventListener('close', stop);
 element('videoClose').addEventListener('click', () => dialog.close());
-element('videoBack').addEventListener('click', () => { stop(); renderGrid(); });
+element('videoBack').addEventListener('click', () => {
+  stop();
+  if (!outdated) return renderGrid();
+  status.textContent = 'Loading videos…';
+  refresh().then(() => { if (!current) status.textContent = ''; }, error => { status.textContent = String(error); });
+});
 element('videoNext').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) + 1]); });
 element('videoPrev').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) - 1]); });
 player.addEventListener('error', () => {
@@ -412,7 +429,7 @@ async function saveSighting(clip, data) {
     const result = await post(url(clip, 'sightings'), data);
     clip.sightings = result.sightings;
     host.changed?.(clips, play);
-    document.dispatchEvent(new CustomEvent('vireo:video-sightings-changed', {detail: clip}));
+    host.edited?.();
     if (token !== session) return;
     renderSightings(clip);
     if ('species' in data) speciesInput.value = '';

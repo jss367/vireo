@@ -658,6 +658,29 @@ class CollectionRepository:
         # to the library.
         return self._scope_rules(root, folder_join, condition, params)
 
+    def clip_ids_for_rules(self, rules, clips):
+        """The ids of the video clips matching a rule tree about file columns.
+
+        A clip has no photo row. Each one is listed here under the photo and
+        folder column names that rules compile to, so a date, rating, flag,
+        folder or file property selects clips as it selects photos. The
+        caller rewrites rules on any other field first: ``photo_ids`` then
+        holds clip ids.
+        """
+        _, _, condition, params = self._compile_rules(rules, True)
+        return {row[0] for row in self.conn.execute(f"""
+            WITH clips AS MATERIALIZED (
+                SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.name') AS filename,
+                       json_extract(value,'$.folder') AS path, json_extract(value,'$.timestamp') AS timestamp,
+                       json_extract(value,'$.rating') AS rating, json_extract(value,'$.flag') AS flag,
+                       json_extract(value,'$.width') AS width, json_extract(value,'$.height') AS height,
+                       json_extract(value,'$.file_size') AS file_size,
+                       json_extract(value,'$.extension') AS extension, NULL AS companion_path
+                FROM json_each(?)
+            )
+            SELECT p.id FROM clips p JOIN clips f ON f.id = p.id WHERE {condition or "1"}
+        """, [json.dumps(clips), *params])}
+
     def _compile_rules(self, rules, include_offline_folders, row_scoped=False):
         if isinstance(rules, list):
             root = {"mode": "all", "rules": rules}

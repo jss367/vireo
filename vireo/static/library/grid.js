@@ -138,16 +138,19 @@ function selection(rows, selected, changed) {
 }
 
 // Follow rendered rows, including short rows on either side of a heading.
-/** @param {Element} from @param {string} key */
-function adjacent(from, key) {
+// Shift+arrow selects photos, so it steps over the videos between them.
+/** @param {Element} from @param {string} key @param {boolean} photosOnly @returns {Element|null} */
+function adjacent(from, key, photosOnly) {
   const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
-  const start = index(from);
-  if (key === 'ArrowLeft' || key === 'ArrowRight') return cards.item(start+step);
+  const tiles = [...results.querySelectorAll('.lv-card,.lv-video')]
+    .filter(tile => !photosOnly || tile === from || tile.matches('.lv-card'));
+  const start = tiles.indexOf(from);
+  if (key === 'ArrowLeft' || key === 'ArrowRight') return tiles[start+step] || null;
   const origin = from.getBoundingClientRect();
   /** @type {DOMRect|undefined} */ let nearest;
   /** @type {Element|null} */ let target = null;
-  for (let i = start+step; i >= 0 && i < cards.length; i += step) {
-    const card = cards.item(i);
+  for (let i = start+step; i >= 0 && i < tiles.length; i += step) {
+    const card = tiles[i];
     if (!card) break;
     const rect = card.getBoundingClientRect();
     if (rect.top === origin.top) continue;
@@ -220,7 +223,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     const id = target?.closest('.lv-frame')?.getAttribute('data-photo');
     return id ? row?.frames?.find(/** @param {Row} frame */ frame => frame.id === Number(id)) : row;
   }
-  const focused = () => document.activeElement?.closest('.lv-card') || null;
+  const focused = () => document.activeElement?.closest('.lv-card,.lv-video') || null;
   const returned = photos ? bindPointer(signal, select, item, selected) : undefined;
 
   function targets() {
@@ -233,13 +236,17 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
   /** @param {string} key @param {boolean} [extend] */
   async function move(key, extend = false) {
     const from = focused();
-    let target = from ? adjacent(from,key) : firstVisibleCard();
+    let target = from ? adjacent(from,key,extend) : firstVisibleCard();
     if (from && !target) {
       const edge = key === 'ArrowLeft' || key === 'ArrowUp' ? grid.previous : grid.next;
       if (!edge.more()) return false;
       await edge.load();
       if (signal.aborted || dialog.open || focused() !== from) return;
-      target = adjacent(from,key);
+      target = adjacent(from,key,extend);
+    }
+    if (target?.matches('.lv-video')) {
+      select.clear();
+      return focusCard(target);
     }
     const row = rows[index(target)];
     if (!row) return false;
