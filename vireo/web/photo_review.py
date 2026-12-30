@@ -222,7 +222,7 @@ def create_photo_review_blueprint(
             suggest_edits(db, photo_ids, PICK_SUGGESTION_REASON)
         saved: JsonDict = {"ok": True, "updated": updated}
         if report:
-            saved["leader_changes"] = species_leaders.leader_changes(db, leaders)
+            saved["leader_changes"] = species_leaders.leader_changes(db, leaders, photo_ids)
         return jsonify(saved)
 
     return blueprint

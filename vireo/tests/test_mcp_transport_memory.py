@@ -279,7 +279,7 @@ def flag_route_fixture():
         raise ValueError(message)
     leaders = types.SimpleNamespace(
         species_on=lambda db, ids: ["Invented Finch"], leaders_of=lambda db, species: {},
-        leader_changes=lambda db, before: [{"species": "Invented Finch", "before": {"id": 3}, "now": {"id": 7}}])
+        leader_changes=lambda db, before, ids: [{"species": "Invented Finch", "before": {"id": 3}, "now": {"id": 7}}])
     ns = {"request": types.SimpleNamespace(get_json=lambda **kw: body), "species_leaders": leaders,
           "VALID_FLAGS": ("none", "flagged", "rejected"), "FLAG_SOURCE_MAX_CHARS": 60,
           "FLAG_REASON_MAX_CHARS": 300, "get_db": lambda: object(),

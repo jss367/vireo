@@ -58,15 +58,19 @@ def leaders_of(db: Database, species: Mapping[Any, tuple[str, ...]]) -> dict[Any
     return {identity: Leader(names, _leading_photo(db, identity, names)) for identity, names in species.items()}
 
 
-def leader_changes(db: Database, before: Mapping[Any, Leader]) -> list[JsonDict]:
+def leader_changes(db: Database, before: Mapping[Any, Leader], photo_ids: Iterable[int]) -> list[JsonDict]:
     """The species whose leading photo is no longer the one in ``before``, by name.
 
-    Call it after new picks were saved. A pick never passes a highlight, so a
-    species a highlight led is not read again.
+    Call it after ``photo_ids`` were saved as picks. A pick never passes a
+    highlight, so a species a highlight led is read again only when one of the
+    photos holds a highlight itself: one saved before the photo was rejected
+    counts again now.
     """
+    highlighted = {row["photo_id"] for row in db.species_curation.get_life_list_selections()}
+    revived = not highlighted.isdisjoint(photo_ids)
     changes: list[JsonDict] = []
     for identity, (names, leader) in sorted(before.items(), key=lambda item: item[1].names):
-        if leader is None or leader["is_highlighted"]:
+        if leader is None or (leader["is_highlighted"] and not revived):
             continue
         now = _leading_photo(db, identity, names)
         if now is not None and now["id"] != leader["id"]:

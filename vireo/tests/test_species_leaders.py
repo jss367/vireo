@@ -68,6 +68,18 @@ def test_an_unlinked_spelling_of_the_species_counts(finches, picked):
     assert (change["species"], change["before"]["id"], change["now"]["id"]) == ("House Finch", better, ordinary)
 
 
+def test_restoring_a_rejected_highlight_reports_the_highlight_it_replaces(finches):
+    client, db, add = finches
+    first, second = add("2025-04-01T08:00:00", 0.9), add("2026-12-27T08:00:00", 0.3)
+    with db.transaction():
+        choose_best(db, "House Finch", first)
+        choose_best(db, "House Finch", second)
+    _pick(client, second, flag="rejected")
+    change, = _pick(client, second)["leader_changes"]
+    assert (change["before"]["id"], change["before"]["is_highlighted"]) == (first, True)
+    assert (change["now"]["id"], change["now"]["is_highlighted"]) == (second, True)
+
+
 @pytest.mark.parametrize("best_is", ["highlight", "pick", "same photo"])
 def test_a_pick_that_changes_no_leader_reports_none(finches, best_is):
     client, db, add = finches
