@@ -172,6 +172,15 @@ def test_raw_copy_allows_only_the_change_time_to_differ_on_the_open_file(remote,
         setattr(st, field, getattr(st, field) + 1)
         return st
 
+    def by_path(path):
+        # Path identities keep the real readings, even where _stat() asks an
+        # open handle, so only the copy reader's own fstat sees the change.
+        if os.name != "nt":
+            return os.stat(path)
+        with open(path, "rb") as handle:
+            return fstat(handle.fileno())
+
+    monkeypatch.setattr(raw_cache, "_stat", by_path)
     monkeypatch.setattr(raw_cache.os, "fstat", opened)
     with raw_cache.decode_input(remote) as local:
         assert (local != remote) is copied
