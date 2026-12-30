@@ -17,8 +17,8 @@ export function showClockReport(report) {
   var findings = state.clockData.findings;
   byId('clockBadge').textContent = String(findings.length);
   renderClocks();
-  showCheckResult(status, findings.length, findings.length === 1 ? 'camera clock to review' : 'camera clocks to review',
-    'No camera-clock problems found');
+  showCheckResult(status, findings.length, 'camera clock to review',
+    'No camera-clock problems found', 'camera clocks to review');
 }
 
 /** @param {AuditClockFix} fix */
