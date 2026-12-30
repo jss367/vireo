@@ -141,13 +141,14 @@ def test_lightroom_recovers_the_original_import(live_server, page, lost):
     assert len(launches) == 1
 
 
-@pytest.mark.parametrize(("path", "endpoint"), [
-    ("/pipeline/rapid-review", "results"), ("/cull", "cull-results"),
+@pytest.mark.parametrize(("path", "endpoint", "process_href"), [
+    ("/pipeline/rapid-review", "results", "/library?tool=process&source=library"),
+    ("/cull", "cull-results", "/pipeline"),
 ])
 @pytest.mark.parametrize(("state", "href"), [
-    ("error", None), ("empty", "/import"), ("insufficient", "/pipeline"), ("computable", "/pipeline/review"),
+    ("error", None), ("empty", "/import"), ("insufficient", None), ("computable", "/pipeline/review"),
 ])
-def test_review_recovery_uses_readiness_only_when_missing(live_server, page, path, endpoint, state, href):
+def test_review_recovery_uses_readiness_only_when_missing(live_server, page, path, endpoint, process_href, state, href):
     def results(route):
         if state == "error":
             route.fulfill(status=503, json={"error": "Paused"})
@@ -161,6 +162,8 @@ def test_review_recovery_uses_readiness_only_when_missing(live_server, page, pat
         json={"review_readiness": {"state": state}}))
     page.goto(live_server["url"] + path)
     notice = page.locator("#cullContent" if path == "/cull" else ".empty-state[role=status]")
+    if state == "insufficient":
+        href = process_href
     if href:
         expect(notice.locator("a")).to_have_attribute("href", href)
     else:
