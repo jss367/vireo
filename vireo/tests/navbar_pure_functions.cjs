@@ -247,18 +247,19 @@ test('context-menu rows and chips activate from the keyboard but disabled action
 test('context-menu arrows wrap and dismissal restores the keyboard opener', () => {
   const document = {activeElement: null, removeEventListener() {}};
   const opener = {isConnected: true, focus: () => { document.activeElement = opener; }};
-  const items = [0, 1, 2].map(() => ({closest: () => null, focus() { document.activeElement = this; }}));
-  const hidden = {closest: selector => selector === '[hidden]', focus() { assert.fail('focused a collapsed item'); }};
+  const items = [0, 1, 2].map(() => ({closest: () => menu, focus() { document.activeElement = this; }}));
+  const child = {closest: () => submenu, focus() { assert.fail('focused a child of a different menu'); }};
+  const submenu = {};
   let removed = false;
   const popped = [];
   const menu = {
-    querySelectorAll: selector => { assert.match(selector, /aria-disabled/); return [...items, hidden]; },
+    querySelectorAll: selector => { assert.match(selector, /aria-disabled/); return [...items, child]; },
     contains: target => items.includes(target),
     closest: () => null,
     remove: () => { removed = true; },
   };
   const ctx = load([fn(contextMenu, 'navigateContextMenu'), fn(contextMenu, 'closeContextMenu')], {
-    document, window: {removeEventListener() {}}, _outside() {},
+    document, Element: class {}, window: {removeEventListener() {}}, _outside() {},
     _ctxEl: menu, _ctxReturnFocus: opener, _ctxEscToken: 7, _ctxDismiss: null,
     Keymap: {popEsc: token => popped.push(token)},
   });

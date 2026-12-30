@@ -839,28 +839,27 @@ def test_copy_path_menu_item_tolerates_missing_paths(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/browse")
 
-    # Grant clipboard permissions so a real writeText would not raise.
-    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-
     cards = page.locator(".grid-card")
     cards.first.wait_for(state="visible")
-
-    # Collect JS page errors; clicking Copy path must not surface any.
-    errors = []
-    page.on("pageerror", lambda exc: errors.append(str(exc)))
 
     cards.first.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
 
+    photo_id = cards.first.get_attribute("data-id")
+    page.route(f"**/api/photos/{photo_id}", lambda route: route.fulfill(json={}))
     copy_item = menu.locator(".vireo-ctx-item", has_text="Copy path")
     expect(copy_item).to_be_visible()
+
+    # Collect JS page errors; clicking Copy path must not surface any.
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+
     copy_item.click()
 
     # Menu closes and no uncaught JS error was raised.
     expect(menu).to_be_hidden()
-    # Give any async handler time to settle.
-    page.wait_for_timeout(200)
+    expect(page.locator("#toastContainer")).to_contain_text("1 path could not be copied")
     assert errors == [], f"copyPhotoPaths raised: {errors}"
 
 
@@ -879,7 +878,12 @@ def test_more_menu_keyboard_reaches_sections_and_restores_focus(live_server, pag
     page.keyboard.press("ArrowUp")
     expect(files).to_be_focused()
     page.keyboard.press("ArrowRight")
-    expect(menu.get_by_text("Cache originals for offline use", exact=True)).to_be_focused()
+    first = menu.get_by_text("Cache originals for offline use", exact=True)
+    expect(first).to_be_focused()
+    page.keyboard.press("End")
+    expect(menu.get_by_text("Release cached originals for 1 selected photo…", exact=True)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(first).to_be_focused()
     page.keyboard.press("ArrowDown")
     expect(menu.get_by_text("Prepare full-resolution files", exact=True)).to_be_focused()
     page.keyboard.press("ArrowLeft")
@@ -887,7 +891,75 @@ def test_more_menu_keyboard_reaches_sections_and_restores_focus(live_server, pag
     expect(files).to_have_attribute("aria-expanded", "false")
     page.keyboard.press("ArrowUp")
     page.keyboard.press("Enter")
-    expect(menu.get_by_role("group", name="Locations")).to_be_visible()
+    expect(menu.get_by_role("menu", name="Locations")).to_be_visible()
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
     expect(more).to_be_focused()
+
+
+def test_storage_flyout_follows_hover_across_neighboring_rows(live_server, page):
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(live_server["url"] + "/browse")
+    page.locator(".grid-card").first.click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    storage = menu.get_by_role("menuitem", name="Local storage", exact=True)
+    locations = menu.get_by_role("menuitem", name="Locations", exact=True)
+    flyout = menu.get_by_role("menu", name="Local storage")
+    storage.scroll_into_view_if_needed()
+    original = menu.bounding_box()
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("Date.now() / 1000 + 1"))
+    locations.hover()
+    page.clock.fast_forward(100)
+    storage.hover()
+    page.clock.fast_forward(150)
+    expect(locations).to_have_attribute("aria-expanded", "false")
+    expect(storage).to_have_attribute("aria-expanded", "false")
+    page.clock.fast_forward(50)
+    expect(flyout).to_be_visible()
+    assert menu.bounding_box() == original
+    assert flyout.bounding_box()["x"] >= original["x"] + original["width"] - 1
+
+    # Take longer than the hover delay crossing Locations toward the flyout.
+    row = locations.bounding_box()
+    for fraction in (0.65, 0.8, 0.95):
+        page.mouse.move(row["x"] + fraction * row["width"], row["y"] + row["height"] / 2)
+        page.clock.fast_forward(120)
+    item = flyout.get_by_text("Prepare full-resolution files", exact=True)
+    item.hover()
+    page.clock.fast_forward(300)
+    expect(item).to_be_visible()
+    expect(locations).to_have_attribute("aria-expanded", "false")
+    locations.hover()
+    page.clock.fast_forward(200)
+    expect(flyout).to_be_hidden()
+    expect(locations).to_have_attribute("aria-expanded", "true")
+    page.mouse.move(1, 1)
+    page.clock.fast_forward(200)
+    expect(locations).to_have_attribute("aria-expanded", "false")
+    expect(menu).to_be_visible()
+
+
+def test_flyout_click_opens_immediately_and_flips_at_window_edge(live_server, page):
+    page.set_viewport_size({"width": 800, "height": 600})
+    page.goto(live_server["url"] + "/browse")
+    page.evaluate("""() => {
+        openContextMenu({clientX:790, clientY:590}, [
+            {label:'Storage', children:[{label:'Cache'}, {label:'Prepare'}, {label:'Release'}]},
+        ]);
+    }""")
+    menu = page.locator(".vireo-ctx-menu")
+    trigger = menu.get_by_role("menuitem", name="Storage")
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("Date.now() / 1000 + 1"))
+    trigger.click()
+    flyout = menu.get_by_role("menu", name="Storage")
+    expect(flyout).to_be_visible()
+    box = flyout.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= menu.bounding_box()["x"] + 1
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 600
+    trigger.click()
+    page.clock.fast_forward(300)
+    expect(flyout).to_be_visible()
+    flyout.get_by_text("Release").click()
+    expect(menu).to_have_count(0)
