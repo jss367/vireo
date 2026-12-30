@@ -11,7 +11,7 @@ from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
 from config import config_value
 from edit_recipe import normalize_recipe
 from image_loader import RAW_DECODE_LINEAR, load_image
-from publication_detail import background_amount, background_windows
+from publication_detail import refine_detail
 from render_source import recipe_source_dimensions
 
 log = logging.getLogger(__name__)
@@ -76,13 +76,10 @@ def snapshot_current(db, pid, recipe, directory, *, from_copy=False):
         return False
 
 
-def finish_background(recipe, photo, folder, directory, owner, mask, checkpoint):
+def finish_detail(recipe, photo, folder, directory, owner, mask, checkpoint):
     """Refine only a winning automatic edit with a verified single subject."""
     try:
         size = recipe_source_dimensions(photo)
-        windows = background_windows(size, recipe, mask)
-        if len(windows) < 3:
-            return recipe
         checkpoint()
         path = os.path.join(folder["path"], photo["filename"])
         image = load_image(path, max_size=None, raw_decode=RAW_DECODE_LINEAR)
@@ -94,14 +91,13 @@ def finish_background(recipe, photo, folder, directory, owner, mask, checkpoint)
             if image.size != size or image.info.get("vireo_aligned_rendition") == "embedded-preview":
                 return recipe
             checkpoint()
-            amount = background_amount(image, windows, recipe, photo, mask=mask, checkpoint=checkpoint)
-        if amount:
-            local = recipe.get("local") or {"mask": _snapshot(directory, photo["id"], owner, size)}
-            return normalize_recipe({**recipe, "local": {**local, "background_denoise": amount}})
+            return refine_detail(
+                image, recipe, photo, mask, lambda: _snapshot(directory, photo["id"], owner, size), checkpoint,
+            )
     except InterruptedError:
         raise
     except OSError, ValueError:
-        log.warning("Background check unavailable for photo %d", photo["id"], exc_info=True)
+        log.warning("Noise check unavailable for photo %d", photo["id"], exc_info=True)
     return recipe
 
 

@@ -26,7 +26,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
 from photo_preparation import PreparationCache, recommendation_ids
 from PIL import Image
-from publication_edits import finish_background, highlight_recovery, snapshot_current, tone_options, trusted_eye
+from publication_edits import finish_detail, highlight_recovery, snapshot_current, tone_options, trusted_eye
 from publication_quality import (
     Appearance,
     Pose,
@@ -553,8 +553,9 @@ class Publication:
                                                  recovery=highlight_recovery(plan, evidence))
                     if winner:
                         if plan.use_mask and owner and mask is not None:
-                            winner = finish_background(winner, photo, folder, self.media_dir, owner, mask,
-                                                       self.checkpoint)
+                            winner = finish_detail(
+                                winner, photo, folder, self.media_dir, owner, mask, self.checkpoint,
+                            )
                         return Version(original, winner, True)
             except InterruptedError:
                 raise

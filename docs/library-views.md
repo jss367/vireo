@@ -358,7 +358,7 @@ When the photo uses the saved point, the iNaturalist submission form includes th
 
 **Map** groups nearby photos, colors points by species and shows a legend. Select a cluster to browse its photos. Use **Map layer** to change the background. A named place needs coordinates to appear on the map.
 
-**Dashboard** shows when you took photos, your ratings and flags, common tags and species, and how much analysis has finished. Choose a year or a folder to see the matching photos in Browse.
+**Dashboard** shows when you took photos, your ratings and flags, common tags and species, and how much analysis has finished. Choose a count, month, year or folder to see the matching photos in Browse. The links below the counts show photos missing a species identification or place tag. Both keep your current search and filters. Select a thumbnail to open that photo.
 
 **Highlights** keeps the Library photo view as you switch between **Photos**, **Checklist** and **Explorer**. In Photos, choose a preset or adjust the filters.
 

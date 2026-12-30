@@ -2552,10 +2552,10 @@ def _numeric_condition(column, op, value, allow_null=False):
     raise ValueError(f"unsupported numeric rule op: {op!r}")
 
 
-def _species_keyword_from(sfx=""):
+def species_keyword_from(sfx=""):
     """FROM/WHERE fragment selecting a photo's species-rank keywords.
 
-    Shared by ``has_species`` and ``species_count`` so the two can
+    Shared by the Dashboard, ``has_species`` and ``species_count`` so they can
     never disagree about what counts as a species: a keyword
     qualifies when either the legacy ``is_species`` flag is set OR
     it is a taxonomy row, AND its linked taxon (if any) has rank
@@ -2944,7 +2944,7 @@ class _RuleQueryBuilder:
         # answer "least" through a stray detection's "Least Grebe" guess.
         # Predictions still find photos nobody has identified yet.
         parts.append(
-            f"(NOT EXISTS (SELECT 1 {_species_keyword_from('_search')}) "
+            f"(NOT EXISTS (SELECT 1 {species_keyword_from('_search')}) "
             f"AND {prediction_sql})"
         )
         params.extend(prediction_params)
@@ -3176,10 +3176,10 @@ class _RuleQueryBuilder:
         whose species is a ``type='taxonomy', is_species=0`` row —
         exactly the shape upgraded libraries store — so the "Has
         species" chip would disagree with everywhere the species
-        is actually shown. ``_species_keyword_from`` holds that
+        is actually shown. ``species_keyword_from`` holds that
         eligibility rule.
         """
-        return _boolean_predicate(f"EXISTS (SELECT 1 {_species_keyword_from()})", op, value)
+        return _boolean_predicate(f"EXISTS (SELECT 1 {species_keyword_from()})", op, value)
 
     def _species_count_rule(self, field, op, value, rule):
         """Count distinct species the way the app presents them:
@@ -3197,7 +3197,7 @@ class _RuleQueryBuilder:
         expr = (
             "(SELECT COUNT(DISTINCT CASE WHEN ksc.taxon_id IS NOT NULL "
             "THEN 'taxon:' || ksc.taxon_id ELSE 'name:' || ksc.name END) "
-            + _species_keyword_from("sc") + ")"
+            + species_keyword_from("sc") + ")"
         )
         return _numeric_condition(expr, op, value)
 
