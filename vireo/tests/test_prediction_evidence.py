@@ -53,7 +53,7 @@ def test_reported_plover_and_pipe_patterns_are_questionable(app_and_db):
     assert e['score']['value'] == .9994
     assert 'not a probability' in e['score']['explanation']
     assert not e['disagreement']  # differing scores alone are not model disagreement
-    assert any('High relative score' in r for r in e['reasons'])
+    assert e['reasons'] == []  # a high relative score alone is no reason to review a card
     assert {p['species'] for p in e['model_candidates']} == {'American Golden-Plover'}
     pipe_row = next(p for p in rows if p['detection_id'] == pipe)
     assert pipe_row['evidence']['disagreement']

@@ -343,11 +343,10 @@ the grid's row filters so a hidden model cannot suppress a disagreement.
 The Questionable detections view shows one card per region, including model
 or keyword disagreements, weak/full-image subject evidence, below-threshold
 raw matches, regions that score like background, conflicting guesses about
-a possible second animal in nearby frames, saved deferrals, pending
-relative scores of at least 95% for auditing, and pending predictions of a
-species that is not on iNaturalist's list for the photo's location. The
-filter is "the card has at least one review reason" (`filterReviewRows` in
-`grid.js`), and the reasons are written by the server
+a possible second animal in nearby frames, saved deferrals, and pending
+predictions of a species that is not on iNaturalist's list for the photo's
+location. The filter is "the card has at least one review reason"
+(`filterReviewRows` in `grid.js`), and the reasons are written by the server
 (`services/prediction_evidence._review_reasons`); there is no separate
 server-side count of questionable cards, so the heading, tabs and Accept All
 count what the filter shows. These are review heuristics, not calibrated

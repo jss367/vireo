@@ -141,8 +141,6 @@ def _review_reasons(prediction: JsonDict, evidence: JsonDict) -> list[str]:
     if evidence['background']['state'] == match_confidence.BACKGROUND:
         prompt = evidence['background'].get('background_prompt') or 'background'
         reasons.append(f'Region matches background (“{prompt}”) about as well as any listed species')
-    if prediction.get('status') == 'pending' and (prediction.get('confidence') or 0) >= 0.95:
-        reasons.append('High relative score — audit for a possible high-score error')
     # Only a prediction still waiting for a decision: an accepted or rejected
     # one has had its look, and an alternative is not a card of its own.
     if prediction.get('status') == 'pending' and evidence['geography']['state'] == nearby_species.NOT_RECORDED:
