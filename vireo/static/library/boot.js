@@ -1131,7 +1131,6 @@ function card(row) {
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
       });
     });
-    open.title = 'Click to select. Double-click or press Enter to open.';
     const tick = node('input');
     tick.type = 'checkbox';
     tick.setAttribute('aria-label','Select ' + row.filename);
