@@ -55,6 +55,7 @@ from repositories.keyword_identity_sql import identity_sql, resolve_import_alias
 from repositories.keyword_merges import KeywordMergeRepository
 from repositories.keyword_taxa import KeywordTaxonRepository, apply_species_case_convention
 from repositories.meta import MetaRepository
+from repositories.species_link_rules import taxon_named_plainly
 from repositories.taxa import TaxaRepository
 
 # Canonical set of keyword type values stored in keywords.type.
@@ -258,14 +259,19 @@ class KeywordRepository:
         If a keyword with the same name but different casing exists, reuses
         the existing one rather than creating a duplicate.
 
+        A confirmed species whose name no keyword holds reuses the name the
+        catalog already has for that species ("Eurasian Kestrel" finds
+        "Common kestrel"), so one species does not get two keywords.
+
         For new species keywords, auto-detects the user's casing convention
         from existing keywords and applies it (unless overridden by config).
 
         Args:
             kw_type: Optional explicit keyword type. Must be one of
                      ``KEYWORD_TYPES`` if provided. When ``None``, the type is
-                     auto-detected (``taxonomy`` for species or names matching
-                     a known taxon, otherwise ``general``).
+                     auto-detected (``taxonomy`` for species and for names that
+                     plainly mean a taxon, see ``species_link_rules``,
+                     otherwise ``general``).
             source_taxon_id: Explicit iNaturalist ID for a species keyword;
                      bypass common-name inference and reuse only that identity.
             _resolve_alias: Import callers opt in for leaf keywords only.
@@ -321,12 +327,16 @@ class KeywordRepository:
         # (case convention) and ``kw_type`` (auto-detection).
         lookup_name, lookup_kw_type, lookup_is_species = name, kw_type, is_species
         if existing:
-            self._backfill_candidate_taxon(existing, name, is_species, kw_type)
+            self._backfill_candidate_taxon(existing, name, parent_id, is_species, kw_type)
             self._promote_candidate_type(existing, is_species, kw_type)
             return existing["id"]
 
+        if is_species and parent_id is None:
+            in_use = self._taxa.species_name_in_use(name)
+            if in_use is not None:
+                return self.add(in_use, is_species=True)
         name, kw_type, taxon_id = self._new_keyword_name_and_type(
-            name, is_species, kw_type,
+            name, parent_id, is_species, kw_type,
         )
         return self._insert_new_keyword(
             name, parent_id, is_species, kw_type, taxon_id, lookup_name,
@@ -357,7 +367,7 @@ class KeywordRepository:
             kw_type = 'taxonomy'
         return is_species, kw_type
 
-    def _backfill_candidate_taxon(self, existing, name, is_species, kw_type):
+    def _backfill_candidate_taxon(self, existing, name, parent_id, is_species, kw_type):
         """Link the row ``add`` reuses to its species-rank taxon."""
         # Older confirmed-species rows can be correctly typed yet have a
         # NULL taxon_id because the historic is_species=True insert path
@@ -407,9 +417,7 @@ class KeywordRepository:
             # genus / family / class Life List filters — mirroring the
             # startup preservation in :meth:`mark_species_keywords`.
         if kw_type is None and not is_species and existing["type"] == "general":
-            taxon_id = self._taxa.lookup_taxon_id(
-                name, prefer_species=True,
-            )
+            taxon_id = self._plain_taxon_id(name, parent_id)
             if taxon_id:
                 self.conn.execute(
                     "UPDATE keywords SET is_species = 1, type = 'taxonomy', "
@@ -420,9 +428,14 @@ class KeywordRepository:
                     "      (SELECT rank FROM taxa WHERE id = keywords.taxon_id), ''"
                     "    ) != 'species' THEN ? "
                     "  ELSE taxon_id END "
-                    "WHERE id = ? AND type = 'general'",
+                    "WHERE id = ? AND type = 'general' AND type_chosen = 0",
                     (taxon_id, taxon_id, taxon_id, existing["id"]),
                 )
+
+    def _plain_taxon_id(self, name, parent_id):
+        """The taxon a keyword nobody called a species can be linked to, or None."""
+        taxon_id = self._taxa.lookup_taxon_id(name, prefer_species=True)
+        return taxon_id if taxon_named_plainly(self.conn, name, taxon_id, parent_id) else None
 
     def _promote_candidate_type(self, existing, is_species, kw_type):
         """Upgrade the row ``add`` reuses to the type this call asks for."""
@@ -457,7 +470,7 @@ class KeywordRepository:
                     (existing["id"],),
                 )
 
-    def _new_keyword_name_and_type(self, name, is_species, kw_type):
+    def _new_keyword_name_and_type(self, name, parent_id, is_species, kw_type):
         """``(name, kw_type, taxon_id)`` for a keyword ``add`` will insert."""
         # Apply casing convention for new species keywords
         if is_species:
@@ -489,9 +502,7 @@ class KeywordRepository:
             if is_species:
                 kw_type = 'taxonomy'
             else:
-                taxon_id = self._taxa.lookup_taxon_id(
-                    name, prefer_species=True,
-                )
+                taxon_id = self._plain_taxon_id(name, parent_id)
                 if taxon_id:
                     kw_type = 'taxonomy'
         return name, kw_type, taxon_id

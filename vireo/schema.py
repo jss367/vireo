@@ -1129,6 +1129,12 @@ def _add_location_accuracy(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE keywords ADD COLUMN accuracy_m INTEGER")
 
 
+def _add_keyword_type_chosen(conn: sqlite3.Connection) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(keywords)")}
+    if columns and "type_chosen" not in columns:
+        conn.execute("ALTER TABLE keywords ADD COLUMN type_chosen INTEGER NOT NULL DEFAULT 0")
+
+
 def _add_photo_audit_coverage(conn: sqlite3.Connection) -> None:
     """Recover completed fixed reviews whose recorded scope covers every member.
 
@@ -1327,6 +1333,8 @@ MIGRATIONS = (
     Migration(89, "highlight_neighbors", partial(create_highlight_ranking_triggers, replace=True)),
     Migration(90, "photo_audit_coverage", _add_photo_audit_coverage),
     Migration(91, "versioned_audits", _version_audits),
+    Migration(92, "keyword_type_chosen", _add_keyword_type_chosen),
+    Migration(93, "highlight_common_names", partial(create_highlight_ranking_triggers, replace=True)),
 )
 
 

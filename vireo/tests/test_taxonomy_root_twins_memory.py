@@ -51,7 +51,9 @@ def setup():
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript("""CREATE TABLE taxa(id INTEGER PRIMARY KEY, inat_id INTEGER, name TEXT, common_name TEXT, rank TEXT);
  CREATE TABLE taxa_common_names(taxon_id INTEGER,name TEXT);
- CREATE TABLE keywords(id INTEGER PRIMARY KEY,name TEXT,parent_id INTEGER REFERENCES keywords(id),type TEXT DEFAULT 'general',is_species INTEGER DEFAULT 0,taxon_id INTEGER REFERENCES taxa(id),source_taxon_id INTEGER,place_id TEXT,latitude REAL,longitude REAL,accuracy_m INTEGER,UNIQUE(name,parent_id));
+ CREATE TABLE species_representatives(species TEXT);
+ CREATE TABLE species_choices(species TEXT);
+ CREATE TABLE keywords(id INTEGER PRIMARY KEY,name TEXT,parent_id INTEGER REFERENCES keywords(id),type TEXT DEFAULT 'general',is_species INTEGER DEFAULT 0,taxon_id INTEGER REFERENCES taxa(id),source_taxon_id INTEGER,place_id TEXT,latitude REAL,longitude REAL,accuracy_m INTEGER,type_chosen INTEGER NOT NULL DEFAULT 0,UNIQUE(name,parent_id));
  CREATE TABLE photo_identity_alternatives(photo_id INTEGER,group_id TEXT,candidates TEXT);
  CREATE TABLE photo_keywords(photo_id INTEGER,keyword_id INTEGER REFERENCES keywords(id),source TEXT,species_provenance TEXT,PRIMARY KEY(photo_id,keyword_id));
  CREATE TABLE keyword_import_aliases(path_key TEXT PRIMARY KEY,path_json TEXT,keyword_id INTEGER REFERENCES keywords(id) ON DELETE CASCADE);
@@ -115,7 +117,9 @@ def setup():
     load(
         "repositories/keyword_taxa.py",
         ns,
-        methods={"KeywordTaxonRepository": {"lookup_taxon_id", "_species_preferring_taxon_match"}},
+        methods={"KeywordTaxonRepository": {
+            "lookup_taxon_id", "_species_preferring_taxon_match", "species_name_in_use",
+        }},
         functions=set(),
     )
     load(

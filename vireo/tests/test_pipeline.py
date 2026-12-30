@@ -1801,9 +1801,9 @@ def test_load_photo_features_ignores_taxonomy_ancestors_as_species(tmp_path):
 
     db, ids = _setup_db_with_photos(tmp_path)
     db.conn.execute(
-        "INSERT INTO taxa (id, name, common_name, rank) VALUES "
-        "(38595, 'Remizidae', 'Penduline tits', 'family'), "
-        "(2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT INTO taxa (id, name, common_name, rank, parent_id) VALUES "
+        "(38595, 'Remizidae', 'Penduline tits', 'family', NULL), "
+        "(2912, 'Auriparus flaviceps', 'Verdin', 'species', 38595)"
     )
     db.conn.commit()
     birds = db.keywords.add("1Birds")

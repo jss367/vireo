@@ -249,9 +249,9 @@ class KeywordTreeRepository:
     # issues live here, unchanged.
 
     def get_update_target(self, keyword_id: int) -> sqlite3.Row | None:
-        """The stored (name, type, taxon_id, parent_id) of a keyword, or None."""
+        """The stored (name, type, taxon_id, parent_id, type_chosen) of a keyword, or None."""
         return self.conn.execute(
-            "SELECT name, type, taxon_id, parent_id FROM keywords WHERE id = ?",
+            "SELECT name, type, taxon_id, parent_id, type_chosen FROM keywords WHERE id = ?",
             (keyword_id,),
         ).fetchone()
 

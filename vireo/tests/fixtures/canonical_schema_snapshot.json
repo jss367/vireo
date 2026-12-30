@@ -46,7 +46,7 @@
    "table",
    "keywords",
    "keywords",
-   "CREATE TABLE keywords (\n                id          INTEGER PRIMARY KEY,\n                name        TEXT,\n                parent_id   INTEGER REFERENCES keywords(id),\n                is_species  INTEGER DEFAULT 0,\n                type        TEXT NOT NULL DEFAULT 'general',\n                latitude    REAL,\n                longitude   REAL,\n                taxon_id    INTEGER REFERENCES taxa(id),\n                source_taxon_id INTEGER,\n                place_id    TEXT,\n                accuracy_m  INTEGER,\n                UNIQUE(name, parent_id)\n            )"
+   "CREATE TABLE keywords (\n                id          INTEGER PRIMARY KEY,\n                name        TEXT,\n                parent_id   INTEGER REFERENCES keywords(id),\n                is_species  INTEGER DEFAULT 0,\n                type        TEXT NOT NULL DEFAULT 'general',\n                latitude    REAL,\n                longitude   REAL,\n                taxon_id    INTEGER REFERENCES taxa(id),\n                source_taxon_id INTEGER,\n                place_id    TEXT,\n                accuracy_m  INTEGER,\n                -- 1 once the user picked the type. No taxonomy pass changes it.\n                type_chosen INTEGER NOT NULL DEFAULT 0,\n                UNIQUE(name, parent_id)\n            )"
   ],
   [
    "index",
@@ -2387,6 +2387,24 @@
    "trg_highlight_ranking_taxa_delete",
    "taxa",
    "CREATE TRIGGER trg_highlight_ranking_taxa_delete\n                AFTER DELETE ON taxa\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_taxa_common_names_insert",
+   "taxa_common_names",
+   "CREATE TRIGGER trg_highlight_ranking_taxa_common_names_insert\n                AFTER INSERT ON taxa_common_names\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_taxa_common_names_update",
+   "taxa_common_names",
+   "CREATE TRIGGER trg_highlight_ranking_taxa_common_names_update\n                AFTER UPDATE ON taxa_common_names\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_taxa_common_names_delete",
+   "taxa_common_names",
+   "CREATE TRIGGER trg_highlight_ranking_taxa_common_names_delete\n                AFTER DELETE ON taxa_common_names\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
   ],
   [
    "trigger",
