@@ -45,12 +45,20 @@ observer.observe(sidebar);
 
 /** @param {()=>void} refreshInspector */
 export function bindPanels(refreshInspector) {
+  // Map has its own photo list. Opening its sidebar must not change the
+  // layout of the grid when the user goes back to Browse.
+  let map = false;
+  const mapKey = 'vireo.library.mapSidebarOpen';
   let leftOpen = true;
+  let otherLeftOpen = false;
   let rightOpen = false;
   let restore = {left:true, right:false};
 
   function preferences() {
-    leftOpen = !sideBySide.matches || localStorage.getItem(sidebarKey) !== 'false';
+    const mapOpen = sideBySide.matches && localStorage.getItem(mapKey) === 'true';
+    const browseOpen = !sideBySide.matches || localStorage.getItem(sidebarKey) !== 'false';
+    leftOpen = map ? mapOpen : browseOpen;
+    otherLeftOpen = map ? browseOpen : mapOpen;
     rightOpen = wide.matches && localStorage.getItem(inspectorKey) !== 'false';
     restore = {left:true, right:wide.matches};
   }
@@ -63,8 +71,15 @@ export function bindPanels(refreshInspector) {
     layoutPanels();
   }
 
-  /** @param {boolean} browse */
-  function sync(browse) {
+  /** @param {string} tool */
+  function sync(tool) {
+    const browse = tool === 'browse';
+    if (map !== (tool === 'map')) {
+      // Tab and narrow-window toggles are temporary. Preserve them until
+      // the breakpoint changes instead of rereading the stored preference.
+      map = tool === 'map';
+      [leftOpen,otherLeftOpen] = [otherLeftOpen,leftOpen];
+    }
     rightToggle.hidden = !browse;
     inspector.hidden = rightDivider.hidden = !browse || !rightOpen;
     rightToggle.setAttribute('aria-expanded',String(!inspector.hidden));
@@ -73,7 +88,7 @@ export function bindPanels(refreshInspector) {
 
   leftToggle.addEventListener('click',() => {
     leftOpen = !leftOpen;
-    if (sideBySide.matches) localStorage.setItem(sidebarKey,String(leftOpen));
+    if (sideBySide.matches) localStorage.setItem(map ? mapKey : sidebarKey,String(leftOpen));
     // Leave the Inspector's in-progress form and requests alone.
     keepPosition(syncSidebar);
     if (leftOpen && !sideBySide.matches) library.scrollTop = 0;

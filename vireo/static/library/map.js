@@ -32,16 +32,40 @@ function clusters(L, map) {
   return group.addTo(map);
 }
 
+// Remember a map layout across refinements without affecting the grid.
+let listOpen = true;
+
+/** @param {HTMLElement} panel */
+function listToggle(panel) {
+  const toggle = button('',() => { listOpen = !listOpen; sync(); });
+  panel.id = 'mapPhotoList';
+  toggle.setAttribute('aria-controls',panel.id);
+  function sync() {
+    panel.hidden = !listOpen;
+    toggle.setAttribute('aria-expanded',String(listOpen));
+    toggle.textContent = listOpen ? 'Hide list' : 'Show list';
+  }
+  sync();
+  return {toggle, open:() => { listOpen = true; sync(); }};
+}
+
 /** @param {Record<string,any>} result @param {LibraryMapDetail} detail @param {AbortSignal} signal
  * @param {LibraryMapMedia} media @param {()=>void} missing */
 export async function mapView(result,detail,signal,media,missing) {
   const {points,located,limit} = /** @type {LibraryMapResult} */ (result);
   const status = el('toolSummary');
-  status.textContent = located.toLocaleString() + ' with coordinates · ' + points.length.toLocaleString() +
-    ' shown · limit ' + limit.toLocaleString();
-  if (result.total > located) status.append(' ',button('Browse photos without coordinates',missing));
+  const count = node('span',located.toLocaleString() + ' with coordinates','lv-map-count');
+  if (located > points.length) count.append(' · ' + points.length.toLocaleString() + ' shown · limit ' + limit.toLocaleString());
+  status.append(count);
+  if (result.total > located) {
+    const gap = button((result.total-located).toLocaleString() + ' without coordinates',missing,'lv-map-gap');
+    gap.setAttribute('aria-label','Browse photos without coordinates');
+    gap.title = 'Browse photos without coordinates';
+    status.append(gap);
+  }
   if (!points.length) {
-    results.append(node('p','These photos have no coordinates. Choose photos with GPS or assign a location first.'));
+    results.append(node('p',result.total ? 'These photos have no coordinates. Choose photos with GPS or assign a location first.'
+      : 'No photos match these filters.'));
     return;
   }
   const container = node('div','','lv-map-view');
@@ -56,9 +80,12 @@ export async function mapView(result,detail,signal,media,missing) {
   /** @type {(p:LibraryMapPhoto)=>void} */
   let reveal = point => detail(point.id);
   const list = photoList(points,media,color,detail,point => reveal(point));
-  layout.append(canvas,list.panel);
-  tools.append(legend);
-  container.append(tools,warning,layout);
+  const stage = node('div','','lv-map-stage');
+  stage.append(canvas,legend);
+  const visibility = listToggle(list.panel);
+  layout.append(stage,list.panel);
+  status.append(tools);
+  container.append(warning,layout);
   results.append(container);
 
   const controller = new AbortController();
@@ -71,6 +98,7 @@ export async function mapView(result,detail,signal,media,missing) {
     const fit = () => map.fitBounds(bounds,{padding:[32,32],maxZoom:14});
     fit();
     tools.append(button('Fit all',() => { map.closePopup(); list.show(); fit(); }));
+    tools.append(visibility.toggle);
     addLayers(L,map,warning,tools);
     const group = clusters(L,map);
     /** @type {Map<LibraryMarker,LibraryMapPhoto>} */ const photos = new Map();
@@ -82,6 +110,10 @@ export async function mapView(result,detail,signal,media,missing) {
       const selected = points.filter(point => members.has(point));
       if (!selected.length) return;
       map.closePopup();
+      if (list.panel.hidden) {
+        visibility.open();
+        map.invalidateSize({pan:true});
+      }
       map.fitBounds(selected.map(p => [p.lat,p.lng]), {padding:[32,32], maxZoom:19});
       list.show(selected);
     });
@@ -107,10 +139,11 @@ export async function mapView(result,detail,signal,media,missing) {
   } catch {
     controller.abort();
     if (signal.aborted) return;
-    tools.replaceChildren(legend);
+    tools.remove();
+    list.panel.hidden = false;
     warning.textContent = 'The map is unavailable. Open photos from the list below.';
     warning.hidden = false;
-    canvas.remove();
+    stage.remove();
     reveal = point => detail(point.id);
   }
 }

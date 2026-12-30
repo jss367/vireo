@@ -1420,6 +1420,7 @@ def test_short_window_contains_quick_filter_focus_ring(live_server, page):
     page.goto(live_server["url"] + "/browse", wait_until="domcontentloaded")
     pill = page.locator(".vf-shortcuts .vf-quick-pills button").first
     expect(pill).to_be_visible()
+    expect(pill).to_be_enabled()
     page.keyboard.press("Tab")
     pill.focus()
     dimensions = pill.evaluate("""el => {

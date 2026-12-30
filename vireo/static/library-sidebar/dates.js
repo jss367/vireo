@@ -131,9 +131,9 @@ export function hasDay(choice, day) {
 }
 
 /** @param {HTMLElement} host @param {(axis:string,choice:Choice,label:string)=>void} choose */
-export function dateRange(host, choose) {
+export function dateRange(host, choose, title = 'Custom range') {
   const range = node('details', '', 'lv-range');
-  const toggle = node('summary', 'Custom range');
+  const toggle = node('summary', title);
   const form = node('form');
   /** @param {string} name */
   function field(name) {

@@ -29,7 +29,7 @@
 
   <!-- Quick filters are user-configured (Settings -> Quick filters); the row
        is filled in from /api/filters/shortcuts by vireo-filter.js. -->
-  <div class="vf-shortcuts" role="group" aria-label="Quick filters">
+  <div class="vf-shortcuts" role="group" aria-label="Quick filters" hidden>
     <span class="vf-missing-hint" hidden></span>
   </div>
 
@@ -245,6 +245,7 @@
 .vf-shortcuts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 7px 0; min-height: 28px; }
 .vf-quick-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .vf-quick-pills button { height: 28px; padding: 0 9px; border: 1px solid var(--border-secondary); border-radius: 6px; background: var(--bg-input); color: var(--text-secondary); cursor: pointer; font-size: 12px; white-space: nowrap; }
+.vf-shortcut-group:not(:has(button:not([hidden]))) { display:none; }
 .vf-shortcuts .vf-quick-segment button { font-size: 12px; }
 .vf-quick-pills button:hover:not(:disabled), .vf-shortcuts .vf-quick-segment button:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-tertiary); }
 .vf-quick-pills button.active, .vf-shortcuts .vf-quick-segment button.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-input)); }
