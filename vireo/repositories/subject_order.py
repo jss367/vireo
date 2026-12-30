@@ -10,6 +10,13 @@ from species_memberships import FRAME_SPANNING_EXTENT
 #: another scale (supervised logits), and both above an unscored region.
 _COSINE_RANK = 2000
 _OTHER_SCORE_RANK = 1000
+#: Share of the frame from which a region is more likely to be scenery that
+#: happens to hold the AF point than a compact animal under it.
+_BROAD_REGION = 0.25
+#: How many times larger than an animal a broad region is before it reads as
+#: the scenery around it. In a real catalog, large birds passed over for a
+#: smaller neighbor were 3 to 6 times its size and scenery 9 times or more.
+_SCENERY_RATIO = 8
 
 
 def _newest_match_run(alias: str, expr: str) -> str:
@@ -62,6 +69,49 @@ def _tight_animal_sql(alias: str, classifier_confidence: str) -> str:
         ) ELSE 0 END"""
 
 
+def _model_votes_sql(alias: str, expr: str) -> str:
+    """``expr`` over each species model's best name for the detection.
+
+    One row per model, with ``name`` (scientific where stored, so spellings of
+    one species agree) and its ``score``.
+    """
+    return f"""(SELECT {expr} FROM (
+                SELECT LOWER(COALESCE(NULLIF(scientific_name, ''), species)) AS name, MAX(confidence) AS score
+                FROM predictions WHERE detection_id = {alias}.id GROUP BY classifier_model))"""
+
+
+def _outnamed_sql(alias: str, focused: str) -> str:
+    """1 for a region the species models cannot name beside one they agree on.
+
+    A log, trunk or boulder boxed as an animal draws a different name from each
+    model, and a small animal in the same frame draws the same one. A compact
+    region must have only low-scoring names. A broad one can score high on
+    scenery, so it counts whatever its score, but only against an animal a
+    fraction of its size: a large duck two models name as different ducks
+    stays ahead of the blackbird beside it. A region no model or only one
+    has read has not failed to be named, so it never counts. A compact region
+    at the AF point keeps its place too: the photographer may have focused on
+    an animal the models do not know, with a familiar one beside it.
+    """
+    area = f"({alias}.box_w * {alias}.box_h)"
+    unnamed = _model_votes_sql(alias, f"""COUNT(*) >= 2 AND COUNT(DISTINCT name) > 1
+                AND ({area} >= {_BROAD_REGION} OR MAX(score) < 0.5)""")
+    agreed = _model_votes_sql("named", "COUNT(*) >= 2 AND COUNT(DISTINCT name) = 1 AND MAX(score) >= 0.9")
+    return f"""CASE WHEN {alias}.detector_model = 'megadetector-v6'
+                  AND {alias}.category = 'animal' AND {alias}.kept_subject = 0
+                  AND NOT ({focused}) AND {unnamed}
+        THEN EXISTS (
+            SELECT 1 FROM detections named
+            WHERE named.photo_id = {alias}.photo_id AND named.id != {alias}.id
+              AND named.category = 'animal' AND named.detector_model != 'full-image'
+              AND named.subject_verdict IS NULL
+              AND NOT {covers_whole_frame_sql("named")}
+              AND ({area} < {_BROAD_REGION}
+                   OR named.box_w * named.box_h * {_SCENERY_RATIO} <= {area})
+              AND {agreed}
+        ) ELSE 0 END"""
+
+
 def primary_terms(alias="detections"):
     """Shared ordering for readers that choose one detection per photo."""
     background_like = _newest_match_run(
@@ -91,7 +141,7 @@ def primary_terms(alias="detections"):
     focused = f"""CASE
         WHEN {localized_af} = {FocusMatch.CENTER} AND
              ({alias}.detector_model != 'megadetector-v6' OR {alias}.kept_subject = 1
-              OR {area} < 0.25) THEN 1
+              OR {area} < {_BROAD_REGION}) THEN 1
         WHEN {localized_af} = {FocusMatch.AREA} AND {area} <= 0.10
              AND {alias}.detector_confidence >= {CONFIDENT_DETECTION} THEN 1
         ELSE 0 END"""
@@ -99,6 +149,7 @@ def primary_terms(alias="detections"):
         ("Animal region", f"CASE WHEN {alias}.category = 'animal' AND {alias}.detector_model != 'full-image' "
          "THEN 1 ELSE 0 END", "DESC"),
         ("Your choice", chosen_subject_sql(alias), "DESC"),
+        ("Species models agree on a different region", _outnamed_sql(alias, focused), "ASC"),
         ("Tighter animal detection inside a broad autofocus region", _tight_animal_sql(alias, classifier_confidence), "DESC"),
         ("Localized animal at the camera AF area", focused, "DESC"),
         ("Contains the camera AF point", f"({localized_af} = {FocusMatch.CENTER})", "DESC"),

@@ -609,3 +609,66 @@ def test_focus_area_duck_can_beat_broad_box_without_overriding_a_choice(db, conf
     assert db.detections.get(pid, .7)[0]["id"] == (duck if wins else reeds)
     select_primary(db, pid, reeds)
     assert payload(db, pid)["primary_detection_id"] == reeds
+
+
+def _names(db, det, *guesses):
+    """Store one ``(species, confidence)`` guess per species model."""
+    for index, (species, confidence) in enumerate(guesses):
+        db.predictions.add(det, species, confidence, f"model {index}")
+    db.commit()
+
+
+HAWK = (("Red-shouldered Hawk", .99), ("Red-shouldered Hawk", .74))
+LOG = (("California Towhee", .29), ("Lawrence's Goldfinch", .09))
+
+
+@pytest.mark.parametrize(("log", "hawk", "wins"), [
+    (LOG, HAWK, True),
+    # A broad region with one confident dissenting name is still unnamed.
+    ((("Lewis's Woodpecker", .91), ("Woodchat Shrike", .08)), HAWK, True),
+    # One model, or none, has not failed to name the region.
+    (LOG[:1], HAWK, False),
+    ((), HAWK, False),
+    # The rival needs every model's agreement and a high score.
+    (LOG, (("Red-shouldered Hawk", .99), ("Northern Harrier", .11)), False),
+    (LOG, (("Red-shouldered Hawk", .6), ("Red-shouldered Hawk", .2)), False),
+    (LOG, HAWK[:1], False),
+])
+def test_named_animal_leads_a_broad_region_the_models_cannot_name(db, log, hawk, wins):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'flight.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, bird = _regions(db, pid, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, *log)
+    _names(db, bird, *hawk)
+    assert db.detections.get(pid, .2)[0]["id"] == (bird if wins else trunk)
+    if wins:
+        assert db.subjects.primary_reason(bird, trunk) == "Species models agree on a different region"
+
+
+def test_named_animal_yields_to_a_focused_compact_region_and_to_a_choice(db):
+    from subjects import select_primary
+
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'lizard.NEF', ?)",
+                          (_folder(db), _af_metadata(500, 500))).lastrowid
+    lizard, robin = _regions(db, pid, ((.45, .45, .1, .1), .6), ((.1, .1, .1, .1), .9))
+    _names(db, lizard, *LOG)
+    _names(db, robin, ("American Robin", .99), ("American Robin", .9))
+    assert db.detections.get(pid, .2)[0]["id"] == lizard
+
+    other = db.conn.execute("INSERT INTO photos(folder_id,filename) SELECT folder_id, 'log.NEF' FROM photos WHERE id=?",
+                            (pid,)).lastrowid
+    trunk, bird = _regions(db, other, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, *LOG)
+    _names(db, bird, *HAWK)
+    assert db.detections.get(other, .2)[0]["id"] == bird
+    select_primary(db, other, trunk)
+    assert db.detections.get(other, .2)[0]["id"] == trunk
+
+
+def test_a_large_animal_the_models_split_on_leads_its_smaller_neighbor(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'mallard.NEF')",
+                          (_folder(db),)).lastrowid
+    mallard, blackbird = _regions(db, pid, ((0, .33, .5, .55), .82), ((.42, .38, .3, .25), .48))
+    _names(db, mallard, ("Mallard × Mexican Duck", .61), ("Mallard", .1))
+    _names(db, blackbird, ("Red-winged Blackbird", .95), ("Red-winged Blackbird", .4))
+    assert db.detections.get(pid, .2)[0]["id"] == mallard

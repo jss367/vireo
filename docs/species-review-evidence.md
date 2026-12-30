@@ -321,10 +321,17 @@ Highlights bucket rule all read that one order, so they never disagree about
 which region a photo is "of":
 
 1. A manual choice takes priority.
-2. Prefer an animal containing the camera's AF center, then one intersecting the recorded AF area. Skip this step for MegaDetector regions covering at least 95% of both dimensions. Inspect explains when only such a region contains the focus point.
-3. Prefer regions that fit within the frame and pass the background check.
-4. With AF metadata, use the original focus match to break ties. This can keep the whole frame ahead of an edge strip the camera did not focus on. Without it, prefer the sharpest measured region when its mean squared gradient exceeds twice the runner-up's.
-5. Prefer a region overlapping the previous burst subject, then use species-label match and detector confidence.
+2. A region the species models cannot name yields to one they agree on. The
+   region must have been read by at least two models that name different
+   species. If it covers a quarter of the frame it must also be at least eight
+   times the other's size, and if it is smaller its best score must be below
+   50%. The other must have one name from every model, scoring 90% or more. A compact
+   region at the AF point keeps its place. With one species model this step
+   never applies.
+3. Prefer an animal containing the camera's AF center, then one intersecting the recorded AF area. Skip this step for MegaDetector regions covering at least 95% of both dimensions. Inspect explains when only such a region contains the focus point.
+4. Prefer regions that fit within the frame and pass the background check.
+5. With AF metadata, use the original focus match to break ties. This can keep the whole frame ahead of an edge strip the camera did not focus on. Without it, prefer the sharpest measured region when its mean squared gradient exceeds twice the runner-up's.
+6. Prefer a region overlapping the previous burst subject, then use species-label match and detector confidence.
 
 The Subjects panel and the Processing steps panel show the rule that separated the first two candidates.
 They also flag an uncovered AF center and a possible switch when the primary has little spatial
