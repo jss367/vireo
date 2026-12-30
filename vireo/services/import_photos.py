@@ -1528,8 +1528,6 @@ class _ImportPhotosJob:
         )
         try:
             result = self._import_watching_disk(job, params)
-            if self.include_videos and not result.get("cancelled"):
-                self._copy_videos(job, result, import_destination)
             if self.managed_staging:
                 result["local_processing"] = True
                 result["final_destination"] = self.destination
@@ -1584,7 +1582,7 @@ class _ImportPhotosJob:
                 )
 
     def _import_watching_disk(self, job: JobDict, params: ImportParams) -> JsonDict:
-        """Run the import, warning on its job while a disk it writes to is nearly full."""
+        """Copy the photos and videos, warning on the job while a disk they go to is nearly full."""
         from import_job import run_import_job
 
         db_path = self.service.db_path
@@ -1593,7 +1591,10 @@ class _ImportPhotosJob:
             # An SSH import never reads its mounted folder, which may be offline.
             written.append(params.destination)
         with DiskSpaceWatch(self.runner, job, written, pauses=False):
-            return run_import_job(job, self.runner, db_path, self.active_ws, params)
+            result = run_import_job(job, self.runner, db_path, self.active_ws, params)
+            if self.include_videos and not result.get("cancelled"):
+                self._copy_videos(job, result, params.destination)
+            return result
 
     def _capture_archive(self, destination: str, mounts: dict[str, bool]) -> None:
         self.video_archive = VideoArchive(destination, mounts)

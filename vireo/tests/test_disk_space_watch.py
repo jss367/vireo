@@ -257,3 +257,13 @@ def test_an_unreadable_disk_changes_nothing(start, monkeypatch):
     monkeypatch.setattr(disk_space_watch.shutil, "disk_usage", unreadable)
     run.watch.check()
     assert run.status == "running"
+
+
+def test_process_watches_the_disk_of_every_cache_it_writes(tmp_path):
+    from app_paths import default_path
+    from pipeline_job import _written_folders
+
+    given = [str(tmp_path / name) for name in ("thumbs", "media", "computed")]
+    folders = _written_folders(str(tmp_path / "vireo.db"), *given)
+    assert {str(tmp_path), *given, default_path("models"), default_path("embeddings")} == set(folders)
+    assert default_path("computation_cache") in _written_folders(str(tmp_path / "vireo.db"), *given[:2], None)

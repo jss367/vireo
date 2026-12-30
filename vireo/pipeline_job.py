@@ -2415,6 +2415,16 @@ def _raise_if_stages_failed(job, result, stages, errors, cancellation_requested)
         raise RuntimeError(first_error)
 
 
+def _written_folders(db_path, thumb_cache_dir, vireo_dir, computation_cache_dir):
+    """Every folder a run writes to; each can be on its own disk."""
+    return [
+        os.path.dirname(db_path), thumb_cache_dir, vireo_dir,
+        os.path.expanduser(computation_cache_dir or default_path("computation_cache")),
+        # Weights a stage downloads, and the label embeddings a classifier stores.
+        default_path("models"), default_path("embeddings"),
+    ]
+
+
 def _stamp_job_start(job, computation_cache_dir):
     """Record the run's start time, its notes list and its computation-cache root."""
     job["_start_time"] = time.time()
@@ -2618,7 +2628,7 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
             resolution_error=resolution_error,
         ))
 
-        written = [effective_thumb_cache_dir, effective_vireo_dir, os.path.dirname(db_path)]
+        written = _written_folders(db_path, effective_thumb_cache_dir, effective_vireo_dir, computation_cache_dir)
         with contextlib.closing(run.verification), DiskSpaceWatch(runner, job, written, pauses=True):
             _run_phase_one(control, stage_fns)
             _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage)

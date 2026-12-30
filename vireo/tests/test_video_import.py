@@ -1,3 +1,5 @@
+import threading
+
 from repositories.videos import list_clips
 from video_import import import_videos
 from xmp.editor import SidecarEditor
@@ -55,6 +57,45 @@ def test_mixed_import_job(app_and_db, tmp_path):
     assert not job["result"]["safe_to_format"]
     assert list_clips(db)[0]["name"] == "bird.mov"
     assert db.photos.count() == 4
+
+
+def test_low_disk_space_is_still_reported_while_videos_copy(app_and_db, tmp_path, monkeypatch):
+    import disk_space_watch
+    import video_import
+    from local_processing import GIB
+    from PIL import Image
+    from testing.waits import synchronization_timeout
+    from wait import wait_for_job_via_client
+
+    app, _db = app_and_db
+    card = tmp_path / "card"
+    card.mkdir()
+    Image.new("RGB", (64, 64)).save(card / "bird.jpg")
+    (card / "bird.mov").write_bytes(b"clip")
+    monkeypatch.setattr(disk_space_watch, "read_disks",
+                        lambda paths: [disk_space_watch.DiskReading(paths[0], 5 * GIB, 1000 * GIB)])
+    seen = []
+    copy = video_import.import_videos
+
+    def copying(*args, **kwargs):
+        job = app._job_runner.list_jobs()[0]
+        for _ in range(int(synchronization_timeout(5) / 0.01)):
+            seen[:] = [job["progress"].get("space_warning")]
+            if seen[0]:
+                break
+            threading.Event().wait(0.01)
+        return copy(*args, **kwargs)
+
+    monkeypatch.setattr(video_import, "import_videos", copying)
+    client = app.test_client()
+    response = client.post("/api/jobs/import-photos", json={
+        "sources": [str(card)], "destination": str(tmp_path / "archive"),
+        "include_videos": True, "after_import": None, "allow_missing_exiftool": True,
+    })
+    job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["status"] == "completed", job.get("errors")
+    assert "5.0 GB free" in seen[0]
+    assert not job["progress"].get("space_warning")
 
 
 def test_mixed_import_video_discovery_failure_keeps_photo_result(app_and_db, tmp_path, monkeypatch):
