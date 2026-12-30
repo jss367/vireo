@@ -37,6 +37,12 @@ from typing import Any, Protocol
 
 import settings_source
 from keyword_normalization import normalize_keyword_display
+from repositories.species_link_rules import (
+    NamedTaxon,
+    keyword_ancestor_taxa,
+    names_taxon_plainly,
+    taxon_named_plainly,
+)
 from repositories.species_taxon_lookup import lookup_taxon_id as _lookup_species_taxon_id
 from repositories.species_taxon_lookup import species_preferring_taxon_match as _species_taxon_match
 from repositories.species_taxon_lookup import taxon_lookup_variants
@@ -378,6 +384,24 @@ class KeywordTaxonRepository:
         return _species_taxon_match(self.conn, variant, species_only)
 
 
+    def taxon_id_for_rename(
+        self, keyword: sqlite3.Row, new_name: str, new_type: str | None,
+    ) -> int | None:
+        """The taxon a renamed keyword links to, or None.
+
+        A general keyword becomes a species only when the new name plainly
+        means the taxon and the user has not chosen the keyword's type.
+        """
+        taxon_id = self.lookup_taxon_id(new_name, prefer_species=True)
+        if keyword["type"] == "taxonomy" or new_type == "taxonomy":
+            return taxon_id
+        if keyword["type_chosen"] or not taxon_named_plainly(
+            self.conn, new_name, taxon_id, keyword["parent_id"],
+        ):
+            return None
+        return taxon_id
+
+
     def relink_source_species(self) -> None:
         """Refresh local foreign keys after importing source taxa; caller commits."""
         self.conn.execute(
@@ -462,7 +486,9 @@ class KeywordTaxonRepository:
         non-taxonomy types such as ``location``, ``genre``, and ``individual``
         are user intent and must be preserved even when their names are taxon
         homonyms (for example, the location "California" is also a plant
-        genus).
+        genus). So must a type the user chose, "general" included
+        (``type_chosen``). A keyword nobody called a species is marked only
+        when its name plainly means that taxon (``species_link_rules``).
 
         Matching rows get ``is_species=1``, ``type='taxonomy'``, and (if the
         local taxa table is populated and the lookup resolves to a
@@ -497,11 +523,12 @@ class KeywordTaxonRepository:
         # taxon when one exists. Deliberate non-taxonomy types are excluded
         # before lookup so a taxon homonym can never silently retype them.
         keywords = self.conn.execute(
-            "SELECT k.id, k.name, k.type, k.taxon_id, k.is_species, "
+            "SELECT k.id, k.name, k.type, k.taxon_id, k.is_species, k.parent_id, "
             "       t.rank AS taxon_rank "
             "FROM keywords k "
             "LEFT JOIN taxa t ON t.id = k.taxon_id "
             "WHERE (k.type IS NULL OR k.type IN ('general', 'taxonomy')) "
+            "  AND (k.type_chosen = 0 OR k.type = 'taxonomy') "
             "  AND ("
             "    k.is_species = 0 OR k.type IS NULL OR k.type != 'taxonomy' "
             "    OR k.taxon_id IS NULL "
@@ -512,6 +539,12 @@ class KeywordTaxonRepository:
         for kw in keywords:
             taxon = taxonomy.lookup(kw["name"])
             if not taxon:
+                continue
+            stated = kw["type"] == "taxonomy" or kw["is_species"]
+            if not stated and not names_taxon_plainly(
+                kw["name"], NamedTaxon.from_taxonomy(taxon),
+                keyword_ancestor_taxa(self.conn, kw["parent_id"]),
+            ):
                 continue
             lookup_local_id, lookup_rank = self._local_species_taxon(taxon)
             if self._mark_species_row(kw, lookup_local_id, lookup_rank):
