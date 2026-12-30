@@ -1,0 +1,54 @@
+"""New picks say which species they now lead in place of an older photo."""
+
+import pytest
+from services.species_choices import choose_best
+from test_library_rivals import finches as finches
+
+
+def _pick(client, *photo_ids, flag="flagged", **body):
+    response = client.post("/api/batch/flag", json={
+        "photo_ids": list(photo_ids), "flag": flag, "report_leader_changes": True, **body})
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
+
+
+def test_a_pick_that_passes_a_better_unflagged_photo_is_reported(finches):
+    client, _db, add = finches
+    better, ordinary = add("2025-04-01T08:00:00", 0.9), add("2026-12-27T08:00:00", 0.3)
+    change, = _pick(client, ordinary)["leader_changes"]
+    assert change["species"] == "House Finch"
+    assert (change["before"]["id"], change["before"]["flag"]) == (better, "none")
+    assert (change["now"]["id"], change["now"]["flag"]) == (ordinary, "flagged")
+    listed = client.get("/api/species-best", query_string={"species": "House Finch"}).get_json()
+    assert listed["species"][0]["photos"][0]["id"] == ordinary, "the report must agree with the species list"
+
+
+@pytest.mark.parametrize("best_is", ["highlight", "pick", "same photo"])
+def test_a_pick_that_changes_no_leader_reports_none(finches, best_is):
+    client, db, add = finches
+    best = add("2025-04-01T08:00:00", 0.9, flag="flagged" if best_is == "pick" else "none")
+    other = add("2026-12-27T08:00:00", 0.3)
+    if best_is == "highlight":
+        with db.transaction():
+            choose_best(db, "House Finch", best)
+    assert _pick(client, best if best_is == "same photo" else other)["leader_changes"] == []
+
+
+def test_only_picks_that_ask_are_measured(finches, monkeypatch):
+    from services import species_leaders
+
+    client, _db, add = finches
+    photo = add("2025-04-01T08:00:00", 0.9)
+
+    def unexpected(*_args):
+        raise AssertionError("leaders were read for a caller that did not ask")
+
+    monkeypatch.setattr(species_leaders, "leaders_of", unexpected)
+    assert "leader_changes" not in client.post(
+        "/api/batch/flag", json={"photo_ids": [photo], "flag": "flagged"}).get_json()
+    assert "leader_changes" not in _pick(client, photo, flag="rejected")
+
+
+def test_a_first_photo_of_a_species_replaces_nobody(finches):
+    client, _db, add = finches
+    assert _pick(client, add("2025-04-01T08:00:00", 0.9))["leader_changes"] == []

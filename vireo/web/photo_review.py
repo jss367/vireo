@@ -5,6 +5,10 @@ id of a headless reviewer) and ``reason`` (why). Both land in the edit's
 history row, so the Undo panel, the toast and the photo detail's
 ``flag_note`` say who rejected a photo and why, and one Undo reverses it
 like any hand flag. The user's own clicks send neither.
+
+``report_leader_changes: true`` on ``POST /api/batch/flag`` adds
+``leader_changes`` to the answer: the species that new picks now lead in the
+whole library, each with the photo that led ``before`` and the one ``now``.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
+from services import species_leaders
 from services.library_actions import apply_batch
 from services.photo_review import (
     FLAG_REASON_MAX_CHARS,
@@ -197,6 +202,10 @@ def create_photo_review_blueprint(
         if "observed_workspace_id" in body and not _valid_photo_id(workspace):
             return json_error("observed_workspace_id must be a positive integer")
         db = get_db()
+        # Reading a species' leader takes about a second in a large library,
+        # so only a caller that asks for the report waits for it.
+        report = flag == "flagged" and body.get("report_leader_changes") is True
+        leaders = species_leaders.leaders_of(db, species_leaders.species_on(db, photo_ids)) if report else {}
         try:
             with flag_guard(db, body, photo_ids):
                 updated = PhotoReviewService(db).set_flags(
@@ -211,6 +220,9 @@ def create_photo_review_blueprint(
             return json_error(str(exc), 403)
         if flag == "flagged" and suggest_edits is not None:
             suggest_edits(db, photo_ids, PICK_SUGGESTION_REASON)
-        return jsonify({"ok": True, "updated": updated})
+        saved: JsonDict = {"ok": True, "updated": updated}
+        if report:
+            saved["leader_changes"] = species_leaders.leader_changes(db, leaders)
+        return jsonify(saved)
 
     return blueprint

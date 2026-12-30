@@ -2097,14 +2097,22 @@ def _register_write_tools(server, client):
         Optional ``source`` names who decided (up to 60 characters), and
         ``reason`` explains why (up to 300). The app validates and records
         them in the undoable edit and the current photo's ``flag_note``.
+
+        A pick leads its species across the whole library when no highlight
+        does, ahead of better photos nobody flagged. ``leader_changes`` lists
+        the species whose leading photo these picks replaced: compare
+        ``before`` with ``now`` at 1:1, and call choose_best_photo with the
+        better one if it is ``before``.
         """
         body: dict[str, object] = {"photo_ids": photo_ids, "flag": flag}
+        if flag == "flagged":
+            body["report_leader_changes"] = True
         if source is not None:
             body["source"] = source
         if reason is not None:
             body["reason"] = reason
         data = client.post_json("/api/batch/flag", body)
-        return {"updated": data.get("updated"), "flag": flag}
+        return {"updated": data.get("updated"), "flag": flag, **_pick(data, ("leader_changes",))}
 
     @server.tool()
     def set_rating(photo_ids: list[int], rating: int) -> dict:
