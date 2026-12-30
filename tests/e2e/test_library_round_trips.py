@@ -550,6 +550,7 @@ def _fixed_review(page):
 def _shows_the_review(page, photo, ids):
     """The Library shows the linked photo, with only the fixed review's photos behind it."""
     expect(page.locator("#viewDialog")).to_be_visible()
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(photo))
     assert urlsplit(page.url).path == "/library"
     page.locator("#closeViewDialog").click()
     expect(page.locator("#viewDialog")).to_be_hidden()
