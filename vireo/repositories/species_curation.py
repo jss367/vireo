@@ -912,6 +912,7 @@ class SpeciesCurationRepository:
 
     def get_life_list_candidates(
         self, species=None, *, trip=None, photo_ids=None, include_offline_folders=False,
+        include_rejected=False,
     ):
         """Return (photo x accepted-identification-keyword) life-list rows.
 
@@ -936,7 +937,8 @@ class SpeciesCurationRepository:
         Pass photo_ids to intersect a Library view or page with eligible
         sightings before scoring. Unscored photos are eligible. Photos in
         folders that are not reachable are left out unless
-        ``include_offline_folders`` is set.
+        ``include_offline_folders`` is set, and rejected photos unless
+        ``include_rejected`` is, for a caller about to change their flag.
 
         When ``species`` is provided, return the bucket for that species.
         A photo's surviving hierarchy leaf can have a different stored
@@ -989,7 +991,7 @@ class SpeciesCurationRepository:
                 AND {_folder_reachability(include_offline_folders)}
                {ACTIVE_MASK_JOIN}
                LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
-               WHERE COALESCE(p.flag, 'none') != 'rejected'
+               WHERE {"1 = 1" if include_rejected else "COALESCE(p.flag, 'none') != 'rejected'"}
                  {species_filter}
                  {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
                ORDER BY k.name, p.timestamp""",

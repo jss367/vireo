@@ -277,7 +277,10 @@ def flag_route_fixture():
         return len(ids)
     def error(message, *a):
         raise ValueError(message)
-    ns = {"request": types.SimpleNamespace(get_json=lambda **kw: body),
+    leaders = types.SimpleNamespace(
+        species_on=lambda db, ids: ["Invented Finch"], leaders_of=lambda db, species: {},
+        leader_changes=lambda db, before, ids: [{"species": "Invented Finch", "before": {"id": 3}, "now": {"id": 7}}])
+    ns = {"request": types.SimpleNamespace(get_json=lambda **kw: body), "species_leaders": leaders,
           "VALID_FLAGS": ("none", "flagged", "rejected"), "FLAG_SOURCE_MAX_CHARS": 60,
           "FLAG_REASON_MAX_CHARS": 300, "get_db": lambda: object(),
           "PhotoReviewService": lambda db: types.SimpleNamespace(set_flags=write),
@@ -314,7 +317,9 @@ def test_flag_provenance_reaches_the_validating_route_without_response_echoes():
     flag([7], "none")
     assert body == {"photo_ids": [7], "flag": "none"}
     assert persisted[-1] == ([7], "none", {"source": None, "reason": None, **unguarded})
-    flag([7], "flagged", reason="   ")
+    assert flag([7], "flagged", reason="   ") == {
+        "updated": 1, "flag": "flagged",
+        "leader_changes": [{"species": "Invented Finch", "before": {"id": 3}, "now": {"id": 7}}]}
     assert persisted[-1][2] == {"source": None, "reason": None, **unguarded}
     before = list(persisted)
     for kw in ({"source": "x" * 61}, {"reason": "x" * 301}, {"source": 7}, {"reason": []}):

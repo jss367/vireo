@@ -1957,6 +1957,14 @@ def test_set_flag_writes_only_what_the_route_persists(mcp):
     assert "Vireo answered 400" in call_error(server, "set_flag", photo_ids=[pid], flag="maybe")
 
 
+def test_set_flag_reports_species_a_pick_now_leads(mcp):
+    server, db, transport = mcp
+    pid = db.photos.list_page()[0]["id"]
+    result = call(server, "set_flag", photo_ids=[pid], flag="flagged")
+    assert result == {"updated": 1, "flag": "flagged", "leader_changes": []}
+    assert transport.calls[-1][3]["report_leader_changes"] is True
+
+
 def test_set_flag_tool_advertises_supported_provenance(mcp):
     server, _, _ = mcp
     tools = {tool.name: tool for tool in anyio.run(server.list_tools)}
