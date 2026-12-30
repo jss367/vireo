@@ -34,6 +34,23 @@ from repositories.retained_regions import retained_region_sql
 # A ``photo_masks pm`` row that has pixels, or was stored before sizes were.
 # A mask without pixels is pending work for the mask stage, so the counters
 # of reusable masks leave it out.
+# A folder is reachable while Vireo can read its files. Every other state,
+# an unset one included, is offline.
+_REACHABLE_FOLDER = "f.status IN ('ok', 'partial')"
+_OFFLINE_FOLDER = "COALESCE(f.status, '') NOT IN ('ok', 'partial')"
+
+
+def _classified_sql() -> str:
+    """Whether photo ``p`` has a prediction on a retained detection.
+
+    Binds the detector confidence floor once."""
+    return f"""EXISTS (
+                           SELECT 1 FROM detections d JOIN predictions pr ON pr.detection_id=d.id
+                           WHERE d.photo_id=p.id AND {retained_region_sql("d")})"""
+
+
+_VISIBILITY_JOIN = "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ?"
+
 _NOT_EMPTY_MASK_SQL = f"""(pm.subject_size IS NULL OR pm.subject_size != 0)
     AND NOT ({CURRENT_SEGMENTATION_MISS_SQL}
              AND json_extract(p.segmentation_miss, '$.variant') = pm.variant)"""
@@ -112,9 +129,7 @@ class StatsRepository:
                        count(*) FILTER (WHERE EXISTS (
                            SELECT 1 FROM detections d WHERE d.photo_id=p.id
                              AND {retained_region_sql("d")})) AS detected,
-                       count(*) FILTER (WHERE EXISTS (
-                           SELECT 1 FROM detections d JOIN predictions pr ON pr.detection_id=d.id
-                           WHERE d.photo_id=p.id AND {retained_region_sql("d")})) AS classified,
+                       count(*) FILTER (WHERE {_classified_sql()}) AS classified,
                        {self.coverage_select_fragment()}
                 FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
                 WHERE f.status IN ('ok','partial')
@@ -1267,22 +1282,29 @@ class StatsRepository:
         overview["pending_changes"] = pending_changes
         return overview
 
-    def library_attention(self, rel, preview_size, pending_sync):
-        """Photo gaps follow the view. Sync and duplicate review operate catalog-wide."""
+    def library_attention(self, rel, preview_size, pending_sync, min_conf):
+        """Photo gaps follow the view. Sync and duplicate review operate catalog-wide.
+
+        Each ``offline_*`` count is the same gap among photos whose folder is
+        offline. The catalog still knows it, and no job can close it until
+        the folder is back, so a page reports it beside the reachable count."""
         from repositories.photos import append_location_status_filter
 
         missing = []
         append_location_status_filter(missing, "none")
+        no_preview = "NOT EXISTS (SELECT 1 FROM preview_cache pc WHERE pc.photo_id=p.id AND pc.size=?)"
         gaps = self.conn.execute(
             f"""SELECT count(*) FILTER (WHERE {' AND '.join(missing)}) AS missing_location,
-                       count(*) FILTER (WHERE ? AND f.status IN ('ok','partial') AND NOT EXISTS (
-                           SELECT 1 FROM preview_cache pc WHERE pc.photo_id=p.id AND pc.size=?
-                       )) AS missing_previews
+                       count(*) FILTER (WHERE ? AND {_REACHABLE_FOLDER} AND {no_preview}) AS missing_previews,
+                       count(*) FILTER (WHERE {_OFFLINE_FOLDER}) AS offline_photos,
+                       count(*) FILTER (WHERE {_OFFLINE_FOLDER} AND NOT {_classified_sql()}) AS offline_unclassified,
+                       count(*) FILTER (WHERE ? AND {_OFFLINE_FOLDER} AND {no_preview}) AS offline_missing_previews
                 FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id""",
-            [bool(preview_size), preview_size, *rel.params],
+            [bool(preview_size), preview_size, min_conf, bool(preview_size), preview_size, *rel.params],
         ).fetchone()
+        duplicates, offline_duplicates = self._duplicate_group_counts("", f" AND {LIBRARY_VISIBLE}", ())
         return {**dict(gaps), "preview_size": preview_size, "pending_sync": pending_sync,
-                "duplicate_groups": self._duplicate_groups("", f" AND {LIBRARY_VISIBLE}", ())}
+                "duplicate_groups": duplicates, "offline_duplicate_groups": offline_duplicates}
 
     def library_charts(self, rel):
         """Library membership can span multiple grants. Its relation returns unique photo ids."""
@@ -1460,58 +1482,71 @@ class StatsRepository:
             (ws, min_conf, *scope_params),
         ).fetchone()[0]
 
-        missing_location = self.conn.execute(
-            f"""SELECT COUNT(DISTINCT p.id)
+        scope = (ws, scope_sql, scope_params)
+        missing_location, offline_missing_location = self._missing_location_counts(scope, location_conditions)
+        missing_previews, offline_missing_previews = self._missing_preview_counts(scope, preview_size)
+        duplicate_groups, offline_duplicate_groups = self._duplicate_group_counts(
+            _VISIBILITY_JOIN, scope_sql, (ws, *scope_params),
+        )
+        return detected_count, {
+            "missing_location": missing_location,
+            "missing_previews": missing_previews,
+            "duplicate_groups": duplicate_groups,
+            "offline_missing_location": offline_missing_location,
+            "offline_missing_previews": offline_missing_previews,
+            "offline_duplicate_groups": offline_duplicate_groups,
+        }
+
+    def _missing_location_counts(self, scope, location_conditions):
+        """Photos with no map location, as ``(reachable, offline)`` by their folder."""
+        ws, scope_sql, scope_params = scope
+        return tuple(self.conn.execute(
+            f"""SELECT COUNT(DISTINCT CASE WHEN {_REACHABLE_FOLDER} THEN p.id END),
+                       COUNT(DISTINCT CASE WHEN {_OFFLINE_FOLDER} THEN p.id END)
                 FROM photos p
-                JOIN photo_workspace_visibility wf
-                  ON wf.photo_id = p.id AND wf.workspace_id = ?
-                JOIN folders f
-                  ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
+                {_VISIBILITY_JOIN}
+                JOIN folders f ON f.id = p.folder_id
                 WHERE {' AND '.join(location_conditions)}{scope_sql}""",
             (ws, *scope_params),
-        ).fetchone()[0]
+        ).fetchone())
 
-        if preview_size:
-            missing_previews = self.conn.execute(
-                f"""SELECT COUNT(DISTINCT p.id)
-                    FROM photos p
-                    JOIN photo_workspace_visibility wf
-                      ON wf.photo_id = p.id AND wf.workspace_id = ?
-                    JOIN folders f
-                      ON f.id = p.folder_id
-                     AND f.status IN ('ok', 'partial')
-                    LEFT JOIN preview_cache pc
-                      ON pc.photo_id = p.id AND pc.size = ?
-                    WHERE pc.photo_id IS NULL{scope_sql}""",
-                (ws, preview_size, *scope_params),
-            ).fetchone()[0]
-        else:
-            missing_previews = 0
+    def _missing_preview_counts(self, scope, preview_size):
+        """Photos with no cached preview of ``preview_size``, as ``(reachable, offline)``."""
+        if not preview_size:
+            return 0, 0
+        ws, scope_sql, scope_params = scope
+        return tuple(self.conn.execute(
+            f"""SELECT COUNT(DISTINCT CASE WHEN {_REACHABLE_FOLDER} THEN p.id END),
+                       COUNT(DISTINCT CASE WHEN {_OFFLINE_FOLDER} THEN p.id END)
+                FROM photos p
+                {_VISIBILITY_JOIN}
+                JOIN folders f ON f.id = p.folder_id
+                LEFT JOIN preview_cache pc
+                  ON pc.photo_id = p.id AND pc.size = ?
+                WHERE pc.photo_id IS NULL{scope_sql}""",
+            (ws, preview_size, *scope_params),
+        ).fetchone())
 
-        duplicate_groups = self._duplicate_groups(
-            "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ?",
-            scope_sql, (ws, *scope_params),
-        )
-        return (
-            detected_count, missing_location,
-            missing_previews, duplicate_groups,
-        )
+    def _duplicate_group_counts(self, visibility_join, scope_sql, params):
+        """Duplicate groups as ``(reachable, offline)``.
 
-    def _duplicate_groups(self, visibility_join, scope_sql, params):
-        return self.conn.execute(
-            f"""SELECT COUNT(*) FROM (
-                  SELECT p.file_hash
+        A reachable group has two or more copies in reachable folders. An
+        offline group only forms once the copies in offline folders are
+        counted, so nothing can resolve it until those folders are back."""
+        reachable, every = self.conn.execute(
+            f"""SELECT COALESCE(SUM(reachable > 1), 0), COUNT(*) FROM (
+                  SELECT SUM(CASE WHEN {_REACHABLE_FOLDER} THEN 1 ELSE 0 END) AS reachable
                   FROM photos p
                   {visibility_join}
-                  JOIN folders f
-                    ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
+                  JOIN folders f ON f.id = p.folder_id
                   WHERE p.file_hash IS NOT NULL
                     AND COALESCE(p.flag, 'none') != 'rejected'{scope_sql}
                   GROUP BY p.file_hash
                   HAVING COUNT(*) > 1
                 )""",
             params,
-        ).fetchone()[0]
+        ).fetchone()
+        return reachable, every - reachable
 
     def get_dashboard(
         self, min_conf, preview_size, scope_sql, scope_params,
@@ -1534,14 +1569,13 @@ class StatsRepository:
         ) = self._dashboard_classification_counts(
             ws, min_conf, scope_sql, scope_params,
         )
-        (
-            detected_count, missing_location,
-            missing_previews, duplicate_groups,
-        ) = self._dashboard_gap_counts(
+        detected_count, gaps = self._dashboard_gap_counts(
             ws, min_conf, preview_size, scope_sql, scope_params,
             location_conditions,
         )
 
+        offline_photos = overview["total_photos"] - overview["accessible_photos"]
+        offline_classified = classified_count - accessible_classified_count
         return {
             **charts,
             "prediction_status": prediction_status,
@@ -1553,11 +1587,11 @@ class StatsRepository:
                     0,
                     overview["accessible_photos"] - accessible_classified_count,
                 ),
-                "missing_location": missing_location,
-                "missing_previews": missing_previews,
                 "preview_size": preview_size,
                 "preview_enabled": bool(preview_size),
                 "pending_sync": overview["pending_changes"],
-                "duplicate_groups": duplicate_groups,
+                "offline_photos": offline_photos,
+                "offline_unclassified": max(0, offline_photos - offline_classified),
+                **gaps,
             },
         }

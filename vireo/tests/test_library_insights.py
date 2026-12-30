@@ -212,6 +212,29 @@ def test_library_dashboard_attention_follows_photo_scope_and_separates_tags(bird
     assert attention["duplicate_groups"] == 1  # Catalog-wide check includes photo 3.
 
 
+def test_library_dashboard_attention_counts_the_gaps_among_offline_photos(birds, app_and_db):
+    _, db = app_and_db
+    scope = {**_scope(1, 2), "dashboard_coverage": True}
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET file_hash='same' WHERE id IN (1,2)")
+    before = birds.post("/api/library/resolve", json=scope).get_json()
+    assert not any(value for key, value in before["attention"].items() if key.startswith("offline_"))
+    assert before["attention"]["duplicate_groups"] == 1
+    unclassified = sum(row["total"] - row["classified"] for row in before["folders"])
+    assert unclassified == before["attention"]["missing_previews"] == 2
+
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing'")
+    data = birds.post("/api/library/resolve", json=scope).get_json()
+    attention = data["attention"]
+    # No reachable photo is left to check, and the catalog still knows each gap.
+    assert data["folders"] == [] and attention["missing_previews"] == attention["duplicate_groups"] == 0
+    assert attention["offline_photos"] == 2
+    assert attention["offline_unclassified"] == 2
+    assert attention["offline_missing_previews"] == 2
+    assert attention["offline_duplicate_groups"] == 1
+
+
 def test_attention_includes_independently_retained_photos(birds, app_and_db):
     _, db = app_and_db
     with db.transaction():

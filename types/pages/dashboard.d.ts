@@ -13,6 +13,8 @@ interface DashboardMonth {month: string; count: number}
 interface DashboardAttention {
   preview_enabled?: boolean; preview_size?: number; unclassified?: number; missing_location?: number;
   missing_previews?: number; pending_sync?: number; duplicate_groups?: number;
+  offline_photos?: number; offline_unclassified?: number; offline_missing_location?: number;
+  offline_missing_previews?: number; offline_duplicate_groups?: number;
 }
 interface DashboardStats {
   total_photos?: number; folder_count?: number; keyword_count?: number; pending_changes?: number;

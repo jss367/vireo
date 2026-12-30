@@ -46,6 +46,48 @@ def test_dashboard_scope_and_chart_drill_down(live_server, page):
     assert page_errors == []
 
 
+def test_offline_gaps_show_a_count_and_never_a_done_check(live_server, page):
+    """A gap among offline photos is counted on its card, and the reachable part keeps its action."""
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
+    page.goto(f"{live_server['url']}/dashboard")
+    grid = page.locator("#attentionGrid")
+    previews = grid.locator(".attention-card", has_text="Previews")
+    expect(previews.locator(".attention-count")).to_have_text("3")
+    expect(previews.locator(".attention-offline")).to_have_text(
+        "Plus 2 offline photos. Reconnect the storage to build previews."
+    )
+    expect(previews.get_by_role("button", name="Open Process")).to_be_visible()
+
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing'")
+    page.reload()
+    expect(previews).to_have_class(re.compile(r"\boffline\b"))
+    expect(previews.locator(".attention-count")).to_have_text("5")
+    expect(previews.locator(".attention-detail")).to_have_text(
+        "Offline photos without a 1920px preview. Reconnect the storage to build previews."
+    )
+    expect(previews.get_by_role("button")).to_have_count(0)
+    places = grid.locator(".attention-card", has_text="Map locations")
+    expect(places.locator(".attention-count")).to_have_text("5")
+    expect(places).not_to_contain_text("Every photo has a map location")
+    # Every offline photo has a prediction in the catalog, so this check is earned.
+    classified = grid.locator(".attention-card", has_text="Classification")
+    expect(classified).to_have_class(re.compile(r"\bok\b"))
+    expect(classified).to_contain_text("Every photo has a classification.")
+
+    with db.transaction():
+        db.conn.execute("DELETE FROM predictions WHERE detection_id IN (SELECT id FROM detections WHERE photo_id=?)",
+                        (live_server["data"]["photos"][0],))
+    page.reload()
+    expect(classified.locator(".attention-count")).to_have_text("1")
+    expect(classified.locator(".attention-detail")).to_have_text(
+        "Offline photo without a current classification. Reconnect the storage to run Process."
+    )
+    expect(grid).not_to_contain_text("Every photo")
+
+
 def test_dashboard_preview_action_opens_narrow_process_setup(live_server, page):
     """Needs Attention shortcuts prepare work without starting it automatically."""
     page.goto(f"{live_server['url']}/dashboard")

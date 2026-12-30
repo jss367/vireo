@@ -213,7 +213,8 @@ def create_library_blueprint(
                     folders=db.stats.library_coverage(resolved.rel, floor),
                     charts=db.stats.library_charts(resolved.rel),
                     attention=db.stats.library_attention(
-                        resolved.rel, config_value(db.effective_config(), "preview_max_size"), db.pending_changes.count(),
+                        resolved.rel, config_value(db.effective_config(), "preview_max_size"),
+                        db.pending_changes.count(), floor,
                     ),
                 )
             if body.get("predicted_species") is True:

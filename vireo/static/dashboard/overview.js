@@ -63,21 +63,35 @@ export function renderOverview(d) {
 }
 
 /**
+ * The same gap among photos whose folder is offline: how many, the sentence
+ * for a card that has only those, and the sentence added below a card that
+ * also has reachable work.
+ *
+ * @typedef {{count: number, alone: string, also: string}} OfflineGap
+ */
+
+/**
  * One attention card; its action button names the action in
- * data-attention-action (boot.js runs it).
+ * data-attention-action (boot.js runs it). The done check means the gap is
+ * closed for every photo in scope, so a gap among offline photos shows its
+ * own count and no action: nothing closes it until their storage is back.
  *
  * @param {string} label @param {number} count @param {string} detail @param {string} actionLabel
- * @param {string} action @param {{done?: string, disabledReason?: string}=} options
+ * @param {string} action @param {{done?: string, disabledReason?: string, offline?: OfflineGap}=} options
  */
 export function attentionCard(label, count, detail, actionLabel, action, options) {
   options = options || {};
-  var done = count === 0;
-  var displayCount = done ? '✓' : count.toLocaleString();
-  var html = '<div class="attention-card ' + (done ? 'ok' : 'warn') + '">' +
+  var offline = options.offline && options.offline.count > 0 ? options.offline : null;
+  var done = count === 0 && !offline;
+  var waiting = count === 0 && offline;
+  var displayCount = done ? '✓' : (waiting ? waiting.count : count).toLocaleString();
+  var text = done ? (options.done || 'Nothing needs attention.') : waiting ? waiting.alone : detail;
+  var html = '<div class="attention-card ' + (done ? 'ok' : waiting ? 'offline' : 'warn') + '">' +
     '<div class="attention-label">' + escapeHtml(label) + '</div>' +
     '<div class="attention-count">' + displayCount + '</div>' +
-    '<div class="attention-detail">' + escapeHtml(done ? (options.done || 'Nothing needs attention.') : detail) + '</div>';
-  if (!done && actionLabel && action) {
+    '<div class="attention-detail">' + escapeHtml(text) + '</div>';
+  if (count && offline) html += '<div class="attention-offline">' + escapeHtml(offline.also) + '</div>';
+  if (count && actionLabel && action) {
     if (options.disabledReason) {
       html += '<button class="attention-action" type="button" disabled ' +
         'style="cursor:not-allowed;opacity:0.55;" title="' +
@@ -89,6 +103,34 @@ export function attentionCard(label, count, detail, actionLabel, action, options
     }
   }
   return html + '</div>';
+}
+
+var RECONNECT = ' Reconnect the storage to ';
+
+/**
+ * @param {number|undefined} count @param {string} what the gap, after "Offline photos"
+ * @param {string} then what reconnecting allows
+ * @returns {OfflineGap}
+ */
+function offlinePhotos(count, what, then) {
+  var n = count || 0;
+  var photos = n === 1 ? 'photo' : 'photos';
+  return {
+    count: n,
+    alone: 'Offline ' + photos + ' ' + what + '.' + RECONNECT + then + '.',
+    also: 'Plus ' + n.toLocaleString() + ' offline ' + photos + '.' + RECONNECT + then + '.',
+  };
+}
+
+/** @param {number|undefined} count @returns {OfflineGap} */
+function offlineDuplicates(count) {
+  var n = count || 0;
+  var groups = n === 1 ? 'group that includes' : 'groups that include';
+  return {
+    count: n,
+    alone: 'Possible duplicate ' + groups + ' offline photos.' + RECONNECT + 'review duplicates.',
+    also: 'Plus ' + n.toLocaleString() + ' ' + groups + ' offline photos.' + RECONNECT + 'review duplicates.',
+  };
 }
 
 /** @param {DashboardAttention} attention @param {number} total */
@@ -114,6 +156,7 @@ export function renderAttention(attention, total) {
     : 'Accessible photos without a ' + (attention.preview_size || 1920) + 'px preview.';
   var previewDone = attention.preview_enabled === false
     ? 'Preview generation is disabled.' : 'Preview cache covers this scope.';
+  var previewPx = (attention.preview_size || 1920) + 'px preview';
   var processBlocked = processScopeBlockedReason();
   var duplicatesBlocked = dashboardScopeIsActive()
     ? 'Duplicate review is library-wide. Reset the Dashboard scope to review the same groups counted here.'
@@ -121,16 +164,21 @@ export function renderAttention(attention, total) {
   var html = '';
   html += attentionCard('Classification', attention.unclassified || 0,
     'Photos without a current classification.', 'Open Process', 'process-classify',
-    {done: 'Every photo has a classification.', disabledReason: processBlocked});
+    {done: 'Every photo has a classification.', disabledReason: processBlocked,
+      offline: offlinePhotos(attention.offline_unclassified, 'without a current classification', 'run Process')});
   html += attentionCard('Map locations', attention.missing_location || 0,
     'Photos without embedded GPS or an assigned location.', 'Review photos',
-    'browse-unlocated', {done: 'Every photo has a map location.'});
+    'browse-unlocated', {done: 'Every photo has a map location.',
+      offline: offlinePhotos(attention.offline_missing_location,
+        'without embedded GPS or an assigned location', 'review locations')});
   html += attentionCard('Previews', attention.missing_previews || 0,
-    previewDetail, 'Open Process', 'process-previews', {done: previewDone, disabledReason: processBlocked});
+    previewDetail, 'Open Process', 'process-previews', {done: previewDone, disabledReason: processBlocked,
+      offline: offlinePhotos(attention.offline_missing_previews, 'without a ' + previewPx, 'build previews')});
   html += metadata;
   html += attentionCard('Duplicate groups', attention.duplicate_groups || 0,
     'Possible duplicate groups still needing a decision.', 'Review duplicates',
     'duplicates',
-    {done: 'No unresolved duplicate groups.', disabledReason: duplicatesBlocked});
+    {done: 'No unresolved duplicate groups.', disabledReason: duplicatesBlocked,
+      offline: offlineDuplicates(attention.offline_duplicate_groups)});
   grid.innerHTML = html;
 }

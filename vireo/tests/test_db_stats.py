@@ -418,6 +418,12 @@ def test_dashboard_stats_whole_workspace(db, lib):
             "preview_enabled": True,
             "pending_sync": 2,
             "duplicate_groups": 1,
+            # p4 is offline: it is classified and has neither a location nor a preview.
+            "offline_photos": 1,
+            "offline_unclassified": 0,
+            "offline_missing_location": 1,
+            "offline_missing_previews": 1,
+            "offline_duplicate_groups": 0,
         },
     }
 

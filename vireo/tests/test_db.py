@@ -4246,6 +4246,8 @@ def test_dashboard_collection_scope_preserves_offline_photos(tmp_path):
     assert stats["missing_folder_count"] == 1
     assert stats["attention"]["unclassified"] == 1
     assert stats["attention"]["missing_location"] == 1
+    assert stats["attention"]["offline_unclassified"] == 1
+    assert stats["attention"]["offline_missing_location"] == 1
     months = {row["month"]: row["count"] for row in stats["photos_by_month"]}
     assert months.get("2024-06") == 2
 
@@ -4294,7 +4296,56 @@ def test_dashboard_attention_counts_actionable_gaps_in_scope(tmp_path):
         "preview_enabled": True,
         "pending_sync": 1,
         "duplicate_groups": 1,
+        "offline_photos": 0,
+        "offline_unclassified": 0,
+        "offline_missing_location": 0,
+        "offline_missing_previews": 0,
+        "offline_duplicate_groups": 0,
     }
+
+
+def test_dashboard_attention_counts_the_gaps_among_offline_photos(tmp_path):
+    """A gap among photos in an offline folder is counted apart from the
+    reachable gaps, so a page never shows a done check over it."""
+    db, pids = _make_workspace_with_photos(tmp_path, [
+        {"timestamp": "2024-06-01T08:00:00", "file_hash": "same", "latitude": 1.0, "longitude": 2.0},
+        {"timestamp": "2024-06-02T08:00:00", "file_hash": "same"},
+        {"timestamp": "2024-06-03T08:00:00", "file_hash": "pair"},
+        {"timestamp": "2024-06-04T08:00:00", "file_hash": "pair", "latitude": 1.0, "longitude": 2.0},
+    ])
+    here, *away = pids
+    gone = workspace_folders.add_folder(db, "/gone", name="gone")
+    workspace_folders.add_workspace_folder(db, db.catalog_key, gone)
+    for pid in (here, away[2]):
+        det_ids = db.detections.save(pid, [{
+            "box": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.4}, "confidence": 0.9, "category": "animal",
+        }], detector_model="MDV6")
+        db.predictions.add(det_ids[0], "Robin", 0.95, "test")
+    db.caches.preview_insert(here, 1920, 100)
+    db.caches.preview_insert(away[0], 1920, 100)
+    db.conn.execute(f"UPDATE photos SET folder_id = ? WHERE id IN ({','.join('?' * len(away))})", (gone, *away))
+    db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (gone,))
+    db.conn.commit()
+
+    attention = dashboard_stats.get_dashboard_stats(db)["attention"]
+    # The one reachable photo is classified, located and has its preview.
+    assert [attention[key] for key in (
+        "unclassified", "missing_location", "missing_previews", "duplicate_groups",
+    )] == [0, 0, 0, 0]
+    assert attention["offline_photos"] == 3
+    assert attention["offline_unclassified"] == 2
+    assert attention["offline_missing_location"] == 2
+    assert attention["offline_missing_previews"] == 2
+    # One pair has a reachable copy and one is offline entirely.
+    assert attention["offline_duplicate_groups"] == 2
+
+    db.conn.execute("UPDATE folders SET status = 'ok' WHERE id = ?", (gone,))
+    db.conn.commit()
+    attention = dashboard_stats.get_dashboard_stats(db)["attention"]
+    assert [attention[key] for key in (
+        "unclassified", "missing_location", "missing_previews", "duplicate_groups",
+    )] == [2, 2, 2, 2]
+    assert not any(value for key, value in attention.items() if key.startswith("offline_"))
 
 
 # --- Cluster 2b: Coverage Stats ---
