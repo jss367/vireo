@@ -162,6 +162,48 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     assert not journeys.get("continue-on-error")
 
 
+@pytest.mark.parametrize("case", ["success", "missing", "duplicate", "failure", "cancelled", "skipped-step"])
+def test_windows_browser_result_requires_both_shards(case):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    check = jobs["windows-browser-result"]
+    assert check["name"] == "e2e-smoke (windows-latest, chromium)"
+    assert check["needs"] == "e2e-smoke"
+    assert check["permissions"] == {"actions": "read"}
+    script = check["steps"][0]["with"]["script"]
+    journeys = next(step for step in jobs["e2e-smoke"]["steps"] if step.get("id") == "journeys")
+    results = [
+        {"name": f"e2e-smoke (windows-latest, chromium, {i})", "conclusion": "success",
+         "steps": [{"name": journeys["name"], "conclusion": "success"}]}
+        for i in (1, 2)
+    ]
+    if case == "missing":
+        results.pop()
+    elif case == "duplicate":
+        results.append(results[0])
+    elif case == "skipped-step":
+        results[0]["steps"][0]["conclusion"] = "skipped"
+    elif case != "success":
+        results[1]["conclusion"] = case
+    harness = """
+        const {jobs, script} = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        process.env.GITHUB_RUN_ATTEMPT = "2";
+        const core = {setFailed: () => { process.exitCode = 1; }};
+        const github = {request: async (route, params) => {
+            if (!route.endsWith("/attempts/{attempt_number}/jobs") || params.run_id !== 42 || params.attempt_number !== 2)
+                throw new Error("Wrong run or attempt");
+            return {data: {jobs}};
+        }};
+        const AsyncFunction = (async () => {}).constructor;
+        new AsyncFunction("core", "context", "github", script)(core, {runId: 42, repo: {}}, github)
+          .catch(error => { console.error(error); process.exitCode = 2; });
+    """
+    completed = subprocess.run(
+        ["node", "-e", harness], input=json.dumps({"jobs": results, "script": script}),
+        capture_output=True, text=True, timeout=10,
+    )
+    assert completed.returncode == (0 if case == "success" else 1), completed.stderr
+
+
 def test_webkit_runs_on_linux_for_prs_and_macos_before_publication():
     workflows = ROOT / ".github/workflows"
     jobs = yaml.safe_load((workflows / "test.yml").read_text())["jobs"]

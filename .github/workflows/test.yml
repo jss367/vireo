@@ -688,6 +688,33 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  # The external Vireo verifier requires one Windows Chromium result.
+  # Keep the full matrix in the test gate and verify both actual journey steps.
+  windows-browser-result:
+    name: e2e-smoke (windows-latest, chromium)
+    needs: e2e-smoke
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Verify both Windows Chromium shards for this attempt
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {data} = await github.request(
+              "GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs",
+              {...context.repo, run_id: context.runId, attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT), per_page: 100}
+            );
+            for (const shard of [1, 2]) {
+              const name = `e2e-smoke (windows-latest, chromium, ${shard})`;
+              const matches = data.jobs.filter(job => job.name === name);
+              if (matches.length !== 1 || matches[0].conclusion !== "success" ||
+                  !matches[0].steps?.some(step => step.name === "Run critical browser journeys" && step.conclusion === "success")) {
+                core.setFailed(`Missing or unsuccessful Windows browser journeys for ${name}`);
+              }
+            }
+
   rust:
     strategy:
       fail-fast: false
