@@ -59,6 +59,7 @@ apply this policy automatically.
 The hosted Linux Chromium and WebKit jobs and the two Windows Chromium jobs run
 browser journeys with two pytest workers per runner. Each Windows job runs half
 of the journeys, because one slow runner cannot finish them all in 20 minutes.
+Linux WebKit still runs every journey, so its job has a 35-minute limit.
 Linux runs photo comparisons serially first. Each hosted Windows browser job
 expands the dynamic IPv4 TCP range to ports 16384–65535 on its temporary runner.
 This gives Chromium more ports for short-lived connections to local test servers.

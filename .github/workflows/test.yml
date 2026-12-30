@@ -607,8 +607,10 @@ jobs:
     if: needs.changes.outputs.python == 'true'
     # Windows runs the same ~430 journeys at roughly 2.5 s each on two
     # workers, about 22 minutes plus setup, so it needs a longer budget.
+    # Linux WebKit runs all ~420 journeys at roughly 3.3 s each on two
+    # workers, about 23 minutes plus setup, so it needs a longer budget too.
     # The per-test --timeout limits below are unchanged.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 35 || 20 }}
+    timeout-minutes: ${{ (matrix.os == 'windows-latest' || matrix.browser == 'webkit') && 35 || 20 }}
 
     steps:
       - uses: actions/checkout@v5
