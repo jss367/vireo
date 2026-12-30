@@ -121,6 +121,12 @@ TRANSFER_SCOPED_ENDPOINTS = frozenset({
     # History checks the actual action under its writer lock before replay.
     "photo_review.set_flag", "photo_review.set_flags", "v1_set_flag", "v1_set_flags",
     "photo_review.set_rating", "photo_review.set_ratings",
+    # Best-photo choices and highlights are catalog rows about a photo's id,
+    # which a transfer keeps.
+    "species_best.api_species_best_choose", "v1_api_species_best_choose",
+    "highlights.api_species_highlights_add", "highlights.api_species_highlights_remove",
+    "highlights.api_species_highlights_order", "library.change_highlights",
+    "highlights.api_photo_preferences_set", "highlights.api_photo_preferences_clear",
     "history.api_undo", "history.api_redo",
     # Pins the photos for a rating or flag; refuses other actions itself.
     "library.preview_targets",
