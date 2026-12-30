@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from app_paths import media_root
 from db import Database
+from disk_space_watch import space_warning, tightest_disk
 from import_job.part_plan import ImportPart, build_units, next_part
 from import_job.result import _import_partial_scope
 from import_job.snapshots import _capture_source_snapshots
@@ -621,7 +622,9 @@ class PartsRun:
             if current["status"] not in _LIVE:
                 return {**current, "config": _decoded(current.get("config")), "result": _decoded(current.get("result"))}
             state = {"paused": "paused while ", "queued": "waiting to start "}.get(current["status"], "")
-            self._report(f"{self.stage}: {state}{doing}", current.get("progress"))
+            inner = current.get("progress") or {}
+            why = inner.get("pause_reason") if current["status"] in ("pausing", "paused") else None
+            self._report(f"{self.stage}: {state}{doing}" + (f". {why}" if why else ""), inner)
             if ignore_cancel:
                 threading.Event().wait(POLL_SECONDS)
             else:
@@ -670,6 +673,7 @@ class PartsRun:
             "current_file": inner.get("current_file") or "",
             "phase_label": inner.get("phase") or None,
             "phase_current": inner.get("current") or None, "phase_total": inner.get("total") or None,
+            "space_warning": None if inner.get("pause_reason") else space_warning(tightest_disk([self.staging])),
         })
 
     def _save(self) -> None:

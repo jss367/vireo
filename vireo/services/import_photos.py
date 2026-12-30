@@ -13,6 +13,7 @@ import volume_reachability
 from app_paths import media_root
 from config import config_value
 from db import Database
+from disk_space_watch import DiskSpaceWatch
 from import_job.part_plan import ImportPart
 from import_job.remote_view import DestinationUnavailable
 from job_contract import progress_event
@@ -1525,7 +1526,10 @@ class _ImportPhotosJob:
             recover_landed_files=parent_resume["landed_files"] if parent_resume else None,
         )
         try:
-            result = run_import_job(job, runner, service.db_path, self.active_ws, params)
+            with DiskSpaceWatch(
+                runner, job, [self.vireo_dir, os.path.dirname(service.db_path)], pauses=False,
+            ):
+                result = run_import_job(job, runner, service.db_path, self.active_ws, params)
             if self.include_videos and not result.get("cancelled"):
                 self._copy_videos(job, result, import_destination)
             if self.managed_staging:

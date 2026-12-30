@@ -334,3 +334,12 @@ test('publishing warns when an edit was applied to the camera JPEG', () => {
   assert.equal(outcome.kind, 'warning');
   assert.match(outcome.message, /could not decode the RAW data of 308 edited photos/);
 });
+
+test('a live job shows why it paused for disk space, or that space is low', () => {
+  const {context} = harness();
+  const card = extra => context.renderJobCard(row({type: 'pipeline', pausable: true, ...extra}), {}, extra.status !== 'completed');
+  const paused = card({status: 'paused', progress: {pause_reason: 'Paused: only 1.0 GB free'}});
+  assert.match(paused, /job-pause-banner">Paused: only 1.0 GB free/);
+  assert.match(card({status: 'running', progress: {space_warning: 'Low disk space: 9 GB free'}}), /job-pause-banner">Low disk space: 9 GB free/);
+  assert.doesNotMatch(card({status: 'completed', progress: {space_warning: 'Low disk space: 9 GB free'}}), /Low disk space/);
+});
