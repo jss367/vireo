@@ -12,7 +12,15 @@ from library_setup import unlink_library_folders
 from page_scripts import page_with_scripts
 from PIL import Image
 from repositories.masks_features import MaskQuality
-from services import catalog_deletion, photo_ingest, photo_locations, saved_processes, subject_masks, workspace_folders
+from services import (
+    catalog_deletion,
+    keyword_tagging,
+    photo_ingest,
+    photo_locations,
+    saved_processes,
+    subject_masks,
+    workspace_folders,
+)
 from testing.waits import synchronization_timeout
 from wait import wait_for_job_via_client, wait_for_job_via_runner
 
@@ -1160,7 +1168,9 @@ def test_job_export_preflight_reports_numbered_collision_name(
 
     assert resp.status_code == 200
     assert resp.get_json() == {
-        "location_summary": {"photo_count": 1, "gps_count": 0, "place_count": 0},
+        "location_summary": {
+            "photo_count": 1, "gps_count": 0, "approximate_count": 0, "unknown_accuracy_count": 0, "place_count": 0,
+        },
         "metadata": {"requested_fields": [], "metadata_free": True,
                      "description": "None selected — metadata-free export"},
         "rename_count": 1,
@@ -1212,7 +1222,9 @@ def test_job_export_preflight_reports_destination_folders(
 
     assert resp.status_code == 200
     data = resp.get_json()
-    assert data["location_summary"] == {"photo_count": 2, "gps_count": 1, "place_count": 0}
+    assert data["location_summary"] == {
+        "photo_count": 2, "gps_count": 1, "approximate_count": 0, "unknown_accuracy_count": 0, "place_count": 0,
+    }
     assert data["first_output_path"] == str(folders[0] / "exported" / "bird1.jpg")
     assert data["destination_folder_count"] == 2
     assert data["destination_folders"] == [str(folders[0]), str(folders[1])]
@@ -1224,6 +1236,30 @@ def test_job_export_preflight_reports_destination_folders(
     data = resp.get_json()
     assert data["destination_folder_count"] == 1
     assert data["destination_folders"] == [str(tmp_path / "out")]
+
+def test_job_export_preflight_counts_positions_that_come_from_a_place(app_and_db, tmp_path):
+    app, db = app_and_db
+    photos = db.conn.execute("SELECT id, folder_id, filename FROM photos ORDER BY id LIMIT 3").fetchall()
+    for photo in photos:
+        folder = tmp_path / str(photo["folder_id"])
+        folder.mkdir(exist_ok=True)
+        Image.new("RGB", (20, 20)).save(folder / photo["filename"], "JPEG")
+        db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (str(folder), photo["folder_id"]))
+    measured, unknown, known = [photo["id"] for photo in photos]
+    db.conn.execute("UPDATE photos SET latitude = 1, longitude = 2 WHERE id = ?", (measured,))
+    for name, radius, pid in (("Preserve", None, unknown), ("Pond", 40, known)):
+        place = db.keywords.add(name, kw_type="location")
+        db.conn.execute("UPDATE keywords SET latitude = 3, longitude = 4, accuracy_m = ? WHERE id = ?", (radius, place))
+        keyword_tagging.tag_photo(db, pid, place)
+    db.commit()
+    data = app.test_client().post("/api/jobs/export/preflight", json={
+        "photo_ids": [measured, unknown, known], "destination": str(tmp_path / "out"), "list_files": True,
+    }).get_json()
+    assert data["location_summary"] == {
+        "photo_count": 3, "gps_count": 3, "approximate_count": 2, "unknown_accuracy_count": 1, "place_count": 2,
+    }
+    assert {f["photo_id"] for f in data["files"] if f["approximate_coordinates"]} == {unknown, known}
+
 
 def test_job_export_preflight_lists_files_only_when_asked(app_and_db, tmp_path, monkeypatch):
     import web.export as web_export
@@ -1243,7 +1279,7 @@ def test_job_export_preflight_lists_files_only_when_asked(app_and_db, tmp_path, 
     key = listed["files"][0].pop("content_key")
     assert listed["files"] == [{
         "photo_id": photo["id"], "path": str(tmp_path / "out" / "bird1.jpg"), "edited": False,
-        "has_coordinates": False, "has_place_name": False,
+        "has_coordinates": False, "approximate_coordinates": False, "has_place_name": False,
     }]
     assert listed["skipped"] == [{"photo_id": 999_999, "reason": "not visible in this library"}]
     db.set_photo_edit_recipe(photo["id"], {"rotation": 90})

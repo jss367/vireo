@@ -75,7 +75,7 @@ interface Window {VireoFolderBrowser: new(options: FolderBrowserOptions) => {
 
 interface ExportPreflightRequest {photo_ids: number[]; destination: string; metadata_fields?: string[];}
 interface ExportPreflightResult {
-  location_summary?: {photo_count: number; gps_count: number; place_count: number};
+  location_summary?: {photo_count: number; gps_count: number; place_count: number; approximate_count?: number; unknown_accuracy_count?: number};
   rename_count: number;
   metadata?: {description: string};
   renames?: {requested_name: string; export_name: string}[];

@@ -217,6 +217,25 @@ def typed_place_fields(location, metadata):
     return fields
 
 
+def is_place_point(location):
+    """Whether these coordinates are a named place's map point, not a measured position."""
+    return location.get("source") == "keyword" and location.get("latitude") is not None
+
+
+def place_point_args(location, report):
+    """Say that a position was assigned from a place, and how far off it can be.
+
+    EXIF names ``MANUAL`` as the method for a position nobody measured. The
+    error radius is written only when the place has one; it is never guessed.
+    """
+    radius = location.get("accuracy_m")
+    args = [assignment(f"{group}:GPSProcessingMethod", "MANUAL") for group in ("EXIF", "XMP-exif")]
+    if radius is not None:
+        args += [assignment(f"{group}:GPSHPositioningError", radius) for group in ("EXIF", "XMP-exif")]
+    report["location_accuracy"] = "catalog_place_radius" if radius is not None else "unavailable:place_has_no_radius"
+    return args
+
+
 def location_args(photo, location, metadata, report):
     """Effective catalog GPS plus the current named-place hierarchy."""
     location = dict(location) if location is not None else dict(photo)
@@ -232,6 +251,8 @@ def location_args(photo, location, metadata, report):
         ):
             args.append(assignment(tag, value))
         report["location_coordinates"] = "catalog_" + location.get("source", "photo")
+        if is_place_point(location):
+            args.extend(place_point_args(location, report))
     path = location.get("hierarchy", [])
     if path:
         args.append(assignment("XMP-lr:HierarchicalSubject", "|".join(path)))

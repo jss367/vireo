@@ -228,10 +228,16 @@ MAX_LISTED_FILES = 500
 
 def _preflight_location_summary(db: Database, preview: JsonDict) -> JsonDict:
     """Count only unique planned outputs, excluding hidden and skipped photos."""
+    from export_metadata import is_place_point
+
     ids = list(dict.fromkeys(item["photo_id"] for item in preview["files"]))
+    located = db.locations.get_effective(ids, verify_workspace=False).values()
+    from_place = [location for location in located if is_place_point(location)]
     return {
         "photo_count": len(ids),
-        "gps_count": len(db.locations.get_effective(ids, verify_workspace=False)),
+        "gps_count": len(located),
+        "approximate_count": len(from_place),
+        "unknown_accuracy_count": sum(1 for location in from_place if location.get("accuracy_m") is None),
         "place_count": len(db.locations.get_photo_leaves(ids)),
     }
 

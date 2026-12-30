@@ -15,7 +15,14 @@ import uuid
 
 from config import config_value
 from edit_recipe import recipe_to_json
-from export_metadata import SPECIES_FIELDS, filename_species, species_for_export, species_keywords, timestamp_parts
+from export_metadata import (
+    SPECIES_FIELDS,
+    filename_species,
+    is_place_point,
+    species_for_export,
+    species_keywords,
+    timestamp_parts,
+)
 from export_metadata import export_metadata_args as _export_metadata_args
 from image_edits import apply_recipe_to_loaded_image
 from image_loader import RAW_DECODE_CAMERA_RENDERED, RAW_DECODE_LINEAR, RAW_EXTENSIONS, load_image
@@ -909,6 +916,7 @@ def describe_export_files(db, files, metadata_fields, recipe_overrides=None):
         return {
             "photo_id": pid, "path": entry["path"], "edited": recipe_to_json(edit) is not None,
             "has_coordinates": location.get("latitude") is not None and location.get("longitude") is not None,
+            "approximate_coordinates": is_place_point(location),
             "has_place_name": bool(location.get("hierarchy")),
             "content_key": _export_content_key(
                 photos[pid], folders.get(photos[pid]["folder_id"], ""), entry["source_path"], edit,

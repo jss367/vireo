@@ -139,7 +139,7 @@ export function liveExportSummary(editor,signal,count,manifest) {
         const changes = plan.rename_count === 1 ? '1 name change' : plan.rename_count + ' name changes';
         summary.replaceChildren(node('strong','Output preview · ' + changes),
           node('span',plan.first_output_path || 'No output files'),
-          node('span',info.gps_count + ' with GPS · ' + info.place_count + ' with places · ' +
+          node('span',info.gps_count + ' with GPS' + placePointText(info) + ' · ' + info.place_count + ' with places · ' +
             (included ? 'Location included' : 'Location omitted')));
       } catch (error) {
         if (current === revision && !signal.aborted && !check.aborted) {
@@ -154,6 +154,14 @@ export function liveExportSummary(editor,signal,count,manifest) {
   return {cancel,update};
 }
 
+/** How many positions are a place's map point. @param {Data} info */
+function placePointText(info) {
+  if (!info.approximate_count) return '';
+  const unknown = info.unknown_accuracy_count;
+  return ' · ' + info.approximate_count + ' at their place’s map point' +
+    (unknown ? ' (' + unknown + ' with no accuracy radius set)' : '');
+}
+
 /** @param {HTMLElement} review @param {Data} plan @param {Data} body */
 export function renderExportPlan(review,plan,body) {
   const info = plan.location_summary;
@@ -165,7 +173,7 @@ export function renderExportPlan(review,plan,body) {
   review.append(node('p',image),node('p',path),
     node('p',info.photo_count + (info.photo_count === 1 ? ' file' : ' files') + ' · ' + plan.rename_count + ' renamed'),
     node('p','Metadata · ' + plan.metadata.description));
-  review.append(node('p',info.gps_count + ' with GPS available · ' + info.place_count + ' with places available · ' +
+  review.append(node('p',info.gps_count + ' with GPS available' + placePointText(info) + ' · ' + info.place_count + ' with places available · ' +
     (body.metadata_fields.includes('location') ? 'Location included' : 'Location omitted')));
   if (plan.rename_count) {
     const renames = node('ul');
