@@ -26,7 +26,11 @@ function missingTag(rule) {
 /** @type {Record<string, (rule:Rule) => string|undefined>} */
 const leaves = {
   top_predicted_species: rule => 'Top predicted species is ' + rule.value,
-  photo_ids: rule => specificPhotos(Array.isArray(rule.value) ? rule.value.length : 0),
+  // A review set opens under its own name.
+  photo_ids: rule => {
+    const count = Array.isArray(rule.value) ? rule.value.length : 0;
+    return rule.value_label ? rule.value_label + ' (' + count.toLocaleString() + ')' : specificPhotos(count);
+  },
   metadata: rule => rule.op === 'contains' ? 'Exact text: ' + rule.value
     : rule.op === 'not_contains' ? 'Without the text: ' + rule.value : undefined,
   capture_period: rule => chipLabel('dates', {id:rule.value, op:rule.op}),
