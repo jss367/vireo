@@ -1271,6 +1271,23 @@ class SpeciesCurationRepository:
         ).fetchone()
         return dict(row) if row else None
 
+    def _root_names(self, taxon_ids):
+        """Return {taxon id: stored name of its first top-level identification}."""
+        names = {}
+        for chunk in chunks(list(taxon_ids)):
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"""SELECT taxon_id, name FROM keywords
+                    WHERE taxon_id IN ({placeholders})
+                      AND parent_id IS NULL
+                      AND (is_species = 1 OR type = 'taxonomy')
+                    ORDER BY id""",
+                list(chunk),
+            ).fetchall()
+            for row in rows:
+                names.setdefault(row["taxon_id"], row["name"])
+        return names
+
     def get_photo_life_list_species(self, photo_id, *, include_rejected=False):
         """Return this photo's lifelist-eligible identification names in the
         library, ordered by name.
@@ -1344,20 +1361,7 @@ class SpeciesCurationRepository:
         if not rows:
             return []
         taxon_ids = {r["taxon_id"] for r in rows if r["taxon_id"] is not None}
-        canonical_roots = {}
-        if taxon_ids:
-            for chunk in chunks(list(taxon_ids)):
-                placeholders = ",".join("?" for _ in chunk)
-                root_rows = self.conn.execute(
-                    f"""SELECT taxon_id, name FROM keywords
-                        WHERE taxon_id IN ({placeholders})
-                          AND parent_id IS NULL
-                          AND (is_species = 1 OR type = 'taxonomy')
-                        ORDER BY id""",
-                    list(chunk),
-                ).fetchall()
-                for row in root_rows:
-                    canonical_roots.setdefault(row["taxon_id"], row["name"])
+        canonical_roots = self._root_names(taxon_ids)
         chosen = {}
         for r in rows:
             if r["taxon_id"] is not None:
