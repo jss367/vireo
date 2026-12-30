@@ -56,11 +56,15 @@ apply this policy automatically.
 
 ## Browser tests
 
-The hosted Linux Chromium and WebKit jobs and the Windows Chromium job run
-browser journeys with two pytest workers per runner. Linux runs photo
-comparisons serially first. The hosted Windows browser job expands the
-dynamic IPv4 TCP range to ports 16384–65535 on its temporary runner. This
-gives Chromium more ports for short-lived connections to local test servers.
+The hosted Linux Chromium and WebKit jobs and the two Windows Chromium jobs run
+browser journeys with two pytest workers per runner. Each Windows job runs half
+of the journeys. The combined Windows Chromium check verifies that both
+jobs and their browser tests passed in the current workflow attempt.
+Vireo verification requires this combined result.
+Linux WebKit still runs every journey, so its job has a 35-minute limit.
+Linux runs photo comparisons serially first. Each hosted Windows browser job
+expands the dynamic IPv4 TCP range to ports 16384–65535 on its temporary runner.
+This gives Chromium more ports for short-lived connections to local test servers.
 The test server in `tests/e2e/threaded_server.py` keeps connections open between
 page requests, so a page's modules share a few ports. If a run still reports
 `net::ERR_ADDRESS_INVALID`, the machine is out of ports. Check for another
