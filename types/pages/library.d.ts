@@ -8,6 +8,7 @@ interface Window {
   startPanorama():Promise<void>;
   buildOpenInEditorMenuItems(ids:number[]):PhotoMenuItem[];
   VireoLoadingStatus: VireoLoadingStatusApi;
+  VireoPhotoFallback: {settle(image:HTMLImageElement):void};
   formatBytes(value:number):string;
   vireoEditNav?: {
     setList(ids:number[], current:number):void;

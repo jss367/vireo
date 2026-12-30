@@ -1,9 +1,11 @@
 """Words in place of the browser's broken-image icon for a photo image that
 failed to load, on the pages that ask for them with ``data-photo-fallback``."""
 
+import io
 import re
 
 import pytest
+from PIL import Image
 from playwright.sync_api import expect
 
 PLACEHOLDER = re.compile(r'^url\("data:image/svg\+xml,')
@@ -99,3 +101,37 @@ def test_library_viewer_labels_a_photo_with_nothing_cached(live_server, offline_
     image = page.locator("#dialogBody img.lv-large")
     expect(image).to_have_attribute("data-photo-unavailable", re.compile("thumbnail|preview"))
     expect(image).to_have_css("content", PLACEHOLDER)
+
+
+def test_library_viewer_labels_the_next_photo_with_nothing_cached(live_server, page):
+    """The viewer holds the next frame offscreen until its image settles, so the
+    image fails before it joins the page."""
+    from e2e.test_library_recovery import _home
+
+    picture = io.BytesIO()
+    Image.new("RGB", (320, 200), "teal").save(picture, "PNG")
+    # The newest photo is the first card; only it has anything cached.
+    cached = str(live_server["data"]["photos"][-1])
+
+    def serve(route):
+        photo = re.search(r"/api/library/media/[^/]+/(\d+)/", route.request.url)
+        if photo and photo.group(1) == cached:
+            route.fulfill(body=picture.getvalue(), content_type="image/png")
+        else:
+            route.fulfill(status=404, body="")
+
+    page.route("**/api/library/media/**", serve)
+    cards = _home(live_server, page)
+    expect(cards.first).to_have_attribute("data-photo", cached)
+    expect(cards.nth(1)).not_to_have_attribute("data-photo", cached)
+
+    cards.first.locator("button").press("Enter")
+    image = page.locator("#dialogBody img.lv-large")
+    expect(image).not_to_have_js_property("naturalWidth", 0)
+    expect(image).not_to_have_attribute("data-photo-unavailable", re.compile(""))
+
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".lv-position")).to_have_text("2 / 5")
+    expect(image).to_have_attribute("data-photo-unavailable", re.compile("thumbnail|preview"))
+    expect(image).to_have_css("content", PLACEHOLDER)
+    _failed(image)
