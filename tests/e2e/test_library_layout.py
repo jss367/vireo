@@ -81,8 +81,10 @@ def _drag(page, divider, distance):
 def test_dividers_keep_grid_usable_and_remember_inspector_width(live_server, page):
     _resize(page, 1250)
     cards = _home(live_server, page)
-    cards.last.locator("input").check()
-    pid = card_id(cards.last)
+    # Checking the last photo can scroll the first offscreen, and reload
+    # restores that scroll position. Track the same photo throughout.
+    cards.first.locator("input").check()
+    pid = card_id(cards.first)
     right = page.locator("#inspectorDivider")
     inspector = page.locator("#libraryInspector")
     start = inspector.bounding_box()["width"]
@@ -100,8 +102,10 @@ def test_dividers_keep_grid_usable_and_remember_inspector_width(live_server, pag
     _resize(page, 1080)
     assert inspector.bounding_box()["width"] >= 270
     assert page.locator("#library main").bounding_box()["width"] >= 350
+    assert targets(page) == [pid]
     expect(cards.first).to_be_in_viewport()
     expect(right).to_be_in_viewport()
+    assert page.evaluate("window.getSelection().isCollapsed")
 
 
 @pytest.mark.parametrize("grouped", [False, True])
