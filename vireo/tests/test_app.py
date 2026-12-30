@@ -1906,8 +1906,8 @@ def test_encounter_species_confirm_reuses_hierarchical_taxon(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     photo_ids = [
@@ -1950,8 +1950,8 @@ def test_batch_species_keyword_reuses_hierarchical_taxon(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     nested_photo, untagged_photo = [
@@ -2539,8 +2539,8 @@ def test_prediction_accept_with_equivalent_hierarchy_records_no_tag_edit(app_and
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     folder_id = db.folders.tree()[0]["id"]
@@ -2636,8 +2636,8 @@ def test_subject_accept_with_equivalent_hierarchy_records_no_tag_edit(app_and_db
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     folder_id = db.folders.tree()[0]["id"]
@@ -2716,8 +2716,8 @@ def test_subject_accept_undo_restores_every_classifier_scope_on_no_tag(app_and_d
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     folder_id = db.folders.tree()[0]["id"]
@@ -2814,8 +2814,8 @@ def test_subject_accept_mixed_batch_undo_restores_every_scope(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     folder_id = db.folders.tree()[0]["id"]
@@ -3052,8 +3052,8 @@ def test_encounter_species_replacement_removes_hierarchical_previous(app_and_db)
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     photo_id = db.conn.execute(
@@ -3116,8 +3116,8 @@ def test_encounter_species_replacement_retags_same_taxon_alias(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     db.conn.execute(
-        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     photo_id = db.conn.execute(
@@ -4301,8 +4301,8 @@ def test_compare_predictions_api_canonicalizes_alias_prediction(app_and_db):
     """
     app, db = app_and_db
     db.conn.execute(
-        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank) "
-        "VALUES (2912, 'Auriparus flaviceps', 'Verdin', 'species')"
+        "INSERT OR IGNORE INTO taxa (id, name, common_name, rank, parent_id) "
+        "VALUES (2911, 'Aves', 'Birds', 'class', NULL), (2912, 'Auriparus flaviceps', 'Verdin', 'species', 2911)"
     )
     db.conn.commit()
     photo_id = db.conn.execute(
