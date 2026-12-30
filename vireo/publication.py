@@ -1047,8 +1047,7 @@ class Publication:
                 current = None
             if (self.revisions[pid] != current
                     or not snapshot_current(self.db, pid, recipe, self.media_dir, from_copy=from_copy)):
-                raise ValueError(f"{self.filenames.get(pid, 'A photo')} or its edits changed after Vireo "
-                                 "prepared it. Start again to use the current photo.")
+                raise ValueError(_STALE.replace("This photo", self.filenames.get(pid, "This photo")))
         if self._site_checks:
             subjects = WebsiteSubjects(self.db, self.checkpoint)
             for entry, selected, require_match in self._site_checks:
