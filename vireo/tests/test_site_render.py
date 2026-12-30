@@ -1,7 +1,6 @@
 """The published site's pages, built from Life List and Highlights payloads."""
 
 import site_render
-from site_render.pages import FEATURED_LIMIT
 
 
 def _photo(photo_id, species, **extra):
@@ -130,13 +129,24 @@ def test_without_highlights_there_is_no_highlights_page_or_link():
     assert "highlights.html" not in pages["index.html"]
 
 
-def test_front_page_features_at_most_one_photo_per_species():
-    entries = [
-        _entry(f"Species {n}", n, [_photo(n * 10, f"Species {n}"), _photo(n * 10 + 1, f"Species {n}")])
-        for n in range(1, FEATURED_LIMIT + 5)
-    ]
-    index = _pages(_life_list(*entries))["index.html"]
-    assert index.count('class="tile"') == FEATURED_LIMIT
+def test_front_page_shows_the_chosen_photos_in_order_and_nothing_it_picked():
+    life = _life_list(*(
+        _entry(name, n, [_photo(n * 10, name), _photo(n * 10 + 1, name)])
+        for n, name in enumerate(["Snowy Egret", "Least Tern", "Osprey"], 1)
+    ))
+    plain = _pages(life)["index.html"]
+    assert 'class="tile"' not in plain and "Featured" not in plain
+
+    # Photo 99 was not published, so it cannot be shown.
+    chosen = site_render.FrontPage("My <favorites>", (31, 99, 10))
+    index = _pages(life, front_page=chosen)["index.html"]
+    assert "<h2>My &lt;favorites&gt;</h2>" in index
+    gallery = index.split("<h2>My", 1)[1]
+    assert gallery.count('class="tile"') == 2
+    assert gallery.index("p-31.jpg") < gallery.index("p-10.jpg")
+    # The first chosen photo is the cover unless the user picked another.
+    assert '<img src="images/photos/p-31.jpg"' in index
+    assert '<img src="images/photos/p-20.jpg"' in _pages(life, front_page=chosen, cover_id=20)["index.html"]
 
 
 def test_foreign_files_finds_pages_without_the_marker(tmp_path):
