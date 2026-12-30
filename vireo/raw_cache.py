@@ -136,6 +136,13 @@ def _fill(entry, source, identity):
         dir=directory, prefix="vireo-", suffix=".tmp", delete=False,
     ) as dst:
         entry.path = Path(dst.name)
+        # Compare the handle with itself and the path with itself. On Windows a
+        # handle and a path can report different ctime or inode for the same
+        # file, for example after a rename replaced it.
+        opened_st = os.fstat(src.fileno())
+        if opened_st.st_size != entry.size:
+            raise OSError("RAW changed before copy")
+        opened = _identity(opened_st)
         left = entry.size
         while left:
             chunk = src.read(min(MIB, left))
@@ -143,7 +150,7 @@ def _fill(entry, source, identity):
                 raise OSError("Short RAW read")
             dst.write(chunk)
             left -= len(chunk)
-        if _identity(os.fstat(src.fileno())) != identity or _identity(source.stat()) != identity:
+        if _identity(os.fstat(src.fileno())) != opened or _identity(source.stat()) != identity:
             raise OSError("RAW changed during copy")
     if entry.path.stat().st_size != entry.size:
         raise OSError("Short RAW write")
