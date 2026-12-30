@@ -642,6 +642,28 @@ def test_a_second_subject_is_not_ranked_by_the_first_birds_score(app_and_db):
     assert "scored on another bird" not in drake["reasons"]
 
 
+def test_a_sharp_bird_does_not_make_the_blurred_animal_behind_it_lead(app_and_db):
+    """The classifier misnames the horse behind a phoebe, so the photo stays a
+    horse photo. The sharpness is the phoebe's, and an unmeasured photo of a
+    horse alone leads the horse's row."""
+    app, db = app_and_db
+    fid = _folder(db)
+    phoebe = _tagged_photo(db, fid, "phoebe.jpg", ["Horse", "Say's Phoebe"], [], quality=0.95)
+    [bird, animal] = db.detections.save(phoebe, [
+        {"box": dict(zip("xywh", box, strict=True)), "confidence": conf, "category": "animal"}
+        for box, conf in (((0.46, 0.45, 0.05, 0.08), 0.95), ((0.6, 0.1, 0.4, 0.23), 0.85))
+    ], detector_model="megadetector-v6")
+    _pred(db, bird, "Say's Phoebe", 0.99)
+    _pred(db, animal, "Fulvous Whistling-Duck", 0.2)
+    horse = _tagged_photo(db, fid, "horse.jpg", ["Horse"], [], quality=None)
+
+    _data, buckets = _buckets(app.test_client(), fid)
+
+    assert [p["id"] for p in buckets["Horse"]["photos"]] == [horse, phoebe]
+    assert buckets["Horse"]["photos"][-1]["scored_on_other_subject"] is True
+    assert buckets["Say's Phoebe"]["photos"][0]["is_analyzed"] is True
+
+
 def test_a_row_of_second_subjects_is_in_capture_order_until_one_is_picked(app_and_db):
     app, db = app_and_db
     fid = _folder(db)
