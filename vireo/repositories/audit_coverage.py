@@ -18,7 +18,8 @@ RULES = {
     "orphans": ("Look for missing originals in reachable folders.",),
     "subjects": ("Check retained subjects, predictions, masks and measurements.",),
     "clocks": ("Compare camera times, time zones and location evidence across shoots.",),
-    "gps": ("Look for implausible changes in position between shots.",),
+    "gps": ("Look for implausible changes in position between shots.",
+            "Compare each position in an outing on foot with the walk as a whole."),
 }
 # The only checks documented by unversioned batch dates. A newly added
 # check has never run on those photos, even when they have a legacy date.

@@ -36,6 +36,13 @@ function savedDescription(f) {
   return 'The original sequence has changed. Saved catalog correction: ' + coordinates(f.suggested);
 }
 
+/** @param {GpsExcursion} f */
+function walkEvidence(f) {
+  if (f.repeats) return 'Same spot as the flagged position at ' + f.repeats + ', away from the photos on both sides. ';
+  return f.speed_kmh == null ? '' : 'Moving that far between GPS readings would take about ' + f.speed_kmh +
+    ' km/h, leaving out time spent shooting. The photos around it fit a walk. ';
+}
+
 /** @param {GpsFinding} f @param {number} index @param {string} jobId */
 function findingRow(f, index, jobId) {
   const row = document.createElement('section');
@@ -53,7 +60,7 @@ function findingRow(f, index, jobId) {
   }
   evidence.textContent = f.folder + ' · ' + f.distance + ' m in ' + f.seconds + ' s' +
     (f.kind === 'jump' ? '. No return was recorded, so there is no suggested correction.' :
-      ' from ' + f.before + ', then ' + f.back + ' m back in ' + f.return_seconds + ' s by ' + f.after + '. ' +
+      ' from ' + f.before + ', then ' + f.back + ' m back in ' + f.return_seconds + ' s by ' + f.after + '. ' + walkEvidence(f) +
       (f.reviewed ? 'Using the location of ' : 'Suggested location from ') + f.neighbor + '.');
   const details = document.createElement('details');
   const summary = document.createElement('summary');

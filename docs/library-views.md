@@ -281,7 +281,12 @@ with the photos taken just before and after it. Select a pin to see a neighborin
 or a sidebar thumbnail to inspect an affected photo. Expand **Coordinates**
 for the exact values. If the camera returned
 near its starting point, Vireo may suggest a location from a neighboring
-photo. Choose **Use suggested location** to update the affected photos in the
+photo. A phone linked to the camera can guess its position from Wi-Fi, so an
+outing on foot is also compared with the walk as a whole. Vireo lists a
+position that leaves too little time to walk there and back, and other
+photos at the same wrong spot. A wrong position within walking distance can
+go unlisted, and a suggested location can be wrong too, so check the map
+before you apply one. Choose **Use suggested location** to update the affected photos in the
 catalog, or **Restore camera GPS** to undo the correction. A jump without a
 return shows both positions for comparison only.
 
