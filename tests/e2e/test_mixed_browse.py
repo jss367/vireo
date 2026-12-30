@@ -2,6 +2,7 @@
 
 from playwright.sync_api import expect
 from repositories.videos import confirm_sighting
+from services import keyword_tagging
 
 from e2e.test_filter_value_pickers import _add_picker
 from e2e.test_library_videos import _index, _open
@@ -64,6 +65,32 @@ def test_species_picker_counts_one_sighting_per_clip_in_this_folder(live_server,
     osprey.check()
     expect(page.locator(".lv-card")).to_have_count(0)
     expect(page.locator(".lv-video")).to_contain_text("osprey.mov")
+
+
+def test_species_picker_ranks_photos_and_clips_before_truncating(live_server, page):
+    _seed(live_server)
+    db = live_server["db"]
+    photos = live_server["data"]["photos"]
+    with db.transaction():
+        # Osprey falls outside the first 50 by photos alone, but leads with both clips.
+        for index in range(50):
+            species = db.keywords.add(f"Warbler {index:02}", is_species=True)
+            for photo in photos[:3]:
+                keyword_tagging.tag_photo(db, photo, species)
+        osprey = db.keywords.add("Osprey", is_species=True)
+        for photo in photos[:2]:
+            keyword_tagging.tag_photo(db, photo, osprey)
+        second = db.conn.execute("SELECT * FROM videos WHERE path LIKE '%night.mov'").fetchone()
+        confirm_sighting(db, second, "Osprey", 0)
+
+    _open(page, live_server)
+    picker = _add_picker(page, "species")
+    choices = picker.locator(".vf-choice")
+    expect(choices).to_have_count(50)
+    expect(choices.first).to_have_text("Osprey")
+    picker.get_by_role("checkbox", name="Osprey", exact=True).check()
+    expect(page.locator(".lv-card")).to_have_count(2)
+    expect(page.locator(".lv-video")).to_have_count(2)
 
 
 def test_clip_species_do_not_leak_across_sources(live_server, page):

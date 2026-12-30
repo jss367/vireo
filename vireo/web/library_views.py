@@ -248,14 +248,15 @@ def create_library_blueprint(
                 if query is not None and not isinstance(query, str):
                     raise ValueError("Expected a filter search term")
                 limit = positive(facet.get("limit", 20))
-                # Use the full non-folder facet window for ranking combined photo and clip counts.
-                clips = facet["field"] == "species" and facet.get("videos") is True
+                mixed = facet["field"] == "species" and facet.get("videos") is True
+                clips = library_videos.species_counts(resolved) if mixed else []
                 values = db.library.source().get_filter_field_values(
                     facet["field"], rules=resolved.rules, folder_id=resolved.folder,
-                    q=query, limit=500 if clips else limit, include_offline_folders=True,
+                    q=query, limit=limit, include_offline_folders=True,
+                    include_species=(clip["value"] for clip in clips),
                 )
-                if clips:
-                    return jsonify(values=values, videos=library_videos.species_counts(resolved))
+                if mixed:
+                    return jsonify(values=values, videos=clips)
                 return jsonify(values=values)
             if "photo_id" in body:
                 return jsonify(photo_detail(db, resolved, positive(body["photo_id"])))

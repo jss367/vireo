@@ -35,6 +35,7 @@ import json
 import math
 import re
 import sqlite3
+from collections.abc import Iterable
 from typing import TypedDict
 
 from metadata_search import (
@@ -1845,7 +1846,8 @@ class CollectionRepository:
         return aggregate(self.conn, query, params)
 
     def get_filter_field_values(self, field, rules=None, q=None, limit=20,
-                                 folder_id=None, collection_id=None, *, include_offline_folders=False):
+                                 folder_id=None, collection_id=None, *, include_offline_folders=False,
+                                 include_species: Iterable[str] = ()):
         """Distinct values (with photo counts) for a suggest-capable field.
 
         Counts respect the supplied rule tree, so the caller can pass the
@@ -1910,8 +1912,16 @@ class CollectionRepository:
             ORDER BY count DESC, value ASC
             LIMIT ?
         """
-        rows = self.conn.execute(query, [*params, *extra_params, limit]).fetchall()
-        return [{"value": row["value"], "count": row["count"]} for row in rows]
+        # A species outside the top photo results can still enter the picker
+        # once its clips count. Stream the ranked groups in that case, keeping
+        # only the normal page and the extra names needed for the merge.
+        clip_names = {name.lower() for name in include_species} if field == "species" else set()
+        rows = self.conn.execute(query, [*params, *extra_params, -1 if clip_names else limit])
+        return [
+            {"value": row["value"], "count": row["count"]}
+            for index, row in enumerate(rows)
+            if index < limit or row["value"].lower() in clip_names
+        ]
 
     def _suggest_field_sql(self, field):
         """``(conditions, extra_joins, extra_params, display_expr, group_expr)``
