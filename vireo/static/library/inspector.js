@@ -190,7 +190,7 @@ function retry(error, refresh) {
 async function inspect(scope, ids, signal, refresh, saved) {
   const target = {...scope,selection:ids};
   try {
-    /** @type {Metadata} */
+    /** @type {Metadata & {mark_revision?:string}} */
     const data = await request('library/inspector',target,signal);
     if (signal.aborted) return;
     if (data.count !== ids.length) throw new Error('Selection changed. Select the photos again.');
@@ -210,7 +210,8 @@ async function inspect(scope, ids, signal, refresh, saved) {
         // After dispatch the write can commit even if the selection changes.
         // Always reconcile the current grid, never restore the old selection.
         const result = await request('batch/' + action, {
-          photo_ids:ids,...change,require_editable:true,inspector_revision:data.revision,
+          photo_ids:ids,...change,require_editable:true,
+          inspector_revision:mark && data.mark_revision || data.revision,
         });
         window.showToast?.(result.updated === 1 ? 'Updated 1 photo' : 'Updated ' + result.updated + ' photos','success');
         saved(action, result.keyword_type);

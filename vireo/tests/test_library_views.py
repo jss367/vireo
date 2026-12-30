@@ -1536,6 +1536,31 @@ def test_inspector_marks_reach_offline_photos_and_refuse_hidden_ones(shared, act
     assert saved.get_json()["updated"] == 2
 
 
+def test_inspector_mark_revision_ignores_only_drive_availability(shared):
+    client, db, _, _, _ = shared
+    ids = [1, 2]
+
+    def inspect():
+        return client.post("/api/library/inspector", json=dict(view=view(), selection=ids)).get_json()
+
+    before = inspect()
+    batch = dict(photo_ids=ids, inspector_revision=before["mark_revision"])
+    # The mark revision cannot authorize changes to other metadata.
+    assert client.post("/api/batch/keyword", json=dict(batch, name="Beach")).status_code == 409
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=1)")
+    after = inspect()
+    assert after["revision"] != before["revision"]
+    assert after["mark_revision"] == before["mark_revision"]
+    assert client.post("/api/batch/rating", json=dict(batch, rating=4)).get_json()["updated"] == 2
+    with db.transaction():
+        db.set_photo_location(1, db.get_or_create_text_location("Salt marsh"))
+    stale = client.post("/api/batch/rating", json=dict(batch, rating=5))
+    assert stale.status_code == 409
+    assert stale.get_json()["code"] == "keywords_changed"
+    assert [db.photos.get(pid)["rating"] for pid in ids] == [4, 4]
+
+
 def test_library_edits_reject_a_missing_target_without_changing_other_callers(shared):
     client, db, _, offline, hidden = shared
     paste = {"photo_ids": [1, hidden], "recipe": {"rotation": 90}}
