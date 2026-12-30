@@ -136,8 +136,8 @@ RAW_READS = {
     'repositories/stats.py:StatsRepository.count_eye_keypoint_stale': 1,
     'repositories/stats.py:StatsRepository.get_coverage': 1,
     'repositories/stats.py:StatsRepository.get_folder_coverage': 1,
-    'repositories/stats.py:StatsRepository.library_coverage': 1,
     'repositories/stats.py:StatsRepository.sampled_top1_medians': 1,
+    'repositories/stats.py:_classified_sql': 1,
 }
 
 
