@@ -262,6 +262,16 @@ def test_disputed_photo_gives_way_to_the_next_one_that_matches(db, frame):
     assert len(review.kept) == 1
 
 
+def test_a_photo_picked_without_measurements_is_listed_when_there_was_a_choice(db, frame):
+    unmeasured, measured = (dict(frame(f"{name}.jpg", "Canada Goose")[0], is_analyzed=name == "measured")
+                            for name in ("unmeasured", "measured"))
+    assert _settle(db, unmeasured, measured)[1].unmeasured == ["Canada Goose — unmeasured.jpg"]
+    assert _settle(db, measured, unmeasured)[1].unmeasured == []
+    # With one photo, or one the user chose, measurements would change nothing.
+    assert _settle(db, unmeasured)[1].unmeasured == []
+    assert _settle(db, dict(unmeasured, is_highlighted=True), measured)[1].unmeasured == []
+
+
 def test_the_better_of_a_burst_mate_and_a_later_moment_replaces_a_disputed_photo(db, frame):
     stump, [bird] = frame("stump.jpg", "Canada Goose")
     db.predictions.add(bird, "Mallard", .8, "one")
