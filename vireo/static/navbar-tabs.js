@@ -300,6 +300,13 @@ function fitTabs() {
   fittedLayout = stripLayout();
   fittedScroll = strip.scrollLeft;
   fittedMargins = activeMargins();
+  // At the scroll limit a fractional strip width can leave the active tab
+  // less than a pixel over the edge. That rounding isn't part of the next
+  // user scroll, even if the strip also shrinks in the same frame.
+  if (followActive && fittedMargins) {
+    if (fittedMargins.left < 0 && fittedMargins.left >= -1) fittedMargins.left = 0;
+    if (fittedMargins.right < 0 && fittedMargins.right >= -1) fittedMargins.right = 0;
+  }
   updateTabVisibility();
 }
 
