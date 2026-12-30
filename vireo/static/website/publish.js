@@ -25,7 +25,7 @@ function speciesCount() {
   const frontPage = /** @type {HTMLSelectElement} */ (document.getElementById('publishFrontPage'));
   const preset = speciesPreset();
   const legacy = preset.value === 'legacy';
-  const separate = !legacy && !document.getElementById('publishSeparateRow')?.hidden &&
+  const separate = !legacy && !document.getElementById('publishGalleryRow')?.hidden &&
     /** @type {HTMLInputElement} */ (document.getElementById('publishSeparate')).checked;
   const galleryCount = Number(/** @type {HTMLSelectElement} */ (document.getElementById('publishGalleryCount')).value);
   const count = Number(speciesCount().value);
@@ -228,9 +228,10 @@ function updateSpeciesControls() {
   }
   gallery.disabled = checklist.disabled;
   /** @type {HTMLInputElement} */ (document.getElementById('publishLocations')).disabled = !checklist.checked;
-  /** @type {HTMLElement} */ (document.getElementById('publishCountRow')).hidden = legacy;
   const both = !legacy && checklist.checked && gallery.checked;
-  const separate = both && /** @type {HTMLInputElement} */ (document.getElementById('publishSeparate')).checked;
+  const separate = !legacy && gallery.checked && /** @type {HTMLInputElement} */ (document.getElementById('publishSeparate')).checked;
+  // A saved gallery-only site can have its own limit even with the checklist off.
+  /** @type {HTMLElement} */ (document.getElementById('publishCountRow')).hidden = legacy || (separate && !checklist.checked);
   /** @type {HTMLElement} */ (document.getElementById('publishSeparateRow')).hidden = !both;
   /** @type {HTMLElement} */ (document.getElementById('publishGalleryRow')).hidden = !separate;
   /** @type {HTMLElement} */ (document.getElementById('publishCountLabel')).textContent =

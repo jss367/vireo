@@ -210,7 +210,7 @@
     <div>
       <h3>Photo checks <span id="photosTime">Typically minutes</span></h3>
       <p id="photosDescription">Check for missing originals, XMP keyword differences, subject issues, camera clock errors and GPS jumps.
-        <span id="folderChecks">Scan the whole library for untracked files and stray sidecars.</span></p>
+        <span id="folderChecks">Scan linked Library folders for untracked files and stray sidecars.</span></p>
       <small id="photosLast"></small>
     </div>
     <button class="btn btn-primary" id="btnPhotos" data-check="photos" disabled type="button"
@@ -301,7 +301,7 @@
   <div class="tab-panel" id="panel-untracked">
     <div class="section">
       <div class="action-bar">
-        <strong>Whole library</strong>
+        <strong>Linked Library folders</strong>
         <button class="btn btn-primary" id="btnUntracked" data-check="untracked" disabled type="button">Check for Untracked</button>
         <button type="button" class="btn btn-secondary" id="btnImportAllUntracked">Import All</button>
         <button class="btn btn-secondary" id="sendToPipelineBtn" type="button" style="display:none;">Send to Process</button>
@@ -315,7 +315,7 @@
   <div class="tab-panel" id="panel-sidecars">
     <div class="section">
       <div class="action-bar">
-        <strong>Whole library</strong>
+        <strong>Linked Library folders</strong>
         <button class="btn btn-primary" id="btnSidecars" data-check="sidecars" disabled type="button">Check for Stray Sidecars</button>
         <button type="button" class="btn btn-danger" id="btnDeleteAllSidecars">Move All Strays to Trash</button>
         <span class="status-msg" id="sidecarStatus"></span>

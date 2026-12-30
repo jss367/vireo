@@ -22,7 +22,12 @@ import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 
 from repositories.keyword_identity_sql import identity_sql
-from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, EMPTY_ACTIVE_MASK_SQL
+from repositories.photo_sql import (
+    CAPTURE_DAY_SQL,
+    CURRENT_SEGMENTATION_MISS_SQL,
+    EMPTY_ACTIVE_MASK_SQL,
+    LIBRARY_VISIBLE,
+)
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 
@@ -1252,7 +1257,7 @@ class StatsRepository:
         overview["pending_changes"] = pending_changes
         return overview
 
-    def library_attention(self, rel, preview_size):
+    def library_attention(self, rel, preview_size, pending_sync):
         """Photo gaps follow the view. Sync and duplicate review operate catalog-wide."""
         from repositories.photos import append_location_status_filter
 
@@ -1266,14 +1271,8 @@ class StatsRepository:
                 FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id""",
             [bool(preview_size), preview_size, *rel.params],
         ).fetchone()
-        ws = self.workspace_id_fn()
-        pending = self.conn.execute(
-            """SELECT count(*) FROM pending_changes pc JOIN photo_workspace_visibility wf
-               ON wf.photo_id=pc.photo_id AND wf.workspace_id=pc.workspace_id WHERE pc.workspace_id=?""",
-            (ws,),
-        ).fetchone()[0]
-        return {**dict(gaps), "preview_size": preview_size, "pending_sync": pending,
-                "duplicate_groups": self._duplicate_groups(ws, "", [])}
+        return {**dict(gaps), "preview_size": preview_size, "pending_sync": pending_sync,
+                "duplicate_groups": self._duplicate_groups("", f" AND {LIBRARY_VISIBLE}", ())}
 
     def library_charts(self, rel):
         """Library membership can span multiple grants. Its relation returns unique photo ids."""
@@ -1329,7 +1328,7 @@ class StatsRepository:
             f"""SELECT substr(p.timestamp, 1, 7) as month, COUNT(*) as count
             FROM photos p
             {visibility_join}
-            WHERE p.timestamp IS NOT NULL
+            WHERE ({CAPTURE_DAY_SQL}) IS NOT NULL
             GROUP BY month
             ORDER BY month""",
             params,
@@ -1479,19 +1478,21 @@ class StatsRepository:
         else:
             missing_previews = 0
 
-        duplicate_groups = self._duplicate_groups(ws, scope_sql, scope_params)
+        duplicate_groups = self._duplicate_groups(
+            "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ?",
+            scope_sql, (ws, *scope_params),
+        )
         return (
             detected_count, missing_location,
             missing_previews, duplicate_groups,
         )
 
-    def _duplicate_groups(self, ws, scope_sql, scope_params):
+    def _duplicate_groups(self, visibility_join, scope_sql, params):
         return self.conn.execute(
             f"""SELECT COUNT(*) FROM (
                   SELECT p.file_hash
                   FROM photos p
-                  JOIN photo_workspace_visibility wf
-                    ON wf.photo_id = p.id AND wf.workspace_id = ?
+                  {visibility_join}
                   JOIN folders f
                     ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                   WHERE p.file_hash IS NOT NULL
@@ -1499,7 +1500,7 @@ class StatsRepository:
                   GROUP BY p.file_hash
                   HAVING COUNT(*) > 1
                 )""",
-            (ws, *scope_params),
+            params,
         ).fetchone()[0]
 
     def get_dashboard(

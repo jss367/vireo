@@ -35,6 +35,12 @@ function rapidBeforeHistoryChange() {
   return true;
 }
 
+/** @param {number} count */
+function updateQueueSource(count) {
+  const source = document.getElementById('queueSource');
+  if (source) source.textContent = 'Saved analysis · ' + count.toLocaleString() + (count === 1 ? ' photo' : ' photos');
+}
+
 export async function refreshRapidReviewFromServer() {
   rapid.loadError = false;
   rapid.historyRefreshFailed = false;
@@ -47,6 +53,7 @@ export async function refreshRapidReviewFromServer() {
   try {
     var results = await safeFetch('/api/pipeline/results', {}, {toast: false});
     rapid.results = results;
+    updateQueueSource(results.photos?.length ?? 0);
     rapid.photoMap = {};
     (results.photos || []).forEach(function(photo) { rapid.photoMap[photo.id] = photo; });
     rapid.allSessions = buildSessions(results);
@@ -147,9 +154,7 @@ export async function initRapidReview() {
   }
   rapid.photoMap = {};
   (rapid.results.photos || []).forEach(function(p) { rapid.photoMap[p.id] = p; });
-  const source = document.getElementById('queueSource');
-  const count = rapid.results.photos.length;
-  if (source) source.textContent = 'Saved analysis · ' + count.toLocaleString() + (count === 1 ? ' photo' : ' photos');
+  updateQueueSource(rapid.results.photos.length);
   rapid.allSessions = buildSessions(rapid.results);
   var requestedKey = requestedSessionKey();
   rebuildFilteredSessions();

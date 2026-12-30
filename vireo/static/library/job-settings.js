@@ -104,8 +104,9 @@ function bindAlbum(count,manifest,loading,signal,comparison) {
 
 // Process has one form. The grid owns it until a preview borrows it for
 // a fixed target set. Closing the preview restores all unsaved stage choices.
-/** @param {HTMLElement} host @param {AbortSignal} signal @param {()=>Promise<unknown>} preview */
-export function processWorkspace(host,signal,preview) {
+/** @param {HTMLElement} host @param {AbortSignal} signal
+ * @param {HTMLButtonElement} previewButton @param {()=>Promise<unknown>} preview */
+export function processWorkspace(host,signal,previewButton,preview) {
   const editor = el('libraryProcessEditor');
   editor.hidden = false;
   editor.inert = true;
@@ -118,9 +119,25 @@ export function processWorkspace(host,signal,preview) {
     if (host.contains(editor)) el('libraryJobForms').append(editor);
     editor.inert = false;
   },{once:true});
-  return configureProcess(signal).then(()=>{
-    if (!signal.aborted) editor.inert = false;
-  });
+  async function load() {
+    try {
+      await configureProcess(signal);
+      if (signal.aborted) return;
+      editor.inert = false;
+      previewButton.disabled = false;
+    } catch (error) {
+      if (signal.aborted) return;
+      const reason = error instanceof Error ? error.message : String(error);
+      const message = node('p','Could not load process settings. ' + reason + ' ');
+      message.setAttribute('role','alert');
+      message.append(button('Retry',()=>{
+        message.remove();
+        void load();
+      }));
+      host.insertBefore(message,editor);
+    }
+  }
+  void load();
 }
 
 /**

@@ -56,6 +56,20 @@ def test_direct_inspect_is_a_remembered_choice(live_server, page):
     expect(page.locator("#viewDialog")).to_be_hidden()
 
 
+def test_process_settings_retry_without_leaving_the_workspace(live_server, page):
+    page.route("**/api/processes", lambda route: route.fulfill(status=503, json={"error": "Busy"}), times=1)
+    _open(live_server, page, "process")
+    plan = page.locator("#processWorkspace")
+    preview = plan.get_by_role("button", name="Preview process")
+    expect(plan.get_by_role("alert")).to_contain_text("Could not load process settings")
+    expect(preview).to_be_disabled()
+    plan.get_by_role("button", name="Retry").click()
+    expect(preview).to_be_enabled()
+    expect(plan.get_by_role("alert")).to_have_count(0)
+    plan.get_by_role("button", name="Review plan").click()
+    expect(page.get_by_role("button", name="Start process")).to_be_visible()
+
+
 def test_process_stages_on_entry_follow_the_checked_photo(live_server, page):
     _open(live_server, page, "process")
     plan = page.locator("#processWorkspace")
@@ -171,10 +185,17 @@ def test_import_result_can_be_saved_as_a_view(live_server, page):
     with db.transaction():
         batch = db.collections.add_import("Birding trip", live_server["data"]["photos"][:2])
     page.goto(live_server["url"] + "/import")
+    page.evaluate("""async () => {
+        const {renderResult} = await import('/static/import/results.js');
+        renderResult({collection_error:'Database busy', imported:2, failed:0, folders:[]}, 'completed');
+    }""")
+    expect(page.locator("#importCollectionError")).to_contain_text("Database busy")
+    expect(page.locator("#openImportBatch")).to_be_hidden()
     page.evaluate("""async id => {
         const {renderResult} = await import('/static/import/results.js');
         renderResult({collection_id:id, imported:2, failed:0, folders:[]}, 'completed');
     }""", batch)
+    expect(page.locator("#importCollectionError")).to_be_hidden()
     page.locator("#openImportBatch").click()
     expect(page.locator(".lv-card")).to_have_count(2)
     page.locator("#saveView").click()

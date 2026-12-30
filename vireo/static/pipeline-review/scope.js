@@ -278,7 +278,7 @@ function updateReviewScopeControls() {
   if (source) {
     const subset = state.reviewScopeMode === 'collection' ? collectionSel :
       state.reviewScopeMode === 'folder' ? folderSel : null;
-    const n = state.resultsCacheInfo?.cached_photo_count;
+    const n = state.cachedResultsCacheInfo?.cached_photo_count;
     const saved = typeof n === 'number' ? 'Saved analysis · ' + n.toLocaleString() + (n === 1 ? ' photo' : ' photos')
       : 'Saved analysis · independent of Browse filters';
     source.textContent = subset?.value ? 'Review · ' + subset.selectedOptions[0]?.textContent :

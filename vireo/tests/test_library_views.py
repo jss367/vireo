@@ -69,6 +69,10 @@ def test_calendar_respects_the_whole_scope_and_excludes_invalid_dates(shared):
     selected = view(rules=[{"field": "photo_ids", "value": [1, 2, remote]}])
     assert post(client, view=selected, calendar=True)["days"] == {"2026-02-04": 2}
     assert post(client, view=view(), calendar=True)["days"] == {"2026-02-04": 3}
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='0000-02-04' WHERE id=2")
+    charts = post(client, view=selected, dashboard_coverage=True)["charts"]
+    assert charts["photos_by_month"] == [{"month": "2026-02", "count": 1}]
 
 
 def test_date_coverage_follows_current_dates_and_filtered_photo_counts(shared):

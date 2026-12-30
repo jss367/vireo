@@ -295,6 +295,8 @@ function browseBurstStoredIds() {
 }
 
 function renderBrowseBurstReviewShell() {
+  const source = document.getElementById('analysisSource');
+  if (source) source.textContent = 'Browse selection';
   var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
   if (empty) empty.style.display = 'none';
   var sb = /** @type {HTMLElement} */ (document.getElementById('summaryBar'));

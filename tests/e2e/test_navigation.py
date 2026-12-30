@@ -788,6 +788,7 @@ def test_ranking_and_burst_tasks_keep_the_selected_frames(live_server, page):
         else:
             _choose_task(page, query)
             page.wait_for_url("**/pipeline/review?browse_burst=1")
+            expect(page.locator("#analysisSource")).to_have_text("Browse selection")
             expect(page.locator("#grmTitle")).to_have_text("Review Selected Photos")
             expect(page.locator("#grmCount")).to_contain_text("2")
 

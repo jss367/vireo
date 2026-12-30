@@ -212,7 +212,9 @@ def create_library_blueprint(
                 return jsonify(
                     folders=db.stats.library_coverage(resolved.rel, floor),
                     charts=db.stats.library_charts(resolved.rel),
-                    attention=db.stats.library_attention(resolved.rel, config_value(db.effective_config(), "preview_max_size")),
+                    attention=db.stats.library_attention(
+                        resolved.rel, config_value(db.effective_config(), "preview_max_size"), db.pending_changes.count(),
+                    ),
                 )
             if body.get("predicted_species") is True:
                 return jsonify(species=db.library.predicted_species(resolved.rel))

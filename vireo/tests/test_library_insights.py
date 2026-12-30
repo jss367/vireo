@@ -212,6 +212,20 @@ def test_library_dashboard_attention_follows_photo_scope_and_separates_tags(bird
     assert attention["duplicate_groups"] == 1  # Catalog-wide check includes photo 3.
 
 
+def test_attention_includes_independently_retained_photos(birds, app_and_db):
+    _, db = app_and_db
+    with db.transaction():
+        db.library.retain_photos([1, 2])
+        db.pending_changes.queue(1, "rating", "4")
+        db.conn.execute("UPDATE photos SET file_hash='same' WHERE id IN (1,2)")
+        folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=1").fetchone()[0]
+        db.workspace_folders.remove(db.catalog_key, folder)
+    response = birds.post("/api/library/resolve", json={**_scope(1, 2), "dashboard_coverage": True})
+    attention = response.get_json()["attention"]
+    assert attention["pending_sync"] == db.pending_changes.count() == 1
+    assert attention["duplicate_groups"] == 1
+
+
 def test_map_batches_reach_the_last_location(app_and_db):
     app, db = app_and_db
     with db.transaction():

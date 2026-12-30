@@ -602,8 +602,14 @@ test('Changed leaders, limits, or catalogs cancel export and an empty handoff ca
 test('Website defaults to shared counts and restores independent limits for old and new sites', () => {
   const fields = {};
   const field = id => fields[id] ??= {dataset:{}, checked:true, value:'', type:'checkbox'};
-  for (const id of ['publishSpeciesPreset','publishSpeciesCount']) field(id).type = 'select-one';
-  const context = vm.createContext({document:{getElementById:field}});
+  field('publishSpeciesPreset').type = 'select-one';
+  for (const id of ['publishSpeciesCount','publishGalleryCount']) {
+    Object.assign(field(id), {type:'select-one', options:['1','3','5','12','0'].map(value=>({value})),
+      add(option) { this.options.push(option); }});
+  }
+  const context = vm.createContext({document:{getElementById:field}, Option:class {
+    constructor(text,value) { this.text = text; this.value = value; }
+  }});
   for (const file of ['source.js','publish.js']) {
     const url = new URL('../../vireo/static/website/' + file, import.meta.url);
     vm.runInContext(moduleAsScript(readFileSync(url,'utf8')),context);
@@ -631,6 +637,13 @@ test('Website defaults to shared counts and restores independent limits for old 
   field('publishSeparate').checked = false;
   context.updateSpeciesControls();
   assert.equal(context.publishRequestOptions().limit_per_bucket,1);
+  context.restoreOptions({species_preset:'highlights',photos_per_species:1,limit_per_bucket:7,
+    include_life_list:false,include_highlights:true});
+  context.updateSpeciesControls();
+  assert.equal(field('publishCountRow').hidden,true);
+  assert.equal(field('publishGalleryRow').hidden,false);
+  assert.equal(field('publishGalleryCount').options.at(-1).value,'7');
+  assert.equal(context.publishRequestOptions().limit_per_bucket,7);
   context.restoreOptions({species_preset:'unknown',photos_per_species:0});
   context.updateSpeciesControls();
   assert.equal(context.publishRequestOptions().photos_per_species,0);

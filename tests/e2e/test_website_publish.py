@@ -8,6 +8,25 @@ from e2e.library_filters import add_rating_filter
 from e2e.seeded_species import link_seeded_species
 
 
+def test_saved_site_restores_custom_and_gallery_only_limits(live_server, page, tmp_path):
+    source = {"catalog": live_server["db"].library.catalog(), "view": {"version": 1, "source": {"kind": "library"}}}
+    sites = [
+        {"destination": str(tmp_path / str(limit)), "source": source, "settings": {
+            "include_life_list": checklist, "include_highlights": True, "species_preset": "highlights",
+            "photos_per_species": count, "limit_per_bucket": limit,
+        }}
+        for checklist, count, limit in [(True, 8, 7), (False, 1, 3), (False, 1, 0)]
+    ]
+    page.route("**/api/website/sites", lambda route: route.fulfill(json={"sites": sites, "collections": []}))
+    page.goto(live_server["url"] + "/website")
+    for site in sites:
+        page.locator("#siteProfiles").select_option(label=site["destination"])
+        expect(page.locator("#publishGalleryCount")).to_be_visible()
+        options = page.evaluate("async () => (await import('/static/website/publish.js')).publishRequestOptions()")
+        for key, value in site["settings"].items():
+            assert options[key] == value
+
+
 def test_website_starts_with_the_browse_refinements(live_server, page):
     db = live_server["db"]
     db.conn.execute("UPDATE photos SET timestamp='2021-02-01' WHERE id=1")

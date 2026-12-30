@@ -1379,8 +1379,7 @@ function render(position) {
     head.append(node('h2','Process'),target,node('div','','lv-target-samples'),preview);
     plan.append(head);
     status.prepend(plan);
-    void processWorkspace(plan,cancel.signal,()=>previewAction('process',[...selected],{reviewNow:true}))
-      .then(()=>{ preview.disabled = false; }).catch(failure);
+    processWorkspace(plan,cancel.signal,preview,()=>previewAction('process',[...selected],{reviewNow:true}));
     processCount();
     status.append(button('Library subject evidence',()=>location.assign('/pipeline#subjectCounts')),
       button('Collections, labels and maintenance…',()=>location.assign('/pipeline?from=library')));
