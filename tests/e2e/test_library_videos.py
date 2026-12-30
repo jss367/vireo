@@ -10,6 +10,8 @@ from playwright.sync_api import expect
 from repositories.videos import index_clip
 from services import photo_ingest
 
+from e2e.stack_seed import seed_browse_stack
+
 TILES = ".lv-card, .lv-video, #viewResults > h3"
 
 
@@ -85,6 +87,22 @@ def test_a_clip_keeps_its_place_within_a_burst(live_server, page):
     assert _names(page)[:3] == ["a.jpg", "b.jpg", "z.mov"]
     _choose(page, "#viewSort", "date")
     assert _names(page)[-3:] == ["z.mov", "b.jpg", "a.jpg"]
+
+
+def test_a_clip_is_placed_by_the_photo_that_leads_a_stack(live_server, page):
+    db = live_server["db"]
+    hawks = {row["filename"]: row["id"] for row in db.conn.execute("SELECT id, filename FROM photos")}
+    seed_browse_stack(db, [hawks["hawk1.jpg"], hawks["hawk3.jpg"]], "2024-03-12T08:00:00")
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET quality_score=1 WHERE id=?", (hawks["hawk3.jpg"],))
+    _index(db, ("/photos/park/hawk2b.mov", "2024-03-12T08:00:00.500000Z", {}))
+    _open(page, live_server)
+    page.locator("#viewStacks").check()
+    _choose(page, "#viewSort", "name")
+    # hawk1.jpg decides where the stack stands. The card shows hawk3.jpg.
+    assert _names(page)[:3] == ["hawk3.jpg", "hawk2.jpg", "hawk2b.mov"]
+    _choose(page, "#viewSort", "date")
+    assert _names(page)[:3] == ["hawk2.jpg", "hawk3.jpg", "hawk2b.mov"]
 
 
 def test_grouping_by_day_gives_a_clip_its_own_day(live_server, page, clips):

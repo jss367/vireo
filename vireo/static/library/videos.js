@@ -156,7 +156,9 @@ export function videoTiles({clips, sort, group, named, info, play}) {
   function between(photos, start, end) {
     let index = 0, day = '';
     for (const {row, card} of items) {
-      const after = (/** @type {Row} */ photo) => (days(row, photo) || (mixed ? order(row, photo, sort) : 1)) >= 0;
+      // A stack stands where its leading photo would. Its card shows another one.
+      const after = (/** @type {Row} */ photo) =>
+        (days(row, photo) || (mixed ? order(row, photo.lead || photo, sort) : 1)) >= 0;
       for (let photo = photos[index]; photo && after(photo); photo = photos[index]) index++;
       if (!index && !start) continue;
       if (index === photos.length && !end) break;
