@@ -241,6 +241,26 @@ def _pillow_exif_ifd(exif):
         return {}
 
 
+def _exifread_clock_tags(image_path, *, need_maker_notes):
+    """exifread's tags for the capture time, offset and camera of a file.
+
+    Decoding a camera's MakerNotes takes over a hundred times as long as the
+    standard tags (54 ms against 0.4 ms on a Nikon Z 8 RAW), and all that is
+    read from them is the body serial. An EXIF body serial ranks ahead of that
+    one, so MakerNotes are decoded only for a file without it.
+    ``need_maker_notes`` says the caller already knows it has none.
+    """
+    import exifread
+
+    with open(str(image_path), "rb") as f:
+        if not need_maker_notes:
+            tags = exifread.process_file(f, details=False, extract_thumbnail=False)
+            if any(tags.get(f"EXIF {tag}") for tag in _CAMERA_SERIAL_TAGS):
+                return tags
+            f.seek(0)
+        return exifread.process_file(f, details=True, extract_thumbnail=False)
+
+
 def read_exif_clock(image_path):
     """Read the capture time, recorded UTC offset and camera of an image file.
 
@@ -280,10 +300,7 @@ def read_exif_clock(image_path):
     # Pillow didn't produce a timestamp — try exifread (handles RAW and
     # TIFF variants where Pillow may open the file but miss EXIF fields)
     try:
-        import exifread
-
-        with open(str(image_path), "rb") as f:
-            tags = exifread.process_file(f, details=True, extract_thumbnail=False)
+        tags = _exifread_clock_tags(image_path, need_maker_notes=pillow_clock is not None)
         if tags:
             tag = (
                 tags.get("EXIF DateTimeOriginal")
