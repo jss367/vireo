@@ -1,23 +1,69 @@
-.lv-map-view { container-type:inline-size; margin:9px 0 14px; }
-.lv-map-tools, .lv-map-legend > div, .lv-map-pages, .lv-map-row, .lv-map-locate { display:flex; gap:8px; align-items:center; }
-.lv-map-tools { flex-wrap:wrap; margin-bottom:9px; }
-#library .lv-map-legend { flex:1 1 240px; border:0; padding:0; min-width:0; }
+/* Keep the search and map controls in flow so the map gets the remaining
+   height even when an active selection or a long filter wraps. */
+#library.lv-map-mode main { display:flex; flex-direction:column; padding:10px 14px 12px; }
+#library.lv-map-mode main > * { flex:none; }
+#library.lv-map-mode.lv-compact #libraryToolbar { margin-bottom:6px; }
+@container library-tools (width > 900px) {
+  #library.lv-map-mode.lv-compact #libraryFilters { grid-area:1/1; }
+  #library.lv-map-mode.lv-compact #coverage { grid-area:1/2; max-width:26cqw; }
+  #library.lv-map-mode.lv-compact .lv-search { grid-area:1/3; }
+  #library.lv-map-mode.lv-compact #saveView { grid-area:1/4; }
+}
+@media(max-width:760px) {
+  #library.lv-map-mode main { min-height:100%; }
+}
+#library.lv-map-mode #toolSummary, .lv-map-filters, .lv-map-tools {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px;
+}
+#library.lv-map-mode #toolSummary { margin:0 0 10px; gap:6px 12px; }
+#library.lv-map-mode #toolSummary :is(button,select,summary) { font-size:12px; }
+#library.lv-map-mode #toolSummary .lv-map-gap {
+  border:0; padding:3px 0; background:none; text-decoration:underline;
+  text-underline-offset:3px; text-decoration-color:var(--border-secondary);
+}
+.lv-map-count { font-size:12px; font-variant-numeric:tabular-nums; }
+.lv-map-tools { margin-left:auto; }
+#library .lv-map-filters details { position:relative; padding:0; border:0; }
+#library .lv-map-filters summary {
+  padding:5px 9px; border:1px solid var(--border-secondary); border-radius:6px; background:var(--bg-tertiary);
+  color:var(--text-primary); font-weight:500;
+}
+#library .lv-map-filters details[open] summary { border-color:var(--accent); }
+#library .lv-map-filters :is(form,.lv-map-species-picker) {
+  position:absolute; z-index:5; top:calc(100% + 5px); left:0; width:min(284px,85vw); border:1px solid var(--border-secondary);
+  background:var(--bg-panel); border-radius:10px; padding:12px; box-shadow:0 10px 28px #0002;
+}
+#library .lv-map-filters .lv-map-species-picker { left:clamp(-96px, 100vw - 430px, 0px); }
+.lv-map-species-picker input { width:100%; }
+.lv-map-species-picker > div { max-height:min(42vh,320px); overflow:auto; margin-top:6px; }
+#library .lv-map-species-picker button { width:100%; text-align:left; border:0; background:none; }
+#library .lv-map-species-picker button:hover { background:var(--accent-dim); }
+#library.lv-map-mode #viewResults { display:flex; flex:1 0 auto; min-height:0; }
+.lv-map-view, .lv-map-layout { flex:1; min-width:0; }
+.lv-map-view { container-type:inline-size; display:flex; flex-direction:column; gap:6px; }
+.lv-map-layout { display:grid; grid-template-columns:minmax(0,1fr) clamp(255px,23%,330px); gap:10px; min-height:320px; }
+.lv-map-layout:has(.lv-map-list[hidden]), .lv-map-layout:has(> :only-child) { grid-template-columns:minmax(0,1fr); }
+.lv-map-stage { position:relative; min-height:320px; }
+#library .lv-map-stage .lv-map { position:absolute; inset:0; height:100%; margin:0; border-radius:10px; }
+#library .lv-map-list { min-height:0; max-height:100%; overflow:hidden; border-radius:10px; }
+#library .lv-map-legend {
+  position:absolute; left:12px; bottom:24px; background:var(--bg-secondary); border:1px solid var(--border-secondary);
+  padding:6px 10px; max-width:min(275px,80%); max-height:50%; overflow:auto; border-radius:8px; box-shadow:0 2px 8px #0002;
+}
+.lv-map-legend > div, .lv-map-pages, .lv-map-row, .lv-map-locate { display:flex; gap:8px; align-items:center; }
 #library .lv-map-legend summary { padding:2px 0; font-size:12px; }
-.lv-map-legend > div { flex-wrap:wrap; gap:4px 16px; padding-top:4px; font-size:12px; }
+.lv-map-legend > div { flex-direction:column; align-items:stretch; gap:4px 16px; padding-top:4px; font-size:12px; }
 .lv-map-legend > div > span { display:flex; align-items:center; gap:5px; overflow-wrap:anywhere; }
-#library .lv-map-legend small { font-size:inherit; font-variant-numeric:tabular-nums; }
+#library .lv-map-legend small { margin-left:auto; font-size:inherit; font-variant-numeric:tabular-nums; }
 .lv-map-dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex:none; }
 .lv-map-marker .lv-map-dot { box-sizing:border-box; width:100%; height:100%; border:2px solid white; box-shadow:0 1px 5px #0009; }
 #library .lv-map .lv-cluster { box-sizing:border-box; line-height:32px; box-shadow:0 1px 6px #0006; }
-.lv-map-layout { display:grid; grid-template-columns:minmax(0, 1fr) clamp(260px,31%,350px); gap:10px; margin-top:8px; }
-#library .lv-map-layout .lv-map, .lv-map-list { height:clamp(350px,57vh,850px); border-radius:9px; overflow:hidden; }
-#library .lv-map-layout .lv-map { margin:0; }
 .lv-map-list { min-width:0; background:var(--bg-secondary); display:flex; flex-direction:column; border:1px solid var(--border-secondary); }
 .lv-map-list:only-child { grid-column:1/-1; }
 .lv-map-pages { padding:8px; gap:5px; flex-wrap:wrap; }
 .lv-map-pages strong { margin-right:auto; font-size:12px; font-variant-numeric:tabular-nums; }
 #library .lv-map-pages button, #library .lv-map-row > button:last-child { padding:4px 6px; font-size:12px; }
-.lv-map-rows { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; position:relative; }
+.lv-map-rows { height:0; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; position:relative; }
 .lv-map-row { border-top:1px solid var(--border-secondary); padding:4px 8px; gap:4px; }
 .lv-map-row.active { background:var(--accent-dim); box-shadow:inset 3px 0 var(--accent); }
 #library .lv-map-row .lv-map-locate { flex:1; min-width:0; text-align:left; padding:5px 2px; background:none; border:0; font-size:12px; }
@@ -35,7 +81,7 @@
 .lv-map-cluster-preview strong { grid-column:1/-1; text-align:center; }
 @container (width < 640px) {
   .lv-map-layout { grid-template-columns:1fr; }
-  #library .lv-map-layout .lv-map { height:clamp(260px,40vh,460px); }
+  .lv-map-stage { min-height:clamp(300px,50vh,550px); }
   .lv-map-list { height:clamp(220px,28vh,380px); }
 }
 #library .li-gps { margin-top:8px; padding:10px; background:var(--bg-tertiary); border-radius:6px; }

@@ -447,6 +447,8 @@ def _keyword_update_effective_type(updates, cur_type, taxon_id):
     # until taxonomy marking normalizes them.
     if 'type' in updates and type_changed:
         updates['is_species'] = int(effective_type == 'taxonomy')
+        if effective_type != 'taxonomy':
+            updates.setdefault('taxon_id', None)
     return effective_type, type_changed
 
 
@@ -2051,10 +2053,11 @@ class Database:
 
         On a name change, re-runs the same taxonomy auto-detection that
         add_keyword does on insert: if the keyword's current type is
-        'general' and the new name matches a taxon, it's promoted to
-        type='taxonomy' with the matching taxon_id. If the current type is
-        already 'taxonomy' and the new name matches a different taxon,
-        taxon_id is updated. Manually-set non-'general' types (e.g.
+        'general' and the new name plainly means a taxon, it's promoted to
+        type='taxonomy' with the matching taxon_id. An explicit type is
+        remembered as the user's (``type_chosen``), so no later taxonomy
+        pass replaces it. If the current type is already 'taxonomy' and the
+        new name matches a different taxon, taxon_id is updated. Manually-set non-'general' types (e.g.
         'location', 'individual') are preserved. Explicit type/taxon_id
         kwargs always win over auto-detection, and an explicit type change
         reconciles the legacy ``is_species`` flag with the requested type.
@@ -2064,6 +2067,8 @@ class Database:
         updates = {k: v for k, v in kwargs.items() if k in allowed}
         if not updates:
             return keyword_id
+        if 'type' in updates:
+            updates['type_chosen'] = 1
 
         # Normalize the rename target with the same rules add_keyword
         # applies on insert, so PUT /api/keywords/<id> can't sneak stray
@@ -2097,9 +2102,7 @@ class Database:
                 # get filtered out by the rank='species' Life List /
                 # Compare queries.
                 taxon_id = (
-                    self.keyword_taxa.lookup_taxon_id(
-                        new_name, prefer_species=True,
-                    )
+                    self.keyword_taxa.taxon_id_for_rename(current, new_name, updates.get('type'))
                     if name_changed else None
                 )
                 # Peer lookup must use the EFFECTIVE type (see
@@ -2128,9 +2131,9 @@ class Database:
                         # Source-only: a photo that already removed the
                         # old spelling must keep that queued removal even
                         # when it also carries the peer.
-                        self.keyword_provenance.merge_keyword_into(
-                            keyword_id, peer["id"], pending_source_only=True,
-                        )
+                        self.keyword_provenance.merge_keyword_into(keyword_id, peer["id"], pending_source_only=True)
+                        if 'type' in updates:
+                            self._keyword_tree_repository().apply_update(peer["id"], {'type_chosen': 1})
                         return peer["id"]
                     self._refuse_cross_type_rename(new_name, parent_id, keyword_id)
 

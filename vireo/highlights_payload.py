@@ -2438,7 +2438,13 @@ def _limit_moments(photos, limit):
     return [p for p in photos if not p.get("burst_mate")][:limit] if limit else photos
 
 
-def selected_species_photos(db, query, count, *, settle=None, other_limit=None):
+def _with_always(photos, row_photos, always):
+    """``photos`` followed by the ``always`` photos of the row they leave out."""
+    picked = {p["id"] for p in photos}
+    return [*photos, *(p for p in row_photos if p["id"] in always and p["id"] not in picked)]
+
+
+def selected_species_photos(db, query, count, *, settle=None, other_limit=None, always=()):
     """One ordered selection for Highlights export and both website sections.
 
     Take the first N distinct moments per row, as in the collapsed photo
@@ -2446,12 +2452,14 @@ def selected_species_photos(db, query, count, *, settle=None, other_limit=None):
     ``settle(rows, count)`` gets each species row with its moments and returns
     the photos to show (``publication_species.SelectionReview``). With All it
     can only report a photo, because there is nothing left to choose.
+    ``always`` holds photo ids a row shows after its own selection.
     """
     ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
 
     def selected(row, photos=None):
         if photos is None:
             photos = _limit_moments(row["photos"], count)
+        photos = _with_always(photos, row["photos"], always)
         return {**row, "photos": photos, "loaded_count": len(photos), "has_more": False}
 
     if settle:
@@ -2557,11 +2565,12 @@ def _checklist_only(db, settle):
     return settle_listed
 
 
-def species_site_payloads(db, options, *, settle=None, rules=None):
+def species_site_payloads(db, options, *, settle=None, rules=None, front_page=()):
     """The page switches project one selection. Preparing edits cannot change it.
 
     ``rules`` are the source view's, read only for the species groups it is
-    limited to: the caller has already restricted the photos.
+    limited to: the caller has already restricted the photos. ``front_page``
+    holds photo ids the site shows on top of the count per species.
     """
     preset = options["species_preset"]
     query = HighlightsQuery(
@@ -2578,15 +2587,20 @@ def species_site_payloads(db, options, *, settle=None, rules=None):
         count = max(count, gallery_limit) if count and gallery_limit else None
     if settle and not options["include_highlights"] and preset != "life":
         settle = _checklist_only(db, settle)
-    buckets, other = selected_species_photos(db, query, count, settle=settle, other_limit=gallery_limit)
+    always = set(front_page)
+    buckets, other = selected_species_photos(db, query, count, settle=settle, other_limit=gallery_limit,
+                                             always=always)
 
     def limited(limit):
         if limit == count:
             return buckets
         # "All" includes alternate frames. A smaller section still counts
         # distinct moments. A settled finite selection already did that.
-        return [{**b, "photos": b["photos"][:limit] if count else _limit_moments(b["photos"], limit)}
-                for b in buckets]
+        # Front page photos stay in every section after its own selection.
+        def cut(photos):
+            kept = photos[:limit] if count else _limit_moments(photos, limit)
+            return _with_always(kept, photos, always)
+        return [{**b, "photos": cut(b["photos"])} for b in buckets]
 
     entries = limited(checklist_limit) if options["include_life_list"] else []
     checklist = _selected_checklist(db, entries, checklist_limit, query)

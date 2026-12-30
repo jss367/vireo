@@ -130,7 +130,7 @@
         <span>Include species checklist</span>
       </label>
       <label class="publish-option">
-        <input id="publishHighlights" type="checkbox" checked data-site-on="change:publishSettingsChanged">
+        <input id="publishHighlights" type="checkbox" data-site-on="change:publishSettingsChanged">
         <span>Include photo gallery</span>
       </label>
     </fieldset>
@@ -160,6 +160,16 @@
         <option value="">Automatic</option>
       </select>
       <img hidden id="publishCoverPreview" alt="Selected cover">
+    </div>
+
+    <div id="publishFrontPageRow">
+      <label class="modal-label" for="publishFrontPage" style="margin-top:12px;">Home page photos</label>
+      <select id="publishFrontPage" class="modal-input" data-site-on="change:publishSettingsChanged" aria-describedby="publishFrontPageHint">
+        <option value="">None</option>
+      </select>
+      <p id="publishFrontPageHint" class="modal-hint">
+        Shows a collection’s photos on the home page under the collection’s name. These photos are published in addition to the photos per species.
+      </p>
     </div>
 
     <label class="modal-label" for="publishMaxSize" style="margin-top:12px;">Image max long edge</label>

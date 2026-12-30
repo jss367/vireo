@@ -5,7 +5,7 @@ import {axes,bindOrder} from './order.js';
 import {libraryFolders} from './sources.js';
 import {createDateOrder,request} from './shared.js';
 
-export {dateLabel,auditLegend};
+export {dateLabel,dateRange,auditLegend};
 export {markAudit} from './dates.js';
 
 /** @typedef {Record<string, any>} Data */

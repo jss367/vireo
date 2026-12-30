@@ -142,7 +142,7 @@ function renderFilterShortcuts() {
   if (!_filterShortcutsState.length) {
     var empty = document.createElement('div');
     empty.style.cssText = 'color:var(--text-dim);font-size:12px;font-style:italic;';
-    empty.textContent = String('No quick filters — the filter bar shows the search box and Filters button only.');
+    empty.textContent = String('No quick filters selected for Browse. You can still search and open Filters.');
     container.appendChild(empty);
     return;
   }

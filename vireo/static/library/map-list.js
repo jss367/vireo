@@ -105,7 +105,9 @@ export function photoList(points, media, color, detail, reveal) {
     species.append(dot(color(p)),p.species.join(', ') || 'No confirmed species');
     const date = p.timestamp ? window.VireoTime.captureDateTime(p.timestamp) : '';
     const caption = [p.filename,date,p.rating ? p.rating + ' ★' : ''].filter(Boolean).join(' · ');
-    info.append(species,node('strong',p.filename),node('small',coordinates(p)));
+    info.append(species,node('strong',p.filename));
+    if (date) info.append(node('small',date));
+    info.append(node('small',positionCaption(p)));
     locate.title = [caption, positionCaption(p), coordinates(p)].join('\n');
     locate.append(thumbnail(p,media),info);
     const open = button('Open', () => detail(p.id));

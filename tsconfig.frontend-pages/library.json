@@ -61,6 +61,7 @@
     "../vireo/static/library/lightbox.js",
     "../vireo/static/library/links.js",
     "../vireo/static/library/map.js",
+    "../vireo/static/library/map-filters.js",
     "../vireo/static/library/photo-actions.js",
     "../vireo/static/library/review-row.js",
     "../vireo/static/library/review-start.js",

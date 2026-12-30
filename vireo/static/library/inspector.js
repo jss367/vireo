@@ -223,7 +223,7 @@ async function inspect(scope, ids, signal, refresh, saved) {
   }
 }
 
-/** @param {()=>{browse:boolean, ready:boolean, scope:Data, result:Data, selected:Set<number>}} state
+/** @param {()=>{tool:string, ready:boolean, scope:Data, result:Data, selected:Set<number>}} state
  *  @param {Saved} saved */
 export function bindInspector(state, saved) {
   const syncPanels = bindPanels(refresh);
@@ -232,10 +232,10 @@ export function bindInspector(state, saved) {
     controller.abort();
     controller = new AbortController();
     const {signal} = controller;
-    const {browse,ready,scope,result,selected} = state();
+    const {tool,ready,scope,result,selected} = state();
     const plot = body.querySelector('.lv-histogram');
     if (plot instanceof HTMLDetailsElement) histogramOpen = plot.open;
-    syncPanels(browse);
+    syncPanels(tool);
     body.replaceChildren();
     body.inert = false;
     if (pane.hidden) return;

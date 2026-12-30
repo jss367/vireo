@@ -1,4 +1,4 @@
-import {calendar,drawDetections,smartCollections} from './grid-tools.js';
+import {calendar,drawDetections,gridControls,smartCollections} from './grid-tools.js';
 import {cardBadges,evidence,detailedGrid,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
 import {folderMenu} from './folder-menu.js';
 import {selectionPredictions} from './predictions.js';
@@ -14,6 +14,7 @@ import {lifeControls,lifeOrdering,lifeMode} from './life-list.js';
 import {jobSettings,processWorkspace} from './job-settings.js';
 import {applyExportPreset, markExportCustom, selectedExportMetadataFields, updateExportFormatControls} from './export-settings.js';
 import {mapView} from './map.js';
+import {mapFilters} from './map-filters.js';
 import {el,input,node,button,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration,
   reopenOnHistoryChange,reopenPanel} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
@@ -351,11 +352,11 @@ function readSidebar() {
   return scope && !opening && !scope.collection_id ? {scope,signal:cancel.signal} : null;
 }
 function toolbar() {
-  el('library').classList.toggle('lv-dashboard-mode',tool === 'dashboard');
+  el('library').classList.toggle('lv-map-mode',tool === 'map');
+  el('library').classList.toggle('lv-compact',tool !== 'browse');
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
   const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
-  for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
-  el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
+  gridControls(tool,grid);
   showFilters(tool);
   el('library').classList.toggle('lv-browsing',tool === 'browse');
   el('browseShortcuts').hidden = tool !== 'browse';
@@ -664,7 +665,7 @@ let dirty = false;
 /** @type {ReturnType<typeof bindGrid> | undefined} */
 let gridActions;
 const updateInspector = bindInspector(() => ({
-  browse:tool === 'browse',ready:ready && !gridActions?.pending(),scope,result,selected,
+  tool,ready:ready && !gridActions?.pending(),scope,result,selected,
 }), (action, keywordType) => {
   if (!ready || dirty || dialog.open || tool !== 'browse' || !el('keywordManager').hidden ||
       !['keyword','keyword-remove'].includes(action)) {
@@ -1242,7 +1243,7 @@ function actionLabel() {
   if (tool === 'process') processCount();
   selectionStrip();
   showSelection(selected.size);
-  el('clearSelection').hidden = !selected.size && !reviewTools.has(tool) && !['browse','export','process'].includes(tool);
+  el('clearSelection').hidden = !selected.size && !gridActions?.pending() && tool !== 'browse';
   if (ready && reviewTools.has(tool)) reviewSummary();
 }
 function reviewSummary() {
@@ -1341,13 +1342,16 @@ function render(position) {
     return;
   }
   if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
-  if (tool === 'map') return mapView(result,detail,cancel.signal,media,()=>{
-    for (const field of ['has_reviewed_gps','has_gps','has_coord_location_keyword']) {
-      refine({field,op:'is',value:0});
-    }
-    tool='browse';
-    change();
-  });
+  if (tool === 'map') {
+    mapFilters(status,scope,cancel.signal,choose,change,relax);
+    return mapView(result,detail,cancel.signal,media,()=>{
+      for (const field of ['has_reviewed_gps','has_gps','has_coord_location_keyword']) {
+        refine({field,op:'is',value:0});
+      }
+      tool='browse';
+      change();
+    });
+  }
   if (tool === 'keywords') {
     const modes = node('div','','lv-keyword-modes');
     modes.append(node('strong','Browse tags'),button('Manage keywords',()=>manageKeywords()),
@@ -1430,6 +1434,13 @@ function selectionToCheck() {
 /** @param {Data} data */
 function showCoverage(data) {
   const coverage = el('coverage');
+  if (!['browse','dashboard'].includes(tool) && !scope.view.visual) {
+    coverage.title = '';
+    coverage.textContent = photoCount(data.total);
+    if (tool !== 'map') coverage.append(' · ' + data.available.toLocaleString() + ' available');
+    if (data.offline) coverage.append(' · ' + data.offline.toLocaleString() + ' offline');
+    return;
+  }
   coverage.title = data.visual_search ? 'Visual search uses ' + data.model + '.' : '';
   const available = data.available.toLocaleString() + ' available · ';
   const offline = data.offline.toLocaleString() + ' offline · ';
@@ -1876,6 +1887,7 @@ async function start() {
     el('libraryFilters').append(node('span','Search filters couldn’t load. '), button('Reload filters',()=>location.reload()));
     if (ready) chips();
   });
+  showFilters(tool);
   await catalogInfo();
   reloadAxes = bindAxes({
     manageFolder:(id,path,anchor,filter)=>folderMenu(id,path,anchor,filter,()=>reset(),cancel.signal).catch(failure),

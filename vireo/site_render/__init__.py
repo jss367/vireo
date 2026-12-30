@@ -10,6 +10,7 @@ user built by hand in the same folder is never overwritten.
 
 from .pages import (
     GENERATOR_MARKER,
+    FrontPage,
     SitePage,
     build_pages,
     foreign_files,
@@ -18,6 +19,7 @@ from .pages import (
 
 __all__ = [
     "GENERATOR_MARKER",
+    "FrontPage",
     "SitePage",
     "build_pages",
     "foreign_files",

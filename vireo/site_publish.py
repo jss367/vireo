@@ -32,6 +32,8 @@ from website_renders import WebsiteRender, WebsiteRenders
 
 log = logging.getLogger(__name__)
 
+# Pages a publish writes only when asked, removed from the site otherwise.
+_OPTIONAL_PAGES = ("map.html", "highlights.html")
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 # Local filesystem details: a published site must never reveal where the
 # originals live on the user's disk.
@@ -242,7 +244,8 @@ def publish_site(db, vireo_dir, destination, life_list, highlights=None, options
         life_list: payload matching ``/api/life-list``.
         highlights: payload matching ``/api/highlights``.
         options: max_size, quality, working_copy_max_size,
-            include_locations, include_map, cover_id, include_pages (default true: write the HTML
+            include_locations, include_map, cover_id, front_page (a
+            ``site_render.FrontPage``), include_pages (default true: write the HTML
             pages, scripts and stylesheet as well as the data) and site_title.
         progress_cb: optional callback(current, total, current_file).
         cancel_check: optional callable; stop before the next photo when true.
@@ -370,11 +373,12 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
 
 
 def _write_pages(staging_path, published_life_list, published_highlights,
-                 site_title, generated_at, points, cover_id):
+                 site_title, generated_at, points, options):
     """Stage the HTML, scripts and stylesheet and return their site paths."""
     pages = build_pages(
         published_life_list, published_highlights,
-        title=site_title, generated_at=generated_at, points=points, cover_id=cover_id,
+        title=site_title, generated_at=generated_at, points=points,
+        cover_id=options.get("cover_id"), front_page=options.get("front_page"),
     )
     for page in pages:
         out_path = staging_path / page.path
@@ -432,7 +436,7 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
     if include_pages:
         page_paths = _write_pages(
             staging_path, published_life_list, published_highlights,
-            site_title, generated_at, points, options.get("cover_id"),
+            site_title, generated_at, points, options,
         )
         refusal = _foreign_pages_error(destination, page_paths)
         if refusal:
@@ -487,13 +491,14 @@ def _commit_site(destination_path, staging_path, paths, cancel_check=None, begin
 
 
 def _commit_site_locked(destination_path, staging_path, paths, cancel_check, begin_commit):
-    # A previously shared map must not remain reachable after opting out.
-    # Include its removal in the same backup and rollback as the new pages.
-    remove_map = ("index.html" in paths and "map.html" not in paths
-                  and (destination_path / "map.html").is_file()
-                  and not foreign_files(destination_path, ["map.html"]))
-    if remove_map:
-        paths = [*paths, "map.html"]
+    # A map or gallery page shared earlier must not remain reachable after
+    # opting out. Include its removal in the same backup and rollback as the new pages.
+    removed = [
+        page for page in _OPTIONAL_PAGES
+        if "index.html" in paths and page not in paths and (destination_path / page).is_file()
+        and not foreign_files(destination_path, [page])
+    ]
+    paths = [*paths, *removed]
     # Check every destination before modifying any published content. Existing
     # files may be writable even when their directories cannot be modified.
     for rel_path in paths:
@@ -546,7 +551,7 @@ def _commit_site_locked(destination_path, staging_path, paths, cancel_check, beg
         for rel_path in paths:
             # Include the current file: copyfile may truncate it before raising.
             modified.append(rel_path)
-            if remove_map and rel_path == "map.html":
+            if rel_path in removed:
                 (destination_path / rel_path).unlink()
                 continue
             # Keep the existing inode's ownership, ACLs, and mode.

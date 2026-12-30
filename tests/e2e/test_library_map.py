@@ -82,10 +82,12 @@ def test_map_navigation(live_server, page):
     expect(page.locator(".lv-map-cluster-preview img")).to_have_count(2)
     page.evaluate("() => window.testClusters.fire('clustermouseout')")
     expect(page.locator(".lv-map-cluster-preview")).to_have_count(0)
+    page.get_by_role("button", name="Hide list").click()
     page.evaluate("""() => {
       const group = window.testClusters;
       group.fire('clusterclick', {layer:{getAllChildMarkers: () => group.getLayers()}});
     }""")
+    expect(page.locator(".lv-map-list")).to_be_visible()
     expect(page.locator(".lv-map-pages")).to_contain_text("Cluster · 1–2 of 2")
     page.get_by_role("button", name="Fit all").click()
     expect(page.locator(".lv-map-pages")).not_to_contain_text("Cluster")
@@ -193,3 +195,120 @@ def test_shared_location_pages_and_cluster_preview_are_bounded(live_server, page
     expect(page.locator(".lv-map-popup")).to_contain_text("lagoon52.jpg")
     pages.get_by_text("Show all", exact=True).click()
     expect(pages).to_contain_text("1–50 of 55")
+
+
+def test_map_uses_window_and_keeps_its_panels_separate_from_browse(live_server, page):
+    page.set_viewport_size({"width": 1360, "height": 850})
+    _open(live_server, page)
+    canvas = page.locator(".lv-map")
+    expect(page.locator(".lv-map-marker")).to_have_count(2)
+    expect(page.locator("#librarySidebar")).to_be_hidden()
+    expect(page.locator(".vf-shortcuts")).to_be_hidden()
+    expect(page.locator("#viewSize")).to_be_hidden()
+    expect(page.locator("#coverage")).to_have_text("5 photos")
+    expect(page.locator("#toolSummary")).not_to_contain_text("limit")
+    box = canvas.bounding_box()
+    assert box["height"] > 590 and box["width"] > 960
+    page.get_by_role("button", name="Hide list").click()
+    expect(page.locator(".lv-map-list")).to_be_hidden()
+    assert canvas.bounding_box()["width"] > 1280
+    page.get_by_role("button", name="Show list").click()
+    page.locator("#toggleSidebar").click()
+    expect(page.locator("#librarySidebar")).to_be_visible()
+    page.locator("#toggleSidebar").click()
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator("#librarySidebar")).to_be_visible()
+    expect(page.locator(".vf-shortcuts")).to_be_visible()
+
+
+def test_map_filters_apply_to_the_view_and_can_be_removed(live_server, page):
+    a, b = _open(live_server, page)
+    rows = page.locator(".lv-map-row")
+    expect(rows).to_have_count(2)
+    page.get_by_label("Map layer", exact=True).select_option("Terrain")
+    source = page.get_by_label("Coordinate source", exact=True)
+    source.select_option(label="Saved place")
+    expect(rows).to_have_count(1)
+    expect(rows).to_have_attribute("data-id", str(a))
+    expect(page.get_by_label("Map layer", exact=True)).to_have_value("Terrain")
+    source.select_option(label="Camera GPS")
+    expect(rows).to_have_attribute("data-id", str(b))
+    expect(page.locator("#filterChips")).to_contain_text("Coordinates: Camera GPS")
+    source.select_option(label="Reviewed GPS")
+    expect(page.locator("#viewResults")).to_contain_text("No photos match")
+    source.select_option(label="All coordinate sources")
+    expect(rows).to_have_count(2)
+    panel = page.locator(".lv-map-filters")
+    panel.get_by_text("Date range", exact=True).click()
+    panel.get_by_label("From", exact=True).fill("2024-03-01")
+    panel.get_by_label("Through", exact=True).fill("2024-04-01")
+    panel.get_by_role("button", name="Apply range").click()
+    expect(page.locator("#filterChips")).to_contain_text("Dates:")
+    expect(page.locator("#coverage")).to_have_text("3 photos")
+    panel.get_by_text("Species", exact=True).click()
+    panel.get_by_role("searchbox").fill("hawk")
+    panel.get_by_role("button", name="Red-tailed Hawk").click()
+    expect(rows).to_have_count(1)
+    expect(rows).to_have_attribute("data-id", str(a))
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator("#filterChips")).to_contain_text("Red-tailed Hawk")
+    page.locator("#filterChips").get_by_text("Clear filters", exact=True).click()
+    expect(page.locator(".lv-card")).to_have_count(5)
+
+
+def test_map_filters_by_the_position_actually_shown(live_server, page):
+    db = live_server["db"]
+    a, b, *_ = live_server["data"]["photos"]
+    # The first photo also has a saved place, and the second has camera GPS.
+    db.conn.execute("UPDATE photos SET latitude=3, longitude=4 WHERE id=?", (a,))
+    db.conn.execute("INSERT INTO reviewed_gps VALUES (?,10,20,'pin:manual')", (b,))
+    db.commit()
+    _open(live_server, page)
+    rows = page.locator(".lv-map-row")
+    expect(rows).to_have_count(2)
+    source = page.get_by_label("Coordinate source", exact=True)
+    source.select_option(label="Camera GPS")
+    expect(rows).to_have_count(1)
+    expect(rows).to_have_attribute("data-id", str(a))
+    source.select_option(label="Reviewed GPS")
+    expect(rows).to_have_attribute("data-id", str(b))
+    source.select_option(label="Saved place")
+    expect(page.locator("#viewResults")).to_contain_text("No photos match")
+
+
+def test_map_species_picker_browses_beyond_the_first_page_and_searches_aliases(live_server, page):
+    _open(live_server, page)
+    expect(page.locator(".lv-map-row")).to_have_count(2)
+    nodes = [
+        {"id": str(i), "op": "exact", "rank": "species", "label": f"Bird {i:02}", "aliases": [f"Alias {i}"]}
+        for i in range(65)
+    ]
+    page.route("**/api/library/navigation", lambda route: route.fulfill(json={"nodes": nodes}))
+    panel = page.locator(".lv-map-filters")
+    panel.get_by_text("Species", exact=True).click()
+    expect(panel.get_by_text("Bird 64")).to_have_count(0)
+    panel.get_by_role("button", name="Show more species").click()
+    expect(panel.get_by_text("Bird 60")).to_be_focused()
+    expect(panel.get_by_text("Bird 64")).to_be_visible()
+    panel.get_by_role("searchbox").fill("alias 64")
+    expect(panel.get_by_role("button")).to_have_text("Bird 64")
+    page.keyboard.press("Escape")
+    expect(panel.get_by_text("Species", exact=True)).to_be_focused()
+
+
+def test_map_round_trip_preserves_temporarily_hidden_panels(live_server, page):
+    page.set_viewport_size({"width": 1360, "height": 850})
+    _open(live_server, page, "browse")
+    expect(page.locator("#libraryInspector")).to_be_visible()
+    page.locator(".lv-card").first.locator("img").click()
+    page.keyboard.press("Tab")
+    expect(page.locator("#librarySidebar")).to_be_hidden()
+    page.locator("#navOverflowBtn").click()
+    page.locator("#navPageSearch").fill("Map")
+    page.locator("#navPageSearch").press("Enter")
+    expect(page.locator(".lv-map")).to_be_visible()
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page.locator("#librarySidebar")).to_be_hidden()
+    expect(page.locator("#libraryInspector")).to_be_hidden()
