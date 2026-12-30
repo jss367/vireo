@@ -20,6 +20,13 @@ function routeLines(paths, reference) {
   });
 }
 
+/** @param {L.Map} map @param {[number,number]} point @param {string} color @param {string} fillColor @param {number} radius */
+function focusDot(map, point, color, fillColor, radius) {
+  return leaflet().circleMarker(point, {
+    color, weight:2, fillColor, fillOpacity:1, radius, interactive:false,
+  }).addTo(map);
+}
+
 /** @param {(id:number|null) => void} highlight */
 export function createGpxMap(highlight) {
   const pane = /** @type {HTMLElement} */ (document.getElementById('gpxMapPane'));
@@ -53,17 +60,18 @@ export function createGpxMap(highlight) {
       return;
     }
     const points = [position(focus)];
+    const camera = focus.camera_point;
+    if (camera) {
+      points.push(position(camera));
+      markers.push(focusDot(map, position(camera), '#5c1420', '#e0475b', 9));
+    }
     const place = focus.assigned_place;
     if (place) {
       points.push(position(place));
-      markers.push(leaflet().circleMarker(position(place), {
-        color:'#5e3406', weight:2, fillColor:'#ffbe46', fillOpacity:1, radius:10, interactive:false,
-      }).addTo(map));
+      markers.push(focusDot(map, position(place), '#5e3406', '#ffbe46', 10));
     }
-    markers.push(leaflet().circleMarker(position(focus), {
-      color:'#fff', weight:2, fillColor:'#08786a', fillOpacity:1, radius:7, interactive:false,
-    }).addTo(map));
-    info.textContent = focus.filename + ' · Green point on track' + (place ? ' · Gold point at ' + place.name : '');
+    markers.push(focusDot(map, position(focus), '#fff', '#08786a', 7));
+    info.textContent = focus.filename + ' · Green point on track' + (camera ? ' · Red point from camera GPS' : '') + (place ? ' · Gold point at ' + place.name : '');
     map.invalidateSize().fitBounds(points, {padding:[34,34], maxZoom:17});
   }
 

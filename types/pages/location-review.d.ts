@@ -20,6 +20,7 @@ interface GpxMatch {
   longitude: number;
   method: 'exact' | 'interpolated';
   assigned_place?: {id: number; name: string; latitude: number; longitude: number};
+  camera_point?: {latitude: number; longitude: number};
 }
 interface GpxPreview {
   clock_shift_seconds: number;

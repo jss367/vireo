@@ -376,8 +376,10 @@ def create_locations_blueprint(
         if type(shift) is not int or abs(shift) > gpx.MAX_CLOCK_SHIFT_SECONDS:
             return json_error("Use a whole-second clock correction of up to seven days.", 400)
         include_assigned = body.get("include_assigned", False)
-        if not isinstance(include_assigned, bool):
-            return json_error("include_assigned must be a boolean", 400)
+        include_camera_gps = body.get("include_camera_gps", False)
+        for name, value in (("include_assigned", include_assigned), ("include_camera_gps", include_camera_gps)):
+            if not isinstance(value, bool):
+                return json_error(f"{name} must be a boolean", 400)
         offset = body.get("fallback_offset")
         fallback = gpx.parse_offset_minutes(offset)
         if offset not in (None, "") and fallback is None:
@@ -398,7 +400,9 @@ def create_locations_blueprint(
                 if error is not None:
                     return error
                 ids = ids or []
-            rows = db.photos.gpx_capture_rows(ids, include_assigned=include_assigned)
+            rows = db.photos.gpx_capture_rows(
+                ids, include_assigned=include_assigned,
+                camera_gps_between=track.capture_windows(shift) if include_camera_gps else None)
             result = gpx.preview(rows, track, gap, fallback, db.catalog_key, shift=shift,
                                  get_places=db.locations.get_photo_leaves, get_cameras=db.photos.gpx_camera_rows)
             if action == "preview":

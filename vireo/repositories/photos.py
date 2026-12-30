@@ -254,15 +254,24 @@ class PhotoRepository:
             )
         return found
 
-    def gpx_capture_rows(self, ids, *, include_assigned=False):
+    def gpx_capture_rows(self, ids, *, include_assigned=False, camera_gps_between=None):
         """Stream candidates without scanning unrelated photos for a selection.
+
+        ``camera_gps_between`` adds photos with camera GPS whose stored capture
+        time falls in any of these pairs of ISO times. The bounds keep an
+        all-photos request from reading the metadata of every photo with GPS.
 
         Only an explicit all-photos request passes None. An empty collection
         must stay empty. A named place can supply a fallback point even when
         the photo has neither a recorded fix nor a reviewed position.
         """
-        conditions = ["wf.workspace_id = ?", "(p.latitude IS NULL OR p.longitude IS NULL)",
-                      f"NOT {REVIEWED_GPS_EXISTS}"]
+        no_camera_gps = "p.latitude IS NULL OR p.longitude IS NULL"
+        conditions = ["wf.workspace_id = ?", f"NOT {REVIEWED_GPS_EXISTS}"]
+        params = [self.workspace_id]
+        windows = camera_gps_between or ()
+        conditions.append(f"({no_camera_gps}{' OR p.timestamp BETWEEN ? AND ?' * len(windows)})")
+        for window in windows:
+            params.extend(window)
         if not include_assigned:
             conditions.append(f"NOT {location_keyword_exists_sql(with_coordinates=True)}")
         where = " AND ".join(conditions)
@@ -272,13 +281,14 @@ class PhotoRepository:
             if chunk:
                 selection = " AND p.id IN (" + ",".join("?" for _ in chunk) + ")"
             yield from self.conn.execute(
-                f"""SELECT p.id, p.filename, p.timestamp, CASE WHEN json_valid(p.exif_data) THEN
+                f"""SELECT p.id, p.filename, p.timestamp, p.latitude, p.longitude,
+                    CASE WHEN json_valid(p.exif_data) THEN
                     COALESCE(json_extract(p.exif_data, '$.EXIF.OffsetTimeOriginal'),
                              json_extract(p.exif_data, '$.EXIF.OffsetTime'),
                              json_extract(p.exif_data, '$.EXIF.OffsetTimeDigitized')) END AS offset
                     FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                     JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
-                    WHERE {where}{selection} ORDER BY p.id""", [self.workspace_id, *(chunk or ())],
+                    WHERE {where}{selection} ORDER BY p.id""", [*params, *(chunk or ())],
             )
 
     def gpx_camera_rows(self, photo_ids):

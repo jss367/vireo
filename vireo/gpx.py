@@ -84,6 +84,23 @@ class Track:
         longitude_delta = (lon1 - lon0 + 180) % 360 - 180
         return (lat0 + fraction * (lat1 - lat0), (lon0 + fraction * longitude_delta + 180) % 360 - 180), "interpolated"
 
+    def capture_windows(self, shift):
+        """Bound the stored capture times that can match this track.
+
+        A clock correction adds a second window: photos that match only
+        without it count as lost. Stored times are usually in the camera's
+        own zone, which is within a day of UTC.
+        """
+        return [self._capture_window(seconds) for seconds in dict.fromkeys((shift, 0))]
+
+    def _capture_window(self, shift):
+        start, end = (datetime.fromisoformat(t).replace(tzinfo=None) for t in self.time_range)
+        try:
+            low, high = start - timedelta(days=1, seconds=shift), end + timedelta(days=1, seconds=-shift)
+        except OverflowError:
+            return "", "~"
+        return low.isoformat(), high.isoformat()
+
     def paths(self, max_gap):
         """Draw only the stretches on which a match can be interpolated."""
         paths = []
@@ -115,6 +132,7 @@ class Match(TypedDict):
     method: str
     before_shift: NotRequired[Point | None]
     assigned_place: NotRequired[AssignedPlace]
+    camera_point: NotRequired[Point]
 
 
 class Preview(TypedDict):
@@ -163,6 +181,8 @@ def preview(rows, track, max_gap, fallback, workspace_id, *, get_places, get_cam
         match = Match(id=row["id"], filename=row["filename"], captured=capture.isoformat(),
                       matched_at=adjusted.isoformat(), latitude=coords[0], longitude=coords[1],
                       method=method, camera=None)
+        if row["latitude"] is not None and row["longitude"] is not None:
+            match["camera_point"] = Point(latitude=row["latitude"], longitude=row["longitude"])
         if shift:
             gained += previous is None
             match["before_shift"] = Point(latitude=previous[0], longitude=previous[1]) if previous else None

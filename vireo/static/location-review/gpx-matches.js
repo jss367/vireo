@@ -4,6 +4,36 @@ import { displayTime } from './gpx-clock.js';
 import { createGpxMap } from './gpx-map.js';
 
 const PAGE_SIZE = 40;
+const FAR_METERS = 100;
+
+/** @param {GpxMatch} match */
+function cameraDistance(match) {
+  const point = match.camera_point;
+  return point ? distanceBetween(point.latitude, point.longitude, match.latitude, match.longitude) : 0;
+}
+
+/**
+ * Photos that already have a position start unchecked, so say what checking
+ * them replaces.
+ * @param {GpxMatch[]} matches
+ */
+function existingPositionHint(matches) {
+  const camera = matches.filter(match => match.camera_point);
+  const places = matches.filter(match => match.assigned_place && !match.camera_point).length;
+  const parts = [];
+  if (camera.length) {
+    const far = camera.filter(match => cameraDistance(match) > FAR_METERS).length;
+    parts.push(formatNumber(camera.length) + (camera.length === 1 ? ' photo has' : ' photos have') + ' camera GPS' +
+      (far ? ', and the track is more than ' + formatDistance(FAR_METERS) + ' away' +
+        (camera.length === 1 ? '' : ' for ' + formatNumber(far) + ' of them') : '') +
+      '. Check photos to use the track position instead. The camera GPS is kept and returns if you remove the track position.');
+  }
+  if (places) {
+    parts.push(formatNumber(places) + (places === 1 ? ' photo uses' : ' photos use') +
+      ' a saved place. Check a photo to use its track position and keep the place name.');
+  }
+  return parts.join(' ');
+}
 
 /** @param {HTMLElement} details @param {GpxMatch} match */
 function appendTimes(details, match) {
@@ -47,6 +77,11 @@ function matchRow(match, selected, locate) {
   details.append(title);
   appendTimes(details, match);
   details.append(match.latitude.toFixed(6) + ', ' + match.longitude.toFixed(6) + ' (' + match.method + ')');
+  if (match.camera_point) {
+    const meters = cameraDistance(match);
+    details.append(document.createElement('br'), 'Camera GPS · ' +
+      (meters < 0.3 ? 'Same position' : formatDistance(meters) + ' away'));
+  }
   const place = match.assigned_place;
   if (place) {
     const meters = distanceBetween(place.latitude, place.longitude, match.latitude, match.longitude);
@@ -174,15 +209,12 @@ export function bindGpxMatches(apply) {
         matches = scope;
         selected.clear();
         start = 0;
-        let count = 0;
         for (const match of matches) {
-          if (match.assigned_place) count++;
-          else if (!mixed) selected.add(match.id);
+          if (!match.assigned_place && !match.camera_point && !mixed) selected.add(match.id);
         }
         const hint = element('gpxPlaceHint');
-        hint.hidden = !count;
-        hint.textContent = formatNumber(count) + (count === 1 ? ' photo uses' : ' photos use') +
-          ' a saved place. Check a photo to use its track position and keep the place name.';
+        hint.textContent = existingPositionHint(matches);
+        hint.hidden = !hint.textContent;
         renderPage();
       });
     },
