@@ -255,7 +255,7 @@
     "question": "How do I get back to the photos I was browsing?",
     "category": "Library views",
     "keywords": ["back", "forward", "history", "clear search", "clear filters"],
-    "answer": "Use the arrows beside All photos to return to an earlier view or go forward again. If you searched within a folder or date, Clear search keeps that sidebar choice and your checked photos. Clear all filters also removes the sidebar choices."
+    "answer": "Use the arrows beside All photos to return to an earlier view or go forward again. If you searched within a folder or date, Clear search keeps that sidebar choice and your checked photos. The grid goes to the photo you checked last. Clear all filters also removes the sidebar choices."
   },
   {
     "question": "What do the Browse by sections show?",

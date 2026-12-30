@@ -310,8 +310,14 @@ function reset(id = 0, preserve = false) {
   if (preserve) relax();
   else change();
 }
-function relax() {
-  const position = filterPosition();
+// The card checked last. Checking a stack checks its frames too.
+function lastChecked() {
+  const id = [...selected].at(-1) || 0;
+  const row = result?.photos?.find(/** @param {Data} card */ card => card.members?.includes(id));
+  return row && members(row).every(member => selected.has(member)) ? row.id : id;
+}
+function relax(seekChecked = true) {
+  const position = filterPosition(seekChecked ? lastChecked() : 0);
   page = 1;
   if (selected.size) dirty = true;
   remember(true);
@@ -336,11 +342,11 @@ function openLibraryTool(next) {
   if (scope && !opening && ready) {
     saveViewHistory({...history.state,toolSelection:[...selected]});
     tool = next;
-    return relax();
+    return relax(false);
   }
   tool = next;
   if (opening) { void openSaved(opening); return; }
-  if (scope) relax();
+  if (scope) relax(false);
 }
 /** @param {boolean} inert */
 function setActionsInert(inert) {

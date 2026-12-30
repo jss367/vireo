@@ -10,7 +10,7 @@ You can keep browsing while Vireo checks for imports and edits from other window
 
 Choose **Customize** beside **Browse by** to show or hide sections. Drag a section or use the arrows to reorder it. **Collapse all** closes the lists. **Restore defaults** shows every section in its original order with the lists closed. Choose **Done** to return to your photos. Browse and Website share the order, visibility and open sections on this device.
 
-A **Filtered** label beside a section means it limits which photos you see. Hiding or closing the section keeps its filter. Click the **×** on the filter above the photos to remove it. For example, if you search for a bird within a date, **Clear search** keeps the date and your checked photos. **Clear all filters** removes both the search and the date.
+A **Filtered** label beside a section means it limits which photos you see. Hiding or closing the section keeps its filter. Click the **×** on the filter above the photos to remove it. For example, if you search for a bird within a date, **Clear search** keeps the date and your checked photos. The grid then goes to the photo you checked last, so you can see the photos beside it. The search box and filters stay at the top while the photos scroll. In a short window, only the row of controls below them stays. **Clear all filters** removes both the search and the date.
 
 Use the back and forward arrows beside **All photos** to revisit views in this tab. They follow the same history as your browser and return you to your place in the grid. Choosing a new filter after going back replaces the forward history.
 
