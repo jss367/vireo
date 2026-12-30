@@ -1443,6 +1443,8 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
       scope = {view:data.view};
       restoreBar(scope.view);
       remember();
+      // The toolbar was drawn before the collection's rules were known.
+      chips();
       reloadAxes();
     }
     if (data.page && data.page !== page) { page = data.page; remember(); }

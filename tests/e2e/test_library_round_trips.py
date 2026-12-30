@@ -557,7 +557,7 @@ def _shows_the_review(page, photo, ids):
     expect(page.locator(f'.lv-card[data-photo="{photo}"]')).to_have_count(1)
     shown = page.locator(".lv-card").evaluate_all("cards => cards.map(card => Number(card.dataset.photo))")
     assert sorted(shown) == sorted(ids)
-    expect(page.locator("#libraryFilters")).to_contain_text("Checked frames")
+    expect(page.locator("#filterChips")).to_contain_text("Checked frames")
 
 
 def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server, page):
@@ -578,6 +578,18 @@ def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server,
     page.goto(live_server["url"] + "/settings")
     page.locator("#navLibrary").click()
     expect(page.locator(".lv-card")).to_have_count(len(ids))
+
+
+def test_a_reopened_review_names_the_set_above_the_grid(live_server, page):
+    _home(live_server, page)
+    _, ids = _fixed_review(page)
+    page.goto(live_server["url"] + "/library")
+    page.locator("#libraryMaintenance > summary").click()
+    page.locator("#reopenReview").click()
+    page.locator("#viewDialog").get_by_role("button", name="Browse", exact=True).click()
+    expect(page.locator(".lv-card")).to_have_count(len(ids))
+    page.locator("#filterChips").get_by_role("button", name="Checked frames (2) ×", exact=True).click()
+    expect(page.locator(".lv-card")).to_have_count(len(live_server["data"]["photos"]))
 
 
 def test_audit_opens_a_photo_in_the_library_and_back_returns_to_the_findings(live_server, page):
