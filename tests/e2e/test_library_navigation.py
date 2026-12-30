@@ -585,23 +585,28 @@ def test_library_dates_shift_click_a_run_and_command_click_single_days(live_serv
 
 def test_library_folder_tree_names_the_parent_a_compact_row_replaces(live_server, page):
     db = live_server["db"]
-    park, _yard = live_server["data"]["folders"]
-    # park now holds one subfolder and no photos of its own, so Tree leaves its row out.
-    year = workspace_folders.add_folder(db, "/photos/park/2026", parent_id=park, workspace_root=False)
-    db.conn.execute("UPDATE photos SET folder_id = ? WHERE folder_id = ?", (year, park))
+    _park, yard = live_server["data"]["folders"]
+    # yard now holds one subfolder and no photos of its own, so Tree leaves its row out.
+    year = workspace_folders.add_folder(db, "/photos/yard/2026", parent_id=yard, workspace_root=False)
+    db.conn.execute("UPDATE photos SET folder_id = ? WHERE folder_id = ?", (year, yard))
     db.commit()
     page.goto(live_server["url"] + "/library?source=library")
     folders = _library_section(page, "Folders")
 
     row = folders.locator(f'.lv-grow[data-row="{year}"]')
-    expect(row).to_have_text("park/2026")
-    expect(row).to_have_attribute("aria-label", re.compile(r"^park/2026 · "))
-    expect(folders.locator(f'.lv-grow[data-row="{park}"]')).to_have_count(0)
+    names = folders.locator(".lv-grow[data-row]")
+    expect(names).to_have_text(["park", "yard/2026"])
+    expect(row).to_have_attribute("aria-label", re.compile(r"^yard/2026 · "))
+    expect(folders.locator(f'.lv-grow[data-row="{yard}"]')).to_have_count(0)
+
+    # List sorts by the leaf name, without the compact parent.
+    folders.get_by_label("Folders display").select_option("list")
+    expect(names).to_have_text(["2026", "park"])
 
     # Full paths keeps every level, so each row has its own name again.
     folders.get_by_label("Folders display").select_option("full")
-    expect(folders.locator(f'.lv-grow[data-row="{park}"]')).to_contain_text("park")
-    folders.get_by_role("button", name="Expand park").click()
+    expect(folders.locator(f'.lv-grow[data-row="{yard}"]')).to_contain_text("yard")
+    folders.get_by_role("button", name="Expand yard").click()
     expect(row).to_have_text(re.compile(r"^2026"))
 
 

@@ -102,6 +102,10 @@ export function drawRows(tree,limit=250) {
     group.push(r);
     visible.set(parent, group);
   }
+  // A compact row can start with a skipped parent's name instead of its own.
+  if (compact) {
+    for (const group of visible.values()) group.sort((a,b) => a.compactLabel.localeCompare(b.compactLabel));
+  }
   list.classList.toggle('lv-tree', visible.size > 1);
   let remaining = 0;
   /** @param {Data} r @param {number} depth */
