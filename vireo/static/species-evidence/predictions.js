@@ -138,6 +138,21 @@ function unlistedGroupReason(/** @type {BrowsePredictionGroup} */ group) {
     'available label, not a match.';
 }
 
+/** Whether a prediction was made from the full picture, with no animal located. */
+function predictionIsWholeFrame(/** @type {BrowsePrediction} */ p) {
+  return p.detector_model === 'full-image';
+}
+
+// A guess for the full picture scores as high on scenery as on an animal, so
+// the row says where the name came from beside its score.
+function wholeFrameGroupReason(/** @type {BrowsePredictionGroup} */ group) {
+  if (group.wholeFrame >= group.count) {
+    return 'Whole-frame guess, with no located animal behind it. The name may come from the scenery.';
+  }
+  return group.wholeFrame + ' of the ' + group.count + ' predictions behind this row ' +
+    (group.wholeFrame === 1 ? 'is a guess' : 'are guesses') + ' for the whole frame.';
+}
+
 function predictionEmptyMessage(/** @type {BrowsePredictionPhotoState | null} */ photoState, /** @type {number} */ hiddenCount) {
   if (!photoState) return 'No predictions for this photo.';
   if (!photoState.detector_ran) return 'Not yet classified — no detector has run on this photo.';
@@ -289,12 +304,13 @@ function groupDetailPredictions(/** @type {BrowsePrediction[]} */ visible, /** @
       g = groupByKey[key] = {
         species: displaySpecies, status: decided ? p.status : 'pending',
         decided: decided, ids: [], models: {}, ambiguous: [], confidence: null, count: 0,
-        unlisted: [], detections: {}, unlistedDetections: {},
+        unlisted: [], detections: {}, unlistedDetections: {}, wholeFrame: 0,
       };
       groups.push(g);
     }
     g.count++;
     g.ids.push(p.id);
+    if (predictionIsWholeFrame(p)) g.wholeFrame++;
     if (p.model) g.models[p.model] = true;
     // A bucket pools rows from several detections and models, so the failure
     // is recorded per contributing row and reported with its own count — "on
@@ -392,6 +408,8 @@ function detailPredictionRowHtml(/** @type {BrowsePredictionGroup} */ g, /** @ty
         escapeHtml(predictionAmbiguityReason(g.ambiguous[0] || g.ambiguous.find(Boolean))) + '</div>' : '') +
       (g.unlisted.length ? '<div class="prediction-why">' +
         escapeHtml(unlistedGroupReason(g)) + '</div>' : '') +
+      (g.wholeFrame ? '<div class="prediction-why">' +
+        escapeHtml(wholeFrameGroupReason(g)) + '</div>' : '') +
     '</div>' +
     '<div class="prediction-actions">' + actions + '</div>' +
   '</div>';
@@ -524,6 +542,12 @@ function selectionPredictionWhy(/** @type {SelectionPredictionSuggestion} */ p) 
       ' the keyword — accepting only clears ' +
       (keywordedInAccept === 1 ? 'it' : 'them') + ' from Review';
     why = why ? why + ' · ' + alreadyNote : alreadyNote;
+  }
+  var wholeFrame = p.whole_frame_photo_count || 0;
+  if (wholeFrame) {
+    var wholeFrameNote = 'On ' + wholeFrame + (wholeFrame === 1 ? ' photo' : ' photos') +
+      ' this is a whole-frame guess, with no located animal behind it';
+    why = why ? why + ' · ' + wholeFrameNote : wholeFrameNote;
   }
   return why;
 }

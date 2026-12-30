@@ -112,6 +112,8 @@ def test_full_image_and_deferred_evidence_do_not_hide_uncertainty(app_and_db, tm
     subject = result["photos"][0]["subjects"][0]
     assert not subject["localized"] and subject["crop_url"] is None
     assert not subject["propagation_verified"]
+    # However high the score, the reason names what it was measured on.
+    assert any(r.startswith("Whole-frame guess") for r in subject["review_reasons"])
     second = result["photos"][1]["subjects"][0]
     assert second["predictions"][0]["evidence"]["subject"]["decision"] == "not_enough_evidence"
     assert any("Not enough evidence" in r for r in second["review_reasons"])

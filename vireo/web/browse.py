@@ -30,6 +30,7 @@ from services.prediction_ambiguity import ambiguous_prediction_ids
 from services.species_choices import PhotoScope
 from services.species_navigation import species_navigation
 from services.visual_scope import collection_rules_state, inject_active_visual_model
+from species_memberships import subject_is_whole_frame
 from web.app_hooks import claim_search_lane
 from web.collections import _collection_accepts_manual_photos
 from web.request_args import (
@@ -277,7 +278,10 @@ def _pending_predictions_by_species(
             "ids": [],
             "max_confidence": None,
             "ambiguous": False,
+            "whole_frame": True,
         })
+        if not subject_is_whole_frame(row):
+            photo_entry["whole_frame"] = False
         photo_entry["ids"].append((row["confidence"] or 0, row["id"]))
         if ambiguous:
             photo_entry["ambiguous"] = True
@@ -370,6 +374,11 @@ def _prediction_suggestion(
         "acceptable_photo_count": acceptable_photo_count,
         "ambiguous_prediction_ids": ambiguous_ids,
         "ambiguous_photo_ids": ambiguous_photos,
+        # Photos whose only evidence for this species is a guess for the full
+        # picture, where Vireo located no animal behind the name.
+        "whole_frame_photo_count": sum(
+            1 for pid in predicted_ids if entry["rows_by_photo"][pid]["whole_frame"]
+        ),
         # ``confidences`` can be empty when every credit-eligible row
         # was a minority frame whose raw label disagreed with the
         # consensus (see _pending_predictions_by_species). ``None`` renders as

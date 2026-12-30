@@ -18,6 +18,21 @@ export function reviewRelativeScore(score) {
   return typeof score === 'number' && Number.isFinite(score) ? (score * 100).toFixed(2) : 'unknown';
 }
 
+/**
+ * What the score beside a name was measured on: a located region, or the full
+ * picture, where the name can come from the scenery however high it scores.
+ * @param {ReviewPrediction} pred
+ */
+export function reviewScoreBasis(pred) {
+  return pred.detector_model === 'full-image' ? ' relative · whole-frame guess' : ' relative';
+}
+
+/** The sentence under a card's score bar. @param {ReviewPrediction} pred */
+export function reviewCardScoreHtml(pred) {
+  return reviewRelativeScore(pred.confidence) + '% relative score for ' + escapeHtml(pred.species) +
+    (pred.detector_model === 'full-image' ? ' · whole-frame guess, no located animal' : '');
+}
+
 /** @param {ReviewPrediction} pred */
 export function reviewEvidenceDeferred(pred) {
   return ['not_enough_evidence', 'invalid_subject'].includes(pred.evidence?.subject.decision || '');

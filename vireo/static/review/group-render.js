@@ -1,7 +1,7 @@
 // Group Review zones and cards, selection, and the loupe's photo and predictions.
 // ES module.
 
-import { reviewRelativeScore } from './evidence.js';
+import { reviewRelativeScore, reviewScoreBasis } from './evidence.js';
 import { _grmUpdateIndicator, grmRefreshResetAllVisibility } from './group-cards.js';
 import { grmUpdateApplyLabel } from './group-changes.js';
 import {
@@ -42,8 +42,8 @@ export function renderGroupModal() {
       '<div class="grm-card-img-box">' +
       '<img alt="' + escapeAttr(it.filename) + '" src="' + src + '" style="' + imgStyle + '" loading="lazy" draggable="false">' +
       '<span class="grm-card-data"></span><span class="grm-fallback">No usable eye · full frame</span></div>' +
-      '<div class="grm-card-info" title="' + escapeAttr(it.filename + ' · ' + it.species + ' · ' + confPct + '% relative · ' + (it.model || '') + ' · Quality ' + qScore + ' · Sharpness ' + sharp) + '">' +
-        '<div class="grm-card-species">' + (isBest ? '★ ' : '') + escapeHtml(it.species || '') + ' <span style="font-weight:400;color:var(--text-dim,#888);">' + confPct + '% relative · ' + escapeHtml(it.model || grmState.model || '') + '</span></div>' +
+      '<div class="grm-card-info" title="' + escapeAttr(it.filename + ' · ' + it.species + ' · ' + confPct + '%' + reviewScoreBasis(it) + ' · ' + (it.model || '') + ' · Quality ' + qScore + ' · Sharpness ' + sharp) + '">' +
+        '<div class="grm-card-species">' + (isBest ? '★ ' : '') + escapeHtml(it.species || '') + ' <span style="font-weight:400;color:var(--text-dim,#888);">' + confPct + '%' + reviewScoreBasis(it) + ' · ' + escapeHtml(it.model || grmState.model || '') + '</span></div>' +
         '<div class="grm-card-scores">' + scoresHtml + '</div>' +
       '</div>' + decisionButtons(index + 1) +
     '</div>';

@@ -1159,7 +1159,7 @@ class PredictionRepository:
                       pr_rev.vote_count AS vote_count,
                       pr_rev.total_votes AS total_votes,
                       d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
-                      d.detector_confidence, p.filename, p.timestamp, p.sharpness,
+                      d.detector_confidence, d.detector_model, p.filename, p.timestamp, p.sharpness,
                       p.quality_score, p.subject_sharpness, p.subject_size,
                       p.rating, p.flag, p.width, p.height,
                       p.eye_x, p.eye_y, p.eye_conf

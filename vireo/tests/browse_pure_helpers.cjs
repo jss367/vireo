@@ -205,6 +205,19 @@ test('prediction ambiguity trusts the fresh effective_category over the stored o
   assert.equal(ctx.predictionAmbiguityReason({category: 'disagreement', effective_category: 'new'}), '');
 });
 
+test('a name from a whole-frame guess says so beside its score', () => {
+  const ctx = load({'../species-evidence/predictions.js': ['predictionIsWholeFrame', 'wholeFrameGroupReason']});
+  assert.equal(ctx.predictionIsWholeFrame({detector_model: 'full-image'}), true);
+  assert.equal(ctx.predictionIsWholeFrame({detector_model: 'megadetector-v6'}), false);
+  assert.equal(ctx.predictionIsWholeFrame({}), false);
+  assert.equal(ctx.wholeFrameGroupReason({wholeFrame: 2, count: 2}),
+    'Whole-frame guess, with no located animal behind it. The name may come from the scenery.');
+  assert.equal(ctx.wholeFrameGroupReason({wholeFrame: 1, count: 3}),
+    '1 of the 3 predictions behind this row is a guess for the whole frame.');
+  assert.equal(ctx.wholeFrameGroupReason({wholeFrame: 2, count: 3}),
+    '2 of the 3 predictions behind this row are guesses for the whole frame.');
+});
+
 test('unlisted-run helpers index by detection and model and count detections', () => {
   const ctx = load({'../species-evidence/predictions.js': ['buildUnlistedRunIndex', 'unlistedGroupReason']});
   const index = ctx.buildUnlistedRunIndex({unlisted_runs: [
