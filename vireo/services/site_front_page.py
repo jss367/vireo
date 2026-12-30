@@ -20,6 +20,18 @@ def choices(db: Database) -> list[JsonDict]:
             for row in db.collections.list_for_picker() if not row["visual_json"]]
 
 
+def request_error(body: JsonDict) -> str | None:
+    """What is wrong with a publish request's ``front_page_collection``, or None."""
+    collection_id = body.get("front_page_collection")
+    if collection_id is None:
+        return None
+    if type(collection_id) is not int or collection_id < 1:
+        return "front_page_collection must be a collection ID"
+    if not body.get("species_preset"):
+        return "Choose a photo selection before adding front page photos."
+    return None
+
+
 def chosen(db: Database, options: JsonDict) -> FrontPage | None:
     """The chosen collection's name and photos, or None when no collection is set.
 

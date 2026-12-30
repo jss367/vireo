@@ -818,19 +818,13 @@ def create_export_blueprint(
         auto_prepare, error = _publish_site_bool(body, "auto_prepare", False)
         if error:
             return {}, error
-        include_life_list, error = _publish_site_bool(
-            body, "include_life_list", True,
-        )
+        include_life_list, error = _publish_site_bool(body, "include_life_list", True)
         if error:
             return {}, error
-        include_highlights, error = _publish_site_bool(
-            body, "include_highlights", False,
-        )
+        include_highlights, error = _publish_site_bool(body, "include_highlights", False)
         if error:
             return {}, error
-        include_locations, error = _publish_site_bool(
-            body, "include_locations", False,
-        )
+        include_locations, error = _publish_site_bool(body, "include_locations", False)
         if error:
             return {}, error
         if not include_life_list and not include_highlights:
@@ -844,11 +838,9 @@ def create_export_blueprint(
         cover_id = body.get("cover_id")
         if cover_id is not None and (type(cover_id) is not int or cover_id < 1):
             return {}, "cover_id must be a positive photo ID"
-        front_page = body.get("front_page_collection")
-        if front_page is not None and (type(front_page) is not int or front_page < 1):
-            return {}, "front_page_collection must be a collection ID"
-        if front_page is not None and not preset:
-            return {}, "Choose a photo selection before adding front page photos."
+        error = site_front_page.request_error(body)
+        if error:
+            return {}, error
         site_title = body.get("site_title", "")
         if not isinstance(site_title, str):
             return {}, "site_title must be a string"
@@ -888,7 +880,7 @@ def create_export_blueprint(
             "site_title": site_title,
             "include_map": include_map and include_pages,
             "cover_id": cover_id,
-            "front_page_collection": front_page,
+            "front_page_collection": body.get("front_page_collection"),
             "max_size": max_size,
             "quality": quality,
         }, None
@@ -1108,8 +1100,7 @@ def create_export_blueprint(
         except ValueError as exc:
             return json_error(str(exc))
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
-        effective_cfg = db.get_effective_config(cfg.load())
-        wc_max_size = config_value(effective_cfg, "working_copy_max_size")
+        wc_max_size = config_value(db.get_effective_config(cfg.load()), "working_copy_max_size")
 
         def work(job: JobDict) -> JsonDict:
             with ctx.thread_db() as thread_db:
