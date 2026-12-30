@@ -274,10 +274,11 @@ class KeywordTaxonRepository:
         catalog already has. None when a species keyword holds ``name``
         itself, when highlights or comparisons are saved under ``name`` (they
         are found by name, so it has to stay), when the taxonomy lists
-        ``name`` for no species or for more than one, and when the catalog has only a more specific label of the
-        species (Audubon's Warbler for Yellow-rumped Warbler), which the
-        taxonomy does not list as one of its names. Of several names in use,
-        the species' preferred common name comes first, then a root keyword.
+        ``name`` for no species or for more than one, and when the catalog has
+        only a more specific label of the species (Audubon's Warbler for
+        Yellow-rumped Warbler), which the taxonomy does not list as one of its
+        names. Of several names in use, the species' preferred common name
+        comes first, then a root keyword.
         """
         if self.conn.execute(
             "SELECT 1 FROM keywords WHERE name = ? COLLATE NOCASE "
