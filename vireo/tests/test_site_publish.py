@@ -2662,7 +2662,7 @@ def test_front_page_shows_a_collection_beside_the_photos_per_species(tmp_path, m
     assert job["status"] == "completed", job
     entry = json.loads((dest / "data/life-list.json").read_text())["species"][0]
     assert [p["id"] for p in entry["photos"]] == [2, 1]  # the species keeps its own lead
-    index = (dest / "index.html").read_text()
+    index = (dest / "index.html").read_text(encoding="utf-8")
     assert entry["photos"][1]["image"] in index.split("<h2>Favorites</h2>", 1)[1]
     assert not (dest / "highlights.html").exists()
     listed = client.get("/api/website/sites").json
