@@ -10,7 +10,7 @@ import {
   photoMatchesPipelineFilter, renderBurstSpeciesConflict, renderEncounterSpeciesConflict,
   savedSpeciesConflict, speciesConflictTitle,
 } from './species-conflicts.js';
-import { closeAllDropdowns, renderSpeciesWidget } from './species-editor.js';
+import { burstSpeciesDiffersFromEncounter, closeAllDropdowns, renderSpeciesWidget } from './species-editor.js';
 import { currentReviewResults, requireReviewValue, state } from './state.js';
 import { missingTimestampBadge, renderAlgorithmTrace, setFocusedEncounter } from './summary.js';
 import {
@@ -212,21 +212,10 @@ export function renderResults() {
         });
         state.pipelineReviewVisibleTargets['burst:' + ei + ':' + bi] = visibleBurstIds;
         html += '<div class="burst-strip">';
-        html += '<div class="burst-controls">';
-        if (requireReviewValue(enc).bursts.length > 1) {
-          html += '<span class="burst-label">B' + (bi+1) + '</span>';
-        }
-        // Burst-level species widget (only show if overridden or multiple bursts)
-        if (requireReviewValue(enc).bursts.length > 1 || (burst.species_override)) {
-          html += renderSpeciesWidget(enc, ei, 'burst', bi);
-        }
-        if (!burst.species_override && requireReviewValue(enc).bursts.length > 1) {
-          html += '<span class="burst-species-edit"' + renderedAction('click', 'toggleSpeciesDropdown', {enc: ei, burst: bi}) + '>&#9998;</span>';
-        }
-        html += renderBurstSpeciesConflict(enc, ei, burst, bi, speciesConflictEvidence, inScope);
-        html += renderGroupRejectButton('burst', ei, bi, visibleBurstIds, photoMap);
-        html += '<button class="detach-btn"' + renderedAction('click', 'detachBurst', {enc: ei, burst: bi}) + ' title="Detach burst">&times;</button>';
-        html += '</div>';
+        html += renderBurstControls(enc, ei, burst, bi, {
+          burstIds: visibleBurstIds, encounterIds: visibleEncIds, photoMap: photoMap,
+          evidence: speciesConflictEvidence, inScope: inScope,
+        });
         burstIds.forEach(function(pid) {
           var p = photoMap[pid];
           if (!p) return;
@@ -269,6 +258,29 @@ export function renderResults() {
     // Re-apply focus highlight (DOM was rebuilt) and refresh trace panel.
     setFocusedEncounter(state.focusedEncounterIdx);
   }
+}
+
+// One burst's controls, left of its photos. An encounter with one burst names
+// its species and offers Reject in its header, so that burst's row repeats a
+// control only when it would act on something else: a species the header does
+// not show, or fewer photos than the header's button.
+/** @param {ReviewEncounter} enc @param {number} ei @param {ReviewBurst} burst @param {number} bi @param {{burstIds: number[]; encounterIds: number[]; photoMap: Record<number,ReviewPhoto>; evidence: ReviewConflictEvidence; inScope: (photoId: number) => boolean}} visible */
+function renderBurstControls(enc, ei, burst, bi, visible) {
+  var soleBurst = enc.bursts.length === 1;
+  var html = '<div class="burst-controls">';
+  if (!soleBurst) html += '<span class="burst-label">B' + (bi + 1) + '</span>';
+  if (!soleBurst || burstSpeciesDiffersFromEncounter(enc, burst)) {
+    html += renderSpeciesWidget(enc, ei, 'burst', bi);
+  }
+  if (!burst.species_override && !soleBurst) {
+    html += '<span class="burst-species-edit"' + renderedAction('click', 'toggleSpeciesDropdown', {enc: ei, burst: bi}) + '>&#9998;</span>';
+  }
+  html += renderBurstSpeciesConflict(enc, ei, burst, bi, visible.evidence, visible.inScope);
+  if (!soleBurst || visible.burstIds.length !== visible.encounterIds.length) {
+    html += renderGroupRejectButton('burst', ei, bi, visible.burstIds, visible.photoMap);
+  }
+  html += '<button class="detach-btn"' + renderedAction('click', 'detachBurst', {enc: ei, burst: bi}) + ' title="Detach burst">&times;</button>';
+  return html + '</div>';
 }
 
 // Photo and burst counts for an encounter header. Under a Folder/Collection

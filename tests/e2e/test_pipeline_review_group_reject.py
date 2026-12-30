@@ -263,9 +263,11 @@ def test_encounter_reject_skips_hidden_confirmed_bursts(live_server, page):
     assert _flags(db, photo_ids) == ["none"] * 4
 
 
-def _write_mixed_label_pipeline_cache(live_server, photo_ids):
+def _write_mixed_label_pipeline_cache(live_server, photo_ids, *, second_burst=()):
     """Encounter with a single burst whose photos carry mixed labels so
-    changing the label filter hides some frames inside the burst."""
+    changing the label filter hides some frames inside the burst.
+    ``second_burst`` moves the photos at those positions into a burst of
+    their own, which gives each burst its own Reject button."""
     db = live_server["db"]
     # KEEP labels require a persisted photographer decision, not a cache claim.
     PhotoReviewService(db).set_flags(photo_ids[:2], "flagged")
@@ -291,8 +293,11 @@ def _write_mixed_label_pipeline_cache(live_server, photo_ids):
         for idx, row in enumerate(rows)
     ]
     ids = [photo["id"] for photo in photos]
+    moved = [ids[position] for position in second_burst]
     bursts = [
-        {"photo_ids": ids, "species_predictions": [], "species_override": None},
+        {"photo_ids": burst_ids, "species_predictions": [], "species_override": None}
+        for burst_ids in ([pid for pid in ids if pid not in moved], moved)
+        if burst_ids
     ]
     cache = {
         "photos": photos,
@@ -327,6 +332,64 @@ def _write_mixed_label_pipeline_cache(live_server, photo_ids):
         json.dump(cache, cache_file)
 
 
+def test_single_burst_encounter_offers_one_reject_button(live_server, page):
+    """An encounter with one burst holds the same photos as that burst, so the
+    header's `Reject encounter` is the only group Reject button. A second
+    burst gives each burst its own."""
+    db = live_server["db"]
+    photo_ids = live_server["data"]["photos"][:4]
+    _write_mixed_label_pipeline_cache(live_server, photo_ids)
+
+    page.goto(f"{live_server['url']}/pipeline/review")
+    expect(page.locator(".burst-strip")).to_have_count(1)
+    expect(page.get_by_test_id("reject-burst")).to_have_count(0)
+    # With one burst the row has no "B1" either: there is no second burst to
+    # tell it apart from.
+    expect(page.locator(".burst-label")).to_have_count(0)
+
+    page.get_by_test_id("reject-encounter").click()
+    expect(page.locator("#undoMsg")).to_have_text("Set flag to rejected on 4 photos")
+    assert _flags(db, photo_ids) == ["rejected"] * 4
+
+    _write_mixed_label_pipeline_cache(live_server, photo_ids, second_burst=(1,))
+    page.reload()
+    expect(page.locator(".burst-strip")).to_have_count(2)
+    expect(page.get_by_test_id("reject-burst")).to_have_count(2)
+    expect(page.get_by_test_id("reject-encounter")).to_have_count(1)
+
+
+def test_group_reject_buttons_are_neutral_until_pointed_at(live_server, page):
+    """Every encounter and burst carries a Reject button. It takes the danger
+    color under the pointer, and while it says every photo is rejected."""
+    photo_ids = live_server["data"]["photos"][:4]
+    _write_grouped_pipeline_cache(live_server, photo_ids)
+
+    page.goto(f"{live_server['url']}/pipeline/review")
+    button = page.get_by_test_id("reject-burst").first
+    expect(button).to_have_attribute("aria-label", "Reject burst")
+    colors = """(el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--danger)';
+      document.body.appendChild(probe);
+      const danger = getComputedStyle(probe).color;
+      probe.remove();
+      return {color: getComputedStyle(el).color, danger};
+    }"""
+    page.mouse.move(0, 0)
+    resting = button.evaluate(colors)
+    assert resting["color"] != resting["danger"]
+
+    button.hover()
+    hovered = button.evaluate(colors)
+    assert hovered["color"] == hovered["danger"]
+
+    button.click()
+    expect(button).to_have_attribute("aria-label", "Clear rejects")
+    page.mouse.move(0, 0)
+    cleared = button.evaluate(colors)
+    assert cleared["color"] == cleared["danger"]
+
+
 def test_burst_reject_respects_active_label_filter(live_server, page):
     """When the Review label filter is active, clicking `Reject burst` must
     only touch photos that pass the filter. Regression for the case where the
@@ -334,14 +397,16 @@ def test_burst_reject_respects_active_label_filter(live_server, page):
     KEEP/non-conflict frames hidden by the filter."""
     db = live_server["db"]
     photo_ids = live_server["data"]["photos"][:4]
-    _write_mixed_label_pipeline_cache(live_server, photo_ids)
+    # The second KEEP frame sits in a burst of its own, so the first burst is
+    # a part of the encounter and carries its own Reject button.
+    _write_mixed_label_pipeline_cache(live_server, photo_ids, second_burst=(1,))
 
     page.goto(f"{live_server['url']}/pipeline/review")
     page.locator('.filter-btn[data-filter="REVIEW"]').click()
     # Two KEEP frames hide; the two REVIEW frames remain rendered in the burst.
     expect(page.locator(".photo-card")).to_have_count(2)
 
-    burst_button = page.get_by_test_id("reject-burst")
+    burst_button = page.get_by_test_id("reject-burst").first
     burst_button.click()
 
     expect(page.locator("#undoMsg")).to_have_text("Set flag to rejected on 2 photos")

@@ -52,6 +52,18 @@ fix in one does not reach the other.
 | `events.js` | Photo deletion and life-list change reconciliation |
 | `boot.js` | The entry module: the template's `data-pipeline-review-on` bindings, the rendered-markup listeners, the page hooks, every other listener, and page startup |
 
+## Controls on a burst row
+
+An encounter's header names its species and carries **Reject encounter**. A
+burst row repeats a control only when it acts on something else. With several
+bursts, each row has its label, its species widget and **Reject burst**. With
+one burst, the row shows a species widget only when the burst's species or
+confirmed state differs from the header's
+(`burstSpeciesDiffersFromEncounter`), and **Reject burst** only when the burst
+holds fewer visible photos than the encounter. Group Reject buttons take the
+danger color under the pointer or keyboard focus, and while they read **Clear
+rejects**.
+
 ## Comparing a burst
 
 Browse selections and Process Review bursts open the same Group Review dialog.

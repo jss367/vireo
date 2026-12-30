@@ -1802,6 +1802,47 @@ def test_burst_review_surfaces_and_switches_multi_subject_predictions(
     expect(page.locator('[data-testid="multi-subject-review"]')).to_have_count(0)
 
 
+def test_single_burst_encounter_names_its_species_once(live_server, page):
+    photo_ids = live_server["data"]["photos"][:2]
+    _write_confirmation_pipeline_cache(live_server, photo_ids)
+
+    page.goto(f"{live_server['url']}/pipeline/review")
+
+    # The first encounter is confirmed and its only burst stores the same
+    # confirmed species. The header says so, and the burst row adds no second
+    # species control for the same photos.
+    first = page.locator('.encounter-card[data-encounter-index="0"]')
+    expect(first.locator(".encounter-header .species-name")).to_have_text("Red-tailed Hawk")
+    expect(first.locator(".encounter-header .species-name")).to_have_class(
+        re.compile(r"\bconfirmed\b")
+    )
+    expect(first.locator(".burst-strip")).to_have_count(1)
+    expect(first.locator(".burst-species-widget")).to_have_count(0)
+
+    # A burst that names another species keeps its own control.
+    page.evaluate(
+        """() => {
+          const burst = pageModules.state.currentReviewResults().encounters[0].bursts[0];
+          burst.species_override = {species: 'American Robin', confirmed: true, species_list: ['American Robin']};
+          pageModules.results.renderResults();
+        }"""
+    )
+    expect(first.locator(".burst-species-widget .species-name")).to_have_text("American Robin")
+
+    # So does one whose confirmed state differs from the header's.
+    page.evaluate(
+        """() => {
+          const burst = pageModules.state.currentReviewResults().encounters[0].bursts[0];
+          burst.species_override = {species: 'Red-tailed Hawk', confirmed: false};
+          pageModules.results.renderResults();
+        }"""
+    )
+    expect(first.locator(".burst-species-widget .species-name")).to_have_text("Red-tailed Hawk")
+    expect(first.locator(".burst-species-widget .species-name")).to_have_class(
+        re.compile(r"\bunconfirmed\b")
+    )
+
+
 def test_pipeline_review_species_confirm_ignores_duplicate_inflight_clicks(live_server, page):
     photo_ids = live_server["data"]["photos"][:2]
     _write_confirmation_pipeline_cache(live_server, photo_ids)

@@ -38,6 +38,21 @@ function speciesConfirmPendingFor(enc, burstIdx) {
   return !!speciesConfirmInFlight[speciesConfirmPhotoKey(photoIds)];
 }
 
+// Whether a burst's own species widget would show something the encounter
+// header does not: another species, several species, or another confirmed
+// state. Confirming an encounter stores its species on every burst, so a
+// stored override alone does not make the burst different.
+/** @param {ReviewEncounter} enc @param {ReviewBurst} burst */
+export function burstSpeciesDiffersFromEncounter(enc, burst) {
+  var ovr = burst.species_override;
+  if (!ovr) return false;
+  var encounterSpecies = enc.confirmed_species || (enc.species ? enc.species[0] : null);
+  if ((ovr.species || encounterSpecies) !== encounterSpecies) return true;
+  if (!!ovr.confirmed !== !!enc.species_confirmed) return true;
+  return Array.isArray(ovr.species_list) &&
+    (ovr.species_list.length !== 1 || ovr.species_list[0] !== encounterSpecies);
+}
+
 /** @param {ReviewEncounter} enc @param {number} encIdx @param {string} level @param {number | null} [burstIdx] */
 export function renderSpeciesWidget(enc, encIdx, level, burstIdx) {
   // level: 'encounter' or 'burst'
