@@ -38,7 +38,10 @@ export function removePhoto(id,result) {
 /** @param {number} id */
 export function options(id) {
   const row = active?.list.find(item => item.id === id);
-  if (row?.folder_status === 'missing') return {readOnly:true, readOnlyMessage:'Original offline'};
+  // An offline photo still takes a rating, flag or color label. Those are marks in the catalog.
+  if (row?.folder_status === 'missing') {
+    return {readOnly:true, readOnlyMessage:'Original offline', marksEditable:true, requireEditable:true};
+  }
   // Navigation inherits the previous photo's read-only state unless told
   // otherwise, so an editable inspected photo must clear it explicitly.
   return row ? {readOnly:false, requireEditable:true} : null;

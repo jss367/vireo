@@ -132,12 +132,28 @@ export function _lbGuardReadOnly(current) {
   return true;
 }
 
+/** Whether the open photo refuses a rating, flag or color label. */
+export function _lbMarksLocked() {
+  return lbState.readOnly && !lbState.marksEditable;
+}
+
+/**
+ * The read-only guard for a rating, flag or color label. These are marks in
+ * the catalog, so a page can leave them editable on a photo it opens
+ * read-only.
+ * @param {{readOnly?: boolean; readOnlyMessage?: string; marksEditable?: boolean} | null} [current]
+ */
+export function _lbGuardMarks(current) {
+  if (!_lbMarksLocked() && !(current?.readOnly && !current.marksEditable)) return false;
+  return _lbGuardReadOnly(current);
+}
+
 function lightboxFlagTitles() {
   const id = vireoLightboxSession.requestedPhotoId();
   const staged = !!id && !!Vireo.pageHook('stagesPhotoFlags')?.(id);
   const cue = document.getElementById('lightboxFlagScope');
   if (cue) {
-    cue.hidden = lbState.readOnly;
+    cue.hidden = _lbMarksLocked();
     cue.textContent = staged ? 'Flags pending until Apply' : 'Flags save immediately';
   }
   const labels = photoFlagTitles(staged);
@@ -152,17 +168,18 @@ function lightboxFlagTitles() {
 
 export function _lbApplyReadOnlyState() {
   const flags = lightboxFlagTitles();
-  /** @type {[string, string][]} */ var controls = [
-    ['lightboxFlagBtn', flags.pick],
-    ['lightboxRejectBtn', flags.reject],
-    ['lightboxKeyword', 'Add a keyword'],
-    ['lightboxKeywordSave', 'Add a keyword'],
+  const marksLocked = _lbMarksLocked();
+  /** @type {[string, string, boolean][]} */ var controls = [
+    ['lightboxFlagBtn', flags.pick, marksLocked],
+    ['lightboxRejectBtn', flags.reject, marksLocked],
+    ['lightboxKeyword', 'Add a keyword', lbState.readOnly],
+    ['lightboxKeywordSave', 'Add a keyword', lbState.readOnly],
   ];
   controls.forEach(function(entry) {
     var button = /** @type {HTMLButtonElement | null} */ (document.getElementById(entry[0]));
     if (!button) return;
-    button.disabled = lbState.readOnly;
-    button.title = lbState.readOnly ? lbState.readOnlyMessage : entry[1];
+    button.disabled = entry[2];
+    button.title = entry[2] ? lbState.readOnlyMessage : entry[1];
   });
   var editButton = /** @type {HTMLButtonElement | null} */ (document.getElementById('lightboxEditPhoto'));
   if (editButton) {
@@ -176,6 +193,7 @@ export function _lbApplyReadOnlyState() {
 
 /** @type {LightboxApi['setLightboxReadOnlyMode']} */ export function setLightboxReadOnlyMode(readOnly, message) {
   lbState.readOnly = !!readOnly;
+  lbState.marksEditable = false;
   lbState.readOnlyMessage = message || 'This lightbox is read-only';
   _lbApplyReadOnlyState();
   document.dispatchEvent(new Event('lightbox:readonlychanged'));

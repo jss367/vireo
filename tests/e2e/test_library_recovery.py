@@ -627,19 +627,84 @@ def test_histogram_follows_rendered_pixels_and_review_note_clears_on_reflag(live
     expect(values).to_be_hidden()
 
 
-def test_offline_inspector_does_not_allow_rating_a_missing_original(live_server, page):
+def test_offline_inspector_rates_and_flags_a_photo_and_keeps_its_other_fields_read_only(live_server, page):
     _pictures(page)
     db = live_server["db"]
     with db.transaction():
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
     cards = _home(live_server, page)
+    pid = int(cards.first.get_attribute("data-photo"))
     cards.first.locator("button").press("i")
     expect(page.locator("#lightboxFilename")).to_have_text("robin2.jpg")
-    expect(page.locator("#lightboxRating button").last).to_be_disabled()
-    page.keyboard.press("5")
+    expect(page.locator("#lightboxRating button").last).to_be_enabled()
+    expect(page.locator("#lightboxRejectBtn")).to_be_enabled()
+    expect(page.locator("#lightboxKeyword")).to_be_disabled()
+    expect(page.locator("#lightboxEditPhoto")).to_be_disabled()
+    with page.expect_response("**/api/batch/rating") as rated:
+        page.keyboard.press("5")
+    assert rated.value.ok
+    with page.expect_response(f"**/api/photos/{pid}/flag") as flagged:
+        page.keyboard.press("p")
+    assert flagged.value.ok
     page.keyboard.press("Escape")
     expect(cards.first.locator("button")).to_be_focused()
-    assert not db.conn.execute("SELECT id FROM photos WHERE rating=5").fetchall()
+    photo = db.photos.get(pid)
+    assert (photo["rating"], photo["flag"]) == (5, "flagged")
+
+
+@pytest.mark.parametrize("arrive", ["arrow", "delete"])
+def test_inspector_keeps_marks_editable_after_moving_to_an_offline_photo(live_server, page, arrive):
+    _pictures(page)
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][0],))
+    cards = _home(live_server, page)
+    pid = int(cards.nth(2).get_attribute("data-photo"))
+    cards.nth(1).locator("button").press("i")
+    expect(page.locator("#lightboxFilename")).to_have_text("robin1.jpg")
+    expect(page.locator("#lightboxEditPhoto")).to_be_enabled()
+    if arrive == "arrow":
+        page.keyboard.press("ArrowRight")
+    else:
+        expect(page.locator("#lightboxImg")).to_be_visible()
+        page.evaluate("window.handleNativeMenuCommand('photo_delete')")
+        expect(page.locator("#deleteModal")).to_be_visible()
+        page.locator("#deleteConfirmBtn").click()
+    expect(page.locator("#lightboxFilename")).to_have_text("hawk3.jpg")
+    expect(page.locator("#lightboxRating button").last).to_be_enabled()
+    expect(page.locator("#lightboxFlagBtn")).to_be_enabled()
+    expect(page.locator("#lightboxKeyword")).to_be_disabled()
+    expect(page.locator("#lightboxEditPhoto")).to_be_disabled()
+    expect(page.locator("#lightboxEditPhoto")).to_have_attribute("title", "Original offline")
+    with page.expect_response("**/api/batch/rating") as rated:
+        page.keyboard.press("3")
+    assert rated.value.ok
+    assert db.photos.get(pid)["rating"] == 3
+
+
+def test_grid_inspector_marks_an_offline_photo_and_keeps_its_other_fields_read_only(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
+    cards = _home(live_server, page)
+    pid = int(cards.first.get_attribute("data-photo"))
+    cards.first.locator("input").check()
+    pane = page.locator("#libraryInspector")
+    expect(pane).to_contain_text(
+        "This photo is offline. You can still rate, flag and color label it. Other fields are read only."
+    )
+    expect(pane.locator("fieldset")).to_have_js_property("disabled", True)
+    expect(pane.get_by_label("No wildlife")).to_be_disabled()
+    for name, choice, action in (("Rating", "4", "rating"), ("Flag", "flagged", "flag"), ("Color", "blue", "color_label")):
+        control = pane.get_by_label(name, exact=True)
+        expect(control).to_be_enabled()
+        with page.expect_response(f"**/api/batch/{action}") as saved:
+            control.select_option(choice)
+        assert saved.value.ok
+        expect(pane.get_by_label(name, exact=True)).to_have_value(choice)
+    photo = db.photos.get(pid)
+    assert (photo["rating"], photo["flag"]) == (4, "flagged")
+    assert db.photo_labels.get(pid)
 
 
 def test_review_targets_never_allow_a_partial_rating(live_server, page):
@@ -708,7 +773,7 @@ def test_inspector_flags_a_photo_in_a_work_locally_folder(live_server, page):
 
 
 @pytest.mark.parametrize("action", ["rating", "color_label"])
-def test_inspector_refuses_edits_when_the_drive_disconnects_after_open(live_server, page, action):
+def test_inspector_saves_marks_when_the_drive_disconnects_after_open(live_server, page, action):
     _pictures(page)
     db = live_server["db"]
     cards = _home(live_server, page)
@@ -719,24 +784,21 @@ def test_inspector_refuses_edits_when_the_drive_disconnects_after_open(live_serv
     expect(star).to_be_enabled()
     with db.transaction():
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=?)", (pid,))
-    history = db.edit_history.list_recent()
-    changes = db.pending_changes.list_all()
     with page.expect_response(f"**/api/batch/{action}") as response:
         if action == "rating":
             star.click()
         else:
             page.locator("#lightboxImg").click(button="right")
             page.locator('.vireo-ctx-chip[data-color="blue"]').click()
-    assert response.value.status == 409
-    assert response.value.json()["code"] == "photos_unavailable"
-    expect(star).to_have_attribute("aria-pressed", "false")
-    assert db.photos.get(pid)["rating"] == 0
-    assert not db.photo_labels.get(pid)
-    assert db.edit_history.list_recent() == history
-    assert db.pending_changes.list_all() == changes
+    assert response.value.ok
+    if action == "rating":
+        expect(star).to_have_attribute("aria-pressed", "true")
+        assert db.photos.get(pid)["rating"] == 5
+    else:
+        assert db.photo_labels.get(pid)
 
 
-def test_inspector_flag_refuses_a_photo_that_went_offline(live_server, page):
+def test_inspector_flags_a_photo_that_went_offline(live_server, page):
     _pictures(page)
     db = live_server["db"]
     cards = _home(live_server, page)
@@ -752,8 +814,8 @@ def test_inspector_flag_refuses_a_photo_that_went_offline(live_server, page):
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=?)", (pid,))
     with page.expect_response(f"**/api/photos/{pid}/flag") as response:
         page.keyboard.press("x")
-    assert response.value.status == 409
-    assert db.photos.get(pid)["flag"] == "flagged"
+    assert response.value.ok
+    assert db.photos.get(pid)["flag"] == "rejected"
 
 
 def test_retry_sharper_preview_keeps_the_fallback_visible(live_server, page, tmp_path):

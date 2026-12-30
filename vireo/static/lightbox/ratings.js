@@ -1,7 +1,7 @@
 import { ratePhotos } from '../navbar-photo-menu.js';
 import { showToast } from '../navbar-shared-helpers.js';
 import { lbState } from './shared-state.js';
-import { _lbGuardReadOnly, _lbPhotoDataByPhoto, vireoLightboxSession } from './state.js';
+import { _lbGuardMarks, _lbMarksLocked, _lbPhotoDataByPhoto, vireoLightboxSession } from './state.js';
 
 // Saves for one photo run in click order. Other photos remain independently
 // editable, and a failed save reveals the last value the server confirmed.
@@ -55,8 +55,8 @@ export function renderLightboxRating(photoId, rating) {
     const selected = index + 1 === value;
     button.classList.toggle('lit', index < value);
     button.setAttribute('aria-pressed', String(selected));
-    button.disabled = lbState.readOnly;
-    button.title = lbState.readOnly ? lbState.readOnlyMessage
+    button.disabled = _lbMarksLocked();
+    button.title = button.disabled ? lbState.readOnlyMessage
       : selected ? 'Clear rating' : 'Rate ' + button.getAttribute('aria-label');
   });
 }
@@ -84,7 +84,7 @@ export function recordLightboxRating(photoId, rating) {
 export function applyLightboxRating(rating) {
   const id = vireoLightboxSession.displayedPhotoId();
   if (id == null || lbState.visualTransitionPending ||
-      id !== vireoLightboxSession.requestedPhotoId() || _lbGuardReadOnly()) return;
+      id !== vireoLightboxSession.requestedPhotoId() || _lbGuardMarks()) return;
   const previous = pending.get(id);
   if (previous?.rating === rating) return previous.write;
 
@@ -94,9 +94,9 @@ export function applyLightboxRating(rating) {
   const write = queue.write.then(async () => {
     if (pending.get(id) !== queue) return;
     // A page's scope can change while a previous write is pending.
-    if (id === vireoLightboxSession.requestedPhotoId() && _lbGuardReadOnly()) return;
+    if (id === vireoLightboxSession.requestedPhotoId() && _lbGuardMarks()) return;
     const options = Vireo.pageHook('getLightboxOpenOptions')?.(id);
-    if (options?.readOnly) {
+    if (options?.readOnly && !options.marksEditable) {
       showToast(options.readOnlyMessage || 'This photo is read-only', 'warning');
       return;
     }

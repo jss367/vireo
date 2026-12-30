@@ -65,7 +65,7 @@ interface Window {
 }
 
 interface Window {
-  openLightbox(id:number, filename:string, rows:Record<string,any>[], options:{readOnly?:boolean;readOnlyMessage?:string}):void;
+  openLightbox(id:number, filename:string, rows:Record<string,any>[], options:{readOnly?:boolean;readOnlyMessage?:string;marksEditable?:boolean;requireEditable?:boolean}):void;
   closeLightbox():void;
   vireoPhotoIsRawJpegPair(photo:Record<string,any>):boolean;
   _vireoPairSource(id:number):string|null;

@@ -1,6 +1,6 @@
 import { lbState } from './shared-state.js';
 import {
-  _lbConfirmedFlags, _lbFlagPendingByPhoto, _lbGuardReadOnly, _lbProvisionalFlagSeq, _lbProvisionalFlags,
+  _lbConfirmedFlags, _lbFlagPendingByPhoto, _lbGuardMarks, _lbProvisionalFlagSeq, _lbProvisionalFlags,
   vireoLightboxSession,
 } from './state.js';
 import { safeFetch, showToast } from '../navbar-shared-helpers.js';
@@ -143,7 +143,7 @@ export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {un
   if (!normalized || photoId == null) return false;
   const inLightbox = vireoLightboxSession.requestedPhotoId() === photoId;
   const options = inLightbox ? Vireo.pageHook('getLightboxOpenOptions')?.(photoId) : null;
-  if (inLightbox && _lbGuardReadOnly(options)) return false;
+  if (inLightbox && _lbGuardMarks(options)) return false;
   // A card can be the first action on this photo. Leave the previous flag
   // unknown so the host can use its own row for Undo.
   const known = _lbConfirmedFlagFor(photoId);
