@@ -605,7 +605,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    timeout-minutes: 20
+    # Windows runs the same ~430 journeys at roughly 2.5 s each on two
+    # workers, about 22 minutes plus setup, so it needs a longer budget.
+    # The per-test --timeout limits below are unchanged.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 35 || 20 }}
 
     steps:
       - uses: actions/checkout@v5

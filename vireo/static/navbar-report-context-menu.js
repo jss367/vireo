@@ -461,6 +461,9 @@ function _renderItem(item){
   let x = event.clientX, y = event.clientY;
   if (x + rect.width  > vw) x = Math.max(0, vw - rect.width  - 4);
   if (y + rect.height > vh) y = Math.max(0, vh - rect.height - 4);
+  // A menu opened from a button that has scrolled away still has to be seen.
+  x = Math.max(0, x);
+  y = Math.max(0, y);
   menu.style.left = x + 'px';
   menu.style.top  = y + 'px';
   // Optional file actions can arrive after measuring the menu.

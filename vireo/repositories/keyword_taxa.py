@@ -37,6 +37,12 @@ from typing import Any, Protocol
 
 import settings_source
 from keyword_normalization import normalize_keyword_display
+from repositories.species_link_rules import (
+    NamedTaxon,
+    keyword_ancestor_taxa,
+    names_taxon_plainly,
+    taxon_named_plainly,
+)
 from repositories.species_taxon_lookup import lookup_taxon_id as _lookup_species_taxon_id
 from repositories.species_taxon_lookup import species_preferring_taxon_match as _species_taxon_match
 from repositories.species_taxon_lookup import taxon_lookup_variants
@@ -208,6 +214,9 @@ class KeywordTaxonRepository:
         hierarchy buckets and species curation on the same root key while the
         photo itself retains the hierarchy-bearing keyword association.
 
+        A name no keyword holds resolves to the name the catalog already uses
+        for the same species (``species_name_in_use``), before case 4.
+
         Pass ``apply_case_convention=False`` to skip case 4 and return the
         caller's own spelling when nothing is stored. Callers that *display*
         the result want "the spelling some row actually holds, or the name I
@@ -242,6 +251,9 @@ class KeywordTaxonRepository:
         linked_display = self._linked_taxon_display(name)
         if linked_display is not None:
             return linked_display
+        in_use = self.species_name_in_use(name)
+        if in_use is not None:
+            return in_use
         if not apply_case_convention:
             return name
         convention = (
@@ -252,6 +264,49 @@ class KeywordTaxonRepository:
         if convention:
             return apply_species_case_convention(name, convention)
         return name
+
+
+    def species_name_in_use(self, name: str) -> str | None:
+        """The name the catalog already uses for the species ``name`` lists, if any.
+
+        A species has several common names, and models and field guides pick
+        different ones: a "Eurasian Kestrel" is the "Common kestrel" the
+        catalog already has. None when a species keyword holds ``name``
+        itself, when highlights or comparisons are saved under ``name`` (they
+        are found by name, so it has to stay), when the taxonomy lists
+        ``name`` for no species or for more than one, and when the catalog has
+        only a more specific label of the species (Audubon's Warbler for
+        Yellow-rumped Warbler), which the taxonomy does not list as one of its
+        names. Of several names in use, the species' preferred common name
+        comes first, then a root keyword.
+        """
+        if self.conn.execute(
+            "SELECT 1 FROM keywords WHERE name = ? COLLATE NOCASE "
+            "AND (is_species = 1 OR type = 'taxonomy') "
+            "UNION ALL SELECT 1 FROM species_representatives WHERE species = ? COLLATE NOCASE "
+            "UNION ALL SELECT 1 FROM species_choices WHERE species = ? COLLATE NOCASE LIMIT 1",
+            (name, name, name),
+        ).fetchone():
+            return None
+        taxa: set[int] = set()
+        for variant in taxon_lookup_variants(name):
+            taxa.update(row[0] for row in self.conn.execute(
+                "SELECT t.id FROM taxa_common_names n JOIN taxa t ON t.id = n.taxon_id "
+                "WHERE n.name = ? COLLATE NOCASE AND t.rank = 'species'",
+                (variant,),
+            ))
+        if len(taxa) != 1:
+            return None
+        row = self.conn.execute(
+            """SELECT k.name FROM keywords k JOIN taxa t ON t.id = k.taxon_id
+               WHERE k.taxon_id = ? AND (k.is_species = 1 OR k.type = 'taxonomy')
+                 AND EXISTS (SELECT 1 FROM taxa_common_names n
+                             WHERE n.taxon_id = t.id AND n.name = k.name COLLATE NOCASE)
+               ORDER BY (k.name = t.common_name COLLATE NOCASE) DESC, (k.parent_id IS NOT NULL), k.id
+               LIMIT 1""",
+            tuple(taxa),
+        ).fetchone()
+        return row["name"] if row else None
 
 
     def _linked_taxon_display(self, name: str) -> str | None:
@@ -378,6 +433,24 @@ class KeywordTaxonRepository:
         return _species_taxon_match(self.conn, variant, species_only)
 
 
+    def taxon_id_for_rename(
+        self, keyword: sqlite3.Row, new_name: str, new_type: str | None,
+    ) -> int | None:
+        """The taxon a renamed keyword links to, or None.
+
+        A general keyword becomes a species only when the new name plainly
+        means the taxon and the user has not chosen the keyword's type.
+        """
+        taxon_id = self.lookup_taxon_id(new_name, prefer_species=True)
+        if keyword["type"] == "taxonomy" or new_type == "taxonomy":
+            return taxon_id
+        if keyword["type_chosen"] or not taxon_named_plainly(
+            self.conn, new_name, taxon_id, keyword["parent_id"],
+        ):
+            return None
+        return taxon_id
+
+
     def relink_source_species(self) -> None:
         """Refresh local foreign keys after importing source taxa; caller commits."""
         self.conn.execute(
@@ -462,7 +535,9 @@ class KeywordTaxonRepository:
         non-taxonomy types such as ``location``, ``genre``, and ``individual``
         are user intent and must be preserved even when their names are taxon
         homonyms (for example, the location "California" is also a plant
-        genus).
+        genus). So must a type the user chose, "general" included
+        (``type_chosen``). A keyword nobody called a species is marked only
+        when its name plainly means that taxon (``species_link_rules``).
 
         Matching rows get ``is_species=1``, ``type='taxonomy'``, and (if the
         local taxa table is populated and the lookup resolves to a
@@ -497,11 +572,12 @@ class KeywordTaxonRepository:
         # taxon when one exists. Deliberate non-taxonomy types are excluded
         # before lookup so a taxon homonym can never silently retype them.
         keywords = self.conn.execute(
-            "SELECT k.id, k.name, k.type, k.taxon_id, k.is_species, "
+            "SELECT k.id, k.name, k.type, k.taxon_id, k.is_species, k.parent_id, "
             "       t.rank AS taxon_rank "
             "FROM keywords k "
             "LEFT JOIN taxa t ON t.id = k.taxon_id "
             "WHERE (k.type IS NULL OR k.type IN ('general', 'taxonomy')) "
+            "  AND (k.type_chosen = 0 OR k.type = 'taxonomy') "
             "  AND ("
             "    k.is_species = 0 OR k.type IS NULL OR k.type != 'taxonomy' "
             "    OR k.taxon_id IS NULL "
@@ -512,6 +588,12 @@ class KeywordTaxonRepository:
         for kw in keywords:
             taxon = taxonomy.lookup(kw["name"])
             if not taxon:
+                continue
+            stated = kw["type"] == "taxonomy" or kw["is_species"]
+            if not stated and not names_taxon_plainly(
+                kw["name"], NamedTaxon.from_taxonomy(taxon),
+                keyword_ancestor_taxa(self.conn, kw["parent_id"]),
+            ):
                 continue
             lookup_local_id, lookup_rank = self._local_species_taxon(taxon)
             if self._mark_species_row(kw, lookup_local_id, lookup_rank):
