@@ -3,7 +3,7 @@
 
 import { state } from './state.js';
 import { visibleModels } from './loading.js';
-import { effectiveSummary } from './render.js';
+import { effectiveSummary, offlinePhotos } from './render.js';
 import { escapeAttr, escapeHtml, formatCaptureDateTime, openLightbox, thumbnailUrl } from './shared.js';
 
 /** @param {ComparePhoto[]} rows */
@@ -11,9 +11,13 @@ export function renderTable(rows) {
   var content = /** @type {HTMLElement} */ (document.getElementById('compareContent'));
   var models = visibleModels();
   if (!state.compareTotal && !rows.length) {
-    content.innerHTML = (effectiveSummary().photos || 0)
-      ? '<div class="compare-empty">No photos match the current filter.</div>'
-      : '<div class="compare-empty">This collection has no photos.</div>';
+    var offline = offlinePhotos();
+    content.innerHTML = '<div class="compare-empty">' + (
+      (effectiveSummary().photos || 0) ? 'No photos match the current filter.'
+        : offline === 1 ? 'The 1 photo in this collection is offline. Reconnect its storage to compare identifications.'
+        : offline ? 'All ' + offline.toLocaleString() + ' photos in this collection are offline. Reconnect their storage to compare identifications.'
+        : 'This collection has no photos.'
+    ) + '</div>';
     return;
   }
   if (!rows.length) {

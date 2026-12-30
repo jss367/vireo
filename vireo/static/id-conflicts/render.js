@@ -1,4 +1,4 @@
-// Rendering the summary, the taxonomy note, sort, exclude and filter chips,
+// Rendering the summary, the taxonomy and offline notes, sort, exclude and filter chips,
 // and the pager; changing sort, filter and excludes.
 
 import { state } from './state.js';
@@ -16,6 +16,7 @@ export function renderCompare() {
   renderFilters();
   renderPager();
   renderTaxonomyNote();
+  renderOfflineNote();
   renderTable(state.compareRows);
   updateBatchControls();
 }
@@ -53,6 +54,22 @@ export function renderTaxonomyNote() {
     'visible',
     !!state.compareData && state.compareData.taxonomy_available === false
   );
+}
+
+/** Photos of the collection in offline folders, which the comparison leaves out. */
+export function offlinePhotos() {
+  return (state.compareData && state.compareData.offline_photos) || 0;
+}
+
+// With every photo offline the table's empty state says so instead.
+export function renderOfflineNote() {
+  var offline = offlinePhotos();
+  var note = /** @type {HTMLElement} */ (document.getElementById('offlineNote'));
+  var shown = offline > 0 && (effectiveSummary().photos || 0) > 0;
+  note.textContent = !shown ? ''
+    : offline === 1 ? '1 offline photo is not compared. Reconnect its storage to include it.'
+    : offline.toLocaleString() + ' offline photos are not compared. Reconnect their storage to include them.';
+  note.classList.toggle('visible', shown);
 }
 
 export function renderSorts() {

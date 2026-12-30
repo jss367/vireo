@@ -68,6 +68,29 @@ def test_compare_returns_one_page_and_collection_wide_counts(compare_collection)
     assert set(payload["models"]) == {"model-a", "model-b"}
 
 
+def test_compare_counts_the_offline_photos_it_leaves_out(compare_collection):
+    """The comparison covers reachable photos. The payload counts the rest,
+    so the page can tell an offline collection from an empty one."""
+    app, db, cid, photo_ids = compare_collection
+    assert _get(app, cid, filter="all")["offline_photos"] == 0
+    folder_id = db.conn.execute(
+        "SELECT folder_id FROM photos WHERE id = ?", (photo_ids[0],),
+    ).fetchone()[0]
+    offline = {
+        row["id"] for row in
+        db.conn.execute("SELECT id FROM photos WHERE folder_id = ?", (folder_id,))
+    } & set(photo_ids)
+    db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (folder_id,))
+    db.conn.commit()
+
+    payload = _get(app, cid, filter="all")
+
+    assert offline
+    assert payload["offline_photos"] == len(offline)
+    assert payload["summary"]["photos"] == len(photo_ids) - len(offline)
+    assert not offline & {photo["photo_id"] for photo in payload["photos"]}
+
+
 def test_compare_pages_do_not_repeat_or_drop_rows(compare_collection):
     app, _db, cid, photo_ids = compare_collection
 

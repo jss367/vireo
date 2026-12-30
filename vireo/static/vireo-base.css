@@ -25,6 +25,18 @@ body {
   min-height: 100vh;
 }
 
+/* ---------- Photo images that failed to load ---------- */
+/* vireo-utils.js marks them inside a [data-photo-fallback] container. The
+   drawing has no size or viewBox of its own, so it takes the image's box at
+   any shape and its words stay 13px. Mid gray reads on every theme's tile. */
+img[data-photo-unavailable="thumbnail"] {
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' dominant-baseline='central' font-family='system-ui, sans-serif' font-size='13' fill='%238a8a8a'%3EThumbnail%20unavailable%3C/text%3E%3C/svg%3E");
+}
+img[data-photo-unavailable="preview"] {
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' dominant-baseline='central' font-family='system-ui, sans-serif' font-size='13' fill='%238a8a8a'%3EPreview%20unavailable%3C/text%3E%3C/svg%3E");
+}
+img[data-photo-unavailable-inline] { display: inline-block; }
+
 /* ---------- Content container ---------- */
 /* Each page sets its own max-width via inline style or page CSS.
    This class provides the shared centering and padding. */

@@ -28,7 +28,7 @@ interface CompareResponse {
   models?: string[]; visible_models?: string[]; filters?: CompareChip[]; sorts?: CompareChip[];
   excludes?: CompareChip[]; summary?: Record<string, number | undefined>;
   filter_counts?: Record<string, number | undefined>; exclusion_counts?: Record<string, number | undefined>;
-  taxonomy_available?: boolean;
+  taxonomy_available?: boolean; offline_photos?: number;
 }
 /** jsonFetch's rejection: whether the server answered, and its status. */
 interface CompareRequestError extends Error {status?: number; answered?: boolean}

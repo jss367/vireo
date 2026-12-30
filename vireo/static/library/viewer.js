@@ -110,6 +110,10 @@ function present(id, image, actual, shown, ...elements) {
     dialog.dataset.photoId = String(id);
     modal.inert = false;
     modal.replaceChildren(frame);
+    // An image that failed while its frame waited offscreen sent its error
+    // nowhere the page heard, so it still needs its unavailable words.
+    const large = modal.querySelector('img.lv-large');
+    if (large instanceof HTMLImageElement) window.VireoPhotoFallback.settle(large);
     reflectFullscreen();
     // Opening the dialog puts focus on its close button, where Space or
     // Enter would close the photo. The photo's keys work wherever focus is,
@@ -238,6 +242,8 @@ function photoStage(filename) {
   const image = node('img','','lv-large');
   image.alt = filename;
   const stage = node('div','','lv-stage');
+  // A photo with nothing cached shows words, not the browser's broken-image icon.
+  stage.dataset.photoFallback = '';
   stage.tabIndex = -1;
   stage.append(image);
   return {title, stage, image};

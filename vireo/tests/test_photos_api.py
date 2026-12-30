@@ -6505,6 +6505,27 @@ def test_preview_does_not_refresh_failure_marker_when_raw_source_is_missing(
     assert row["age_seconds"] is not None and row["age_seconds"] > 24 * 60 * 60
 
 
+def test_preview_of_a_photo_in_a_disconnected_folder_is_offline_without_a_decode(
+    client_with_photo, monkeypatch, tmp_path,
+):
+    """A folder that is gone leaves nothing to decode. The route says the
+    preview is offline; it does not try the decoder and answer 500."""
+    import image_loader
+
+    app, db, photo_id = client_with_photo
+    (tmp_path / "photos").rename(tmp_path / "unplugged")
+
+    def decode(*_args, **_kwargs):
+        raise AssertionError("an offline photo was sent to the decoder")
+
+    monkeypatch.setattr(image_loader, "load_image", decode)
+
+    resp = app.test_client().get(f"/photos/{photo_id}/preview?size=1920")
+
+    assert resp.status_code == 404
+    assert resp.get_data(as_text=True) == "Preview unavailable offline"
+
+
 def test_preview_does_not_refresh_failure_marker_when_working_copy_jpeg_is_corrupt(
     client_with_photo, monkeypatch,
 ):

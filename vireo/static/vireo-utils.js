@@ -1,7 +1,7 @@
 /* Vireo shared utilities — loaded by _navbar.html on every page. */
 /* exported VireoViewPreferences, escapeAttr, formatBytes, exposureSummaryParts,
   photoThumbnailUrl, timeAgo, VireoLoadingStatus, VireoTextInputs, VireoTextSearch,
-  VireoPipelineConfig */
+  VireoPipelineConfig, VireoPhotoFallback */
 
 // A failed module import can prevent the page's own error handler from
 // running. Deferred entry scripts clear this marker once they start their
@@ -648,6 +648,72 @@ var VireoTextInputs = (function() {
     apply: apply,
     disableCorrection: disableCorrection,
   };
+})();
+
+/*
+ * A photo's thumbnail or preview can fail to load: an offline photo has
+ * neither when none was cached. A page that puts `data-photo-fallback` on a
+ * container gets words in place of the browser's broken-image icon for every
+ * photo image inside it; `vireo-base.css` draws them. The image keeps its
+ * failed state, so page code that reads `complete` and `naturalWidth` still
+ * sees that nothing loaded, and the words go when a later source loads. A
+ * nested `data-photo-fallback="off"` leaves its images to their own page code.
+ * An image that settles while outside the document sends its event nowhere the
+ * document can hear, so page code that attaches it afterwards calls `settle`.
+ */
+var VireoPhotoFallback = (function() {
+  var THUMBNAIL = /^\/(?:thumbnails\/|api\/library\/media\/[^/]+\/\d+\/thumbnail$)/;
+  var PREVIEW = /^\/(?:photos\/\d+\/(?:crop|focus-crop|full|preview|original)|api\/library\/media\/[^/]+\/\d+\/preview)$/;
+
+  /** @param {Event} event */
+  function onError(event) {
+    var image = event.target;
+    if (image instanceof HTMLImageElement) mark(image);
+  }
+
+  /** @param {HTMLImageElement} image */
+  function mark(image) {
+    var scope = image.closest('[data-photo-fallback]');
+    if (!scope || scope.getAttribute('data-photo-fallback') === 'off') return;
+    var path = new URL(image.currentSrc || image.src, window.location.href).pathname;
+    var kind = THUMBNAIL.test(path) ? 'thumbnail' : PREVIEW.test(path) ? 'preview' : '';
+    if (!kind) return;
+    image.dataset.photoUnavailable = kind;
+    // Chromium lays out an inline image with replaced content at 300 by 150
+    // and ignores its width and height. An inline-block one keeps its box.
+    if (getComputedStyle(image).display === 'inline') image.dataset.photoUnavailableInline = '';
+  }
+
+  /** @param {Event} event */
+  function onLoad(event) {
+    var image = event.target;
+    if (image instanceof HTMLImageElement) clear(image);
+  }
+
+  /** @param {HTMLImageElement} image */
+  function clear(image) {
+    if (image.dataset.photoUnavailable === undefined) return;
+    delete image.dataset.photoUnavailable;
+    delete image.dataset.photoUnavailableInline;
+  }
+
+  /**
+   * Bring the marker up to date for an image that may have loaded or failed
+   * before it joined the document. Call it once the image is attached, so the
+   * inline-display check sees the page's styles.
+   * @param {HTMLImageElement} image
+   */
+  function settle(image) {
+    if (!image.getAttribute('src') || !image.complete) return;
+    if (image.naturalWidth) clear(image);
+    else mark(image);
+  }
+
+  // Image events do not bubble, so the document catches them in the capture phase.
+  document.addEventListener('error', onError, true);
+  document.addEventListener('load', onLoad, true);
+
+  return {settle: settle};
 })();
 
 var VireoTextSearch = (function() {
