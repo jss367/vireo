@@ -26,6 +26,9 @@ class JobControl:
         # Keeping the wait in the runner means scan/import call sites do not
         # need a second callback threaded through every layer.
         self.pause_requested = set()
+        # Who asked for each pending pause, by job id. A caller that resumes
+        # only its own cause leaves a pause somebody else also asked for.
+        self._pause_causes = {}
         # job ids past an uninterruptible commit point (e.g. the
         # local-processing archive move). Once a job is in here, any
         # late ``cancel_job`` call is a no-op so the terminal status can
@@ -60,6 +63,7 @@ class JobControl:
         """Drop every flag for ``job_id``. Must be called with the lock held."""
         self.cancelled.discard(job_id)
         self.pause_requested.discard(job_id)
+        self._pause_causes.pop(job_id, None)
         self.uncancellable.discard(job_id)
         self._pause_elapsed.pop(job_id, None)
         self._pause_wall.pop(job_id, None)
@@ -168,8 +172,12 @@ class JobControl:
     # Pause / resume / cancel probes
     # ------------------------------------------------------------------
 
-    def pause_job(self, job_id):
+    def pause_job(self, job_id, *, cause=""):
         """Request a cooperative pause at the job's next safe checkpoint.
+
+        Returns True when this call started the pause. On a job that is
+        already pausing or paused it returns False and adds ``cause`` to the
+        reasons it stays paused; see :meth:`resume_job`.
 
         The public state moves to ``pausing`` immediately. The worker changes
         it to ``paused`` only at a cooperative checkpoint or after the worker
@@ -178,6 +186,9 @@ class JobControl:
         """
         with self._pause_condition:
             job = self._jobs.get(job_id)
+            if job_id in self.pause_requested and job_id not in self.cancelled:
+                self._pause_causes.setdefault(job_id, set()).add(cause)
+                return False
             if (
                 job is None
                 or job.get("status") != "running"
@@ -187,6 +198,7 @@ class JobControl:
             ):
                 return False
             self.pause_requested.add(job_id)
+            self._pause_causes[job_id] = {cause}
             self._streams.publish_status_locked(job, "pausing")
         return True
 
@@ -285,8 +297,12 @@ class JobControl:
         with self._lock:
             return self._pause_elapsed.get(job_id, 0.0)
 
-    def resume_job(self, job_id):
-        """Resume a pausing or paused job."""
+    def resume_job(self, job_id, *, cause=None):
+        """Resume a pausing or paused job.
+
+        With ``cause``, withdraw only that cause of the pause. The job stays
+        paused, and this returns False, while another cause remains.
+        """
         with self._pause_condition:
             job = self._jobs.get(job_id)
             if (
@@ -296,7 +312,13 @@ class JobControl:
                 or job_id in self.cancelled
             ):
                 return False
+            if cause is not None:
+                causes = self._pause_causes.get(job_id, set())
+                causes.discard(cause)
+                if causes:
+                    return False
             self.pause_requested.discard(job_id)
+            self._pause_causes.pop(job_id, None)
             self._streams.publish_status_locked(job, "running")
             self._pause_condition.notify_all()
         return True

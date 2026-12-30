@@ -7,7 +7,9 @@ every second. Below ``RESERVED_FREE_BYTES`` it publishes ``space_warning`` on
 the job's progress. Below ``pause_floor`` it also pauses a job that supports
 it, publishes ``pause_reason``, and resumes the job once the space is back.
 
-A pause somebody else asked for is never resumed here. When the user resumes a
+Each disk is judged against its own size, and a run continues only when all of
+them have recovered. A pause somebody else asked for is never resumed here, also
+when it was asked for during a pause for space. When the user resumes a
 run this watch paused, the watch leaves it running until space has recovered.
 """
 
@@ -31,6 +33,7 @@ log = logging.getLogger(__name__)
 POLL_SECONDS = 1.0
 # Leaves the catalog room to commit what is in flight while the workers park.
 PAUSE_FLOOR_BYTES = 2 * GIB
+PAUSE_CAUSE = "disk space"
 # Space must recover to this multiple of the floor before a run continues, so
 # a disk hovering at the floor does not pause and resume the run repeatedly.
 RESUME_FACTOR = 2
@@ -60,8 +63,8 @@ class DiskReading:
         return min(RESERVED_FREE_BYTES, self.total // 20)
 
 
-def tightest_disk(paths: Iterable[str]) -> DiskReading | None:
-    """The reading of the disk with the least free space, or None when none can be read."""
+def read_disks(paths: Iterable[str]) -> list[DiskReading]:
+    """The free space behind each path whose disk can be read."""
     readings = []
     for path in paths:
         try:
@@ -69,7 +72,12 @@ def tightest_disk(paths: Iterable[str]) -> DiskReading | None:
         except OSError:
             continue
         readings.append(DiskReading(path, usage.free, usage.total))
-    return min(readings, key=lambda reading: reading.free, default=None)
+    return readings
+
+
+def tightest_disk(readings: Iterable[DiskReading]) -> DiskReading | None:
+    """The disk closest to its own warning mark, or None without readings."""
+    return min(readings, key=lambda reading: reading.free / max(reading.warning_mark, 1), default=None)
 
 
 def space_warning(reading: DiskReading | None, *, pauses: bool = False) -> str | None:
@@ -134,45 +142,48 @@ class DiskSpaceWatch:
 
     def check(self) -> None:
         """Read the disks once and warn, pause or resume as they require."""
-        reading = tightest_disk(self._paths)
-        if reading is None:
+        readings = read_disks(self._paths)
+        if not readings:
             return
+        fullest = min(readings, key=lambda reading: reading.free / max(reading.pause_floor, 1))
+        # A disk that cannot be read has not been seen to recover.
+        recovered = len(readings) == len(self._paths) and fullest.free >= fullest.resume_mark
         with self._lock:
             if self._stop.is_set():
                 return
             if self._holding:
-                self._keep_or_release(reading)
-            elif reading.free >= reading.resume_mark:
+                self._keep_or_release(fullest, recovered)
+            elif recovered:
                 self._overridden = False
-            elif reading.free < reading.pause_floor and self._pauses and not self._overridden:
-                self._pause(reading)
+            elif fullest.free < fullest.pause_floor and self._pauses and not self._overridden:
+                self._pause(fullest)
             self._publish("space_warning", None if self._holding else space_warning(
-                reading, pauses=self._pauses and not self._overridden))
+                tightest_disk(readings), pauses=self._pauses and not self._overridden))
 
     def _pause(self, reading: DiskReading) -> None:
-        # Refused while the user's own pause is pending or the job is past the
-        # point where it can stop. The next check asks again.
-        if not self._runner.pause_job(self._job["id"]):
+        # Refused while another pause is pending or the job is past the point
+        # where it can stop. The next check asks again.
+        if not self._runner.pause_job(self._job["id"], cause=PAUSE_CAUSE):
             return
         self._holding = True
         log.warning("Paused job %s: %s free on the disk that holds %s",
                     self._job["id"], format_bytes(reading.free), reading.path)
         self._explain(reading)
 
-    def _keep_or_release(self, reading: DiskReading) -> None:
+    def _keep_or_release(self, reading: DiskReading, recovered: bool) -> None:
         if not self._runner.pause_requested(self._job["id"]):
             # The user resumed or cancelled the run.
             self._holding = False
             self._overridden = True
             self._publish("pause_reason", None)
-        elif reading.free >= reading.resume_mark:
-            log.info("Resuming job %s: %s free", self._job["id"], format_bytes(reading.free))
+        elif recovered:
+            log.info("Disk space is back for job %s: %s free", self._job["id"], format_bytes(reading.free))
             self._release()
         else:
             self._explain(reading)
 
     def _release(self) -> None:
-        self._runner.resume_job(self._job["id"])
+        self._runner.resume_job(self._job["id"], cause=PAUSE_CAUSE)
         self._holding = False
         self._publish("pause_reason", None)
 
@@ -187,8 +198,8 @@ class DiskSpaceWatch:
         if self._published[field] == message:
             return
         progress = dict(self._job.get("progress") or {})
-        if message is None and progress.get(field) != self._published[field]:
-            # The job put its own reason there since, and clears it itself.
+        if progress.get(field) not in (None, self._published[field]):
+            # The job put its own reason there, and clears it itself.
             self._published[field] = None
             return
         self._published[field] = message

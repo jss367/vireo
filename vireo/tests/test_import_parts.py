@@ -373,7 +373,7 @@ def test_a_running_split_import_warns_about_low_space(rig, monkeypatch):
         return {"ok": True}
 
     rig.on_process = hold
-    monkeypatch.setattr(import_parts_run, "tightest_disk", lambda paths: DiskReading(paths[0], 5 * GIB, 1000 * GIB))
+    monkeypatch.setattr(import_parts_run, "read_disks", lambda paths: [DiskReading(paths[0], 5 * GIB, 1000 * GIB)])
     job_id = rig.start()
     assert entered.wait(synchronization_timeout(20))
     progress = rig.app._job_runner.get(job_id)["progress"]

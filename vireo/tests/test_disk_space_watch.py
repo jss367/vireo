@@ -14,11 +14,17 @@ Usage = namedtuple("Usage", "total used free")
 
 
 class Disk:
+    """One disk behind every path, plus any put at a path in ``others``."""
+
     def __init__(self):
         self.total, self.free = 1000 * GIB, 500 * GIB
+        self.others = {}
 
-    def usage(self, _path):
-        return Usage(self.total, self.total - self.free, self.free)
+    def usage(self, path):
+        disk = self.others.get(path, self)
+        if disk is None:
+            raise OSError("gone")
+        return Usage(disk.total, disk.total - disk.free, disk.free)
 
 
 @pytest.fixture
@@ -31,14 +37,14 @@ def disk(monkeypatch):
 class Running:
     """A live job that stops at a checkpoint each time ``step`` is called."""
 
-    def __init__(self, tmp_path, *, job_type="pipeline", pauses=True):
+    def __init__(self, tmp_path, *, job_type="pipeline", pauses=True, paths=()):
         self.runner = JobRunner()
         self.finish = threading.Event()
         self.ready = threading.Event()
         self.job_id = self.runner.start(job_type, self._work)
         assert self.ready.wait(synchronization_timeout(5))
         # Entered without its thread, so each test decides when to look at the disk.
-        self.watch = DiskSpaceWatch(self.runner, self.job, [str(tmp_path / "missing")], pauses=pauses)
+        self.watch = DiskSpaceWatch(self.runner, self.job, [str(tmp_path / "missing"), *paths], pauses=pauses)
 
     def _work(self, job):
         self.job = job
@@ -152,15 +158,63 @@ def test_a_pause_still_pending_when_the_work_ends_does_not_strand_the_job(start,
     assert run.progress("pause_reason") is None
 
 
-def test_a_reason_the_job_published_itself_is_kept(start, disk):
+def test_an_outage_during_a_pause_for_space_keeps_the_run_paused(start, disk):
     run = start()
     disk.free = 1 * GIB
     run.watch.check()
     run.wait_for("paused")
     run.runner.push_event(run.job_id, "progress", {"pause_reason": "Paused: source offline"})
+    assert not run.runner.pause_job(run.job_id), "the run was already paused"
+    for free in (1.5, 20):
+        disk.free = free * GIB
+        run.watch.check()
+        assert run.status == "paused"
+        assert run.progress("pause_reason") == "Paused: source offline"
+    assert run.runner.resume_job(run.job_id)
+    assert run.status == "running"
+
+
+@pytest.fixture
+def small_disk(tmp_path, disk):
+    """A second watched folder on its own 20 GB disk, as ``(disk, path)``."""
+    folder = tmp_path / "small"
+    folder.mkdir()
+    small = disk.others[str(folder)] = Disk()
+    small.total, small.free = 20 * GIB, GIB // 2
+    return small, str(folder)
+
+
+def test_each_disk_is_judged_by_its_own_size(start, disk, small_disk):
+    small, folder = small_disk
+    run = start(paths=[folder])
+    run.watch.check()
+    assert run.status == "running", "0.5 GB is above a 20 GB disk's floor"
+    disk.free = 1 * GIB
+    run.watch.check()
+    run.wait_for("paused")
+    assert "1.0 GB free" in run.progress("pause_reason")
+
+    disk.free, small.free = 3 * GIB, 10 * GIB
+    run.watch.check()
+    assert run.status == "paused", "the large disk has not recovered"
+    disk.others[folder] = None
     disk.free = 20 * GIB
     run.watch.check()
-    assert run.progress("pause_reason") == "Paused: source offline"
+    assert run.status == "paused", "a disk that cannot be read has not recovered"
+    disk.others[folder] = small
+    run.watch.check()
+    assert run.status == "running"
+
+
+def test_the_warning_names_the_disk_closest_to_its_own_mark(start, disk, small_disk):
+    small, folder = small_disk
+    disk.free, small.free = 9 * GIB, 2 * GIB
+    run = start(paths=[folder])
+    run.watch.check()
+    assert "9.0 GB free" in run.progress("space_warning")
+    small.free = GIB // 2
+    run.watch.check()
+    assert folder in run.progress("space_warning")
 
 
 @pytest.mark.parametrize("pauses, consequence", [(True, "pauses by itself below 2.0 GB"), (False, "can fail")])

@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from app_paths import media_root
 from db import Database
-from disk_space_watch import space_warning, tightest_disk
+from disk_space_watch import read_disks, space_warning, tightest_disk
 from import_job.part_plan import ImportPart, build_units, next_part
 from import_job.result import _import_partial_scope
 from import_job.snapshots import _capture_source_snapshots
@@ -673,7 +673,7 @@ class PartsRun:
             "current_file": inner.get("current_file") or "",
             "phase_label": inner.get("phase") or None,
             "phase_current": inner.get("current") or None, "phase_total": inner.get("total") or None,
-            "space_warning": None if inner.get("pause_reason") else space_warning(tightest_disk([self.staging])),
+            "space_warning": None if inner.get("pause_reason") else space_warning(tightest_disk(read_disks([self.staging]))),
         })
 
     def _save(self) -> None:

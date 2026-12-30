@@ -1159,9 +1159,9 @@ class JobRunner:
             self._try_promote_queued()
         return cancelled
 
-    def pause_job(self, job_id):
+    def pause_job(self, job_id, *, cause=""):
         """Request a cooperative pause; see ``JobControl.pause_job``."""
-        return self._control.pause_job(job_id)
+        return self._control.pause_job(job_id, cause=cause)
 
     def pause_requested(self, job_id):
         """Whether *job_id* has a pending pause; see ``JobControl.is_pause_requested``."""
@@ -1179,9 +1179,9 @@ class JobRunner:
         """Cumulative pause duration for *job_id*; see ``JobControl.pause_elapsed_seconds``."""
         return self._control.pause_elapsed_seconds(job_id)
 
-    def resume_job(self, job_id):
-        """Resume a pausing or paused job."""
-        return self._control.resume_job(job_id)
+    def resume_job(self, job_id, *, cause=None):
+        """Resume a pausing or paused job; see ``JobControl.resume_job``."""
+        return self._control.resume_job(job_id, cause=cause)
 
     def is_cancelled(self, job_id):
         """Wait through a cooperative pause, then report cancellation.

@@ -1589,6 +1589,9 @@ class _ImportPhotosJob:
 
         db_path = self.service.db_path
         written = [self.vireo_dir, os.path.dirname(db_path)]
+        if params.remote_target is None:
+            # An SSH import never reads its mounted folder, which may be offline.
+            written.append(params.destination)
         with DiskSpaceWatch(self.runner, job, written, pauses=False):
             return run_import_job(job, self.runner, db_path, self.active_ws, params)
 
