@@ -661,6 +661,7 @@ function renderInitSidebars(/** @type {any} */ data) {
     speciesNavigation.setWorkspace(state.browseWorkspaceId, data.active_workspace_name || '');
   }
   state.archiveVersion = data.archive_version || 0;
+  state.offlinePhotoCount = Number(data.offline_photo_count) || 0;
   renderFolderTree(data.folders || []);
   renderKeywordTree(data.keywords || []);
   renderCollectionList(data.collections || []);

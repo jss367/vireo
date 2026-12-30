@@ -248,10 +248,44 @@ export function loadedBrowseStackCoverForPhoto(/** @type {number | null} */ phot
 }
 
 /* ---------- Grid Rendering ---------- */
-export function renderGrid(/** @type {{preserveThumbnails?: boolean}} */ options = {}) {
-  var grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
+/* A grid with no photos shows one of three messages. A filter that matches
+   nothing says so. An unfiltered library whose photos are all in offline
+   folders names them and points at the Library, which lists offline photos.
+   Only a library with no photos at all gets the welcome and its Import link. */
+function showEmptyGridState() {
   var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
   var welcome = /** @type {HTMLElement} */ (document.getElementById('welcomeState'));
+  var offline = /** @type {HTMLElement} */ (document.getElementById('offlineState'));
+  var unfiltered = pagination.total === 0 && !hasActiveBrowseFilter();
+  var shown = !unfiltered ? empty : state.offlinePhotoCount > 0 ? offline : welcome;
+  if (shown === offline) {
+    var count = state.offlinePhotoCount;
+    /** @type {HTMLElement} */ (document.getElementById('offlineStateTitle')).textContent = count === 1
+      ? 'The 1 photo in this library is offline'
+      : 'All ' + count.toLocaleString() + ' photos in this library are offline';
+  }
+  [empty, welcome, offline].forEach(function(el) {
+    el.style.display = el === shown ? 'block' : 'none';
+  });
+}
+
+function hideEmptyGridState() {
+  ['emptyState', 'welcomeState', 'offlineState'].forEach(function(id) {
+    /** @type {HTMLElement} */ (document.getElementById(id)).style.display = 'none';
+  });
+}
+
+/* The count of offline photos arrives with the folder tree, which can land
+   after the grid rendered empty. Choose the message again then. */
+export function refreshEmptyGridState() {
+  var showing = ['welcomeState', 'offlineState'].some(function(id) {
+    return /** @type {HTMLElement} */ (document.getElementById(id)).style.display === 'block';
+  });
+  if (showing) showEmptyGridState();
+}
+
+export function renderGrid(/** @type {{preserveThumbnails?: boolean}} */ options = {}) {
+  var grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
   var thumbnails = new Map();
   var trayScroll = new Map();
   function thumbnailKey(/** @type {HTMLImageElement} */ img) {
@@ -271,18 +305,10 @@ export function renderGrid(/** @type {{preserveThumbnails?: boolean}} */ options
   if (state.photos.length === 0) {
     grid.innerHTML = '';
     renderVideoCards();
-    // Show welcome if DB is completely empty, otherwise show filter-empty message
-    if (pagination.total === 0 && !hasActiveBrowseFilter()) {
-      welcome.style.display = 'block';
-      empty.style.display = 'none';
-    } else {
-      welcome.style.display = 'none';
-      empty.style.display = 'block';
-    }
+    showEmptyGridState();
     return;
   }
-  welcome.style.display = 'none';
-  empty.style.display = 'none';
+  hideEmptyGridState();
 
   var html = '';
   state.photos.forEach(function(p, idx) {

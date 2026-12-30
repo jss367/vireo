@@ -479,7 +479,8 @@ def create_browse_blueprint(
         # health loop commits after this query but before folders.tree(),
         # and the navbar's initial poll already finished, no immediate poll
         # remains to repair the mixed response.
-        missing_folder_ids = [f["id"] for f in db.folders.missing()]
+        missing_folders = db.folders.missing()
+        missing_folder_ids = [f["id"] for f in missing_folders]
         folder_health_version = missing_originals.get_folder_health_version(db)
 
         # First paint is scope-only (folder / collection / sort); metadata
@@ -519,6 +520,9 @@ def create_browse_blueprint(
             "keywords": [dict(k) for k in keywords],
             "collections": collection_dicts,
             "missing_folder_ids": missing_folder_ids,
+            # Photos the grid leaves out because their folder is offline. With
+            # none left to show, the page says so and does not greet an empty library.
+            "offline_photo_count": sum(f["photo_count"] for f in missing_folders),
             "folder_health_version": folder_health_version,
             "focus_index": focus_index,
             "focus_page": focus_page,

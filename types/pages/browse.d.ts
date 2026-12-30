@@ -128,7 +128,7 @@ declare function _vireoPairSource(id: number): string | null;
 declare var _vireoPairKnownByPhoto: Record<string, boolean>;
 interface BrowseLoadOptions {silent?: boolean; focusPhotoId?: number | null; focusPhotoIds?: number[] | null}
 interface BrowseReloadOptions {preserveScroll?: boolean; preserveAnchor?: boolean; preserveViewport?: boolean; preserveCollection?: boolean; focusAnchor?: boolean}
-interface BrowseLoadState<T> {workspaceId?: number | null; archiveVersion?: number}
+interface BrowseLoadState<T> {workspaceId?: number | null; archiveVersion?: number; offlinePhotoCount?: number}
 interface BrowseAnchor {viewportOnly?: boolean}
 // browse.html loads request/state/loader owners before any page action runs.
 

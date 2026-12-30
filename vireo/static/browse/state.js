@@ -207,6 +207,9 @@ export const state = {
   collectionRenderDecisionGen: 0,
   /** @type {BrowseFolder[]} */
   browseFolderRows: [],
+  // Photos in offline folders, which the folder tree and the grid leave out.
+  // It arrives with each folder tree, so the two describe the same moment.
+  offlinePhotoCount: 0,
   // The catalog key returned with the tree by /api/browse/init or
   // /api/folders?with_workspace=1. Folder removal checks it before writing.
   /** @type {number | null} */
