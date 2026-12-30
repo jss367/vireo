@@ -116,6 +116,15 @@ def test_drive_between_two_walks_is_not_flagged(app_and_db):
     assert _findings(app) == []
 
 
+def test_second_walk_can_start_where_the_first_had_a_wrong_reading(app_and_db):
+    """A drive separates the walks, so the first says nothing about where the next one starts."""
+    app, db = app_and_db
+    wrong = LAT + 0.02
+    second = [(27, wrong, LON), *((30 + 3 * i, wrong + 0.0015 + 0.0005 * i, LON) for i in range(7))]
+    groups = _add_walk(db, [*_with_wrong((3, wrong)), *second])
+    assert [f["ids"] for f in _findings(app)] == [groups[3]]
+
+
 def test_drive_with_stops_is_not_judged_as_a_walk(app_and_db):
     """Out and back along a road, a kilometer or more between stops."""
     app, db = app_and_db

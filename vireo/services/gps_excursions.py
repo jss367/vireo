@@ -273,7 +273,7 @@ def _excursions(route: Sequence[int], walks: dict[int, int], stays: Sequence[Sta
     for index in sorted([*missed, *spots]):
         before = max((i for i in trusted if i < index), default=None)
         after = min((i for i in trusted if i > index), default=None)
-        if before is None or after is None or before not in walks or after not in walks:
+        if before is None or after is None or before not in walks or walks[before] != walks.get(after):
             continue
         first, stay, last = stays[before], stays[index], stays[after]
         if min(meters_between(first.frames[-1], stay.frames[0]),
