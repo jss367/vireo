@@ -26,10 +26,20 @@ def server(app_and_db):
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     yield app, server
-    # Closing the sockets from the server's own loop ends ``run``.
-    server.trigger.pull_trigger(server.asyncore.close_all.__get__(server._map))
+    sockets = {}
+
+    def stop():
+        sockets.update(server._map)
+        server._map.clear()
+
+    # The loop ends once it has no sockets to watch. They close only after it
+    # and the request threads end, because each of them, and this call, wakes
+    # the loop by writing to one.
+    server.trigger.pull_trigger(stop)
     thread.join(synchronization_timeout(10))
+    assert not thread.is_alive()
     server.task_dispatcher.shutdown()
+    server.asyncore.close_all(sockets)
 
 
 def _replace(app, endpoint, sql):
