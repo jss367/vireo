@@ -125,8 +125,9 @@ def inspector_targets(
     check_editable(db, ids, marks=marks)
     if not observed:
         return ids
-    revision, _, unlocated, _ = selection_metadata(db, ids)
-    if revision != body.get("inspector_revision"):
+    revision, mark_revision, _, unlocated, _ = selection_metadata(db, ids)
+    supplied = body.get("inspector_revision")
+    if supplied != revision and not (marks and supplied == mark_revision):
         raise ReviewConflict("Photos or keywords changed. Refresh before editing.", "keywords_changed", ids)
     if "only_unlocated" in body:
         if not location or body["only_unlocated"] is not True or not unlocated:

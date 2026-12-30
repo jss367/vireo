@@ -130,7 +130,7 @@ def _browse_rule(rule: JsonDict, catalog_key: int) -> JsonDict:
     return rule
 
 
-def selection_metadata(db: Database, ids: list[int]) -> tuple[str, list[JsonDict], list[int], int]:
+def selection_metadata(db: Database, ids: list[int]) -> tuple[str, str, list[JsonDict], list[int], int]:
     """Count the whole selection, including wildlife exclusions and partial tag matches."""
     tags = db.photo_keywords.get_for_photos(ids)
     wildlife = db.photo_review.wildlife_excluded_states(ids)
@@ -145,9 +145,16 @@ def selection_metadata(db: Database, ids: list[int]) -> tuple[str, list[JsonDict
             item["count"] += 1
     # An exchange of tags or exclusions between photos changes the edit
     # targets even if all displayed counts stay the same.
-    revision = digest([db.library.catalog(), db.library.preparation_sources(ids), tags, wildlife])
+    # Catalog marks remain valid across a disconnect. Keep every other
+    # source identifier and the observed metadata in both revisions.
+    identities, statuses = [], []
+    for pid, folder, path, status, *details in db.library.preparation_sources(ids):
+        identities.append((pid, folder, path, *details))
+        statuses.append(status)
+    mark_revision = digest([db.library.catalog(), identities, tags, wildlife])
+    revision = digest([mark_revision, statuses])
     keywords = sorted(counts.values(), key=lambda k: (-k["count"], k["name"].casefold(), k["id"]))
-    return revision, keywords, unlocated, sum(wildlife.values())
+    return revision, mark_revision, keywords, unlocated, sum(wildlife.values())
 
 
 class VisualSetupRequired(ValueError):
@@ -248,7 +255,7 @@ class ResolvedView:
         db = self.db
         targets = db.library.selection_targets(ids)
         labels = db.photo_labels.get_for_photos(ids)
-        revision, keywords, unlocated, excluded = selection_metadata(db, ids)
+        revision, mark_revision, keywords, unlocated, excluded = selection_metadata(db, ids)
         places = [tag for tag in keywords if tag["type"] == "location"]
         if places:
             points = db.library.place_points([tag["id"] for tag in places])
@@ -261,7 +268,8 @@ class ResolvedView:
             ratings=sorted({row["rating"] or 0 for row in targets}),
             flags=sorted({row["flag"] or "none" for row in targets}),
             colors=sorted({labels.get(pid, "") for pid in ids}),
-            keywords=keywords, unlocated=len(unlocated), wildlife_excluded=excluded, revision=revision,
+            keywords=keywords, unlocated=len(unlocated), wildlife_excluded=excluded,
+            revision=revision, mark_revision=mark_revision,
         )
 
     def browse_rules(self, selection: object) -> list[JsonDict]:
