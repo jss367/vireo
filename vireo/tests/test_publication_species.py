@@ -1,6 +1,10 @@
 """Automatic website selections use per-animal evidence without revising the catalog."""
 
+import os
+from types import SimpleNamespace
+
 import pytest
+import site_selections
 from highlights_payload import species_site_payloads
 from photo_preparation import PreparationCache
 from publication import Publication, ReviewNeeded, Version, _prepare_species_selection, prepare_site
@@ -510,6 +514,39 @@ def test_publishing_chosen_photos_again_reuses_their_edits(db, chosen_site, tmp_
     changed = publish()
     assert publish.edited == [ids[1], ids[2]]
     assert ids[0] in changed.overrides(ids)
+
+
+def _remounted(monkeypatch):
+    """Every file reports another device number, as after a network volume reconnects."""
+    real = os.stat
+
+    def stat(path, *args, **kwargs):
+        seen = real(path, *args, **kwargs)
+        fields = {name: getattr(seen, name) for name in dir(seen) if name.startswith("st_")}
+        return SimpleNamespace(**fields | {"st_dev": seen.st_dev + 1})
+
+    monkeypatch.setattr("export.os", SimpleNamespace(**vars(os) | {"stat": stat}))
+
+
+def test_reconnecting_the_photo_volume_keeps_finished_edits(chosen_site, tmp_path, monkeypatch):
+    rows, publish = chosen_site
+    ids = [row["photos"][0]["id"] for row in rows]
+    first = publish()
+    before = site_selections.candidate_inputs(first, ids)
+    _remounted(monkeypatch)
+    again = publish()
+    assert publish.edited == [] and again.overrides(ids) == first.overrides(ids)
+    # Finished choices of whole species are found by the same fingerprints.
+    assert site_selections.candidate_inputs(again, ids) == before
+    # A replaced original is still noticed, even at the same size and time.
+    original = tmp_path / "goose1.jpg"
+    times = original.stat()
+    replacement = tmp_path / "replacement.jpg"
+    replacement.write_bytes(b"Original")
+    os.utime(replacement, ns=(times.st_atime_ns, times.st_mtime_ns))
+    os.replace(replacement, original)
+    publish()
+    assert publish.edited == [ids[1]]
 
 
 def test_cached_edits_still_report_off_focus_photos(chosen_site, monkeypatch):

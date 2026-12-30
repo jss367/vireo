@@ -849,12 +849,16 @@ def _file_identity(path):
     Inode and change time catch a rewrite that keeps the size and modification
     time. The content is not hashed: an export can name hundreds of RAW files
     on a network volume, and this runs three times per export.
+
+    The device number is left out. macOS gives a network volume a new one each
+    time it is mounted, and website publishing keeps these identities between
+    runs, so every photo on the volume would read as replaced.
     """
     try:
         stat = os.stat(path)
     except (OSError, TypeError):
         return [path]
-    return [path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_dev, stat.st_ino]
+    return [path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino]
 
 
 def _source_identities(photo, folder_path, source_path):
