@@ -22,6 +22,7 @@ function speciesCount() {
   var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
   var locations = /** @type {HTMLInputElement} */ (document.getElementById('publishLocations'));
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
+  const frontPage = /** @type {HTMLSelectElement} */ (document.getElementById('publishFrontPage'));
   const preset = speciesPreset();
   const legacy = preset.value === 'legacy';
   const count = Number(speciesCount().value);
@@ -30,6 +31,7 @@ function speciesCount() {
     auto_prepare: /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked,
     include_map: pages && /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).checked,
     cover_id: pages && cover.value ? Number(cover.value) : null,
+    front_page_collection: pages && !legacy && frontPage.value ? Number(frontPage.value) : null,
     include_life_list: /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked,
     photos_per_species: legacy ? Number(preset.dataset.checklist) : count,
     include_highlights: /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked,
@@ -136,7 +138,16 @@ function renderPublishPrivacy() {
           + 'Photos and counts can change during preparation.');
     summary.append(note);
   }
+  if (data.front_page) {
+    const note = document.createElement('div');
+    const {name, shown, left_out: leftOut} = data.front_page;
+    note.textContent = 'Home page · ' + pluralizePublishCount(shown, 'photo', 'photos') + ' from ' + name + '.'
+      + (leftOut ? ' ' + pluralizePublishCount(leftOut, 'more is', 'more are') + ' outside this photo selection.' : '');
+    summary.append(note);
+  }
   showLabelChecks(summary, data.label_checks);
+  listItems(summary, 'Species whose photo was picked before Vireo measured it. Run Process to compare their photos',
+    data.unmeasured || []);
 }
 
 /** @param {HTMLElement} parent @param {WebsiteLabelChecks|undefined} checks */
@@ -176,7 +187,7 @@ export async function refreshPublishPreflight() {
   } catch (error) {
     if (sequence !== state.publishPreflightSequence) return;
     const scope = document.getElementById('siteScope');
-    if (scope) scope.textContent = 'Source unavailable. Choose a view or reopen it in Browse.';
+    if (scope) scope.textContent = 'Could not check the photo source. The summary below says why.';
     preview.textContent = 'Could not calculate the publish size: ' + (error instanceof Error ? error.message : String(error));
   }
 }
@@ -185,6 +196,7 @@ export function publishSettingsChanged() {
   var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
   /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).disabled = !pages;
   /** @type {HTMLSelectElement} */ (document.getElementById('publishCover')).disabled = !pages;
+  /** @type {HTMLSelectElement} */ (document.getElementById('publishFrontPage')).disabled = !pages;
   const auto = /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked;
   /** @type {HTMLElement} */ (document.getElementById('publishPrepareHint')).hidden = !auto;
   previewCover();
@@ -210,11 +222,12 @@ function updateSpeciesControls() {
   gallery.disabled = checklist.disabled;
   /** @type {HTMLInputElement} */ (document.getElementById('publishLocations')).disabled = !checklist.checked;
   /** @type {HTMLElement} */ (document.getElementById('publishCountRow')).hidden = legacy;
+  /** @type {HTMLElement} */ (document.getElementById('publishFrontPageRow')).hidden = legacy;
   /** @type {HTMLElement} */ (document.getElementById('publishPrepareLabel')).textContent = legacy
     ? 'Automatically choose and edit photos' : 'Automatically edit photos without saved edits';
   /** @type {Record<string,string>} */
   const hints = {
-    life:'Confirmed species only. Both pages use the same photos, even for species with no quality score.',
+    life:'Confirmed species only, even those with no quality score. A photo gallery would repeat the checklist’s photos.',
     highlights:'The gallery includes predictions and unidentified photos. Only confirmed species appear on the checklist.',
     portfolio:'Only photos you chose as highlights. Only confirmed species appear on the checklist.',
     unknown:'The gallery shows predictions and unidentified photos. These do not count as confirmed sightings.',
@@ -229,6 +242,7 @@ export function bindPublishFields() {
   preset.addEventListener('change', () => {
     const checklist = /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList'));
     if (checklist.disabled) checklist.checked = true;
+    /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked = preset.value !== 'life';
     speciesCount().value = preset.value === 'life' ? '1' : preset.value === 'portfolio' ? '0' : '5';
   });
   const title = /** @type {HTMLInputElement} */ (document.getElementById('publishTitle'));

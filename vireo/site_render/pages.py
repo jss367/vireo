@@ -18,9 +18,6 @@ RANKS = ("class", "order", "family", "genus")
 VIEWER_PATH = "assets/viewer.js"
 STYLESHEET_PATH = "assets/site.css"
 DEFAULT_TITLE = "Wildlife Photos"
-# The front page shows at most this many featured photos; the rest are one
-# click away on the Highlights and species pages.
-FEATURED_LIMIT = 12
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _ENV = Environment(
@@ -37,6 +34,14 @@ class SitePage:
 
     path: str
     content: str
+
+
+@dataclass(frozen=True)
+class FrontPage:
+    """The photos the user chose for the front page, under a heading, in order."""
+
+    title: str
+    photo_ids: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -222,20 +227,6 @@ class _SiteModel:
     def species_pages(self) -> list[_Species]:
         return [s for s in self.species.values() if s.photos or s.in_life_list]
 
-    def featured(self) -> list[tuple[_Species | None, dict[str, Any]]]:
-        """Highlight photos first (one per species), then Life List covers."""
-        picks: list[tuple[_Species | None, dict[str, Any]]] = []
-        used: set[int] = set()
-        for species, photos in self.buckets:
-            if photos and id(species) not in used:
-                picks.append((species, photos[0]))
-                used.add(id(species))
-        for species in self.life_list:
-            if species.cover and id(species) not in used:
-                picks.append((species, species.cover))
-                used.add(id(species))
-        return picks[:FEATURED_LIMIT + 1]
-
     def life_list_groups(self) -> list[tuple[str | None, list[_Species]]]:
         """One group per taxonomic class, or a single untitled group."""
         classes = {s.taxonomic_class for s in self.life_list}
@@ -283,8 +274,10 @@ def _species_card(species: _Species, root: str) -> dict[str, Any]:
 
 
 class _Renderer:
-    def __init__(self, model: _SiteModel, title: str, generated_at: str, cover_id: int | None) -> None:
+    def __init__(self, model: _SiteModel, title: str, generated_at: str, cover_id: int | None,
+                 front_page: FrontPage | None) -> None:
         self.cover_id = cover_id
+        self.front_page = front_page
         self.model = model
         self.title = title.strip() or DEFAULT_TITLE
         self.updated = _format_date(generated_at)
@@ -309,12 +302,12 @@ class _Renderer:
 
     def index(self) -> SitePage:
         model = self.model
-        picks = model.featured()
+        chosen = [model.photos[pid] for pid in self.front_page.photo_ids
+                  if pid in model.photos] if self.front_page else []
         cover = model.photos.get(self.cover_id) if self.cover_id else None
         if not cover:
-            cover = picks[0] if picks else next(iter(model.photos.values()), None)
+            cover = chosen[0] if chosen else next(iter(model.photos.values()), None)
         hero = _gallery_item(cover[1], cover[0], "") if cover else None
-        featured = [_gallery_item(p, s, "") for s, p in picks if not cover or p["image"] != cover[1]["image"]]
         # Prefer a different image for each section, even with Highlights off.
         used = {hero["image"]} if hero else set()
 
@@ -336,7 +329,8 @@ class _Renderer:
         return self._page(
             "index.html", "index.html", None,
             roots=roots,
-            featured=featured[:FEATURED_LIMIT],
+            front_page_title=self.front_page.title if self.front_page else "",
+            front_page=[_gallery_item(photo, species, "") for species, photo in chosen],
             species_count=len(model.species_pages),
             photo_count=len(model.photos), hero=hero,
             family_count=len(model.families),
@@ -454,10 +448,11 @@ def build_pages(
     generated_at: str = "",
     points: dict[int, tuple[float, float]] | None = None,
     cover_id: int | None = None,
+    front_page: FrontPage | None = None,
 ) -> list[SitePage]:
     """Every page, stylesheet and script, in a stable order."""
     model = _SiteModel(life_list, highlights, points)
-    renderer = _Renderer(model, title, generated_at, cover_id)
+    renderer = _Renderer(model, title, generated_at, cover_id, front_page)
     pages = [renderer.index()]
     if model.has_life_list:
         pages.append(renderer.life_list())

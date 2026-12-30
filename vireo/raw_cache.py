@@ -143,7 +143,9 @@ def _fill(entry, source, identity):
                 raise OSError("Short RAW read")
             dst.write(chunk)
             left -= len(chunk)
-        if _identity(os.fstat(src.fileno())) != identity or _identity(source.stat()) != identity:
+        # Windows reports a different st_ctime for an open file than for its
+        # path, so only the path's own reading can be held to that field.
+        if _identity(os.fstat(src.fileno()))[:4] != identity[:4] or _identity(source.stat()) != identity:
             raise OSError("RAW changed during copy")
     if entry.path.stat().st_size != entry.size:
         raise OSError("Short RAW write")

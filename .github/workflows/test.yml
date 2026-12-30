@@ -600,9 +600,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    # Windows runs the ~420 Chromium journeys on two workers in about 22
-    # minutes on top of setup, so it needs more room than the Linux runners.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 20 }}
+    # Windows runs the same ~430 journeys at roughly 2.5 s each on two
+    # workers, about 22 minutes plus setup, so it needs a longer budget.
+    # The per-test --timeout limits below are unchanged.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 35 || 20 }}
 
     steps:
       - uses: actions/checkout@v5
