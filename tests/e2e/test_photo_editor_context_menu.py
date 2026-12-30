@@ -244,11 +244,16 @@ def test_photo_editor_context_revert_restores_saved_stale_mask_state(
     live_server, page
 ):
     _open_editor(live_server, page)
+    # A saved mask keeps the local controls available even if the initial
+    # /masks request finishes late and reports no active detection.
     page.evaluate(
         """() => {
+          editorState.savedRecipe.local = {
+            mask: {ref: 'saved-mask', source_digest: 'saved-digest'},
+            regions: [{region: 'subject', adjustments: {exposure: 0.5}}],
+          };
           editorState.savedLocalStale = true;
           editorState.localStale = false;
-          editorState.localAvailable = true;
           pageModules.crop.rotateRecipe(90);
         }"""
     )
@@ -257,6 +262,7 @@ def test_photo_editor_context_revert_restores_saved_stale_mask_state(
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
     page.locator(".vireo-ctx-menu").get_by_text("Revert to saved", exact=True).click()
 
+    assert page.evaluate("() => editorState.recipe.local.mask.ref") == "saved-mask"
     assert page.evaluate("() => editorState.localStale") is True
     expect(page.locator("#localStaleBanner")).to_be_visible()
 

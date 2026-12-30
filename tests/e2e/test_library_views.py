@@ -621,7 +621,8 @@ def test_pin_a_library_tool_and_return_from_jobs_in_a_narrow_window(live_server,
     expect(pinned).to_have_css("opacity", "1")
 
 
-def test_active_tab_stays_visible_when_the_strip_shrinks_during_a_scroll(live_server, page):
+@pytest.mark.parametrize("fractional_width", [False, True])
+def test_active_tab_stays_visible_when_the_strip_shrinks_during_a_scroll(live_server, page, fractional_width):
     page.set_default_timeout(6000)
     page.set_viewport_size({"width": 900, "height": 720})
     page.goto(live_server["url"] + "/library?tool=dashboard")
@@ -629,6 +630,13 @@ def test_active_tab_stays_visible_when_the_strip_shrinks_during_a_scroll(live_se
     active = page.locator("#navTabStrip .nav-tab.active")
     expect(active).to_have_attribute("data-nav-id", "dashboard")
     expect(active).to_have_css("opacity", "1")
+    if fractional_width:
+        # The scroll limit rounds to a pixel even when the strip ends between pixels.
+        page.locator("#navTabStrip").evaluate("""strip => new Promise(resolve => {
+          strip.style.maxWidth = (strip.clientWidth - 10.5) + 'px';
+          requestAnimationFrame(() => requestAnimationFrame(resolve));
+        })""")
+        expect(active).to_have_css("opacity", "1")
     # The view picker takes width from the strip between a scroll and its
     # event. Shrinking the strip in the same task gives the same order.
     page.evaluate("""() => new Promise(resolve => {
