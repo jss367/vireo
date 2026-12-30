@@ -611,10 +611,10 @@ def test_focus_area_duck_can_beat_broad_box_without_overriding_a_choice(db, conf
     assert payload(db, pid)["primary_detection_id"] == reeds
 
 
-def _names(db, det, *guesses):
+def _names(db, det, *guesses, labels="legacy"):
     """Store one ``(species, confidence)`` guess per species model."""
     for index, (species, confidence) in enumerate(guesses):
-        db.predictions.add(det, species, confidence, f"model {index}")
+        db.predictions.add(det, species, confidence, f"model {index}", labels_fingerprint=labels)
     db.commit()
 
 
@@ -662,6 +662,27 @@ def test_named_animal_yields_to_a_focused_compact_region_and_to_a_choice(db):
     _names(db, bird, *HAWK)
     assert db.detections.get(other, .2)[0]["id"] == bird
     select_primary(db, other, trunk)
+    assert db.detections.get(other, .2)[0]["id"] == trunk
+
+
+def test_only_each_models_latest_label_set_votes(db):
+    """A reclassify keeps older label sets' rows; they no longer name the region."""
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'relabel.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, bird = _regions(db, pid, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, ("Lewis's Woodpecker", .95), ("Woodchat Shrike", .93), labels="old")
+    _names(db, bird, *HAWK, labels="old")
+    _names(db, trunk, ("Wild Turkey", .95), ("Wild Turkey", .92), labels="new")
+    _names(db, bird, *HAWK, labels="new")
+    assert db.detections.get(pid, .2)[0]["id"] == trunk
+
+    other = db.conn.execute("INSERT INTO photos(folder_id,filename) SELECT folder_id, 'relabel2.NEF' "
+                            "FROM photos WHERE id=?", (pid,)).lastrowid
+    trunk, bird = _regions(db, other, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, *LOG, labels="old")
+    _names(db, bird, *HAWK, labels="old")
+    _names(db, trunk, *LOG, labels="new")
+    _names(db, bird, ("Red-shouldered Hawk", .99), ("Northern Harrier", .11), labels="new")
     assert db.detections.get(other, .2)[0]["id"] == trunk
 
 

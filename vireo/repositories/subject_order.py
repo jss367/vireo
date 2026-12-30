@@ -73,11 +73,20 @@ def _model_votes_sql(alias: str, expr: str) -> str:
     """``expr`` over each species model's best name for the detection.
 
     One row per model, with ``name`` (scientific where stored, so spellings of
-    one species agree) and its ``score``.
+    one species agree) and its ``score``. Only the model's latest label set
+    votes, as every other reader of the region's species takes it: a
+    reclassify keeps older label sets' rows, which no longer name the region.
     """
     return f"""(SELECT {expr} FROM (
-                SELECT LOWER(COALESCE(NULLIF(scientific_name, ''), species)) AS name, MAX(confidence) AS score
-                FROM predictions WHERE detection_id = {alias}.id GROUP BY classifier_model))"""
+                SELECT LOWER(COALESCE(NULLIF(pv.scientific_name, ''), pv.species)) AS name,
+                       MAX(pv.confidence) AS score
+                FROM predictions pv WHERE pv.detection_id = {alias}.id
+                  AND pv.labels_fingerprint = (
+                      SELECT pv2.labels_fingerprint FROM predictions pv2
+                      WHERE pv2.detection_id = pv.detection_id
+                        AND pv2.classifier_model = pv.classifier_model
+                      ORDER BY pv2.created_at DESC, pv2.id DESC LIMIT 1)
+                GROUP BY pv.classifier_model))"""
 
 
 def floor_sql(min_conf: float | str | None) -> str | None:
