@@ -8,17 +8,32 @@ const cards = results.getElementsByClassName('lv-card');
 const toolbar = /** @type {HTMLElement} */ (main.querySelector('.lv-search'));
 
 // Toolbar and filter controls take focus before their change events. Retain
-// the last visible photo, but never jump back after the user scrolls away.
+// the last photo the user touched while it is on screen.
 /** @type {HTMLElement|null} */
 let engaged = null;
 // Filter controls can shrink before their change callback. Keep the last
 // painted offset while the browser reflows the bar above a scrolled grid.
 /** @type {{item:HTMLElement,top:number}|undefined} */
 let painted;
-export function filterPosition() {
-  const item = anchorCard();
+/**
+ * Where to put which photo when filters come off. Without a touched photo on
+ * screen, go to the checked one, even after the user has scrolled away from it.
+ * @param {number} [checked]
+ */
+export function filterPosition(checked = 0) {
+  const touched = onScreen(engaged);
+  const target = !touched && checked && results.querySelector('.lv-card[data-photo="' + checked + '"]');
+  const item = target instanceof HTMLElement && onScreen(target) ? target : anchorCard();
   if (!item?.dataset.photo) return;
+  if (checked && !touched && item !== target) return {photo:String(checked),top:middle(item)};
   return {photo:item.dataset.photo,top:painted?.item === item ? painted.top : item.getBoundingClientRect().top};
+}
+// The top a card of this height needs to sit halfway down the visible grid.
+/** @param {HTMLElement} card */
+function middle(card) {
+  const bounds = library.getBoundingClientRect();
+  const top = Math.max(bounds.top, toolbar.getBoundingClientRect().bottom);
+  return Math.max(top, (top + bounds.bottom - card.getBoundingClientRect().height) / 2);
 }
 /** @param {Event} event */
 function engage(event) {
@@ -26,6 +41,32 @@ function engage(event) {
 }
 results.addEventListener('focusin',engage);
 results.addEventListener('pointerdown',engage);
+
+// Search suggestions take room above the grid. Put them away when the user
+// scrolls down the photos, so they don't stay open over the results. Typing
+// brings them back, and the new results then load from the top.
+const pinned = /** @type {HTMLElement} */ (toolbar.parentElement);
+let offset = 0;
+function scrolled() { return main.scrollTop + library.scrollTop; }
+/** @param {boolean} hidden */
+function setSuggestions(hidden) {
+  if (pinned.classList.contains('lv-scrolled') === hidden) return;
+  if (scrolled()) keepPosition(() => pinned.classList.toggle('lv-scrolled', hidden));
+  else pinned.classList.toggle('lv-scrolled', hidden);
+  offset = scrolled();
+}
+function hideSuggestions() {
+  const before = offset;
+  offset = scrolled();
+  if (offset > before) setSuggestions(true);
+}
+main.addEventListener('scroll',hideSuggestions,{passive:true});
+library.addEventListener('scroll',hideSuggestions,{passive:true});
+pinned.addEventListener('input',() => setSuggestions(false),true);
+pinned.addEventListener('focusin',event => {
+  if (!scrolled() && event.target === el('findPhotos')) setSuggestions(false);
+});
+
 /** @param {Element|null|undefined} item */
 export function onScreen(item) {
   const rect = item?.isConnected && item.getBoundingClientRect();

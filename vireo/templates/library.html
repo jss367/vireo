@@ -69,54 +69,56 @@
         <label id="sizeLabel">Thumbnails <input type="range" aria-label="Thumbnail size" id="viewSize" min="120" max="400" step="10" value="190"></label>
         <button id="saveView" class="lv-primary">Save view…</button>
       </div>
-      <div id="libraryFilters" inert>
-        {% include '_filterbar.html' %}
-      </div>
-      <div class="lv-search">
-        <button type="button" class="lv-panel-toggle" id="toggleSidebar" aria-label="Toggle Library sidebar" title="Toggle Library sidebar"
-                aria-controls="librarySidebar" aria-expanded="true" hidden>
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-            <rect x="1.5" y="2" width="13" height="12" rx="2"/>
-            <path d="M9.5 2v12h3a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/>
-          </svg>
-        </button>
-        <div class="lv-view-controls">
-          <select id="viewSort" aria-label="Photo order">
-            <option value="date_desc">Newest</option><option value="date">Oldest</option>
-            <option value="rating">Rating</option><option value="quality">Quality</option>
-            <option value="name">Filename</option><option value="name_desc">Filename Z–A</option>
-            <option value="sharpness">Sharpest</option><option value="sharpness_asc">Least sharp</option>
-            <option value="prediction_confidence">Highest confidence</option>
-            <option value="prediction_confidence_asc">Lowest confidence</option>
-          </select>
-          <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
-          <span id="browseShortcuts" hidden>
-            <button type="button" id="quickCalendar" aria-label="Browse by calendar" title="Calendar heatmap">
-              <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <rect x="2" y="3.5" width="14" height="12.5" rx="2"/><path d="M2 7h14M5.5 1v5m7-5v5M5 10h2m1 0h2m1 0h2m-8 3h2m1 0h2"/>
-              </svg>
-            </button>
-            <button type="button" id="quickBoxes" aria-label="Show subject boxes" title="Detection boxes" aria-pressed="false">
-              <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <path d="M2 6V2h4m6 0h4v4M2 12v4h4m6 0h4v-4"/><rect x="5" y="6" width="8" height="6" rx="1"/>
-              </svg>
-            </button>
-          </span>
-          <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
-          <details id="gridOptions" hidden>
-            <summary>Grid</summary>
-            <div id="gridSettings"></div>
-          </details>
-          <button type="button" id="actionMenu" aria-haspopup="menu" aria-expanded="false">Actions <span aria-hidden="true">▾</span><span id="selectedCount" aria-hidden="true" hidden></span></button>
-          <button type="button" id="clearSelection" title="Clear selection (Esc)" disabled hidden>Clear selection</button>
+      <div class="lv-pinned">
+        <div id="libraryFilters" inert>
+          {% include '_filterbar.html' %}
         </div>
-        <button type="button" class="lv-panel-toggle" id="toggleInspector" aria-label="Toggle inspector" title="Toggle inspector"
-                aria-controls="libraryInspector" aria-expanded="false" hidden>
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-            <rect x="1.5" y="2" width="13" height="12" rx="2"/>
-            <path d="M9.5 2v12h3a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/>
-          </svg>
-        </button>
+        <div class="lv-search">
+          <button type="button" class="lv-panel-toggle" id="toggleSidebar" aria-label="Toggle Library sidebar" title="Toggle Library sidebar"
+                  aria-controls="librarySidebar" aria-expanded="true" hidden>
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+              <rect x="1.5" y="2" width="13" height="12" rx="2"/>
+              <path d="M9.5 2v12h3a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/>
+            </svg>
+          </button>
+          <div class="lv-view-controls">
+            <select id="viewSort" aria-label="Photo order">
+              <option value="date_desc">Newest</option><option value="date">Oldest</option>
+              <option value="rating">Rating</option><option value="quality">Quality</option>
+              <option value="name">Filename</option><option value="name_desc">Filename Z–A</option>
+              <option value="sharpness">Sharpest</option><option value="sharpness_asc">Least sharp</option>
+              <option value="prediction_confidence">Highest confidence</option>
+              <option value="prediction_confidence_asc">Lowest confidence</option>
+            </select>
+            <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
+            <span id="browseShortcuts" hidden>
+              <button type="button" id="quickCalendar" aria-label="Browse by calendar" title="Calendar heatmap">
+                <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <rect x="2" y="3.5" width="14" height="12.5" rx="2"/><path d="M2 7h14M5.5 1v5m7-5v5M5 10h2m1 0h2m1 0h2m-8 3h2m1 0h2"/>
+                </svg>
+              </button>
+              <button type="button" id="quickBoxes" aria-label="Show subject boxes" title="Detection boxes" aria-pressed="false">
+                <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <path d="M2 6V2h4m6 0h4v4M2 12v4h4m6 0h4v-4"/><rect x="5" y="6" width="8" height="6" rx="1"/>
+                </svg>
+              </button>
+            </span>
+            <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
+            <details id="gridOptions" hidden>
+              <summary>Grid</summary>
+              <div id="gridSettings"></div>
+            </details>
+            <button type="button" id="actionMenu" aria-haspopup="menu" aria-expanded="false">Actions <span aria-hidden="true">▾</span><span id="selectedCount" aria-hidden="true" hidden></span></button>
+            <button type="button" id="clearSelection" title="Clear selection (Esc)" disabled hidden>Clear selection</button>
+          </div>
+          <button type="button" class="lv-panel-toggle" id="toggleInspector" aria-label="Toggle inspector" title="Toggle inspector"
+                  aria-controls="libraryInspector" aria-expanded="false" hidden>
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+              <rect x="1.5" y="2" width="13" height="12" rx="2"/>
+              <path d="M9.5 2v12h3a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/>
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
     <div id="refinements">

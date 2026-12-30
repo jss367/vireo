@@ -129,6 +129,9 @@ def test_fast_scroll_limits_abandoned_renders_and_retries_visible_photos(
 
 
 def test_panel_changes_keep_the_selected_photo_in_place(live_server, page, large_library):
+    # A photo low in the window moves up to clear the selection strip when a
+    # panel change makes it larger. Leave room for the larger card.
+    page.set_viewport_size({"width": 1100, "height": 800})
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(80)
@@ -607,3 +610,153 @@ def test_linked_photo_keeps_offset_when_filters_come_off_quickly(live_server, pa
     expect(target).to_be_in_viewport()
     assert targets(page) == [pid]
     assert target.bounding_box()["y"] == pytest.approx(before, abs=3)
+
+
+def _search_and_check(page, live_server, index):
+    """Search for the last 62 photos and check one far down the results."""
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(80)
+    page.locator("#findPhotos").fill("bird1")
+    expect(page.locator(".lv-card")).to_have_count(62)
+    target = page.locator(".lv-card").nth(index)
+    target.evaluate("node => node.scrollIntoView({block:'center'})")
+    target.locator("input").check()
+    settle(page)
+    return target, int(target.get_attribute("data-photo"))
+
+
+def _neighbors_in_view(page, pid, ids):
+    expect(page.locator(f'.lv-card[data-photo="{pid}"]')).to_be_in_viewport(ratio=1)
+    index = ids.index(pid)
+    for near in ids[index - 1:index + 2]:
+        expect(page.locator(f'.lv-card[data-photo="{near}"]')).to_be_in_viewport()
+
+
+@pytest.mark.parametrize("inspector", [True, False])
+@pytest.mark.parametrize("width", [1100, 700])
+def test_search_stays_in_reach_and_clearing_it_keeps_the_checked_photo_in_place(
+    live_server, page, large_library, width, inspector,
+):
+    page.set_viewport_size({"width": width, "height": 700})
+    page.add_init_script(f"localStorage.setItem('vireo.library.inspectorOpen','{str(inspector).lower()}')")
+    target, pid = _search_and_check(page, live_server, 45)
+    clear = page.get_by_role("button", name="Clear search", exact=True)
+    expect(page.locator("#findPhotos")).to_be_in_viewport(ratio=1)
+    expect(clear).to_be_in_viewport(ratio=1)
+    before = target.bounding_box()["y"]
+    clear.click()
+    expect(page.locator("#coverage")).to_contain_text("167 photos")
+    settle(page)
+    assert targets(page) == [pid]
+    after = page.locator(f'.lv-card[data-photo="{pid}"]')
+    assert after.bounding_box()["y"] == pytest.approx(before, abs=3)
+
+
+@pytest.mark.parametrize("index", [2, 45])
+def test_clearing_search_after_scrolling_away_returns_to_the_checked_photo(
+    live_server, page, large_library, index,
+):
+    page.set_viewport_size({"width": 1100, "height": 1000})
+    target, pid = _search_and_check(page, live_server, index)
+    if index < 40:
+        _bottom(page)
+    else:
+        page.locator("#library main").evaluate("el => el.scrollTop = 0")
+    settle(page)
+    expect(target).not_to_be_in_viewport()
+    page.get_by_role("button", name="Clear search", exact=True).click()
+    expect(page.locator("#coverage")).to_contain_text("167 photos")
+    settle(page)
+    assert targets(page) == [pid]
+    _neighbors_in_view(page, pid, large_library)
+
+
+def test_clearing_search_returns_to_a_checked_photo_on_a_later_page(live_server, page, large_library):
+    page.set_viewport_size({"width": 1100, "height": 1000})
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(80)
+    page.locator("#findPhotos").fill("bird0")
+    expect(page.locator("#coverage")).to_contain_text("100 photos")
+    pid = large_library[30]
+    page.locator(f'.lv-card[data-photo="{pid}"] input').check()
+    page.locator("#library main").evaluate("el => el.scrollTop = 0")
+    settle(page)
+    page.get_by_role("button", name="Clear search", exact=True).click()
+    expect(page.locator("#coverage")).to_contain_text("167 photos")
+    settle(page)
+    assert targets(page) == [pid]
+    _neighbors_in_view(page, pid, large_library)
+    assert page.locator(f'.lv-card[data-photo="{pid}"]').get_attribute("data-page") == "2"
+
+
+def test_clearing_search_returns_to_a_checked_stack_without_opening_it(live_server, page, large_library):
+    seed_browse_stack(live_server["db"], large_library[104:110])
+    page.add_init_script("localStorage.setItem('vireo.library.viewStacks','true')")
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(80)
+    page.locator("#findPhotos").fill("bird1")
+    expect(page.locator(".lv-card")).to_have_count(57)
+    card = page.locator(".lv-card:has(.lv-stack)")
+    card.locator("input").first.check()
+    page.locator("#library main").evaluate("el => el.scrollTop = 0")
+    settle(page)
+    expect(card).not_to_be_in_viewport()
+    page.get_by_role("button", name="Clear search", exact=True).click()
+    expect(page.locator("#coverage")).to_contain_text("167 photos")
+    settle(page)
+    expect(card).to_be_in_viewport()
+    expect(page.locator(".lv-stack[open]")).to_have_count(0)
+
+
+def test_search_suggestions_close_when_the_photos_scroll(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    search = page.locator("#findPhotos")
+    suggestions = page.locator("#libraryFilters .vf-search-suggest")
+    search.fill("bird1")
+    expect(cards).to_have_count(62)
+    expect(suggestions).to_be_visible()
+    cards.nth(20).evaluate("node => node.scrollIntoView({block:'center'})")
+    expect(suggestions).to_be_hidden()
+    # A click then acts on the photo under the pointer, which stays put.
+    settle(page)
+    before = cards.nth(20).bounding_box()
+    page.mouse.click(before["x"] + 18, before["y"] + 18)
+    expect(cards.nth(20).locator("input")).to_be_checked()
+    settle(page)
+    assert cards.nth(20).bounding_box()["y"] == pytest.approx(before["y"], abs=2)
+    # The search closes its own list shortly after losing focus.
+    expect(suggestions).to_have_attribute("hidden", "")
+    search.focus()
+    expect(suggestions).to_be_hidden()
+    search.fill("bird14")
+    expect(cards).to_have_count(10)
+    settle(page)
+    expect(suggestions).to_be_visible()
+
+
+def test_arrow_keys_keep_the_focused_photo_below_the_pinned_search(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    cards.nth(30).evaluate("node => node.scrollIntoView({block:'start'})")
+    cards.nth(30).locator("button").first.focus()
+    for _ in range(3):
+        page.keyboard.press("ArrowUp")
+        settle(page)
+        bar = page.locator(".lv-search").bounding_box()
+        assert page.locator(".lv-card:focus-within").bounding_box()["y"] >= bar["y"] + bar["height"] - 1
+
+
+def test_changing_tools_after_scrolling_away_does_not_jump_to_the_checked_photo(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    cards.first.locator("input").check()
+    checked = int(cards.first.get_attribute("data-photo"))
+    cards.nth(60).evaluate("node => node.scrollIntoView({block:'center'})")
+    settle(page)
+    with page.expect_request(lambda r: r.url.endswith("/api/library/resolve") and "page" in r.post_data_json) as sent:
+        page.evaluate("Vireo.pageHook('openLibraryTool')('process')")
+    assert sent.value.post_data_json["anchor"] != checked
