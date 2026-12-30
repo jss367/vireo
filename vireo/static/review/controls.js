@@ -65,7 +65,7 @@ function renderStats() {
   if (state.mode !== 'review') return;
   // The tabs carry every count; the heading and the window title name the
   // one that says how much is left to do.
-  var title = 'Identify species (' + (reviewCardCounts().pending || 0) + ' pending cards)';
+  var title = 'Identify species (' + (reviewCardCounts().pending || 0).toLocaleString() + ' pending cards)';
   /** @type {HTMLElement} */ (document.getElementById('title')).textContent = title;
   document.title = 'Vireo - ' + title;
 }
@@ -87,8 +87,8 @@ function renderTabs() {
   tabsEl.innerHTML = tabs.map(function(t) {
     var cls = state.currentTab === t.id ? 'tab active' : 'tab';
     var count = counts[t.id] || 0;
-    return '<div class="' + cls + '" data-tab="' + t.id + '" title="' + count + ' cards">' +
-      t.label + '<span class="count">' + count + '</span></div>';
+    return '<div class="' + cls + '" data-tab="' + t.id + '" title="' + count.toLocaleString() + ' cards">' +
+      t.label + '<span class="count">' + count.toLocaleString() + '</span></div>';
   }).join('');
 }
 
@@ -109,7 +109,7 @@ export function renderButtons() {
   var pending = visiblePendingCards().length;
   if (pending > 0) {
     acceptAllBtn.style.display = '';
-    acceptAllBtn.textContent = 'Accept All (' + pending + ')';
+    acceptAllBtn.textContent = 'Accept All (' + pending.toLocaleString() + ')';
   } else {
     acceptAllBtn.style.display = 'none';
   }

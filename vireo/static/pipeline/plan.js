@@ -108,16 +108,16 @@ function _formatPillLabel(stage, planEntry, pillState) {
   }
 
   if (pillState === 'done-prior') {
-    return 'Already done (' + eligible + ')';
+    return 'Already done (' + eligible.toLocaleString() + ')';
   }
 
   // pillState === 'will-run' from here on.
-  if (labelSetChanged)           return 'Different label set (' + (pending || eligible) + ' to classify)';
-  if (outdated)                  return 'Outdated (' + (pending || eligible) + ' to redo)';
+  if (labelSetChanged)           return 'Different label set (' + (pending || eligible).toLocaleString() + ' to classify)';
+  if (outdated)                  return 'Outdated (' + (pending || eligible).toLocaleString() + ' to redo)';
   if (pending !== null && pending > 0 && pending < eligible) {
-    return 'Resume (' + pending + ' left)';
+    return 'Resume (' + pending.toLocaleString() + ' left)';
   }
-  return 'Will run (' + eligible + ')';
+  return 'Will run (' + eligible.toLocaleString() + ')';
 }
 
 /** @param {string} suffix @param {string} pillState @param {string | null} [text] @param {PipelineStage} [stage] */

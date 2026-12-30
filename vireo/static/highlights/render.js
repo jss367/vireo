@@ -194,7 +194,7 @@ export function renderBucket(bucket) {
 
 /** @param {number} count */
 function photosText(count) {
-  return count + ' photo' + (count === 1 ? '' : 's');
+  return count.toLocaleString() + ' photo' + (count === 1 ? '' : 's');
 }
 
 /**
@@ -212,7 +212,7 @@ function rowBody(section, expanded, expandAttr) {
   // after a rejection. Keep the button available for both cases.
   if (section.photos.length > collapsed.length || section.has_more) {
     expandBtn = '<button class="bucket-expand" ' + expandAttr + '>'
-      + (perRow === 21 ? 'Load more' : expanded ? (section.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
+      + (perRow === 21 ? 'Load more' : expanded ? (section.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining.toLocaleString() + ' more')
       + '</button>';
   }
   return '<div class="bucket-strip">' + renderStripCards(visible, section.burst_mate_count) + '</div>' + expandBtn;

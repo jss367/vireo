@@ -4,7 +4,7 @@
 // ES module.
 
 import { HASH_STATUS_LABELS, state } from './state.js';
-import { byId, errorMessage, postAuditAction } from './helpers.js';
+import { byId, counted, errorMessage, postAuditAction } from './helpers.js';
 import { escapeAttr, escapeHtml, safeFetch, timeAgo } from './shared.js';
 import { guardRepairs } from './jobs.js';
 import { loadSummary } from './summary.js';
@@ -67,10 +67,10 @@ async function acceptHash(photoId) {
 /** @param {NonNullable<AuditVerifyJob['result']>} r */
 export function showIntegrityReport(r) {
   const problems = (r.modified || 0) + (r.corrupt || 0) + (r.unreadable || 0);
-  const parts = [r.checked + ' file(s) checked'];
-  if (r.baselined) parts.push(r.baselined + ' baselined (no prior hash)');
-  if (r.missing) parts.push(r.missing + ' missing (see Orphans)');
-  parts.push(problems + ' hash problem(s)');
+  const parts = [counted(r.checked, 'file') + ' checked'];
+  if (r.baselined) parts.push(r.baselined.toLocaleString() + ' baselined (no prior hash)');
+  if (r.missing) parts.push(r.missing.toLocaleString() + ' missing (see Orphans)');
+  parts.push(counted(problems, 'hash problem'));
   byId('integrityStatus').textContent = parts.join(', ');
 }
 

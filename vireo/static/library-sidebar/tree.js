@@ -127,7 +127,8 @@ export function drawRows(tree,limit=250) {
     const value = r.op === 'only' ? key.replace(/:only$/, '') : r.id;
     const choice = {id:value, op:state && direct.checked ? 'exact' : r.op};
     const label = rowName(r);
-    const pick = node('button', r.label, 'lv-grow');
+    const shown = compact && r.compactLabel || r.label;
+    const pick = node('button', shown, 'lv-grow');
     pick.type = 'button';
     // Command-click (Ctrl-click on Windows and Linux) adds a folder or a day to the combined set or
     // removes it. Shift-click chooses a run of days.
@@ -149,8 +150,8 @@ export function drawRows(tree,limit=250) {
     if (axis === 'dates') {
       markAudit(pick,r.label,count,{audited:r.audited,last_audit:r.last_audit});
       row.title = pick.title;
-    } else pick.setAttribute('aria-label',[r.label,...spoken,count + ' photos'].filter(Boolean).join(' · '));
-    row.append(node('small', String(count)));
+    } else pick.setAttribute('aria-label',[shown,...spoken,Number(count).toLocaleString() + ' photos'].filter(Boolean).join(' · '));
+    row.append(node('small', Number(count).toLocaleString()));
     list.append(row);
     if (children && open) for (const child of children) draw(child, depth+1);
   }
@@ -248,11 +249,18 @@ export function folders(items) {
   for (const row of items) children.set(row.parent_id,(children.get(row.parent_id) || 0)+1);
   const byId = new Map(items.map(row=>[row.id,row]));
   const redundant = (/** @type {Data} */ row) => children.get(row.id) === 1 && !row.total;
+  const name = (/** @type {Data} */ row) => row.name || row.path.split('/').pop();
   return items.map(f=>{
     let parent = byId.get(f.parent_id);
-    for (let i=0; parent && i<100 && redundant(parent); i++) parent = byId.get(parent.parent_id);
+    // Tree leaves out a parent that only wraps one subfolder. The row that takes its place carries
+    // its name, so Brazil/2026 does not read as a bare "2026" beside the other top folders.
+    const skipped = [];
+    for (let i=0; parent && i<100 && redundant(parent); i++) {
+      skipped.unshift(name(parent));
+      parent = byId.get(parent.parent_id);
+    }
     const status = f.status === 'missing' ? ' · Offline' : f.status === 'partial' ? ' · Partial' : '';
-    return {id:f.id,label:(f.name || f.path.split('/').pop()) + status, context:f.path,
+    return {id:f.id,label:name(f) + status, compactLabel:[...skipped,name(f)].join('/') + status, context:f.path,
       staged:f.is_staged ? 'Staged' : '',direct:f.total,count:f.subtree,tree_parent:f.parent_id,compactParent:parent?.id ?? null,
       visible:true,op:'under',redundant:redundant(f)};
   });

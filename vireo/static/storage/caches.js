@@ -14,7 +14,7 @@ export async function loadPreviewCacheStatus() {
     var usedMb = (d.total_size / 1024 / 1024).toFixed(1);
     var quotaMb = Math.round(d.quota_bytes / 1024 / 1024);
     var fileWord = d.count === 1 ? 'file' : 'files';
-    statusEl.textContent = 'Current: ' + usedMb + ' / ' + quotaMb + ' MB (' + d.count + ' ' + fileWord + ')';
+    statusEl.textContent = 'Current: ' + usedMb + ' / ' + quotaMb.toLocaleString() + ' MB (' + d.count.toLocaleString() + ' ' + fileWord + ')';
     var rec = d.recommended_mb || 0;
     if (rec > 0 && quotaMb > 0 && quotaMb < rec) {
       warnEl.textContent = 'Recommended: ' + rec.toLocaleString() + ' MB for one preview per photo.';
@@ -52,7 +52,7 @@ export async function loadDetectionCacheStats() {
       await safeFetch('/api/detection-cache/stats', {}, { toast: false }));
     var pc = d.photo_count || 0;
     var mc = d.model_count || 0;
-    el.textContent = pc + ' ' + (pc === 1 ? 'photo' : 'photos') +
+    el.textContent = pc.toLocaleString() + ' ' + (pc === 1 ? 'photo' : 'photos') +
       ' x ' + mc + ' ' + (mc === 1 ? 'model' : 'models') + ' cached';
   } catch(e) {
     el.textContent = 'Failed to load';

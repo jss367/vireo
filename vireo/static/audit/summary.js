@@ -3,7 +3,7 @@
 // ES module.
 
 import { CHECK_LABELS } from './state.js';
-import { byId, errorMessage } from './helpers.js';
+import { byId, counted, errorMessage } from './helpers.js';
 import { estimatedDuration, formatBytes, safeFetch, timeAgo } from './shared.js';
 
 /** @param {string} name */
@@ -41,16 +41,16 @@ function summaryHeadline(s) {
     return 'Photo checks outstanding' + (s.problem_count ? ' · ' + findings : '');
   }
   if (s.status === 'stale') {
-    return 'Checks clean, but ' + s.integrity.unchecked + ' photo(s) have never been hash-verified';
+    return 'Checks clean, but ' + counted(s.integrity.unchecked, 'photo has', 'photos have') + ' never been hash-verified';
   }
   if (s.status === 'problems') {
     var parts = [];
     if (s.missing_folders > 0) {
-      parts.push(s.missing_folders + ' folder(s) missing — ' +
-        s.missing_folder_photos + ' photo(s) unreachable and excluded from all checks');
+      parts.push(counted(s.missing_folders, 'folder') + ' missing — ' +
+        counted(s.missing_folder_photos, 'photo') + ' unreachable and excluded from all checks');
     }
     if (s.problem_count > 0) {
-      parts.push(s.problem_count + ' problem(s) found — see tabs below');
+      parts.push(counted(s.problem_count, 'problem') + ' found — see tabs below');
     }
     return parts.join(' · ');
   }
