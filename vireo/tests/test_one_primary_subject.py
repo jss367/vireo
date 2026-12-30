@@ -609,3 +609,146 @@ def test_focus_area_duck_can_beat_broad_box_without_overriding_a_choice(db, conf
     assert db.detections.get(pid, .7)[0]["id"] == (duck if wins else reeds)
     select_primary(db, pid, reeds)
     assert payload(db, pid)["primary_detection_id"] == reeds
+
+
+def _names(db, det, *guesses, labels="legacy"):
+    """Store one ``(species, confidence)`` guess per species model."""
+    for index, (species, confidence) in enumerate(guesses):
+        db.predictions.add(det, species, confidence, f"model {index}", labels_fingerprint=labels)
+    db.commit()
+
+
+HAWK = (("Red-shouldered Hawk", .99), ("Red-shouldered Hawk", .74))
+LOG = (("California Towhee", .29), ("Lawrence's Goldfinch", .09))
+
+
+@pytest.mark.parametrize(("log", "hawk", "wins"), [
+    (LOG, HAWK, True),
+    # A broad region with one confident dissenting name is still unnamed.
+    ((("Lewis's Woodpecker", .91), ("Woodchat Shrike", .08)), HAWK, True),
+    # One model, or none, has not failed to name the region.
+    (LOG[:1], HAWK, False),
+    ((), HAWK, False),
+    # The rival needs every model's agreement and a high score.
+    (LOG, (("Red-shouldered Hawk", .99), ("Northern Harrier", .11)), False),
+    (LOG, (("Red-shouldered Hawk", .6), ("Red-shouldered Hawk", .2)), False),
+    (LOG, HAWK[:1], False),
+])
+def test_named_animal_leads_a_broad_region_the_models_cannot_name(db, log, hawk, wins):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'flight.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, bird = _regions(db, pid, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, *log)
+    _names(db, bird, *hawk)
+    assert db.detections.get(pid, .2)[0]["id"] == (bird if wins else trunk)
+    if wins:
+        assert db.subjects.primary_reason(bird, trunk) == "Species models agree on a different region"
+
+
+def test_named_animal_yields_to_a_focused_compact_region_and_to_a_choice(db):
+    from subjects import select_primary
+
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'lizard.NEF', ?)",
+                          (_folder(db), _af_metadata(500, 500))).lastrowid
+    lizard, robin = _regions(db, pid, ((.45, .45, .1, .1), .6), ((.1, .1, .1, .1), .9))
+    _names(db, lizard, *LOG)
+    _names(db, robin, ("American Robin", .99), ("American Robin", .9))
+    assert db.detections.get(pid, .2)[0]["id"] == lizard
+
+    other = db.conn.execute("INSERT INTO photos(folder_id,filename) SELECT folder_id, 'log.NEF' FROM photos WHERE id=?",
+                            (pid,)).lastrowid
+    trunk, bird = _regions(db, other, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, *LOG)
+    _names(db, bird, *HAWK)
+    assert db.detections.get(other, .2)[0]["id"] == bird
+    select_primary(db, other, trunk)
+    assert db.detections.get(other, .2)[0]["id"] == trunk
+
+
+def test_only_each_models_latest_label_set_votes(db):
+    """A reclassify keeps older label sets' rows; they no longer name the region."""
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'relabel.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, bird = _regions(db, pid, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, ("Lewis's Woodpecker", .95), ("Woodchat Shrike", .93), labels="old")
+    _names(db, bird, *HAWK, labels="old")
+    _names(db, trunk, ("Wild Turkey", .95), ("Wild Turkey", .92), labels="new")
+    _names(db, bird, *HAWK, labels="new")
+    assert db.detections.get(pid, .2)[0]["id"] == trunk
+
+    other = db.conn.execute("INSERT INTO photos(folder_id,filename) SELECT folder_id, 'relabel2.NEF' "
+                            "FROM photos WHERE id=?", (pid,)).lastrowid
+    trunk, bird = _regions(db, other, ((.45, .54, .55, .46), .81), ((.31, .34, .17, .15), .59))
+    _names(db, trunk, *LOG, labels="old")
+    _names(db, bird, *HAWK, labels="old")
+    _names(db, trunk, *LOG, labels="new")
+    _names(db, bird, ("Red-shouldered Hawk", .99), ("Northern Harrier", .11), labels="new")
+    assert db.detections.get(other, .2)[0]["id"] == trunk
+
+
+def test_a_large_animal_the_models_split_on_leads_its_smaller_neighbor(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'mallard.NEF')",
+                          (_folder(db),)).lastrowid
+    mallard, blackbird = _regions(db, pid, ((0, .33, .5, .55), .82), ((.42, .38, .3, .25), .48))
+    _names(db, mallard, ("Mallard × Mexican Duck", .61), ("Mallard", .1))
+    _names(db, blackbird, ("Red-winged Blackbird", .95), ("Red-winged Blackbird", .4))
+    assert db.detections.get(pid, .2)[0]["id"] == mallard
+
+
+def test_a_rival_below_the_floor_decides_nothing(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'faint.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, unread, bird = _regions(
+        db, pid, ((.45, .54, .55, .46), .81), ((.05, .05, .2, .2), .75), ((.31, .34, .17, .15), .1))
+    _names(db, trunk, *LOG)
+    _names(db, bird, *HAWK)
+
+    def leads(floor):
+        plain = db.detections.get(pid, floor)
+        assert db.detections.get_for_photos([pid], floor)[pid][0]["id"] == plain[0]["id"]
+        assert db.pipeline_features.effective_primary_box(pid, floor)["id"] == plain[0]["id"]
+        return plain[0]["id"]
+
+    assert leads(.05) == unread
+    assert leads(.2) == trunk
+    assert db.subjects.primary_reason(trunk, unread, floor=.2) == "Detector confidence"
+
+    # A floor a weak-detection rescue recorded for the photo counts as its floor.
+    db.conn.execute("INSERT INTO photo_subject_state(photo_id, detection_id, detector_model, min_conf) "
+                    "VALUES (?, ?, 'megadetector-v6', .05)", (pid, trunk))
+    db.commit()
+    assert db.pipeline_features.effective_primary_box(pid, .2)["id"] == unread
+    assert db.pipeline_features.effective_primary_box(pid, .2, rescue=False)["id"] == trunk
+    db.conn.execute("DELETE FROM photo_subject_state")
+
+    # So does the user's decision to keep a faint region.
+    db.conn.execute("UPDATE detections SET kept_subject = 1 WHERE id = ?", (bird,))
+    db.commit()
+    assert leads(.2) == unread
+
+
+def test_a_rival_from_a_detector_the_reader_leaves_out_decides_nothing(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'other.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, unread, bird = _regions(
+        db, pid, ((.45, .54, .55, .46), .81), ((.05, .05, .2, .2), .75), ((.31, .34, .17, .15), .7))
+    _names(db, trunk, *LOG)
+    _names(db, bird, *HAWK)
+    assert db.detections.get(pid, .2, "megadetector-v6")[0]["id"] == unread
+    db.conn.execute("UPDATE detections SET detector_model = 'another-detector' WHERE id = ?", (bird,))
+    db.commit()
+    assert db.detections.get(pid, .2, "megadetector-v6")[0]["id"] == trunk
+
+
+def test_every_catalog_reader_passes_its_floor_to_the_ordering():
+    import ast
+    from pathlib import Path
+
+    names = {"primary_order_sql", "subject_rank_sql"}
+    missing = []
+    for path in Path(__file__).parents[1].joinpath("repositories").glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and getattr(node.func, "id", None) in names
+                    and "floor" not in {k.arg for k in node.keywords}):
+                missing.append(f"{path.name}:{node.lineno}")
+    assert not missing, f"pass floor= so a region left out of the query cannot decide its order: {missing}"

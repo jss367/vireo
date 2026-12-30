@@ -1295,7 +1295,7 @@ def test_miss_detection_rows_skip_full_image_and_non_animal_rows(db):
     _raw_det(db, a, conf=0.7, x=0.5)
     _raw_det(db, a, conf=0.9, model="full-image")
     _raw_det(db, b, conf=0.9, category="person")
-    rows = db.detections.miss_detection_rows([a, b])
+    rows = db.detections.miss_detection_rows([a, b], 0.2)
     assert [(r["photo_id"], r["detector_confidence"]) for r in rows] == [(a, 0.7), (a, 0.3)]
 
 

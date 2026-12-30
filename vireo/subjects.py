@@ -260,7 +260,9 @@ def selection_evidence(db, photo_id, detections):
         elif len(detections) == 1:
             reason = "Only retained animal"
         else:
-            reason = db.subjects.primary_reason(first, detections[1]["id"])
+            # The list is retained at some floor, so no region below its faintest one was in play.
+            floor = min((d["detector_confidence"] for d in detections if not d["kept_subject"]), default=None)
+            reason = db.subjects.primary_reason(first, detections[1]["id"], floor=floor)
     explanation = ("Primary subject: " + reason + ".") if reason else ""
     if missed and focused:
         explanation += " Only a region covering nearly the whole photo contains the camera focus point."

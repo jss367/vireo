@@ -739,6 +739,15 @@ class StatsRepository:
                               AND {retained_region_sql(alias, floor='r.min_conf')}))
         )"""
 
+    @staticmethod
+    def _mask_floor(alias, min_conf, rescue_floors):
+        """The floor ``_mask_detection_predicate`` applies to the detection's photo, as SQL."""
+        library = repr(float(min_conf))
+        if not rescue_floors:
+            return library
+        return (f"COALESCE((SELECT r.min_conf FROM mask_rescue_floors r "
+                f"WHERE r.photo_id = {alias}.photo_id), {library})")
+
     def count_photos_pending_masks(
         self, min_conf, sam2_variant, scope_sql, scope_params, *, rescue_floors=None,
     ):
@@ -759,7 +768,7 @@ class StatsRepository:
             AND json_extract(p.segmentation_miss, '$.detection_id') = (
                 SELECT d2.id FROM detections d2 WHERE d2.photo_id = p.id
                   AND d2.category = 'animal' AND {primary}
-                ORDER BY {primary_order_sql("d2")} LIMIT 1)"""
+                ORDER BY {primary_order_sql("d2", floor=self._mask_floor("d2", min_conf, rescue_floors))} LIMIT 1)"""
         if sam2_variant:
             row = self.conn.execute(
                 f"""SELECT
@@ -912,7 +921,7 @@ class StatsRepository:
                              FROM detections d2
                             WHERE d2.photo_id = pm.photo_id
                               AND {primary_predicate}
-                            ORDER BY {primary_order_sql("d2")}
+                            ORDER BY {primary_order_sql("d2", floor=self._mask_floor("d2", detector_confidence, rescue_floors))}
                             LIMIT 1
                        )
                        AND d.detector_model = pm.detector_model
@@ -962,7 +971,7 @@ class StatsRepository:
                              FROM detections d2
                             WHERE d2.photo_id = pm.photo_id
                               AND {primary_predicate}
-                            ORDER BY {primary_order_sql("d2")}
+                            ORDER BY {primary_order_sql("d2", floor=self._mask_floor("d2", detector_confidence, rescue_floors))}
                             LIMIT 1
                        )
                        AND d.detector_model = pm.detector_model
@@ -990,6 +999,7 @@ class StatsRepository:
             return 0
         from repositories.subject_order import primary_order_sql
         self._stage_rescue_floors(rescue_floors)
+        floor = "(SELECT r2.min_conf FROM mask_rescue_floors r2 WHERE r2.photo_id = d2.photo_id)"
         row = self.conn.execute(
             f"""SELECT COUNT(*) AS n
                 FROM mask_rescue_floors r
@@ -1002,7 +1012,7 @@ class StatsRepository:
                         AND d2.detector_model IN ('megadetector-v6', 'reviewer-selected')
                         AND d2.category = 'animal'
                         AND {retained_region_sql("d2", floor="r.min_conf")}
-                      ORDER BY {primary_order_sql("d2")}
+                      ORDER BY {primary_order_sql("d2", floor=floor)}
                       LIMIT 1)
                 JOIN photo_masks pm
                   ON pm.photo_id = p.id
@@ -1056,7 +1066,7 @@ class StatsRepository:
                              FROM detections d2
                             WHERE d2.photo_id = pm.photo_id
                               AND {primary_predicate}
-                            ORDER BY {primary_order_sql("d2")}
+                            ORDER BY {primary_order_sql("d2", floor=self._mask_floor("d2", detector_confidence, rescue_floors))}
                             LIMIT 1
                        )
                        AND d.detector_model = pm.detector_model
@@ -1075,7 +1085,7 @@ class StatsRepository:
         ``rescue`` is ``measured_subject_sql``'s: with it, a weak-rescued
         frame's subject counts, as in ``list_photos_for_eye_keypoint_stage``.
         """
-        from repositories.subject_order import measured_subject_sql, primary_order_sql
+        from repositories.subject_order import measured_floor_sql, measured_subject_sql, primary_order_sql
         ws = self.workspace_id_fn()
         row = self.conn.execute(
             f"""SELECT COUNT(DISTINCT p.id) AS n
@@ -1100,7 +1110,7 @@ class StatsRepository:
                       SELECT d2.id FROM detections d2
                       WHERE d2.photo_id = p.id
                         AND {measured_subject_sql("d2", rescue=rescue)}
-                      ORDER BY {primary_order_sql("d2")}
+                      ORDER BY {primary_order_sql("d2", floor=measured_floor_sql("d2", min_conf, rescue=rescue))}
                       LIMIT 1
                   ){scope_sql}""",
             (ws, min_conf, min_conf, *scope_params),
@@ -1110,7 +1120,7 @@ class StatsRepository:
     def count_eye_keypoint_stale(self, min_conf, scope_sql, scope_params, *, rescue=True):
         """Count eligible photos stamped under a non-current eye fingerprint."""
         from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
-        from repositories.subject_order import measured_subject_sql, primary_order_sql
+        from repositories.subject_order import measured_floor_sql, measured_subject_sql, primary_order_sql
         ws = self.workspace_id_fn()
         row = self.conn.execute(
             f"""SELECT COUNT(DISTINCT p.id) AS n
@@ -1138,7 +1148,7 @@ class StatsRepository:
                       SELECT d2.id FROM detections d2
                       WHERE d2.photo_id = p.id
                         AND {measured_subject_sql("d2", rescue=rescue)}
-                      ORDER BY {primary_order_sql("d2")}
+                      ORDER BY {primary_order_sql("d2", floor=measured_floor_sql("d2", min_conf, rescue=rescue))}
                       LIMIT 1
                   ){scope_sql}""",
             (ws, min_conf, EYE_KP_FINGERPRINT_VERSION, min_conf, *scope_params),
@@ -1149,7 +1159,7 @@ class StatsRepository:
         self, min_species_conf, min_conf, scope_sql, scope_params, *, rescue=True,
     ):
         """Count photos whose winning prediction the eye stage would attempt."""
-        from repositories.subject_order import measured_subject_sql, primary_order_sql
+        from repositories.subject_order import measured_floor_sql, measured_subject_sql, primary_order_sql
         ws = self.workspace_id_fn()
         # Window function pins the same per-photo prediction the stage
         # would pick (taxonomy-present first, then detector_conf desc,
@@ -1200,7 +1210,7 @@ class StatsRepository:
                           SELECT d2.id FROM detections d2
                           WHERE d2.photo_id = p.id
                             AND {measured_subject_sql("d2", rescue=rescue)}
-                          ORDER BY {primary_order_sql("d2")}
+                          ORDER BY {primary_order_sql("d2", floor=measured_floor_sql("d2", min_conf, rescue=rescue))}
                           LIMIT 1
                       )
                       AND pr.labels_fingerprint = (

@@ -423,7 +423,7 @@ class MasksFeaturesRepository:
             f"SELECT id FROM detections WHERE photo_id=pm.photo_id "
             f"AND {retained_region_sql()} AND detector_model!='full-image' "
             f"AND category='animal' {detector_filter} "
-            f"ORDER BY {primary_order_sql()} LIMIT 1) "
+            f"ORDER BY {primary_order_sql(floor=min_conf)} LIMIT 1) "
             f"WHERE pm.photo_id=? AND pm.variant=?",
             (min_conf, photo_id, variant),
         ).fetchone()
@@ -623,7 +623,7 @@ class MasksFeaturesRepository:
                         WHERE d2.photo_id = pm.photo_id
                           AND d2.detector_model != 'full-image'
                           {conf_pred}
-                        ORDER BY {primary_order_sql("d2")}
+                        ORDER BY {primary_order_sql("d2", floor=detector_confidence)}
                         LIMIT 1
                    )
                    AND d.detector_model = pm.detector_model
@@ -972,7 +972,7 @@ class MasksFeaturesRepository:
                 WHERE wf.workspace_id = ?
                   AND d.detector_model != 'full-image'
                   AND {retained_region_sql('d')}
-                ORDER BY p.id, {primary_order_sql("d")}""",
+                ORDER BY p.id, {primary_order_sql("d", floor=min_conf)}""",
             (self.workspace_id, min_conf),
         ).fetchall()
 
@@ -1000,7 +1000,7 @@ class MasksFeaturesRepository:
                     WHERE p.folder_id IN ({placeholders})
                       AND p.mask_path IS NULL
                       AND {retained_region_sql('d')}
-                    ORDER BY p.id, {primary_order_sql("d")}""",
+                    ORDER BY p.id, {primary_order_sql("d", floor=min_conf)}""",
                 [ws_id, *folder_ids, min_conf],
             ).fetchall()
         else:
@@ -1014,7 +1014,7 @@ class MasksFeaturesRepository:
                    WHERE wf.workspace_id = ?
                      AND p.mask_path IS NULL
                      AND {retained_region_sql('d')}
-                   ORDER BY p.id, {primary_order_sql("d")}""",
+                   ORDER BY p.id, {primary_order_sql("d", floor=min_conf)}""",
                 (ws_id, min_conf),
             ).fetchall()
 
@@ -1049,7 +1049,7 @@ class MasksFeaturesRepository:
         current keypoint fingerprint) and ``rescue`` (weak-detection rescue
         is on, so a rescued frame's subject counts) are resolved by the façade.
         """
-        from repositories.subject_order import measured_subject_sql, primary_order_sql
+        from repositories.subject_order import measured_floor_sql, measured_subject_sql, primary_order_sql
         ws_id = self.workspace_id
         # Resolve the effective primary the same way mask extraction and
         # ``set_active_mask_variant`` do: the top-ordered non-full-image
@@ -1106,7 +1106,7 @@ class MasksFeaturesRepository:
                     SELECT d2.id FROM detections d2
                     WHERE d2.photo_id = p.id
                       AND {measured_subject_sql("d2", rescue=rescue)}
-                    ORDER BY {primary_order_sql("d2")}
+                    ORDER BY {primary_order_sql("d2", floor=measured_floor_sql("d2", min_conf, rescue=rescue))}
                     LIMIT 1
                  )
                  AND (p.eye_kp_fingerprint IS NULL
