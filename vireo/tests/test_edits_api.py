@@ -481,7 +481,9 @@ def test_transfer_allows_library_review_of_its_own_photos(active_transfer, field
     assert db.photos.get(pid)[field] == value
 
 
-@pytest.mark.parametrize("route", ["/api/species-best/choose", "/api/v1/species-best/choose", "/api/species-highlights"])
+@pytest.mark.parametrize("route", [
+    "/api/species-best/choose", "/api/v1/species-best/choose", "/api/species-highlights", "/api/photo-preferences",
+])
 def test_transfer_allows_best_photo_choices_and_undo(app_and_db, route):
     app, db = app_and_db
     client = app.test_client()
@@ -495,7 +497,7 @@ def test_transfer_allows_best_photo_choices_and_undo(app_and_db, route):
         return db.species_curation.get_highlights("Bald Eagle").get("Bald Eagle", [])
 
     with _active_transfer(app, db):
-        response = client.post(route, json={"species": "Bald Eagle", "photo_id": first},
+        response = client.post(route, json={"species": "Bald Eagle", "photo_id": first, "purpose": "species_representative"},
                                headers={"X-Vireo-Token": app.config["API_TOKEN"]})
         assert response.status_code == 200, response.get_json()
         assert chosen() == [first]
@@ -509,6 +511,9 @@ def test_transfer_allows_best_photo_choices_and_undo(app_and_db, route):
         removed = client.delete("/api/species-highlights", json={"species": "Bald Eagle", "photo_id": second})
         assert removed.get_json()["removed"]
         assert chosen() == [first]
+        cleared = client.delete("/api/photo-preferences", json={"species": "Bald Eagle", "purpose": "species_representative"})
+        assert cleared.status_code == 200
+        assert chosen() == []
 
 
 @pytest.mark.parametrize("action", ["process", "export", "collection", "color_label"])
