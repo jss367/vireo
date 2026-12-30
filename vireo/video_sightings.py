@@ -49,22 +49,42 @@ def _identity(db, name, linked, resolver):
             "inat_id": taxon.get("inat_id")}
 
 
-def confirmed_rows(db):
-    rows = sighting_rows(db, accepted_only=True)
-    if not rows:
-        return []
+def _identify(db, names):
     linked = defaultdict(set)
     for keyword in db.species_curation.get_life_list_keywords():
         linked[keyword["species"].casefold()].add(keyword["taxon_id"])
     resolver = SpeciesResolver(db=db)
-    identities = {}
-    result = []
-    for row in rows:
-        name = row["species"]
-        if name not in identities:
-            identities[name] = _identity(db, name, linked, resolver)
-        result.append({**row, **identities[name]})
-    return result
+    return {name: _identity(db, name, linked, resolver) for name in dict.fromkeys(names)}
+
+
+def confirmed_rows(db):
+    rows = sighting_rows(db, accepted_only=True)
+    if not rows:
+        return []
+    identities = _identify(db, [row["species"] for row in rows])
+    return [{**row, **identities[row["species"]]} for row in rows]
+
+
+def species_identities(db, names):
+    """``{name: (its own taxon identities, those with every group above it)}``.
+
+    Identities are written as the sidebar's Species choices are. A name with
+    no taxon has the identity of the species keyword spelled the same way,
+    unless that spelling stands for several.
+    """
+    if not names:
+        return {}
+    own = {}
+    for name, taxon in _identify(db, names).items():
+        if not taxon["taxon_id"]:
+            spelled = db.keywords.species_identities_named(name)
+            own[name] = spelled if len(spelled) == 1 else set()
+            continue
+        own[name] = {f"taxon:{taxon['taxon_id']}"}
+        if taxon["inat_id"]:
+            own[name].add(f"inat:{taxon['inat_id']}")
+    above = db.species_curation.get_ancestor_identities(set().union(*own.values()))
+    return {name: (ids, ids.union(*(above[identity] for identity in ids))) for name, ids in own.items()}
 
 
 def observed_at(row):

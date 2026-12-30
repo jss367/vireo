@@ -10,6 +10,7 @@ import { clipDuration } from './clips.js';
  * @property {URLSearchParams} link the address the page opened with; video_id, version and seconds name one moment
  * @property {(clips: Clip[], play: (clip: Clip, ordered: Clip[]) => void) => void} [changed]
  * @property {() => void} [unavailable]
+ * @property {() => void} [edited] a clip was reviewed or identified, or a scan finished
  */
 const { safeFetch, VireoTextSearch } = window;
 const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('videoLibrary'));
@@ -35,6 +36,8 @@ let session = 0;
 /** @type {VideoPage} */
 let host;
 let linkedVideo = 0;
+// The page is showing clips it read itself, so this list may be older or empty.
+let outdated = false;
 // Position to restore whenever the current clip's source (re)loads, e.g. after a proxy fallback.
 let startAt = 0;
 const speciesInput = field('sightingSpecies');
@@ -136,6 +139,7 @@ async function refresh() {
   const result = await safeFetch('/api/videos');
   if (token !== session) return;
   clips = result.clips;
+  outdated = false;
   host.changed?.(clips, play);
   if (dialog.open) renderGrid();
 }
@@ -145,14 +149,14 @@ function post(path, body) {
   return safeFetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) }, {toast: false});
 }
 
-/** @param {string} id @param {number} token */
-async function waitForJob(id, token) {
-  while (token === session) {
+/** @param {string} id @param {number} token @param {boolean} [toEnd] keep waiting once the dialog has moved on */
+async function waitForJob(id, token, toEnd = false) {
+  while (toEnd || token === session) {
     const job = await safeFetch('/api/jobs/' + id, {}, {toast: false});
-    if (token !== session) return;
+    if (!toEnd && token !== session) return;
     if (job.status === 'completed') return job.result;
     if (['failed', 'cancelled'].includes(job.status)) throw new Error(job.errors?.join(' ') || job.status);
-    status.textContent = ['paused', 'pausing'].includes(job.status)
+    if (token === session) status.textContent = ['paused', 'pausing'].includes(job.status)
       ? 'Job is ' + job.status + '. Resume in Jobs.'
       : [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ')
         + (job.progress ? window.VireoEta.estimateSuffix(job.progress) : '');
@@ -185,9 +189,16 @@ async function scan() {
   status.textContent = 'Scanning…';
   try {
     const started = await post('/api/videos/scan', {source: field('videoSource').value.trim()});
-    const result = await waitForJob(started.job_id, token);
-    if (token !== session || !result) return;
-    status.textContent = [result.indexed + ' indexed', ...result.errors, ...result.warnings].join(' · ');
+    const result = await waitForJob(started.job_id, token, true);
+    if (!result) return;
+    host.edited?.();
+    if (token === session) {
+      status.textContent = [result.indexed + ' indexed', ...result.errors, ...result.warnings].join(' · ');
+    } else if (dialog.open) {
+      // Leave the clip or list now showing alone. All clips reads the list again.
+      outdated = true;
+      return;
+    }
     await refresh();
   } catch (error) {
     if (token === session) status.textContent = String(error);
@@ -208,6 +219,7 @@ async function saveReview() {
     });
     Object.assign(clip, review);
     host.changed?.(clips, play);
+    host.edited?.();
     if (token !== session) return;
     details(clip);
     status.textContent = 'Saved to ' + clip.name + '.xmp';
@@ -240,6 +252,12 @@ function play(clip, ordered) {
   openClip(clip);
 }
 
+/** Play a clip the page read itself. @param {Clip} clip @param {Clip[]} ordered */
+export function playClip(clip, ordered) {
+  outdated = true;
+  play(clip, ordered);
+}
+
 /** Open the moment the address names, or read the clips for a page that shows them. @param {VideoPage} page */
 export function connectVideos(page) {
   host = page;
@@ -251,16 +269,25 @@ export function connectVideos(page) {
 export function manageVideos(scan = false) {
   showLibrary();
   if (scan) field('videoSource').focus();
-  refresh().catch(error => {
+  const reading = refresh(), token = session;
+  reading.catch(error => {
     host.unavailable?.();
-    status.textContent = String(error);
+    if (token === session) status.textContent = String(error);
   });
 }
 
 dialog.addEventListener('keydown', event => event.stopPropagation());
 dialog.addEventListener('close', stop);
 element('videoClose').addEventListener('click', () => dialog.close());
-element('videoBack').addEventListener('click', () => { stop(); renderGrid(); });
+element('videoBack').addEventListener('click', () => {
+  stop();
+  if (!outdated) return renderGrid();
+  status.textContent = 'Loading videos…';
+  const reading = refresh(), token = session;
+  /** @param {string} text */
+  const report = text => { if (token === session) status.textContent = text; };
+  reading.then(() => report(''), error => report(String(error)));
+});
 element('videoNext').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) + 1]); });
 element('videoPrev').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) - 1]); });
 player.addEventListener('error', () => {
@@ -412,7 +439,7 @@ async function saveSighting(clip, data) {
     const result = await post(url(clip, 'sightings'), data);
     clip.sightings = result.sightings;
     host.changed?.(clips, play);
-    document.dispatchEvent(new CustomEvent('vireo:video-sightings-changed', {detail: clip}));
+    host.edited?.();
     if (token !== session) return;
     renderSightings(clip);
     if ('species' in data) speciesInput.value = '';

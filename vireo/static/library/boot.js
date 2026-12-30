@@ -24,7 +24,7 @@ import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {linkedScope} from './links.js';
-import {bindVideos} from './videos.js';
+import {bindVideos,focusedVideo,focusVideo,videoSummary,videoTiles} from './videos.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
@@ -1247,7 +1247,9 @@ function render(position) {
     button('Collections, labels and maintenance…',()=>location.assign('/pipeline?from=library')));
   results.className = 'lv-grid';
   grid = showGrid({data:result, page, size, signal:cancel.signal, card,
-    read:(index,anchor) => readPage(scope, index,anchor),
+    read:(index,anchor) => readPage(scope, index,anchor,false),
+    videos:result.videos?.clips.length ? videoTiles({clips:result.videos.clips, ...ordering(), info:cardInfo, play:playVideo,
+      named:!catalog.card_fields || catalog.card_fields.includes('filename')}) : undefined,
     remember:index => {
       if (page !== index) { page = index; remember(); }
     },
@@ -1277,10 +1279,11 @@ function render(position) {
 function ordering() {
   return {sort:input('viewSort').value, group:input('viewGroup').value, stacks:input('viewStacks').checked};
 }
+// The clips of a view come whole with its first batch of photos.
 /** @param {Data} target @param {number} index */
-function readPage(target, index, anchor=0) {
+function readPage(target, index, anchor=0, videos=true) {
   return request('library/resolve', {...target, detections:showBoxes(), tool:reviewTools.has(tool) ? 'review' : tool,
-    preview:tool === 'inaturalist', size, page:index, ...(anchor ? {anchor} : {}),
+    preview:tool === 'inaturalist', ...(videos && tool === 'browse' ? {videos} : {}), size, page:index, ...(anchor ? {anchor} : {}),
     ...ordering(), ...(autoSort ? {sort:'auto'} : {}), ...(tool === 'life-list' ? lifeOrdering() : {})}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
 // A whole-view selection can be larger than the request body limit.
@@ -1295,6 +1298,12 @@ function showCoverage(data) {
   const offline = data.offline.toLocaleString() + ' offline · ';
   coverage.textContent = tool === 'dashboard' ? available + (data.offline ? offline : '') :
     photoCount(data.total) + ' · ' + available + offline;
+  const videos = videoSummary(data.videos, input('viewSort').value, input('viewGroup').value);
+  if (videos) {
+    const manage = button(videos, () => el('openVideos').click(), 'lv-visual-setup');
+    manage.title = 'Manage videos';
+    coverage.append(manage, ' · ');
+  }
   const line = visualSearchStatus(data).line;
   const counts = data.coverage || data;
   if (!data.visual_search || counts.indexed < (counts.candidates ?? data.total)) {
@@ -1342,6 +1351,7 @@ function fallbackPage(data, index) {
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition|'live'} [position] */
 async function load(anchor=0, initial=null, position=undefined, expand=false, focus=true) {
   const gen = ++generation;
+  const video = focusedVideo();
   refreshCovers = false;
   // Validate small selections against the same read snapshot as the page.
   const checkSelection = dirty && selected.size;
@@ -1408,11 +1418,13 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
     viewProgress.done();
     // Selection validation can drop the very card that was at the top.
     // Measure against the old DOM using the IDs that survived the edit.
-    render(position === 'live' ? survivingPosition(data.photos,page) : position);
+    const place = position === 'live' ? survivingPosition(data.photos,page) : position;
+    render(place);
     results.inert = false;
     results.setAttribute('aria-busy','false');
     setActionsInert(false);
     if (focus && anchor && data.photos) restoreCard(data.photos, anchor, expand, position !== 'live');
+    focusVideo(video, position === 'live' && !place);
     if (pendingSave) { pendingSave = false; saveView(); }
     // A queued review edit finished while this page was loading. Reload again
     // so the grid reads after that write instead of keeping the earlier state.
@@ -1810,7 +1822,7 @@ const metadataChanged = () => {
   if (ready && !dialog.open && el('keywordManager').hidden) void reconcile();
 };
 document.addEventListener('photo:metadatachanged', metadataChanged);
-for (const event of ['vireo:video-sightings-changed','lightbox:flagchanged','lightbox:photodeleted','lightbox:renderchanged',
+for (const event of ['lightbox:flagchanged','lightbox:photodeleted','lightbox:renderchanged',
     'lightbox:keywordadded','lightbox:specieschanged','vireo:folder-health-changed']) {
   document.addEventListener(event, metadataChanged);
 }
@@ -1855,7 +1867,17 @@ window.Vireo.registerPageHooks({
   getPhotoMenuOptions: (_id,target) => target.closest('#browseCompareOverlay')
     ? {closePreview:() => el('browseCompareOverlay').click()} : undefined,
 });
-bindVideos(query, () => Number(scope?.view.choices.folders?.id) || 0);
+const playVideo = bindVideos(query, () => Number(scope?.view.choices.folders?.id) || 0, () => {
+  if (!ready || dialog.open || tool !== 'browse' || !el('keywordManager').hidden) return metadataChanged();
+  dirty = true;
+  // A scan can finish long after the dialog closed, while a photo has the focus.
+  const photo = document.activeElement?.closest('.lv-card')?.getAttribute('data-photo');
+  void load(0, null, 'live').then(() => {
+    if (photo && document.activeElement === document.body) {
+      focusCard(results.querySelector('.lv-card[data-photo="' + photo + '"]'));
+    }
+  });
+});
 void checkPendingSync();
 // Links from other pages open one of these on arrival. Neither needs the grid.
 const arrival = {videos:'openVideos', sync:'syncBannerReviewButton'}[query.get('panel') || ''];

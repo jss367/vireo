@@ -1450,6 +1450,28 @@ def test_library_uses_configured_stack_time_gap_and_cover_first_order(shared):
     assert post(client, **options, ids_only=True, covers_only=True)["ids"] == [3]
 
 
+@pytest.mark.parametrize("group", ["", "day"])
+@pytest.mark.parametrize("sort, lead", [
+    ("date", {"timestamp": "2025-10-01T05:00:00", "filename": "b.jpg"}),
+    ("date_desc", {"timestamp": "2025-10-01T05:00:01", "filename": "c.jpg"}),
+    ("name", {"filename": "b.jpg"}),
+    ("name_desc", {"filename": "c.jpg"}),
+    ("rating", {"rating": 4, "filename": "c.jpg"}),
+])
+def test_a_stack_names_the_photo_that_places_it(shared, group, sort, lead):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        for photo, name, second, quality, rating in ((1, "b.jpg", 0, 1, 2), (3, "c.jpg", 1, 0, 4)):
+            db.conn.execute(
+                "UPDATE photos SET filename=?, timestamp=?, quality_score=?, rating=? WHERE id=?",
+                (name, f"2025-10-01T05:00:0{second}", quality, rating, photo))
+    photos = post(client, view=view(), sort=sort, group=group, stacks=True)["photos"]
+    stack = next(row for row in photos if row["members"] == [1, 3])
+    assert stack["id"] == 1
+    assert stack["lead"] == lead
+    assert not any("lead" in row for row in photos if len(row["members"]) < 2)
+
+
 def test_retained_selection_is_limited_to_requested_visible_ids_in_scope(shared):
     client, _, _, remote, hidden = shared
     selected = [1, 2, remote, hidden]

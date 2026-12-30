@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
 from metadata_search import has_metadata_rule
 from repositories.collections import SnapshotMembers, normalize_browse_stack_config
-from services import library_highlights, library_life_list
+from services import library_highlights, library_life_list, library_videos
 from services.library_sections import extra_rules, section_nodes
 from services.navigation import date_navigation, place_navigation
 from services.species_navigation import species_navigation
@@ -181,6 +181,8 @@ class ResolvedView:
         self.rules = inject_active_visual_model(db, [*self.view.rules(skip), *extra_rules(db, self.view, skip)])
         if self.saved and self.saved["snapshot"]:
             self.rules.append(SnapshotMembers(self.saved["id"]))
+        # Ranking and paging add photo ids to ``rules``. Clips read the view's own.
+        self.view_rules = [*self.rules]
         self.folder = self.view.folder(skip)
         self.rel = db.library.relation(self.rules, self.folder)
         self.model, self.visual_error = visual_search_model(db)
@@ -383,9 +385,15 @@ class ResolvedView:
             return result
         if tool not in ("browse", "review", "cull", "process", "export"):
             raise ValueError("Unknown tool")
+        result = self._photo_page(body, order, page, size)
+        if tool == "browse" and body.get("videos") is True:
+            result["videos"] = library_videos.in_view(self)
+        return result
+
+    def _photo_page(self, body: JsonDict, order: str, page: int, size: int) -> JsonDict:
         if self.ranked is not None:
             return self._visual_page(body, page, size)
-        return repo.page(
+        return self.db.library.page(
             self.rules,
             self.folder,
             order,

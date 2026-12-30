@@ -86,17 +86,21 @@ class _EntireLibrary(CollectionRepository):
                        subject_sharpness, sharpness, rating, width, height, file_size
                 FROM wanted CROSS JOIN json_each(wanted.ids) j JOIN photos p ON p.id = j.value
             ), ranked AS (
-                SELECT card, p.id, ROW_NUMBER() OVER (PARTITION BY card ORDER BY {STACK_COVER_ORDER}) AS rank
+                SELECT card, p.id, ROW_NUMBER() OVER (PARTITION BY card ORDER BY {STACK_COVER_ORDER}) AS rank,
+                       ROW_NUMBER() OVER (PARTITION BY card ORDER BY {PHOTO_SORT_ORDERS[sort]}) AS place
                 FROM members p ORDER BY card, {PHOTO_DATE_ASC_ORDER}
             ), covers AS (
-                SELECT card, MAX(id) FILTER (WHERE rank = 1) AS cover_id, GROUP_CONCAT(id) AS member_ids
+                SELECT card, MAX(id) FILTER (WHERE rank = 1) AS cover_id,
+                       MAX(id) FILTER (WHERE place = 1) AS lead_id, GROUP_CONCAT(id) AS member_ids
                 FROM ranked GROUP BY card
             )
             SELECT b.page, b.total, c.member_ids AS _browse_stack_member_ids,
+                   l.filename AS _stack_lead_filename, l.{self._stack_sort_spec(sort)["key"]} AS _stack_lead_key,
                    p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
                    p.sharpness, p.width, p.height, p.file_size, p.extension, p.companion_path, p.quality_score
             FROM bounds b LEFT JOIN covers c ON TRUE
-            LEFT JOIN photos p ON p.id = c.cover_id LEFT JOIN folders f ON f.id = p.folder_id
+            LEFT JOIN photos p ON p.id = c.cover_id LEFT JOIN photos l ON l.id = c.lead_id
+            LEFT JOIN folders f ON f.id = p.folder_id
             ORDER BY c.card
             """,
             [*params, anchor, size, page, size, size],
@@ -370,10 +374,11 @@ class LibraryRepository:
 
     def page(self, rules, folder, sort, page, size, stacks, anchor=None, stack_config=None):
         page, total, rows = self._page_rows(rules, folder, sort, page, size, stacks, anchor, stack_config)
+        lead_key = self.source()._stack_sort_spec(sort)["key"]
         result = []
         for row in rows:
             item = dict(row)
-            members = item.get("_browse_stack_member_ids")
+            members = [int(v) for v in (item.get("_browse_stack_member_ids") or "").split(",") if v]
             result.append(
                 {
                     **{
@@ -397,7 +402,11 @@ class LibraryRepository:
                         )
                     },
                     "companion_extension": os.path.splitext(item.get("companion_path") or "")[1],
-                    "members": [int(v) for v in members.split(",")] if members else [],
+                    "members": members,
+                    # The member that decides where a stack stands. Its cover is
+                    # chosen on quality, so it is often another photo.
+                    **({"lead": {lead_key: item["_stack_lead_key"], "filename": item["_stack_lead_filename"]}}
+                       if len(members) > 1 else {}),
                     **({"stack_confidence": item["_stack_lead_prediction_confidence"]}
                        if "_stack_lead_prediction_confidence" in item else {}),
                 }

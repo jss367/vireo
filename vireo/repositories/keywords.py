@@ -625,6 +625,13 @@ class KeywordRepository:
         ).fetchone()
         return row["name"] if row else None
 
+    def species_identities_named(self, name):
+        """The distinct identities of the species keywords spelled ``name``."""
+        return {row[0] for row in self.conn.execute(
+            f"""SELECT DISTINCT {identity_sql()} FROM keywords k
+                WHERE k.name = ? COLLATE NOCASE AND (k.is_species = 1 OR k.type = 'taxonomy')""", (name,),
+        )}
+
     def top_level_species_keyword(self, name):
         """The species keyword ``add_keyword(name, is_species=True)`` matches.
 
