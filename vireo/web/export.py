@@ -499,7 +499,8 @@ def create_export_blueprint(
 
         ``first_output_path`` is the first planned file after numbering conflicts.
         ``list_files`` adds every output path with its location and edit state,
-        and the photos that would not be written.
+        and the photos that would not be written. Set preview_only to compute
+        a live summary without recording approval to start a Library job.
         """
         body = request.get_json(silent=True) or {}
         if "library_manifest" in body:
@@ -590,7 +591,9 @@ def create_export_blueprint(
             )
         except ExportPreflightError as exc:
             return json_error(str(exc), status=409)
-        if "library_manifest" in body:
+        # Canceling a browser request cannot stop a preflight already running
+        # here. Only the explicit review may replace the approved settings.
+        if "library_manifest" in body and body.get("preview_only") is not True:
             files = _preflight_listing(db, preview, hidden, metadata["requested_fields"], version_options)["files"]
             try:
                 library_actions.approve_export(db, body, files)

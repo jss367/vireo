@@ -110,10 +110,15 @@ export function liveExportSummary(editor,signal,count,manifest) {
   let timer = 0;
   let revision = 0;
   let controller = new AbortController();
-  function update() {
+  function cancel() {
+    ++revision;
     controller.abort();
     clearTimeout(timer);
-    const current = ++revision;
+  }
+  function update() {
+    if (signal.aborted || editor.inert || editor.hidden) return;
+    cancel();
+    const current = revision;
     summary.textContent = 'Checking output…';
     if (input('folderPreparation').value) {
       summary.textContent = 'Check export to prepare the photos and review final names and metadata.';
@@ -127,7 +132,7 @@ export function liveExportSummary(editor,signal,count,manifest) {
         const settings = exportBody(count);
         const token = await manifest();
         if (check.aborted) return;
-        const plan = await request('jobs/export/preflight',{...settings,library_manifest:token,list_files:false},check);
+        const plan = await request('jobs/export/preflight',{...settings,library_manifest:token,list_files:false,preview_only:true},check);
         if (signal.aborted || current !== revision) return;
         const info = plan.location_summary;
         const included = settings.metadata_fields.includes('location');
@@ -144,8 +149,9 @@ export function liveExportSummary(editor,signal,count,manifest) {
     },350);
   }
   for (const event of ['change','input','vireo:job-settings-saved']) editor.addEventListener(event,update,{signal});
-  signal.addEventListener('abort',()=>{clearTimeout(timer);controller.abort();summary.remove();},{once:true});
+  signal.addEventListener('abort',()=>{ cancel(); summary.remove(); },{once:true});
   update();
+  return {cancel,update};
 }
 
 /** @param {HTMLElement} review @param {Data} plan @param {Data} body */

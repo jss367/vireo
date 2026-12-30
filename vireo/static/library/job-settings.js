@@ -171,10 +171,11 @@ export async function jobSettings(action,data,previous,targets,comparison,review
   else if (comparison) configureAlbumReview(editor,check,signal);
   modal.append(editor);
   const manifest = targetManifest(editor,data,targets,signal);
-  if (!process && !comparison && !previous) liveExportSummary(editor,signal,data.count,manifest);
+  const live = !process && !comparison && !previous ? liveExportSummary(editor,signal,data.count,manifest) : null;
   if (!process && !ebird) bindAlbum(data.count,manifest,loading,signal,comparison);
   async function reviewSettings() {
     if (editor.inert || editor.hidden || signal.aborted) return;
+    live?.cancel();
     el('dialogError').replaceChildren();
     editor.inert = true;
     loading.textContent = process ? 'Checking process…' : 'Checking export…';
@@ -200,6 +201,7 @@ export async function jobSettings(action,data,previous,targets,comparison,review
         el('dialogError').replaceChildren();
         review.remove();
         editor.hidden = false;
+        live?.update();
         check.focus({preventScroll:true});
         dialog.scrollTop = 0;
       });
@@ -228,6 +230,7 @@ export async function jobSettings(action,data,previous,targets,comparison,review
       if (!signal.aborted) failure(error);
     } finally {
       if (!signal.aborted) editor.inert = false;
+      if (!editor.hidden) live?.update();
       loading.remove();
     }
   }

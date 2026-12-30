@@ -417,9 +417,18 @@ def test_real_export_preflight_is_required_and_bound_to_settings(app_and_db, tmp
         "destination": str(tmp_path / "out"),
         "metadata_fields": ["location"],
     }
+    # A live preview never authorizes a job, even if its options are sent back verbatim.
+    live = {**body, "preview_only": True, "list_files": False}
+    summary = client.post("/api/jobs/export/preflight", json=live)
+    assert summary.status_code == 200, summary.get_json()
+    assert summary.get_json()["first_output_path"].endswith("bird1.jpg")
+    assert client.post("/api/jobs/export", json=live).status_code == 409
     assert client.post("/api/jobs/export", json=body).status_code == 409
     response = client.post("/api/jobs/export/preflight", json=body)
     assert response.status_code == 200, response.get_json()
+    # An older preview can finish on the server after the user has reviewed the final plan.
+    late = client.post("/api/jobs/export/preflight", json={**live, "naming_template": "old_{original}"})
+    assert late.status_code == 200 and late.get_json()["first_output_path"].endswith("old_bird1.jpg")
     assert client.post("/api/jobs/export", json={**body, "quality": 42}).status_code == 409
     job = client.post("/api/jobs/export", json=body)
     assert job.status_code == 200, job.get_json()

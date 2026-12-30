@@ -78,6 +78,10 @@ def test_location_and_output_preview_update_while_editing(live_server, page, tmp
     with db.transaction():
         db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(tmp_path), live_server["data"]["folders"][0]))
         db.conn.execute("UPDATE photos SET latitude=1,longitude=2 WHERE filename='hawk1.jpg'")
+    page.clock.install()
+    checks = []
+    page.on("request", lambda request: checks.append(request.post_data_json)
+            if request.url.endswith("/jobs/export/preflight") else None)
     _open(live_server, page)
     _check(page, "hawk1.jpg")
     page.locator("#selectionStrip").get_by_role("button", name="Export").click()
@@ -91,6 +95,20 @@ def test_location_and_output_preview_update_while_editing(live_server, page, tmp
     expect(summary).to_contain_text("Location included")
     expect(summary).to_contain_text("hawk1_edited.jpg")
     expect(summary).to_contain_text("0 name changes")
+    assert checks and all(item.get("preview_only") for item in checks)
+    checks.clear()
+    # Review immediately, before the pending live preview timer can fire.
+    page.evaluate("""() => {
+        const field = document.getElementById('exportTemplate');
+        field.value = '{original}_final';
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+        document.getElementById('exportSubmitBtn').click();
+    }""")
+    expect(page.locator(".lv-job-review")).to_contain_text("hawk1_final.jpg")
+    page.clock.fast_forward(1000)
+    assert len(checks) == 1 and "preview_only" not in checks[0]
+    page.get_by_role("button", name="Back to settings").click()
+    expect(summary).to_contain_text("hawk1_final.jpg")
     assert not (tmp_path / "hawk1_edited.jpg").exists()
 
 
