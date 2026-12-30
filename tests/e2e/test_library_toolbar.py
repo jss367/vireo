@@ -759,7 +759,10 @@ def test_specialist_tools_keep_shortcuts_inside_filters(live_server, page, tool)
     expect(page.locator("#viewSort")).to_be_hidden()
     page.locator(".vf-filters-btn").click()
     panel = page.locator("#vireoFilterPopover")
-    for label in ["Missing species", "Missing place tag"]:
+    species = "Unidentified photos" if tool == "inaturalist" else "Missing species"
+    if tool == "inaturalist":
+        expect(page.locator('#comparisonView option[value=missing]')).to_have_text("Unreported on iNaturalist")
+    for label in [species, "Missing place tag"]:
         expect(panel.get_by_role("button", name=label, exact=True)).to_be_visible()
     page.locator(".vf-done").click()
     if tool in ("keywords", "process", "export", "cull"):

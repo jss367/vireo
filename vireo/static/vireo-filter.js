@@ -456,12 +456,19 @@
     return left && right ? sameNode(left, right) : sameNode(a, b);
   }
 
+  // Distinguish unidentified local photos from species missing on
+  // iNaturalist. Custom shortcut labels still take precedence.
+  let shortcutTool = '';
+  function localLabel(/** @type {string} */ label) {
+    return shortcutTool === 'inaturalist' && label === 'Missing species' ? 'Unidentified photos' : label;
+  }
+
   function shortcutLabelFor(/** @type {FilterRule} */ node) {
     // An enum button stores ``field in [value]``, which is still that one
     // button's clause. Two or more values match no single button and fall
     // through to the generic "is one of" wording.
     const match = state.shortcuts.find((s) => sameClause(s.rules, node));
-    return match ? match.label : null;
+    return match ? localLabel(match.label) : null;
   }
 
   // Which of the panel's presets this rule is, or null.
@@ -472,7 +479,7 @@
 
   function presetLabelFor(/** @type {FilterRule} */ node) {
     const preset = presetFor(node);
-    return preset ? preset[0] : null;
+    return preset ? localLabel(preset[0]) : null;
   }
 
   // The Settings quick filter for the same rule when there is one, so a panel
@@ -1636,7 +1643,7 @@
       if (!preset) return;
       const shortcut = presetShortcut(preset[0], preset[1]);
       const active = presetActive(preset);
-      const label = inPanel ? shortcut.label : preset[0];
+      const label = inPanel ? localLabel(shortcut.label) : preset[0];
       if (btn.textContent !== label) btn.textContent = label;
       // As with the quick-filter buttons, a preset in force stays visible
       // so the filter keeps the control that turns it off.
@@ -3322,9 +3329,13 @@
       if (state.ready) renderChips();
     },
     setShortcutContext(tool, fields) {
+      shortcutTool = tool;
       placeShortcuts(tool);
       state.hiddenMissingFields = fields.slice();
-      if (state.ready) renderQuick();
+      if (state.ready) {
+        renderQuick();
+        renderChips();
+      }
     },
     setResultTotal(total) {
       state.resultTotal = total;
