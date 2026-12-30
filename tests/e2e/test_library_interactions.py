@@ -333,6 +333,7 @@ def test_edit_photos_while_their_folder_is_copied_for_work_locally(live_server, 
     pick.click()
     expect(pick).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Escape")
+    expect(page.locator("#viewDialog")).to_be_hidden()
     photo = db.photos.get(pid)
     assert (photo["rating"], photo["flag"]) == (4, "flagged")
 

@@ -183,6 +183,28 @@ def test_outside_photo_link_preserves_the_return_view(live_server, page):
     _assert_targets(page, ids)
 
 
+def test_closing_a_photo_link_records_the_restored_view_in_history(live_server, page):
+    cards = _home(live_server, page)
+    photo = live_server["data"]["photos"][-1]
+    page.goto(live_server["url"] + f"/library?photo_id={photo}")
+    expect(page.locator("#dialogBody h2")).to_contain_text("robin")
+    page.locator("#closeViewDialog").click()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
+    expect(cards).to_have_count(3)
+    # The entry the link opened on now holds the restored view, not All photos.
+    state = page.evaluate("history.state")
+    assert state["linkedPhoto"] is False
+    assert "hawk" in json.dumps(state["scope"])
+    page.locator("#findPhotos").fill("robin")
+    expect(cards).to_have_count(2)
+    page.go_back()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
+    expect(cards).to_have_count(3)
+    page.reload()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
+    expect(cards).to_have_count(3)
+
+
 def test_browser_back_rechecks_changed_members_and_keeps_tabs_independent(live_server, page):
     from services import catalog_deletion
 
@@ -461,7 +483,31 @@ def test_pair_badge_follows_the_source_in_inspect(live_server, page):
     page.locator(".lv-inspect").click()
     control = page.locator("#lightboxSourceControl")
     expect(control).to_have_text("Viewing JPEG · Show RAW")
-    control.click()
+    full = page.locator("#lightboxImg")
+    expect(full).to_have_js_property("naturalWidth", 320)
+    raw = io.BytesIO()
+    Image.new("RGB", (640, 400), "green").save(raw, "PNG")
+    held = []
+    path = f"**/photos/{pid}/full*source=raw*"
+    page.route(path, lambda route: route.fulfill(body=raw.getvalue(), content_type="image/png"))
+    page.route(path, lambda route: held.append(route), times=2)
+    for fail in (True, False):
+        # A failed probe restores the JPEG at a new render URL. Its old
+        # naturalWidth can still be visible while that request is in flight.
+        full.evaluate("image => image.decode()")
+        expect(control).to_be_enabled()
+        with page.expect_request(path):
+            control.press("Enter")
+        expect(control).to_contain_text("Loading RAW")
+        expect(full).to_have_js_property("naturalWidth", 320)
+        expect(badge).to_have_text("JPEG · RAW pair")
+        if fail:
+            held.pop().abort()
+            expect(control).to_have_text("Viewing JPEG · Show RAW")
+            expect(full).to_have_js_property("naturalWidth", 320)
+        else:
+            held.pop().fulfill(body=raw.getvalue(), content_type="image/png")
+    expect(full).to_have_js_property("naturalWidth", 640)
     expect(control).to_have_text("Viewing RAW · Show JPEG")
     expect(badge).to_have_text("RAW · JPEG pair")
 
@@ -650,6 +696,21 @@ def test_decide_prediction_in_library(live_server, page, action):
         expect(evidence).to_be_visible()
     page.locator("#closeViewDialog").click()
     _assert_targets(page, [photo])
+
+
+def test_prediction_retry_stays_on_the_same_photo(live_server, page):
+    cards = _home(live_server, page)
+    photo = cards.first.get_attribute("data-photo")
+    path = f"**/api/predictions?photo_ids={photo}"
+    page.route(path, lambda route: route.abort(), times=1)
+    cards.first.click(button="right")
+    page.get_by_role("menuitem", name="Species evidence and predictions…").click()
+    dialog = page.locator("#viewDialog")
+    with page.expect_response(path) as retry:
+        dialog.get_by_role("button", name="Retry predictions").click()
+    assert retry.value.ok
+    expect(dialog.locator(".prediction-row").filter(has_text="Red-tailed Hawk")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Retry predictions")).to_have_count(0)
 
 
 def test_prediction_group_targets_checked_frames(live_server, page):

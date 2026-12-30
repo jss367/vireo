@@ -2,7 +2,11 @@
 
 The reference is [Vireo v0.85.0](https://github.com/jss367/vireo/tree/07c7d296b6c4eef460e00ed85bc26d9be263dd39/tests/e2e), the last release before Library became the landing page. The [test inventory](library-test-inventory.csv) lists all 456 test functions whose filenames began with `test_browse_` or `test_lightbox_`. Parameter combinations count once. Source lines refer to that release.
 
-Use the **Behavior** and **Current route** columns to locate a workflow. **Related Library test** identifies a current test for the workflow or its entry point. It does not certify every assertion in the older test. For example, checking that a selected pair opens in Compare leaves zoom and image failure handling to Compare’s own tests.
+Use **Behavior** and **Current route** to find a workflow. **Related Library test** names the browser test for that workflow or its entry point.
+
+The follow-up audit covered 234 cases. Filter **Prior coverage** to see the 116 missing tests and 118 partially covered cases. **Regression check** describes what the Library must now do. The other 222 rows have blank follow-up columns. A single test can exercise several outcomes, such as keeping the current photo visible while the next original loads, recovering from failure and retrying.
+
+The historical tests still exercise the original grid and shared tools. Where the interaction changed, check the result in the current interface. For example, Library keeps offline photos in the result, checks explicit frame IDs before writes and shows an unavailable visual search with the old grid disabled. It retries a failed speculative preview when the user opens the photo. A background failure should never trigger repeated original downloads.
 
 | Current route | What to check |
 | --- | --- |
@@ -27,6 +31,8 @@ These boxes are a repeatable hands-on release check. Browser tests use isolated 
 ## Keeping coverage useful
 
 When changing a shared tool, run its tests and follow the route from Library. Add a case to [the default-route tests](../../tests/e2e/test_library_recovery.py) for a new regression, including failure and recovery when relevant. [Grid and viewer tests](../../tests/e2e/test_library_continuity.py) check which photos actually received an edit, what was visible during a slow load and where the grid settled. Point the corresponding inventory entry to the test that checks the outcome. The pull request browser job exercises these journeys in Chromium and WebKit, alongside the existing checks for the detailed grid.
+
+The [inventory test](../../vireo/tests/test_library_test_inventory.py) checks that every follow-up points to an active test in the shared [browser checks](../../scripts/browser_smoke.sh). When renaming a test, update the reference and keep it in the shared checks for both browsers. When behavior changes, update the outcome and its assertion together.
 
 Use the commands below from the repository root. Run one group at a time.
 

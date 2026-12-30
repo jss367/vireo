@@ -2,6 +2,23 @@
 # Keep the PR worker, hosted fallback and Mac release check on the same journeys.
 set -euo pipefail
 common=(
+  tests/e2e/test_library_catalog_changes.py
+  tests/e2e/test_library_edit_order.py
+  tests/e2e/test_library_filter_transitions.py
+  tests/e2e/test_library_image_loading.py
+  tests/e2e/test_library_job_settings.py::test_custom_export_restores_applied_fields_and_time_without_date
+  tests/e2e/test_library_job_settings.py::test_export_ignores_preview_from_closed_dialog
+  tests/e2e/test_library_job_settings.py::test_export_waits_for_presets_after_failure_and_reopen
+  tests/e2e/test_library_layout.py
+  tests/e2e/test_library_navigation.py::test_view_arrows_and_clear_controls_share_browser_history
+  tests/e2e/test_library_scroll.py::test_inspect_one_card_tail_waits_for_previous_and_keeps_offline_rows
+  tests/e2e/test_library_scroll.py::test_keyboard_steps_past_a_loading_edge_and_outlives_slow_detail
+  tests/e2e/test_library_scroll.py::test_linked_photo_keeps_offset_when_filters_come_off_quickly
+  tests/e2e/test_library_scroll.py::test_loading_stack_above_viewport_preserves_visible_row
+  tests/e2e/test_library_selection_changes.py
+  tests/e2e/test_library_stack_changes.py
+  tests/e2e/test_library_toolbar.py::test_back_and_forward_step_through_panel_actions_one_at_a_time
+  tests/e2e/test_library_toolbar.py::test_each_quick_filter_narrows_the_expression_and_comes_off_cleanly
   tests/e2e/test_library_recovery.py
   tests/e2e/test_library_continuity.py
   tests/e2e/test_library_scroll.py::test_scroll_up_after_reverse_sort_keeps_anchored_photo

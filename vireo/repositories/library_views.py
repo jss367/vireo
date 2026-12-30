@@ -248,6 +248,16 @@ class LibraryRepository:
             [*rel.params, model],
         )
 
+    def chosen_folder_paths(self, choice):
+        """Keep the selected source paths so a staged folder can follow a merge."""
+        ids = choice["id"] if isinstance(choice["id"], list) else [choice["id"]]
+        return dict(self.conn.execute(
+            """SELECT id, path FROM folders
+               WHERE id IN (SELECT value FROM json_each(?))
+                 AND id IN (SELECT folder_id FROM library_visible_folders)""",
+            (json.dumps([*ids, *choice.get("exclude", [])]),),
+        ))
+
     def folders(self, rel):
         visible = "library_visible_folders"
         rows = [
@@ -285,7 +295,15 @@ class LibraryRepository:
             f"""
             SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, p.camera_model,
                    p.camera_make, p.lens, p.width, p.height, p.file_size, p.companion_path,
-                   p.focal_length, p.aperture, p.iso, p.shutter_speed, p.quality_score, p.sharpness,
+                   COALESCE(p.focal_length, CASE WHEN json_valid(p.exif_data)
+                       THEN json_extract(p.exif_data, '$.EXIF.FocalLength') END) AS focal_length,
+                   COALESCE(p.aperture, CASE WHEN json_valid(p.exif_data)
+                       THEN json_extract(p.exif_data, '$.EXIF.FNumber') END) AS aperture,
+                   COALESCE(p.iso, CASE WHEN json_valid(p.exif_data)
+                       THEN json_extract(p.exif_data, '$.EXIF.ISO') END) AS iso,
+                   COALESCE(p.shutter_speed, CASE WHEN json_valid(p.exif_data)
+                       THEN json_extract(p.exif_data, '$.EXIF.ExposureTime') END) AS shutter_speed,
+                   p.quality_score, p.sharpness,
                    f.path, f.status FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
             JOIN folders f ON f.id = p.folder_id WHERE s.id = ?
         """,

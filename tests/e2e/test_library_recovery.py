@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import DIALOG, accept_dialog, dismiss_dialog
 from e2e.library_filters import add_filter, add_rating_filter
+from e2e.library_requests import hold, settle
 from e2e.local_copy_seed import work_locally
 
 
@@ -399,8 +400,20 @@ def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(li
     if go_offline:
         with db.transaction():
             db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=?)", (targets[-1],))
-    with page.expect_response("**/api/photos/edit-recipe/apply") as applied:
-        dialog.get_by_role("button", name="Apply selected settings").click()
+    endpoint = "**/api/photos/edit-recipe/apply"
+    writes = []
+    page.on("request", lambda r: writes.append(r) if r.url.endswith("/edit-recipe/apply") else None)
+    apply = dialog.get_by_role("button", name="Apply selected settings")
+    with hold(page, endpoint) as pending:
+        apply.click()
+    expect(apply).to_be_hidden()
+    cards.last.locator("img").click(button="right")
+    expect(menu.get_by_text("Paste edit settings", exact=True)).to_be_disabled()
+    page.keyboard.press("Escape")
+    settle(page)
+    assert len(writes) == 1
+    with page.expect_response(endpoint) as applied:
+        pending[0].continue_()
     assert applied.value.request.post_data_json["photo_ids"] == targets
     if go_offline:
         assert applied.value.status == 409
@@ -747,11 +760,11 @@ def test_retry_sharper_preview_keeps_the_fallback_visible(live_server, page, tmp
     sharp = tmp_path / "sharp.jpg"
     Image.new("RGB", (900, 600)).save(small)
     Image.new("RGB", (1200, 800)).save(sharp)
-    fitted = f"**/api/library/media/*/{pid}/preview?size=2560"
+    fitted = f"**/api/library/media/*/{pid}/preview?size=2560&v=*"
     held = []
     page.route(fitted, lambda route: held.append(route))
     page.route(fitted, lambda route: route.abort(), times=1)
-    page.route(f"**/api/library/media/*/{pid}/preview?size=1920", lambda route: route.fulfill(path=small))
+    page.route(f"**/api/library/media/*/{pid}/preview?size=1920&v=*", lambda route: route.fulfill(path=small))
     cards = _home(live_server, page)
     cards.first.locator("button").dblclick()
     photo = page.locator("#dialogBody img.lv-large")
@@ -975,3 +988,27 @@ def test_grid_inspector_rechecks_filtered_selection_after_each_edit(live_server,
     expect(pane).to_contain_text("Current view")
     expect(pane.get_by_label("Rating")).to_have_count(0)
     expect(page.locator("#selectedCount")).to_be_hidden()
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_original_preparation_reports_final_outcome(live_server, page, failed):
+    cards = _home(live_server, page)
+    cards.first.locator("input").check()
+    page.route("**/api/jobs/prepare-full-resolution", lambda r: r.fulfill(json={"job_id": "prep"}))
+    page.evaluate("""() => {
+        window.safeEventSource = (path, callbacks) => {
+            if (path === '/api/jobs/prep/stream') window.finishPrep = callbacks.onComplete;
+            return {close() {}};
+        };
+    }""")
+    page.locator("#actionMenu").click()
+    page.get_by_role("menuitem", name="Prepare full-resolution files").click()
+    accept_dialog(page)
+    page.wait_for_function("() => typeof window.finishPrep === 'function'")
+    result = {"status": "failed", "errors": ["Disk full"]} if failed else {
+        "status": "completed", "result": {"cached": 2, "ready": 1, "failed": 1, "skipped_deleted": 3}}
+    page.evaluate("result => window.finishPrep(result)", result)
+    toast = page.get_by_text("Full-resolution preparation had errors")
+    expect(toast).to_be_visible()
+    for text in (["Disk full"] if failed else ["2 cached", "1 ready", "1 failed", "3 removed during preparation"]):
+        expect(toast).to_contain_text(text)

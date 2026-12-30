@@ -11,6 +11,15 @@ const toolbar = /** @type {HTMLElement} */ (main.querySelector('.lv-search'));
 // the last visible photo, but never jump back after the user scrolls away.
 /** @type {HTMLElement|null} */
 let engaged = null;
+// Filter controls can shrink before their change callback. Keep the last
+// painted offset while the browser reflows the bar above a scrolled grid.
+/** @type {{item:HTMLElement,top:number}|undefined} */
+let painted;
+export function filterPosition() {
+  const item = anchorCard();
+  if (!item?.dataset.photo) return;
+  return {photo:item.dataset.photo,top:painted?.item === item ? painted.top : item.getBoundingClientRect().top};
+}
 /** @param {Event} event */
 function engage(event) {
   if (event.target instanceof Element) engaged = event.target.closest('.lv-frame,.lv-card');
@@ -29,6 +38,7 @@ export function anchorCard() {
 
 export function resetScroll() {
   engaged = null;
+  painted = undefined;
   main.scrollTop = library.scrollTop = 0;
 }
 
@@ -86,6 +96,9 @@ let lastStep = history.state?.lastViewStep ?? 0;
 function syncHistory() {
   const step = history.state?.viewStep ?? 0;
   lastStep = Math.max(lastStep,step);
+  // An older entry predates later pushes. Persist its new Forward limit
+  // before a reload, without rewriting unchanged entries on every step.
+  if (history.state?.scope && history.state.lastViewStep !== lastStep) saveViewHistory(history.state);
   previousView.disabled = step === 0 || history.length <= 1;
   nextView.disabled = step >= lastStep;
   el('viewHistory').hidden = previousView.disabled && nextView.disabled;
@@ -121,6 +134,7 @@ export function saveViewHistory(state, url, push = false) {
 export function savePosition() {
   const item = firstVisibleCard();
   if (!item || !history.state?.scope) return;
+  if (!main.scrollTop && !library.scrollTop && !history.state.position && item.dataset.page === '1') return;
   const position = {photo:item.dataset.photo || '', group:item.dataset.group, top:item.getBoundingClientRect().top};
   saveViewHistory({...history.state, page:Number(item.dataset.page), position});
   // At the top, let new arrivals appear above the previous first photo.
@@ -183,6 +197,7 @@ function trackWidth() {
     }
     width = results.clientWidth;
     pinned = !!engaged && engaged === anchorCard();
+    painted = engaged && pinned ? {item:engaged,top:engaged.getBoundingClientRect().top} : undefined;
   };
 }
 

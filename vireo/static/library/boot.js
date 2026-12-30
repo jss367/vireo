@@ -30,7 +30,7 @@ import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
-import {anchorCard, editPosition, survivingPosition, onScreen, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
+import {anchorCard, filterPosition, editPosition, survivingPosition, onScreen, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
 import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -54,6 +54,8 @@ if (!tools.has(tool)) tool = 'browse';
 let lastTool = tool;
 let opening = 0;
 let generation = 0;
+/** @type {{generation:number,anchor:number}|undefined} */
+let retryGrid;
 let page = 1;
 /** @type {ReturnType<typeof showGrid>|undefined} */ let grid;
 const viewProgress = VireoLoadingStatus.create(el('viewLoading'), {content:results});
@@ -178,7 +180,7 @@ el('detectionGrid').addEventListener('click',()=>{
   savePosition();
   void load();
 });
-function remember(push = false, leaving = false) {
+function remember(push = false, leaving = false, restoring = false) {
   if (push) linkedPhoto = false;
   if (push && grid) savePosition();
   const state = {scope, tool, page, savedCopy, lostChecks, linkedPhoto, paused:pausedBar(), catalog:catalog.catalog, labels:[...labels.entries()]};
@@ -194,7 +196,9 @@ function remember(push = false, leaving = false) {
   const handoff = leaving && selected.size ? {...state,toolSelection:[...selected]} : state;
   // A pending refresh can finish as the editor opens. Keep the return
   // key on this entry only, outside the remembered Library preferences.
-  saveViewHistory(push ? {...state,toolSelection:[...selected]}
+  // Back and Forward already supplied this state. Rewriting it counts
+  // against WebKit’s limit on rapid history updates.
+  if (!restoring) saveViewHistory(push ? {...state,toolSelection:[...selected]}
     : {...handoff, inatReview:history.state?.inatReview}, addr, push);
   if (lastTool !== tool) {
     lastTool = tool;
@@ -225,7 +229,7 @@ function saveDeparture() {
 /** @param {Data} state */
 function restore(state) {
   if (state.catalog !== catalog.catalog) throw new Error('Catalog changed. Choose a source.');
-  scope = state.scope;
+  scope = structuredClone(state.scope);
   lostChecks = !!state.lostChecks;
   linkedPhoto = !!state.linkedPhoto;
   restoreBar(scope.view,state.paused);
@@ -258,6 +262,7 @@ async function openSaved(id, push = true) {
   cancel = new AbortController();
   setActionsInert(true);
   reloadAxes('Opening view…');
+  window.VireoFilter.setResultTotal(null);
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
   dialog.close();
   results.replaceChildren();
@@ -297,11 +302,11 @@ function reset(id = 0, preserve = false) {
   else change();
 }
 function relax() {
-  const anchor = anchorCard();
+  const position = filterPosition();
   page = 1;
   if (selected.size) dirty = true;
   remember(true);
-  void load(Number(anchor?.dataset.photo || 0));
+  void load(Number(position?.photo || 0), null, position);
 }
 function change(push = true) {
   lostChecks = false;
@@ -685,6 +690,9 @@ dialog.addEventListener('close', async () => {
     if (previous?.scope) {
       restore(previous);
       tool = 'browse';
+      // This entry still holds the linked photo's All photos scope. Record
+      // the restored view here, since loadFromHistory skips the rewrite.
+      remember();
       return loadFromHistory(previous.toolSelection,previous.position).catch(failure);
     }
   }
@@ -696,8 +704,8 @@ dialog.addEventListener('close', async () => {
 
 function afterHistoryChange() {
   void checkPendingSync();
-  if (!ready) return;
   dirty = true;
+  if (!ready) return;
   if (dialog.open) return reopenPanel?.();
   return reconcile();
 }
@@ -1151,7 +1159,10 @@ el('clearSelection').addEventListener('click',clearChecked);
 function actionLabel() {
   if (selected.size) lostChecks = false;
   // A reload can snapshot history before pagehide fires.
-  if (ready && history.state?.scope) saveViewHistory({...history.state,toolSelection:[...selected],lostChecks});
+  const state = history.state;
+  if (ready && state?.scope && (selected.size || state.toolSelection?.length || state.lostChecks !== lostChecks)) {
+    saveViewHistory({...state,toolSelection:[...selected],lostChecks});
+  }
   updateInspector();
   showSelection(selected.size);
   el('clearSelection').hidden = !selected.size && !reviewTools.has(tool) && !['browse','export','process'].includes(tool);
@@ -1339,6 +1350,24 @@ async function readEditedPage(target) {
   return data;
 }
 
+// A cover can stop matching while other checked frames move to another
+// page. Choose one survivor from that same stack, with at most one new read.
+/** @param {number[]} ids @param {number} anchor */
+function reconcileChecks(ids, anchor) {
+  const wasChecked = selected.has(anchor);
+  const visible = new Set(ids);
+  const before = selected.size;
+  for (const id of selected) if (!visible.has(id)) selected.delete(id);
+  if (selected.size < before) {
+    lostChecks = !selected.size;
+    window.showToast?.(selected.size.toLocaleString() + ' of ' + before.toLocaleString() +
+      ' selected photos still match this view.', 'warning');
+  }
+  if (!wasChecked || selected.has(anchor) || !selected.size) return anchor;
+  const stack = result?.photos?.find(/** @param {Data} row */ row => row.id === anchor || row.members?.includes(anchor));
+  return stack?.members?.find(/** @param {number} id */ id => selected.has(id)) || anchor;
+}
+
 // A flag or rating can remove the last match on this page. Group queries
 // may only know their full count when at least one card was returned.
 /** @param {Data} data @param {number} index */
@@ -1351,10 +1380,12 @@ function fallbackPage(data, index) {
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition|'live'} [position] */
 async function load(anchor=0, initial=null, position=undefined, expand=false, focus=true) {
   const gen = ++generation;
+  retryGrid = undefined;
   const video = focusedVideo();
   refreshCovers = false;
   // Validate small selections against the same read snapshot as the page.
-  const checkSelection = dirty && selected.size;
+  const reconciling = dirty;
+  const checkSelection = reconciling && selected.size;
   const within = checkSelection && selectionToCheck();
   opening = 0;
   el('keywordManager').hidden = true;
@@ -1374,6 +1405,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').replaceChildren();
+  window.VireoFilter.setResultTotal(null);
   if (!initial) viewProgress.start('Loading photos…');
   setActionsInert(true);
   toolbar();
@@ -1385,13 +1417,12 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
     if (checkSelection) {
       const ids = data.retained ?? (await request('library/resolve',{...scope,ids_only:true},cancel.signal)).ids;
       if (gen !== generation) return;
-      const visible = new Set(ids);
-      const before = selected.size;
-      for (const id of selected) if (!visible.has(id)) selected.delete(id);
-      if (selected.size < before) {
-        lostChecks = !selected.size;
-        window.showToast?.(selected.size.toLocaleString() + ' of ' + before.toLocaleString() +
-          ' selected photos still match this view.', 'warning');
+      const requested = anchor;
+      anchor = reconcileChecks(ids, anchor);
+      if (anchor && anchor !== requested && !data.photos?.some(/** @param {Data} row */ row =>
+        row.id === anchor || row.members.includes(anchor))) {
+        data = await readPage(scope, 1, anchor);
+        if (gen !== generation) return;
       }
     }
     for (let earlier = fallbackPage(data,page); earlier; earlier = fallbackPage(data,page)) {
@@ -1432,6 +1463,8 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
   } catch (error) {
     if (gen !== generation) return;
     el('libraryFilters').inert = false;
+    // A later user navigation supersedes the retry, even if it also failed.
+    if (reconciling) retryGrid = {generation:gen, anchor:anchor || 0};
     if (scope.collection_id) reloadAxes('Collection unavailable');
     results.setAttribute('aria-busy','false');
     viewProgress.fail(results.childElementCount ? 'Couldn’t update photos. Previous results are dimmed.' : 'Couldn’t load photos.');
@@ -1627,7 +1660,7 @@ async function loadFromHistory(checked = history.state?.toolSelection, position 
   if (back?.selected?.length) dirty = true;
   // Leaving for the editor fires pagehide, which saves the grid position
   // and its batch. Fall back to anchoring on the edited photo without one.
-  remember();
+  remember(false, false, !!history.state?.scope && !back);
   selected.clear();
   if (!back && checked?.length) {
     for (const id of checked) selected.add(id);
@@ -1765,14 +1798,45 @@ function idleBrowse() {
     el('keywordManager').hidden && !document.querySelector('dialog[open]');
 }
 
+// A staged folder may disappear when its files merge into a day already
+// in the archive. Match paths from the old grid to the committed moves.
+/** @param {number} gen */
+async function followArchive(gen) {
+  const choice = scope.view.choices.folders;
+  if (!choice || !result.folder_paths) return true;
+  const tree = await request('folders?with_workspace=1&archive_since=' + result.archive_version,undefined,cancel.signal);
+  if (generation !== gen || !ready || choice !== scope.view.choices.folders) return false;
+  const moved = new Map();
+  for (const row of tree.folders) {
+    for (const path of row.archived_from || []) moved.set(path,row.id);
+  }
+  /** @param {number} id @returns {number} */
+  const remap = id => moved.get(result.folder_paths[id]) ?? id;
+  choice.id = Array.isArray(choice.id) ? [...new Set(choice.id.map(remap))] : remap(Number(choice.id));
+  if (choice.exclude) choice.exclude = [...new Set(choice.exclude.map(remap))];
+  labels.delete('folders');
+  remember();
+  return true;
+}
+
 // Keep checking folder health during a review. Its existing reconciliation
 // waits for the viewer to close and revalidates checked photos.
 async function followCatalog() {
-  if (!ready || document.hidden || tool !== 'browse') return;
+  if (document.hidden || tool !== 'browse') return;
+  if (!ready && retryGrid?.generation === generation) {
+    dirty = true;
+    return load(retryGrid.anchor);
+  }
+  if (!ready) return;
   const gen = generation;
   const state = await request('library/views?activity=1');
   if (gen !== generation || !ready || state.catalog !== catalog.catalog) return;
+  if (state.archive_version > result.archive_version) {
+    if (await followArchive(gen)) metadataChanged();
+    return;
+  }
   if (state.health !== result.folder_health) return metadataChanged();
+  document.dispatchEvent(new Event('vireo:catalog-checked'));
   if (!idleBrowse()) return;
   const changed = state.catalog_revision && state.catalog_revision !== result.catalog_revision;
   if (changed || state.latest !== result.latest_import) await refresh(true);
@@ -1795,6 +1859,9 @@ async function checkCatalog() {
 }
 document.addEventListener('visibilitychange',checkCatalog);
 window.addEventListener('focus',checkCatalog);
+window.addEventListener('vireo:archive-version',event=>{
+  if (ready && /** @type {CustomEvent} */ (event).detail.version > result.archive_version) void checkCatalog();
+});
 window.addEventListener('popstate',event=>{
   if (!event.state?.scope) return location.reload();
   try {
@@ -1808,9 +1875,6 @@ window.addEventListener('pagehide', event => {
 });
 window.addEventListener('pageshow',event=>{
   if (event.persisted && scope) loadFromHistory().catch(failure);
-});
-document.addEventListener('vireo:edit-history-changed', () => {
-  if (ready && !dialog.open && !inspecting()) void load();
 });
 // The shared photo menu (e.g. on a Compare image) writes ratings, color labels
 // and flags itself; flags settle through `lightbox:flagchanged`. Membership,

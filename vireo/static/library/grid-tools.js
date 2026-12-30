@@ -107,7 +107,11 @@ export async function smartCollections(open, query = '', focusId = 0, includeFix
       const actions = node('div','','lv-tools');
       group.append(node('strong',row.name),actions);
       if (row.count_error) actions.append(node('span','Rules unavailable'));
-      else actions.append(button('Browse photos',()=>open(row.id)));
+      else {
+        if (typeof row.photo_count === 'number') actions.append(node('small',row.photo_count.toLocaleString() +
+          (row.photo_count === 1 ? ' photo' : ' photos')));
+        actions.append(button('Browse photos',()=>open(row.id)));
+      }
       if (row.has_visual) actions.append(node('small','Includes a visual search'));
       if (!row.count_error && !row.has_visual && !row.visual_json) {
         const locations = node('details');

@@ -9,6 +9,7 @@ from services import keyword_tagging, photo_ingest, workspace_folders
 
 from e2e.in_page_dialogs import accept_dialog
 from e2e.library_filters import add_filter
+from e2e.library_requests import card_id, hold, idle, settle, targets
 from e2e.stack_seed import seed_browse_stack
 from e2e.test_browse_keyword_scroll import _seed_filtered_library
 from e2e.test_browse_pending_archive_badge import _pending_archive
@@ -296,3 +297,60 @@ def test_species_edit_removes_matches_in_place(live_server, page, batch):
     expect(page.locator("#coverage")).to_contain_text("161" if batch else "162")
     expect(page.locator("#selectedCount")).to_be_hidden()
     assert main.evaluate("n=>n.scrollTop") == pytest.approx(before, abs=2)
+
+
+@pytest.mark.parametrize("supersede", [True, False])
+def test_late_keyword_refresh_reads_only_visible_batch_or_yields_to_search(live_server, page, supersede):
+    cards = _tagging_grid(live_server, page, "keyword")
+    cards.last.evaluate("n=>n.scrollIntoView()")
+    expect(cards).to_have_count(160)
+    target = cards.nth(129)
+    target.evaluate("el=>el.scrollIntoView({block:'center'})")
+    target.locator("img").click()
+    pid = card_id(target)
+    top = target.bounding_box()["y"]
+    tag = page.locator("#libraryInspector").get_by_placeholder("Add keyword")
+    tag.fill("Late light")
+    reads = _pages(page)
+    with hold(page, "**/api/library/resolve", "page") as pending:
+        tag.press("Enter")
+    assert reads == [2]
+    if supersede:
+        page.locator("#findPhotos").fill("marsh001")
+        expect(cards).to_have_count(1)
+        pending[0].fulfill(json={"photos": []})
+        settle(page)
+        expect(cards).to_contain_text("marsh001.jpg")
+        assert not targets(page)
+    else:
+        pending[0].continue_()
+        idle(page)
+        expect(page.locator("#libraryInspector")).to_contain_text("Late light")
+        restored = page.locator(f'.lv-card[data-photo="{pid}"]')
+        assert restored.bounding_box()["y"] == pytest.approx(top, abs=2)
+        assert targets(page) == [pid]
+        assert reads == [2]
+
+
+@pytest.mark.parametrize("all_removed", [False, True])
+def test_revalidate_unloaded_tagged_frames_after_membership_change(live_server, page, all_removed):
+    cards = _tagging_grid(live_server, page, "keyword")
+    page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator("#selectedCount")).to_have_text("160")
+    before = targets(page)
+    assert card_id(cards.first) != before[-1]
+    with hold(page, "**/api/library/resolve", "page") as pending:
+        page.evaluate("document.dispatchEvent(new Event('photo:metadatachanged'))")
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.executemany("DELETE FROM photo_keywords WHERE photo_id=?", [(i,) for i in (before if all_removed else before[-2:])])
+    pending[0].continue_()
+    idle(page)
+    assert targets(page) == ([] if all_removed else before[:-2])
+    if all_removed:
+        expect(cards).to_have_count(0)
+        expect(page.locator(".lv-empty")).to_contain_text("No matching photos")
+        expect(page.locator("#selectedCount")).to_be_hidden()
+    else:
+        expect(page.locator("#coverage")).to_contain_text("158 photos")
+        expect(cards.locator("input:checked")).to_have_count(80)

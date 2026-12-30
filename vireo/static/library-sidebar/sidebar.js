@@ -431,7 +431,12 @@ function section(axis,context,details,title) {
       }
     }
   };
-  if (showFolders && context.manageFolder) followFolderChanges(details,refresh);
+  if (showFolders && context.manageFolder) {
+    followFolderChanges(details,refresh);
+    document.addEventListener('vireo:catalog-checked', () => {
+      if (details.open && !loaded && !list.inert) void refresh();
+    });
+  }
   closeOnEscape(details);
   find.addEventListener('input', render);
   direct.addEventListener('change', () => {

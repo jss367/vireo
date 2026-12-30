@@ -37,7 +37,7 @@ def test_photo_sharpens_from_cached_preview_and_keeps_it_on_original_error(live_
     page.goto(live_server["url"] + "/library")
     photo = page.locator("#dialogBody img.lv-large")
     held = []
-    preview = f"**/api/library/media/*/{pid}/preview?size=1920"
+    preview = f"**/api/library/media/*/{pid}/preview?size=1920&v=*"
     page.route(preview, lambda route: held.append(route), times=1)
     with page.expect_request(preview):
         page.locator(f'.lv-card[data-photo="{pid}"] button').first.dblclick()
@@ -64,18 +64,18 @@ def test_library_picks_fitted_pixels_and_upgrades_on_resize_and_zoom(live_server
     page.goto(live_server["url"] + "/library")
     photo = page.locator("#dialogBody img.lv-large")
     page.locator(".lv-card button").first.dblclick()
-    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=1920$"))
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=1920&v=[^&]+$"))
     page.set_viewport_size({"width": 1400, "height": 1500})
-    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560$"))
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560&v=[^&]+$"))
     page.evaluate("Object.defineProperty(window, 'devicePixelRatio', {value: 3})")
     page.set_viewport_size({"width": 1400, "height": 1501})
-    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=3840$"))
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=3840&v=[^&]+$"))
     page.evaluate("Object.defineProperty(window, 'devicePixelRatio', {value: 4})")
     page.set_viewport_size({"width": 1400, "height": 1502})
     expect(photo).to_have_attribute("src", re.compile(r"/original\?v="))
     page.evaluate("Object.defineProperty(window, 'devicePixelRatio', {value: 1})")
     page.get_by_role("button", name="Next", exact=True).click()
-    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=1920$"))
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=1920&v=[^&]+$"))
 
 
 def test_library_late_preview_cannot_replace_full_resolution(live_server, page, tmp_path):
@@ -147,13 +147,13 @@ def test_library_full_resolution_setting_and_cached_offline_photo(live_server, p
     expect(photo).to_have_attribute("src", re.compile(r"/original\?v="))
     page.keyboard.press("Escape")
     page.locator(f'.lv-card[data-photo="{offline}"] button').first.dblclick()
-    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560$"))
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560&v=[^&]+$"))
     # 1:1 cannot reach an offline original, and says what it shows instead.
     status = page.locator("#dialogBody .lv-controls [role=status]")
     expect(status).to_have_text("")
     page.locator("#dialogBody").get_by_role("button", name="1:1", exact=True).click()
     expect(status).to_have_text("Original offline. 1:1 shows the cached 2,560 px preview.")
-    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560$"))
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560&v=[^&]+$"))
     page.locator("#dialogBody").get_by_role("button", name="Fit", exact=True).click()
     expect(status).to_have_text("")
 
