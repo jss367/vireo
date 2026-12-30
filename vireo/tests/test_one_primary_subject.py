@@ -672,3 +672,49 @@ def test_a_large_animal_the_models_split_on_leads_its_smaller_neighbor(db):
     _names(db, mallard, ("Mallard × Mexican Duck", .61), ("Mallard", .1))
     _names(db, blackbird, ("Red-winged Blackbird", .95), ("Red-winged Blackbird", .4))
     assert db.detections.get(pid, .2)[0]["id"] == mallard
+
+
+def test_a_rival_below_the_floor_decides_nothing(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'faint.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, unread, bird = _regions(
+        db, pid, ((.45, .54, .55, .46), .81), ((.05, .05, .2, .2), .75), ((.31, .34, .17, .15), .1))
+    _names(db, trunk, *LOG)
+    _names(db, bird, *HAWK)
+
+    def leads(floor):
+        plain = db.detections.get(pid, floor)
+        assert db.detections.get_for_photos([pid], floor)[pid][0]["id"] == plain[0]["id"]
+        assert db.pipeline_features.effective_primary_box(pid, floor)["id"] == plain[0]["id"]
+        return plain[0]["id"]
+
+    assert leads(.05) == unread
+    assert leads(.2) == trunk
+    assert db.subjects.primary_reason(trunk, unread, floor=.2) == "Detector confidence"
+
+    # A floor a weak-detection rescue recorded for the photo counts as its floor.
+    db.conn.execute("INSERT INTO photo_subject_state(photo_id, detection_id, detector_model, min_conf) "
+                    "VALUES (?, ?, 'megadetector-v6', .05)", (pid, trunk))
+    db.commit()
+    assert db.pipeline_features.effective_primary_box(pid, .2)["id"] == unread
+    assert db.pipeline_features.effective_primary_box(pid, .2, rescue=False)["id"] == trunk
+    db.conn.execute("DELETE FROM photo_subject_state")
+
+    # So does the user's decision to keep a faint region.
+    db.conn.execute("UPDATE detections SET kept_subject = 1 WHERE id = ?", (bird,))
+    db.commit()
+    assert leads(.2) == unread
+
+
+def test_every_catalog_reader_passes_its_floor_to_the_ordering():
+    import ast
+    from pathlib import Path
+
+    names = {"primary_order_sql", "subject_rank_sql"}
+    missing = []
+    for path in Path(__file__).parents[1].joinpath("repositories").glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and getattr(node.func, "id", None) in names
+                    and "floor" not in {k.arg for k in node.keywords}):
+                missing.append(f"{path.name}:{node.lineno}")
+    assert not missing, f"pass floor= so a region left out of the query cannot decide its order: {missing}"

@@ -143,6 +143,9 @@ class AuditRepository:
         selecting a primary alone does not measure a legacy score.
         """
         ws = self.workspace_id_fn()
+        # An ORDER BY cannot read the outer query's policy row, so it looks the floor up again.
+        order = primary_order_sql("d", floor=(
+            f"COALESCE((SELECT s.min_conf FROM photo_subject_state s WHERE s.photo_id=d.photo_id), {float(floor)!r})"))
         rows = self.conn.execute(f"""
             WITH evidence AS MATERIALIZED (
                 SELECT p.id, p.filename, p.quality_score, p.active_mask_variant,
@@ -150,7 +153,7 @@ class AuditRepository:
                         AND d.category='animal' AND d.detector_model!='full-image'
                         AND {retained_region_sql('d', floor='COALESCE(policy.min_conf, ?)')}
                         AND (policy.detector_model IS NULL OR d.detector_model IN (policy.detector_model, 'reviewer-selected'))
-                        ORDER BY {primary_order_sql("d")} LIMIT 1) AS detection_id
+                        ORDER BY {order} LIMIT 1) AS detection_id
                 FROM photo_workspace_visibility v JOIN photos p ON p.id=v.photo_id
                 LEFT JOIN photo_subject_state policy ON policy.photo_id=p.id
                 JOIN folders f ON f.id=p.folder_id

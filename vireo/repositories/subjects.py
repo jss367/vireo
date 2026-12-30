@@ -111,9 +111,9 @@ class SubjectsRepository:
             WHERE d.photo_id=? AND d.detector_model != 'full-image' AND d.subject_verdict IS NULL""",
             (photo_id,)).fetchall()
 
-    def primary_reason(self, first, second):
+    def primary_reason(self, first, second, *, floor=None):
         from repositories.subject_order import primary_terms
-        terms = primary_terms()
+        terms = primary_terms(floor=floor)
         columns = ", ".join(expr for _, expr, _ in terms)
         rows = self.conn.execute(f"SELECT {columns} FROM detections WHERE id IN (?,?)",
                                  (first, second)).fetchall()

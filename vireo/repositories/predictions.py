@@ -1535,7 +1535,7 @@ class PredictionRepository:
             rows = self.conn.execute(
                 f"""WITH ranked_detections AS (
                        SELECT d.*, {chosen_subject_sql("d")} AS subject_chosen,
-                              {subject_rank_sql("d")} AS subject_rank
+                              {subject_rank_sql("d", floor=detector_floor)} AS subject_rank
                        FROM detections d
                        WHERE d.photo_id IN ({placeholders})
                          AND (d.detector_model = 'full-image' OR {retained_region_sql('d')})

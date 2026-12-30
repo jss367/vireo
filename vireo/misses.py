@@ -272,7 +272,7 @@ def _attach_primary_detections(db, photos, detector_confidence):
     CHUNK = 500
     for i in range(0, len(photo_ids), CHUNK):
         chunk = photo_ids[i:i + CHUNK]
-        det_rows = db.detections.miss_detection_rows(chunk)
+        det_rows = db.detections.miss_detection_rows(chunk, detector_confidence)
         for d in det_rows:
             raw_primary[d["photo_id"]] = max(
                 raw_primary.get(d["photo_id"], 0), d["detector_confidence"],

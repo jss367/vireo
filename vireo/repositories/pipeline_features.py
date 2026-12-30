@@ -177,6 +177,9 @@ class PipelineFeaturesRepository:
         """
         from repositories.subject_order import primary_order_sql
         floor_sql, floor_params = self._detection_floor(min_conf, weak_confidence)
+        photo_floor = min_conf if weak_confidence is None else (
+            f"CASE WHEN d.photo_id IN (SELECT id FROM pipeline_weak_detection_ids) "
+            f"THEN {float(min(min_conf, weak_confidence))!r} ELSE {float(min_conf)!r} END")
         visible_join, visible_sql, visible_params = self._photo_scope(workspace_id, scoped)
         return self.conn.execute(
             f"""SELECT d.id AS detection_id, d.photo_id,
@@ -192,7 +195,7 @@ class PipelineFeaturesRepository:
                   {floor_sql}
                   AND d.detector_model != 'full-image'
                   AND d.category = 'animal'
-                ORDER BY d.photo_id, {primary_order_sql("d")}""",
+                ORDER BY d.photo_id, {primary_order_sql("d", floor=photo_floor)}""",
             (*visible_params, *floor_params),
         ).fetchall()
 
@@ -469,13 +472,13 @@ class PipelineFeaturesRepository:
         ``rescue`` is ``measured_subject_sql``'s: with it, a weak-rescued
         frame's subject is found at the floor its rescue recorded.
         """
-        from repositories.subject_order import measured_subject_sql, primary_order_sql
+        from repositories.subject_order import measured_floor_sql, measured_subject_sql, primary_order_sql
         return self.conn.execute(
             f"""SELECT d.id, d.box_x, d.box_y, d.box_w, d.box_h
                   FROM detections d
                  WHERE d.photo_id = ?
                    AND {measured_subject_sql("d", rescue=rescue)}
-                 ORDER BY {primary_order_sql("d")}
+                 ORDER BY {primary_order_sql("d", floor=measured_floor_sql("d", min_conf, rescue=rescue))}
                  LIMIT 1""",
             (photo_id, min_conf),
         ).fetchone()

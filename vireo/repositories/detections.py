@@ -527,7 +527,7 @@ class DetectionsRepository:
         # The same ordering drives masks, crop previews, and bulk payloads
         # (``repositories.subject_order``): the photo's primary subject first.
         from repositories.subject_order import primary_order_sql
-        q += " ORDER BY " + primary_order_sql()
+        q += " ORDER BY " + primary_order_sql(floor=min_conf)
         return self.conn.execute(q, params).fetchall()
 
     def get_for_photos(
@@ -557,7 +557,7 @@ class DetectionsRepository:
                 q += " AND detector_model = ?"
                 params.append(detector_model)
             from repositories.subject_order import primary_order_sql
-            q += " ORDER BY photo_id, " + primary_order_sql()
+            q += " ORDER BY photo_id, " + primary_order_sql(floor=min_conf)
             rows = self.conn.execute(q, params).fetchall()
             for r in rows:
                 result.setdefault(r["photo_id"], []).append({
@@ -872,12 +872,12 @@ class DetectionsRepository:
             (detector_confidence, workspace_id),
         ).fetchall()
 
-    def miss_detection_rows(self, photo_ids: Sequence[int]) -> list[sqlite3.Row]:
+    def miss_detection_rows(self, photo_ids: Sequence[int], min_conf: float) -> list[sqlite3.Row]:
         """The animal, non-full-image detections of ``photo_ids`` (one chunk)
         the reviewer has not rejected, each photo's rows primary first:
         ``photo_id``, the box, ``detector_confidence`` and ``kept_subject``.
-        No confidence floor; callers apply one with
-        ``retained_regions.clears_floor``. A rejected region is neither a
+        Rows below ``min_conf`` are included; callers leave them out with
+        ``retained_regions.clears_floor``, and they never decide the order. A rejected region is neither a
         photo's subject box nor its best below-floor candidate."""
         from repositories.subject_order import primary_order_sql
 
@@ -890,7 +890,7 @@ class DetectionsRepository:
             f"  AND (detector_model IS NULL OR detector_model != 'full-image') "
             f"  AND COALESCE(category, 'animal') = 'animal' "
             f"  AND subject_verdict IS NULL "
-            f"ORDER BY photo_id, {primary_order_sql()}",
+            f"ORDER BY photo_id, {primary_order_sql(floor=min_conf)}",
             photo_ids,
         ).fetchall()
 
@@ -920,7 +920,7 @@ class DetectionsRepository:
         raw_primary = {}
         for i in range(0, len(photo_ids), CHUNK):
             chunk = photo_ids[i:i + CHUNK]
-            det_rows = self.miss_detection_rows(chunk)
+            det_rows = self.miss_detection_rows(chunk, min_conf)
             for d in det_rows:
                 previous = raw_primary.get(d["photo_id"])
                 if previous is None or d["detector_confidence"] > previous["detector_confidence"]:

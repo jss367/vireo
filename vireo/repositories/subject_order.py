@@ -80,7 +80,27 @@ def _model_votes_sql(alias: str, expr: str) -> str:
                 FROM predictions WHERE detection_id = {alias}.id GROUP BY classifier_model))"""
 
 
-def _outnamed_sql(alias: str, focused: str) -> str:
+def floor_sql(min_conf: float | str | None) -> str | None:
+    """A detector floor as SQL text: a number becomes a literal, SQL passes through.
+
+    The ordering repeats its expressions, so a bound parameter would have to
+    be supplied once per use and in the right place in every caller.
+    """
+    return min_conf if min_conf is None or isinstance(min_conf, str) else repr(float(min_conf))
+
+
+def measured_floor_sql(alias: str, min_conf: float, *, rescue: bool = True) -> str:
+    """The floor ``measured_subject_sql`` applies to an animal region of the
+    detection's photo, for the ``floor`` of ``primary_order_sql``."""
+    library = repr(float(min_conf))
+    if not rescue:
+        return library
+    return f"""MIN({library}, COALESCE((SELECT rescued.min_conf FROM photo_subject_state rescued
+                WHERE rescued.photo_id = {alias}.photo_id
+                  AND rescued.detector_model = 'megadetector-v6'), {library}))"""
+
+
+def _outnamed_sql(alias: str, focused: str, floor: str | None) -> str:
     """1 for a region the species models cannot name beside one they agree on.
 
     A log, trunk or boulder boxed as an animal draws a different name from each
@@ -91,8 +111,11 @@ def _outnamed_sql(alias: str, focused: str) -> str:
     stays ahead of the blackbird beside it. A region no model or only one
     has read has not failed to be named, so it never counts. A compact region
     at the AF point keeps its place too: the photographer may have focused on
-    an animal the models do not know, with a familiar one beside it.
+    an animal the models do not know, with a familiar one beside it. The
+    animal must clear ``floor`` itself: a proposal the reader leaves out
+    cannot decide which of the others leads.
     """
+    retained = "named.subject_verdict IS NULL" if floor is None else retained_region_sql("named", floor=floor)
     area = f"({alias}.box_w * {alias}.box_h)"
     unnamed = _model_votes_sql(alias, f"""COUNT(*) >= 2 AND COUNT(DISTINCT name) > 1
                 AND ({area} >= {_BROAD_REGION} OR MAX(score) < 0.5)""")
@@ -104,7 +127,7 @@ def _outnamed_sql(alias: str, focused: str) -> str:
             SELECT 1 FROM detections named
             WHERE named.photo_id = {alias}.photo_id AND named.id != {alias}.id
               AND named.category = 'animal' AND named.detector_model != 'full-image'
-              AND named.subject_verdict IS NULL
+              AND {retained}
               AND NOT {covers_whole_frame_sql("named")}
               AND ({area} < {_BROAD_REGION}
                    OR named.box_w * named.box_h * {_SCENERY_RATIO} <= {area})
@@ -112,8 +135,13 @@ def _outnamed_sql(alias: str, focused: str) -> str:
         ) ELSE 0 END"""
 
 
-def primary_terms(alias="detections"):
-    """Shared ordering for readers that choose one detection per photo."""
+def primary_terms(alias="detections", *, floor=None):
+    """Shared ordering for readers that choose one detection per photo.
+
+    ``floor`` is the detector floor the reader keeps regions at, as a number
+    or as SQL for a floor that differs per photo. Only a reader without a
+    floor leaves it out.
+    """
     background_like = _newest_match_run(
         alias,
         "cms.score_kind = 'cosine' "
@@ -149,7 +177,7 @@ def primary_terms(alias="detections"):
         ("Animal region", f"CASE WHEN {alias}.category = 'animal' AND {alias}.detector_model != 'full-image' "
          "THEN 1 ELSE 0 END", "DESC"),
         ("Your choice", chosen_subject_sql(alias), "DESC"),
-        ("Species models agree on a different region", _outnamed_sql(alias, focused), "ASC"),
+        ("Species models agree on a different region", _outnamed_sql(alias, focused, floor_sql(floor)), "ASC"),
         ("Tighter animal detection inside a broad autofocus region", _tight_animal_sql(alias, classifier_confidence), "DESC"),
         ("Localized animal at the camera AF area", focused, "DESC"),
         ("Contains the camera AF point", f"({localized_af} = {FocusMatch.CENTER})", "DESC"),
@@ -167,14 +195,15 @@ def primary_terms(alias="detections"):
     ]
 
 
-def primary_order_sql(alias="detections"):
-    return ", ".join(f"{expr} {direction}" for _, expr, direction in primary_terms(alias))
+def primary_order_sql(alias="detections", *, floor=None):
+    """``primary_terms`` as an ORDER BY list; pass the ``floor`` the query keeps regions at."""
+    return ", ".join(f"{expr} {direction}" for _, expr, direction in primary_terms(alias, floor=floor))
 
 
-def subject_rank_sql(alias="detections"):
+def subject_rank_sql(alias="detections", *, floor=None):
     """The detection's position among its photo's rows in ``primary_order_sql``
     (1 = primary), as a window expression over the rows the query keeps."""
-    return f"ROW_NUMBER() OVER (PARTITION BY {alias}.photo_id ORDER BY {primary_order_sql(alias)})"
+    return f"ROW_NUMBER() OVER (PARTITION BY {alias}.photo_id ORDER BY {primary_order_sql(alias, floor=floor)})"
 
 
 def measured_subject_sql(alias="detections", *, rescue=True):

@@ -848,7 +848,7 @@ class SpeciesCurationRepository:
         rows = self.conn.execute(
             f"""WITH scope AS ({scope_sql}), ranked_detections AS (
                    SELECT d.*, {chosen_subject_sql("d")} AS subject_chosen,
-                          {subject_rank_sql("d")} AS subject_rank
+                          {subject_rank_sql("d", floor=self._detector_floor())} AS subject_rank
                    FROM detections d
                    WHERE d.photo_id IN (SELECT id FROM scope)
                      AND (d.detector_model = 'full-image' OR {retained_region_sql('d')})
