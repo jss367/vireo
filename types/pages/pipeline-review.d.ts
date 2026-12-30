@@ -144,7 +144,6 @@ interface ReviewGroupView {
 interface ReviewActionArgs {
   enc?: number | null;
   burst?: number | null;
-  pos?: string | null;
   photo?: number | null;
   species?: string | null;
   option?: string | null;

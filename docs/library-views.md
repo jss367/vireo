@@ -130,7 +130,7 @@ With no photos checked, the panel summarizes the current view, including its mos
 - To use a place you haven’t saved yet, type its name under **Location** and choose **Search Google Maps**. Pick a result, check the name and area shown below the field, then choose **Set**. Vireo saves the place with its position. Your text goes to Google only when you choose the search button. This needs a Google Maps API key in **Settings**.
 - Type in **Add keyword** to choose an existing tag or enter a new one. **Add to** fills in a tag on the photos missing it. The **×** beside a tag asks before removing it from the checked photos that have it.
 - Check **No wildlife** to exclude the selected photos from wildlife detection and classification. For mixed selections the Inspector shows how many are excluded. **Include all** clears the exclusion.
-- If any selected photo is offline, you can still set the rating, flag and color label. Vireo keeps those in the catalog and writes them to the files when the drive is back. The other fields are read-only. Uncheck the offline photos to edit the rest. Use **Undo** to reverse an edit.
+- If any selected photo is offline, you can still set the rating, flag and color label. Vireo saves all three in the catalog. After reconnecting the drive, run **Sync to XMP** to write ratings and, if flag sync is enabled, flags. Color labels stay in the catalog. The other fields are read-only. Uncheck the offline photos to edit the rest. Use **Undo** to reverse an edit.
 
 When you add or remove keywords, photos that no longer match your filters leave the grid. You can keep scrolling during the update. Vireo keeps a nearby matching photo in place.
 

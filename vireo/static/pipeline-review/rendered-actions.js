@@ -39,7 +39,7 @@ var CLICK_ACTIONS = {
   setFocusedEncounter: function(_event, el) { setFocusedEncounter(requiredNumber(el, 'enc')); },
   toggleEncounter: function(_event, el) { toggleEncounter(requiredNumber(el, 'enc')); },
   toggleSpeciesDropdown: function(event, el) {
-    toggleSpeciesDropdown(event, requiredNumber(el, 'enc'), actionNumber(el, 'burst'), actionText(el, 'pos') || 'top');
+    toggleSpeciesDropdown(event, requiredNumber(el, 'enc'), actionNumber(el, 'burst'));
   },
   confirmSpecies: function(event, el) {
     return confirmSpecies(event, requiredNumber(el, 'enc'), actionNumber(el, 'burst'), actionText(el, 'species'));
@@ -72,7 +72,7 @@ var CLICK_ACTIONS = {
 /** @type {Record<string, RenderedAction>} */
 var INPUT_ACTIONS = {
   searchSpecies: function(event, el) {
-    searchSpecies(event, requiredNumber(el, 'enc'), actionNumber(el, 'burst'), actionText(el, 'pos') || 'top');
+    searchSpecies(event, requiredNumber(el, 'enc'), actionNumber(el, 'burst'));
   },
 };
 

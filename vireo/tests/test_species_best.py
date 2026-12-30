@@ -723,9 +723,9 @@ def test_photos_in_a_folder_marked_missing_are_counted_not_listed(missing_trip):
         "status": "missing", "photo_count": 3,
     }]
     assert missing["note"] == (
-        "3 photos are not listed: their folder is marked missing (/trip-2025). "
+        "3 photos are not listed: their folder is offline (/trip-2025). "
         "1 species confirmed on them is not in this list. Reconnect the drive, "
-        "then choose Review on the missing folders notice and Check Again to "
+        "then choose Review on the offline folders notice and Check Again to "
         "include them."
     )
 

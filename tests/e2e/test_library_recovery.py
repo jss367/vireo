@@ -707,6 +707,25 @@ def test_grid_inspector_marks_an_offline_photo_and_keeps_its_other_fields_read_o
     assert db.photo_labels.get(pid)
 
 
+@pytest.mark.parametrize("name,choice,action", [
+    ("Rating", "4", "rating"), ("Flag", "flagged", "flag"), ("Color", "blue", "color_label"),
+])
+def test_grid_inspector_saves_marks_when_drive_disconnects(live_server, page, name, choice, action):
+    db = live_server["db"]
+    cards = _home(live_server, page)
+    pid = int(cards.first.get_attribute("data-photo"))
+    cards.first.locator("input").check()
+    pane = page.locator("#libraryInspector")
+    expect(pane.get_by_label("No wildlife")).to_be_enabled()
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=?)", (pid,))
+    with page.expect_response(f"**/api/batch/{action}") as saved:
+        pane.get_by_label(name, exact=True).select_option(choice)
+    assert saved.value.ok, saved.value.text()
+    expect(pane.get_by_label("No wildlife")).to_be_disabled()
+    expect(pane.get_by_label(name, exact=True)).to_have_value(choice)
+
+
 def test_review_targets_never_allow_a_partial_rating(live_server, page):
     cards = _home(live_server, page)
     cards.first.locator("input").check()

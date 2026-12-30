@@ -499,7 +499,7 @@ def test_trash_paths_preflight_preserves_failure_on_disconnected_mount(
     assert moved == 0
     assert successful == set()
     assert [failure["path"] for failure in failures] == [photo_path]
-    assert failures[0]["error"] == "Source path is unreachable"
+    assert failures[0]["error"] == "Source folder is offline"
     assert called["send2trash"] is False
     assert called["finder"] is False
 
@@ -698,7 +698,7 @@ def test_trash_paths_rejects_finder_missing_when_network_mount_detached(
     assert moved == 0
     assert successful == set()
     assert [f["path"] for f in failures] == [str(photo)]
-    assert failures[0]["error"] == "Source path is unreachable"
+    assert failures[0]["error"] == "Source folder is offline"
 
 
 def test_trash_paths_accepts_finder_missing_when_network_mount_still_live(
@@ -1307,7 +1307,7 @@ def test_trash_paths_preserves_detached_volume_missing_from_mount_table(
 
     assert moved == 0
     assert successful == set()
-    assert failures == [{"path": photo, "error": "Source path is unreachable"}]
+    assert failures == [{"path": photo, "error": "Source folder is offline"}]
 
 
 def test_trash_paths_routes_custom_path_when_mount_discovery_fails(

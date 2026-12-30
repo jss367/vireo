@@ -823,7 +823,7 @@ def test_pipeline_extract_card_reports_unreadable_photos(live_server, page):
               masked: 395, skipped: 0, unreadable: 311, failed: 0, total: 706,
             }},
             errors: [
-              '[extract_masks] Fatal: 311 of 706 photos unreachable — ' +
+              '[extract_masks] Fatal: 311 of 706 photos offline — ' +
               'volume /Volumes/Photography is not mounted.',
             ],
           },
@@ -833,7 +833,7 @@ def test_pipeline_extract_card_reports_unreadable_photos(live_server, page):
     expect(summary).to_contain_text("395 masked")
     expect(summary).to_contain_text("311 unreadable")
     expect(page.locator("#pillExtract")).to_contain_text("Failed")
-    expect(page.locator("#statusExtract")).to_contain_text("unreachable")
+    expect(page.locator("#statusExtract")).to_contain_text("offline")
 
 
 def test_pipeline_extract_card_does_not_claim_no_masks_were_needed(
@@ -922,7 +922,7 @@ def test_pipeline_card_shows_actionable_error_not_the_last_one(
               masked: 0, skipped: 0, failed: 1, unreadable: 1, total: 2,
             }},
             errors: [
-              '[extract_masks] Fatal: 1 of 2 photos unreachable — volume ' +
+              '[extract_masks] Fatal: 1 of 2 photos offline — volume ' +
               '/Volumes/Photography is not mounted. Reconnect the source ' +
               'and run Process again.',
               '[extract_masks] 1 of 2 photos failed mask extraction',

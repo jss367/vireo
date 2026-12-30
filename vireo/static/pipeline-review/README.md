@@ -163,7 +163,7 @@ Nothing in the template or in rendered markup carries an `on*=` attribute.
 - Rendered markup names its action in `data-pr-click`, `data-pr-input` or
   `data-pr-keydown`, written by `renderedAction()` (`action-markup.js`) with
   the action's arguments beside it (`data-pr-enc`, `data-pr-burst`,
-  `data-pr-pos`, `data-pr-photo`, `data-pr-species`, `data-pr-option`,
+  `data-pr-photo`, `data-pr-species`, `data-pr-option`,
   `data-pr-detection`, `data-pr-collection`). One listener per container
   (`rendered-actions.js`) walks from the event's target up to the container
   and runs each named action, innermost first, so a chevron's click collapses

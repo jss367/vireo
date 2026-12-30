@@ -2993,7 +2993,7 @@ def test_import_after_move_hint_blames_the_right_field(live_server, page):
     )
     expect(hint).to_contain_text(
         "the volume holding the local archive root for Photo NAS "
-        "(/Users/me/Pictures/Vireo Archive — volume not reachable right now)"
+        "(/Users/me/Pictures/Vireo Archive — volume offline right now)"
     )
     expect(row).to_be_hidden()
 

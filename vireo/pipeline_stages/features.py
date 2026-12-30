@@ -731,8 +731,8 @@ class _MaskPass:
                 f"[extract_masks] Fatal: "
                 f"{self.em_preflight_unreadable} of "
                 f"{self.total + self.em_preflight_unreadable + self.em_preflight_masked} "
-                f"photos unreachable (source offline). "
-                f"Reconnect the missing folder(s) and run "
+                f"photos offline. "
+                f"Reconnect their folder(s) and run "
                 f"Process again to extract the rest."
             )
             # Latch was set above only when this stage owns the
@@ -1812,7 +1812,7 @@ class _MaskPass:
         if em_offline_unreadable > 0:
             fatal = (
                 f"[extract_masks] Fatal: {em_offline_unreadable} "
-                f"of {em_total_candidates} photos unreachable — "
+                f"of {em_total_candidates} photos offline — "
                 f"{'; '.join(self.em_offline_reasons)}. Reconnect the "
                 f"source and run Process again; until then these "
                 f"photos have no mask and Review rejects "

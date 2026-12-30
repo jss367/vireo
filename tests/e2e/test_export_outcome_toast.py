@@ -107,7 +107,7 @@ def test_reveal_can_retry_after_the_export_drive_returns(live_server, page, fiel
     assert revealed == [str(dest / "kestrel-a.jpg")]
 
 
-def test_browse_export_reports_an_unreachable_original_folder(
+def test_library_export_stops_when_the_original_folder_goes_offline(
     live_server, page, field_photos,
 ):
     _open_browse_export(page, live_server, field_photos["ids"][:1])
@@ -116,6 +116,7 @@ def test_browse_export_reports_an_unreachable_original_folder(
     folder.rename(folder.parent / "unplugged")
     page.locator("#exportSubmitBtn").click()
 
+    # Library catches the change at preflight, before an export job can start.
     expect(page.locator("#dialogError")).to_contain_text("storage changed")
     label = page.evaluate("window.VIREO_REVEAL_LABEL")
     expect(page.locator("#notificationList, #toastContainer").get_by_role("button", name=label)).to_have_count(0)
@@ -135,4 +136,4 @@ def test_photo_editor_export_reports_its_outcome(live_server, page, field_photos
     details = _expect_toast(
         page, "error", "Nothing was exported. 1 photo failed. No metadata selected.",
     )
-    expect(details).to_contain_text("original folder is not reachable")
+    expect(details).to_contain_text("original folder is offline")

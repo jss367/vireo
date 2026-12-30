@@ -30,8 +30,7 @@ export function describeUnplottableFocus(focus) {
   if (focus.reason === 'unavailable') {
     return {
       title: name + ' is not on the map',
-      detail: 'Its folder is offline or missing, '
-        + 'so the map cannot show it right now.',
+      detail: 'Its folder is offline, so the map cannot show it right now.',
       actions: [browse],
     };
   }

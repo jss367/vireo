@@ -1151,7 +1151,7 @@ class _PhotoExportBatch:
             # Do not recreate an offline volume's catalog path on the local
             # filesystem merely because a working copy can still be read.
             self.errors.append(
-                f"{photo['filename']}: original folder is not reachable "
+                f"{photo['filename']}: original folder is offline "
                 f"({destination_base})"
             )
             return
@@ -1957,7 +1957,7 @@ def _preview_requested_path(photo, folder_path, source_path, destination, subfol
         return None, None, "no readable original or working copy"
     base = destination or folder_path
     if not base or (not destination and not os.path.isdir(base)):
-        return None, None, "original folder is not reachable"
+        return None, None, "original folder is offline"
     photo_destination = os.path.normpath(os.path.join(base, subfolder) if subfolder else base)
     path = _export_requested_path(
         photo, folder_path, photo_destination, template, output_ext,

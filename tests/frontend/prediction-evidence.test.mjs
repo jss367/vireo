@@ -22,7 +22,7 @@ function harness() {
 
 function prediction(id, detection, decision = 'unreviewed', group_id = null) {
   return {id, detection_id: detection, photo_id: 1, status: 'pending', filename: 'DSC_2542.NEF',
-    confidence: .9994, group_id, evidence: {subject: {decision, revision: 0}, reasons: ['High relative score — audit']}};
+    confidence: .9994, group_id, evidence: {subject: {decision, revision: 0}, reasons: ['Models propose different species for this region']}};
 }
 
 test('relative score preserves the reported plover value instead of displaying 100% confidence', () => {

@@ -106,8 +106,7 @@ function _updateMissingFoldersBanner(folders) {
   const msg = /** @type {HTMLElement} */ (document.getElementById('missingFoldersMsg'));
   if (!banner || !msg) return;
   if (folders.length > 0 && folders.length !== _missingBannerDismissedCount) {
-    const s = folders.length === 1 ? '' : 's';
-    msg.textContent = `${folders.length} folder${s} can’t be found on disk.`;
+    msg.textContent = folders.length === 1 ? '1 folder is offline.' : `${folders.length} folders are offline.`;
     banner.style.display = 'flex';
   } else if (folders.length === 0) {
     banner.style.display = 'none';
@@ -956,7 +955,7 @@ function _adoptFolderHealthCheck(data, myMutationGen) {
   return true;
 }
 
-// The Missing Folders modal's rows, or its all-clear line.
+// The Offline Folders modal's rows, or its all-clear line.
 /** @param {HTMLElement} container @param {NavMissingFolder[]} folders */
 function _renderMissingFolderRows(container, folders) {
   _missingFoldersRows = folders;
@@ -968,7 +967,7 @@ function _renderMissingFolderRows(container, folders) {
     const check = document.createElement('span');
     check.textContent = '✓';
     check.style.cssText = 'font-size:18px;line-height:1;';
-    ok.append(check, document.createTextNode('All folders are accounted for.'));
+    ok.append(check, document.createTextNode('No folders are offline.'));
     container.appendChild(ok);
     return;
   }
@@ -1209,7 +1208,7 @@ export async function removeAllMissingFolders() {
   const folders = [..._missingFoldersRows].sort((a, b) => b.path.length - a.path.length);
   const photoCount = folders.reduce((total, folder) => total + (folder.photo_count || 0), 0);
   if (!(await Vireo.confirm({
-    title: `Remove all ${folders.length} missing folder${folders.length !== 1 ? 's' : ''} from Vireo?`,
+    title: `Remove all ${folders.length} offline folder${folders.length !== 1 ? 's' : ''} from Vireo?`,
     message: `These folders contain ${photoCount} photo${photoCount !== 1 ? 's' : ''}. Their subfolders will also be removed from Vireo.\n\nSource files won't be touched. Vireo checks offline copies before removing them.`,
     confirmLabel: folders.length === 1 ? 'Remove folder' : 'Remove folders',
     danger: true,
@@ -1227,7 +1226,7 @@ export async function removeAllMissingFolders() {
       if (!await requestRemoval(`/api/folders/${folder.id}`, {method: 'DELETE'})) return;
       removed++;
     }
-    showToast(`Removed ${removed} missing folder${removed !== 1 ? 's' : ''} from Vireo.`, 'success');
+    showToast(`Removed ${removed} offline folder${removed !== 1 ? 's' : ''} from Vireo.`, 'success');
   } catch (e) {
     // Stop before an ancestor can cascade over a descendant that failed.
     showToast(`Removal stopped after ${removed} of ${folders.length} folders. ${e instanceof Error ? e.message : 'Please try again.'}`, 'error');

@@ -2226,9 +2226,7 @@ class _ClassifyPass:
         if spec.failed:
             parts.append(f"{spec.failed} failed")
         if spec.source_skipped:
-            parts.append(
-                f"{spec.source_skipped} unreachable (source offline)"
-            )
+            parts.append(f"{spec.source_skipped} offline")
         if self.offline_reason:
             # Name the photos we never reached rather than folding
             # them into a count that reads as "classified".
@@ -2252,8 +2250,7 @@ class _ClassifyPass:
             else:
                 step_error = (
                     f"{len(spec.source_skipped_photo_ids)} of "
-                    f"{total} photos unreachable "
-                    "(source offline)"
+                    f"{total} photos offline"
                 )
         self.run.runner.update_step(
             self.run.job["id"], spec.step_id,
@@ -2445,8 +2442,8 @@ class _ClassifyPass:
             # of letting the run finish silent-green.
             run.errors.append(
                 f"[classify] Fatal: {n_source_skipped_photos} of "
-                f"{self.total} photos unreachable (source offline). "
-                f"Reconnect the missing folder(s) and run Process "
+                f"{self.total} photos offline. "
+                f"Reconnect their folder(s) and run Process "
                 f"again to classify the rest."
             )
 

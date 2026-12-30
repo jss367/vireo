@@ -10036,10 +10036,10 @@ def test_extract_masks_source_lost_midrun_fails_stage(tmp_path, monkeypatch):
         f"{final.get('summary')!r}"
     )
     assert any(
-        "extract_masks" in err and "unreachable" in err.lower()
+        "extract_masks" in err and "photos offline" in err.lower()
         for err in result["errors"]
     ), (
-        f"Expected an extract_masks source-unreachable error in the job "
+        f"Expected an extract_masks source-offline error in the job "
         f"rollup; got {result['errors']!r}"
     )
 
@@ -16224,12 +16224,12 @@ def test_pipeline_classify_pauses_when_source_volume_disappears(
     # After Codex #1388 P1 r3663278142, the pause+retry loop runs against
     # the SAME photo until the pause budget is spent (rather than one
     # pause per photo advancing through the collection). Photos never
-    # attempted don't count as "unreachable"; the "stopped after N of Y"
+    # attempted don't count as "offline"; the "stopped after N of Y"
     # line names the outage and accounts for the untouched remainder.
     # Accept either phrasing so the assertion stays about "did we account
     # for what got skipped" and not the specific accounting shape.
     assert (
-        "unreachable" in summaries or "stopped after" in summaries
+        "offline" in summaries or "stopped after" in summaries
     ), (
         f"The summary must still account for the photos it skipped rather "
         f"than silently dropping them; got {summaries!r}"
@@ -16426,9 +16426,9 @@ def test_pipeline_classify_resumes_after_source_volume_reconnects(
         f"The run recovered, so the summary must not claim it stopped early; "
         f"got {summaries!r}"
     )
-    assert "unreachable" not in summaries, (
+    assert "offline" not in summaries, (
         f"After a successful resume nothing should still be reported as "
-        f"unreachable — the retry classified it; got {summaries!r}"
+        f"offline — the retry classified it; got {summaries!r}"
     )
 
 
@@ -17249,8 +17249,8 @@ def test_pipeline_classify_missing_folder_does_not_stop_healthy_folders(
         if sid.startswith("classify:") and "summary" in kwargs
     ]
     summaries = " ".join(k["summary"] for k in classify_steps)
-    assert "unreachable (source offline)" in summaries, (
-        f"Photos in the missing folder should be reported as unreachable "
+    assert "3 offline" in summaries, (
+        f"Photos in the offline folder should be reported as offline "
         f"rather than folded into failures; got {summaries!r}"
     )
     assert "stopped after" not in summaries, (
@@ -17267,9 +17267,9 @@ def test_pipeline_classify_missing_folder_does_not_stop_healthy_folders(
     # per-photo warning logged much earlier) and the user sees a mystery
     # failure instead of "reconnect the missing folder".
     msg = str(excinfo.value)
-    assert "unreachable" in msg, (
+    assert "photos offline" in msg, (
         f"A folder-scoped outage must produce a headline error naming the "
-        f"unreachable photos; got {msg!r}"
+        f"offline photos; got {msg!r}"
     )
     assert "failed to classify" not in msg, (
         f"Unreachable photos must not be reported as classification "
@@ -17373,8 +17373,8 @@ def test_pipeline_classify_folder_outage_is_not_a_clean_success(
         f"error so the end-of-run rollup picks it as the headline instead "
         f"of an unrelated warning; got {msg!r}"
     )
-    assert "unreachable" in msg, (
-        f"The fatal error must name the outage as unreachable photos; "
+    assert "photos offline" in msg, (
+        f"The fatal error must name the outage as offline photos; "
         f"got {msg!r}"
     )
     assert "failed to classify" not in msg, (
@@ -17499,12 +17499,12 @@ def test_pipeline_classify_folder_outage_counts_each_photo_once(
         if sid.startswith("classify:") and "summary" in kwargs
     ]
     summaries = " ".join(k["summary"] for k in classify_steps)
-    assert "1 unreachable" in summaries, (
-        f"A single unreachable photo with multiple qualifying detections "
+    assert "1 offline" in summaries, (
+        f"A single offline photo with multiple qualifying detections "
         f"must count as one skipped photo in the step summary, not once "
         f"per detection. Got summary {summaries!r}"
     )
-    assert "3 unreachable" not in summaries, (
+    assert "3 offline" not in summaries, (
         f"Pre-fix regression: the summary reported N unreachable for a "
         f"multi-subject photo with N detections. Got {summaries!r}"
     )
@@ -19004,7 +19004,7 @@ def test_pipeline_classify_folder_outage_marks_per_model_step_failed(
         f"field naming the outage — that's what the Jobs page shows next "
         f"to the collapsed row. Got kwargs={kwargs!r}"
     )
-    assert "unreachable" in kwargs["error"].lower() or (
+    assert "offline" in kwargs["error"].lower() or (
         "source" in kwargs["error"].lower()
     ), (
         f"The error must name the outage as source-related, not a generic "
@@ -19240,9 +19240,9 @@ def test_pipeline_extract_masks_offline_survives_finalizer_override(
         f"Fatal: entry so the end-of-run rollup can name it as the "
         f"headline error; got errors={job.get('errors')!r}"
     )
-    assert "source offline" in em_fatal[0].lower(), (
-        f"The extract_masks Fatal error must name the outage as "
-        f"source-offline; got {em_fatal[0]!r}"
+    assert "photos offline" in em_fatal[0].lower(), (
+        f"The extract_masks Fatal error must name the photos as "
+        f"offline; got {em_fatal[0]!r}"
     )
 
 
@@ -19369,7 +19369,7 @@ def test_extract_masks_outage_rollup_counts_only_offline_photos(
         e for e in result["errors"] if "/Volumes/Photography" in e
     ]
     assert outage_errors, f"Expected an outage rollup; got {result['errors']!r}"
-    assert "1 of 2 photos unreachable" in outage_errors[0], (
+    assert "1 of 2 photos offline" in outage_errors[0], (
         f"Only the photo on the dead volume is attributable to the outage; "
         f"got {outage_errors[0]!r}"
     )
@@ -19519,7 +19519,7 @@ def test_extract_masks_preflight_fully_cached_folder_does_not_fail_stage(
     assert em.get("unreadable") == 0, (
         f"Nothing here is at risk of a `no_subject_mask` rejection; got {em!r}"
     )
-    assert not any("unreachable" in e for e in result["errors"]), (
+    assert not any("photos offline" in e for e in result["errors"]), (
         f"No outage error belongs on a fully-cached folder; got "
         f"{result['errors']!r}"
     )
@@ -19688,7 +19688,7 @@ def test_extract_masks_preflight_error_denominator_matches_stage_total(
     The denominator in the message, however, was ``total_before`` — the
     whole collection worklist. A collection with 1 mask candidate on an
     offline folder and additional no-detection photos published messages
-    like "1 of 4 photos unreachable" alongside a stage result reporting
+    like "1 of 4 photos offline" alongside a stage result reporting
     ``total: 2``, and the reader had no way to reconcile them
     (Codex #1392 P2 r3687499184).
     """
@@ -19747,7 +19747,7 @@ def test_extract_masks_preflight_error_denominator_matches_stage_total(
     # Before the fix the denominator was ``total_before`` — the whole
     # collection worklist — so the message read "1 of 4 photos
     # unreachable" while the stage result reported total: 2.
-    assert "1 of 2 photos unreachable" in fatal, (
+    assert "1 of 2 photos offline" in fatal, (
         f"Denominator must match the mask-candidate stage total; got "
         f"{fatal!r}"
     )
@@ -19866,7 +19866,7 @@ def test_extract_masks_preflight_ignores_photos_with_no_detection(
     assert em.get("unreadable", 0) == 0, (
         f"A photo with no detection was never a mask candidate; got {em!r}"
     )
-    assert not any("unreachable" in e for e in result["errors"]), (
+    assert not any("photos offline" in e for e in result["errors"]), (
         f"No reconnect instruction belongs here; got {result['errors']!r}"
     )
 
@@ -19880,7 +19880,7 @@ def test_extract_masks_early_exit_carries_outage_detail_to_the_step():
     """
     from pipeline_job import _extract_masks_early_exit
 
-    outage = "[extract_masks] Fatal: 311 of 315 photos unreachable."
+    outage = "[extract_masks] Fatal: 311 of 315 photos offline."
     _stage, step_status, step_extra, _payload = _extract_masks_early_exit(
         "no_detections", subthreshold=0, preflight_unreadable=311,
         preflight_masked=4, offline_latched=True, outage_error=outage,
@@ -19915,7 +19915,7 @@ def test_extract_masks_early_exit_fails_when_preflight_unreadable_without_latch(
     """
     from pipeline_job import _extract_masks_early_exit
 
-    outage = "[extract_masks] Fatal: 2 of 5 photos unreachable."
+    outage = "[extract_masks] Fatal: 2 of 5 photos offline."
     stage, step_status, step_extra, _payload = _extract_masks_early_exit(
         "no_detections", subthreshold=0, preflight_unreadable=2,
         preflight_masked=0, offline_latched=False, outage_error=outage,
@@ -20018,7 +20018,7 @@ def test_extract_masks_preflight_counts_rescued_weak_detections(
         f"Total must cover the rescued candidate too; got {em!r}"
     )
     assert any(
-        "3 of 3" in e and "unreachable" in e for e in result["errors"]
+        "3 of 3" in e and "offline" in e for e in result["errors"]
     ), (
         f"The reconnect message must claim every dropped candidate — "
         f"rescued frame included; got {result['errors']!r}"
@@ -20078,7 +20078,7 @@ def test_extract_masks_preflight_ignores_isolated_weak_detections(
         f"must not report it as unreachable; got {em!r}"
     )
     assert not any(
-        "unreachable" in e for e in result["errors"]
+        "photos offline" in e for e in result["errors"]
     ), (
         f"No reconnect instruction belongs to an unrelated outage; got "
         f"{result['errors']!r}"
@@ -20856,7 +20856,7 @@ def test_detail_reread_outage_records_the_reason_for_the_fatal_message(tmp_path,
     # same folder are credited unreadable without another probe. If the
     # latch recorded only the folder id, ``_build_rollups`` would join
     # an empty ``em_offline_reasons`` and produce a malformed fatal
-    # line like "photos unreachable — ." with no source named to
+    # line like "photos offline — ." with no source named to
     # reconnect.
     import pipeline_job as pj
     import quality
@@ -20890,7 +20890,7 @@ def test_detail_reread_outage_records_the_reason_for_the_fatal_message(tmp_path,
     _runner, result = _run_extract_masks_only(db_path, ws_id, collection_id)
 
     outage_errors = [
-        e for e in result["errors"] if "unreachable" in e
+        e for e in result["errors"] if "photos offline" in e
     ]
     assert outage_errors, f"Expected a fatal outage rollup; got {result['errors']!r}"
     assert "/Volumes/Photography" in outage_errors[0], (

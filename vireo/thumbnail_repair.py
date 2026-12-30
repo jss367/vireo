@@ -434,7 +434,7 @@ class _StandInPass:
         if self.replaced:
             parts.append(f"re-rendered {self.replaced:,} from the camera image")
         for outcome, reason in (
-            (_WAITING, "their drive is not connected"),
+            (_WAITING, "their drive is offline"),
             (_MISSING, "the original file is missing"),
             (_UNDECODABLE, "the original could not be decoded"),
         ):

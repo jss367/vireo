@@ -16066,7 +16066,7 @@ def test_import_page_after_move_hint_names_the_archive_root(app_and_db):
     assert "does not exist on this machine" in html
     assert "the destination is outside the local archive root of" in html
     assert "local_archive_root_present === false" in html
-    assert "volume not reachable right now" in html
+    assert "volume offline right now" in html
     # The old destination-blaming wording is gone.
     assert "the destination is not inside any remote" not in html
 

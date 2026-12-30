@@ -57,10 +57,10 @@ test('numbered names are counted', () => {
 test('an export where every photo failed says nothing was exported and why', () => {
   same(outcome({status: 'failed', result: {
     exported: 0, renamed: 0, destinations: [],
-    errors: ['_D850071.NEF: original folder is not reachable (/Volumes/Photography/2026)'],
+    errors: ['_D850071.NEF: original folder is offline (/Volumes/Photography/2026)'],
   }}), {
     message: 'Nothing was exported. 1 photo failed: '
-      + '_D850071.NEF: original folder is not reachable (/Volumes/Photography/2026)',
+      + '_D850071.NEF: original folder is offline (/Volumes/Photography/2026)',
     type: 'error',
   });
 });
