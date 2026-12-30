@@ -1,4 +1,9 @@
-"""Check for implausible GPS jumps across the library, in shot order by folder and camera."""
+"""Check for implausible GPS jumps across the library, in shot order by folder and camera.
+
+An outing on foot is judged as a whole by ``services.gps_excursions``. The
+speed rules below cover the rest: drives, flights, and outings with too few
+positions to show a walk.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +17,7 @@ from typing import TYPE_CHECKING
 from camera_clock import ClockFrame, shot_sequences
 from location_review import distance_meters, has_usable_coordinates
 from services.camera_clocks import frame_from_row
+from services.gps_excursions import find_excursions, outings
 
 if TYPE_CHECKING:
     from db import Database
@@ -37,34 +43,33 @@ EXCURSION_MAX_SECONDS = 300
 JUMP_MIN_METERS = 1000
 JUMP_MIN_SPEED = 350
 
+# Reviews that place a photo by better evidence than the camera's position.
+PLACED_REVIEWS = ("gpx:", "pin:")
+
 
 def _point(frame: ClockFrame) -> dict[str, float | None]:
     return {"latitude": frame.latitude, "longitude": frame.longitude}
 
 
 def _elapsed(first: ClockFrame, last: ClockFrame) -> float:
+    """Seconds between two frames, or -1 when their offsets differ."""
     if first.offset_minutes != last.offset_minutes:
         return -1
     return (last.captured - first.captured).total_seconds()
 
 
-def _finding(before: ClockFrame, run: list[ClockFrame], after: ClockFrame, folder: str,
-             reviews: dict[Hashable, str | None]) -> JsonDict | None:
+def _excursion(before: ClockFrame, run: list[ClockFrame], after: ClockFrame, folder: str,
+               reviews: dict[Hashable, str | None], neighbor: ClockFrame | None = None) -> JsonDict:
+    """The report entry for frames at a wrong position.
+
+    ``neighbor`` supplies the suggested position. It defaults to the frame
+    nearer in time.
+    """
     first, last = run[0], run[-1]
     old, anchor, end = _point(first), _point(before), _point(after)
-    if not all(map(has_usable_coordinates, (old, anchor, end))):
-        return None
     outbound, inbound = _elapsed(before, first), _elapsed(last, after)
-    if min(outbound, inbound) < 0 or not 0 <= _elapsed(before, after) <= EXCURSION_MAX_SECONDS:
-        return None
-    if any(_elapsed(a, b) < 0 for a, b in pairwise(run)):
-        return None
-    outward, back = distance_meters(anchor, old), distance_meters(old, end)
-    if min(outward, back) < EXCURSION_MIN_METERS or distance_meters(anchor, end) > EXCURSION_RETURN_METERS:
-        return None
-    if max(outward / max(1, outbound), back / max(1, inbound)) < EXCURSION_MIN_SPEED:
-        return None
-    neighbor = before if outbound < inbound else after
+    if neighbor is None:
+        neighbor = before if outbound < inbound else after
     ids = [frame.ref for frame in run]
     evidence = [folder, before.ref, after.ref, anchor, old, end, ids, neighbor.ref]
     key = hashlib.sha256(json.dumps(evidence).encode()).hexdigest()
@@ -84,9 +89,9 @@ def _finding(before: ClockFrame, run: list[ClockFrame], after: ClockFrame, folde
         camera=first.camera,
         before=before.filename,
         after=after.filename,
-        distance=round(outward),
+        distance=round(distance_meters(anchor, old)),
         seconds=round(outbound, 2),
-        back=round(back),
+        back=round(distance_meters(old, end)),
         return_seconds=round(inbound, 2),
         original=old,
         suggested=_point(neighbor),
@@ -96,20 +101,57 @@ def _finding(before: ClockFrame, run: list[ClockFrame], after: ClockFrame, folde
     )
 
 
+def _too_fast(before: ClockFrame, run: list[ClockFrame], after: ClockFrame) -> bool:
+    first, last = run[0], run[-1]
+    old, anchor, end = _point(first), _point(before), _point(after)
+    if not all(map(has_usable_coordinates, (old, anchor, end))):
+        return False
+    outbound, inbound = _elapsed(before, first), _elapsed(last, after)
+    if min(outbound, inbound) < 0 or not 0 <= _elapsed(before, after) <= EXCURSION_MAX_SECONDS:
+        return False
+    if any(_elapsed(a, b) < 0 for a, b in pairwise(run)):
+        return False
+    outward, back = distance_meters(anchor, old), distance_meters(old, end)
+    if min(outward, back) < EXCURSION_MIN_METERS or distance_meters(anchor, end) > EXCURSION_RETURN_METERS:
+        return False
+    return max(outward / max(1, outbound), back / max(1, inbound)) >= EXCURSION_MIN_SPEED
+
+
+def _walk_findings(sequence: list[ClockFrame], folder: str, reviews: dict[Hashable, str | None],
+                   judged: set[Hashable]) -> Iterator[JsonDict]:
+    """Findings from outings on foot. ``judged`` collects every photo on those walks."""
+    located = [frame for frame in sequence if has_usable_coordinates(_point(frame))]
+    for outing in outings(located):
+        walks = find_excursions(outing)
+        judged.update(walks.refs)
+        for found in walks.excursions:
+            yield _excursion(found.before, found.frames, found.after, folder, reviews, found.neighbor) | dict(
+                speed_kmh=round(found.speed * 3.6),
+                repeats=found.repeats.filename if found.repeats else None,
+            )
+
+
 def _sequence_findings(sequence: list[ClockFrame], folder: str,
                        reviews: dict[Hashable, str | None]) -> Iterator[JsonDict]:
+    judged: set[Hashable] = set()
+    wrong: set[Hashable] = set()
+    for finding in _walk_findings(sequence, folder, reviews, judged):
+        wrong.update(finding["ids"])
+        yield finding
     runs = [list(run) for _, run in groupby(sequence, lambda f: (f.latitude, f.longitude))]
-    explained = set()
     for i in range(1, len(runs) - 1):
-        finding = _finding(runs[i - 1][-1], runs[i], runs[i + 1][0], folder, reviews)
-        if finding:
-            yield finding
-            explained.update((i - 1, i))
-    for i, (left, right) in enumerate(pairwise(runs)):
+        # An outing on foot has better evidence than one leg's speed, whose
+        # neighbors can be wrong too.
+        if runs[i][0].ref not in judged and _too_fast(runs[i - 1][-1], runs[i], runs[i + 1][0]):
+            wrong.update(frame.ref for frame in runs[i])
+            yield _excursion(runs[i - 1][-1], runs[i], runs[i + 1][0], folder, reviews)
+    for left, right in pairwise(runs):
         before, after = left[-1], right[0]
         start, end = _point(before), _point(after)
         seconds = _elapsed(before, after)
-        if i in explained or seconds < 0 or not all(map(has_usable_coordinates, (start, end))):
+        if not wrong.isdisjoint((before.ref, after.ref)) or seconds < 0 or not all(
+            map(has_usable_coordinates, (start, end))
+        ):
             continue
         meters = distance_meters(start, end)
         if meters >= JUMP_MIN_METERS and meters / max(1, seconds) >= JUMP_MIN_SPEED:
@@ -138,6 +180,10 @@ def check_gps_jumps(
     for i, row in enumerate(rows):
         if progress:
             progress(i, len(rows), row["filename"], "Reading GPS positions")
+        # The camera's position no longer matters for a photo that a track or
+        # a map pin has placed.
+        if (row["gps_review"] or "").startswith(PLACED_REVIEWS):
+            continue
         frame = frame_from_row(row)
         if frame and frame.camera:
             groups[row["folder_id"], row["folder_path"], frame.camera].append(frame)

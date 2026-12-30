@@ -15,7 +15,7 @@ import camera_clock
 import pytest
 from repositories.audit import AuditRepository
 from repositories.audit_coverage import EVIDENCE, RULES
-from services import audit_jobs, camera_clocks, gps_jumps, missing_originals, subject_audit
+from services import audit_jobs, camera_clocks, gps_excursions, gps_jumps, missing_originals, subject_audit
 
 SOURCES = {
     "drift": (audit.check_drift, audit._photo_drift, audit._unreadable_sidecar_drift),
@@ -23,7 +23,7 @@ SOURCES = {
                 missing_originals._present_names_via_scandir, missing_originals.get_missing_photos),
     "subjects": (subject_audit, AuditRepository.subject_findings),
     "clocks": (camera_clocks, camera_clock, AuditRepository.camera_clock_rows),
-    "gps": (gps_jumps, camera_clocks.frame_from_row, camera_clocks.camera_name,
+    "gps": (gps_jumps, gps_excursions, camera_clocks.frame_from_row, camera_clocks.camera_name,
             camera_clock.shot_sequences, AuditRepository.camera_clock_rows),
 }
 
@@ -33,7 +33,7 @@ REVIEWED = {
     "orphans": (1, "2fa7d1fd98c5baf2"),
     "subjects": (1, "264ac76049dc5f28"),
     "clocks": (1, "b972c670c2b7b5ba"),
-    "gps": (1, "e2a2d59e35b475e0"),
+    "gps": (2, "2054bc87757fa3fa"),
 }
 
 
