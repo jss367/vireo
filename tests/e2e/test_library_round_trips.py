@@ -537,13 +537,32 @@ def test_editing_an_expanded_stack_follows_the_frame_order(live_server, page):
     expect(page.locator("#selectedCount")).to_have_text("1")
 
 
-def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server, page):
-    ids = _check(_home(live_server, page))
+def _fixed_review(page):
+    """Check two frames, fix them as a review set and return it with their IDs."""
+    ids = _check(page.locator(".lv-card"))
     _action(page, "Fixed collection…")
     page.locator("#viewDialog").get_by_label("Collection name", exact=True).fill("Checked frames")
     with page.expect_response("**/api/library/collections") as created:
         page.get_by_role("button", name="Create collection", exact=True).click()
-    review = created.value.json()
+    return created.value.json(), ids
+
+
+def _shows_the_review(page, photo, ids):
+    """The Library shows the linked photo, with only the fixed review's photos behind it."""
+    expect(page.locator("#viewDialog")).to_be_visible()
+    assert urlsplit(page.url).path == "/library"
+    page.locator("#closeViewDialog").click()
+    expect(page.locator("#viewDialog")).to_be_hidden()
+    expect(page.locator(".lv-card")).to_have_count(len(ids))
+    expect(page.locator(f'.lv-card[data-photo="{photo}"]')).to_have_count(1)
+    shown = page.locator(".lv-card").evaluate_all("cards => cards.map(card => Number(card.dataset.photo))")
+    assert sorted(shown) == sorted(ids)
+    expect(page.locator("#libraryFilters")).to_contain_text("Checked frames")
+
+
+def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server, page):
+    _home(live_server, page)
+    review, ids = _fixed_review(page)
     token = review["review"]
     base = live_server["url"] + f"/library?collection_id={review['collection']}&photo_id="
     outside = live_server["data"]["photos"][-1]
@@ -552,12 +571,42 @@ def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server,
     expect(page.locator(".lv-card")).to_have_count(0)
     page.goto(base + f"{ids[0]}&library_review=expired")
     expect(page.locator("#viewError")).to_contain_text("review is no longer available")
-    with page.expect_request("**/api/browse/init?*") as opened:
-        page.goto(base + f"{ids[0]}&library_review={token}", wait_until="commit")
-    assert opened.value.headers["x-vireo-review"] == token
-    expect(page.locator(f'.grid-card[data-id="{ids[0]}"]')).to_be_visible()
-    expect(page.locator(f'.grid-card[data-id="{outside}"]')).to_have_count(0)
-    _back(page)
+    expect(page.locator(".lv-card")).to_have_count(0)
+    page.goto(base + f"{ids[0]}&library_review={token}")
+    _shows_the_review(page, ids[0], ids)
+    # The set is now this tab's view, so another page and Browse return to it.
+    page.goto(live_server["url"] + "/settings")
+    page.locator("#navLibrary").click()
+    expect(page.locator(".lv-card")).to_have_count(len(ids))
+
+
+def test_audit_opens_a_photo_in_the_library_and_back_returns_to_the_findings(live_server, page):
+    _home(live_server, page)
+    review, ids = _fixed_review(page)
+    db = live_server["db"]
+    # A quality score with no measured subject is a finding for each photo.
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET quality_score=0.5")
+    audit = f"/audit?collection_id={review['collection']}&library_review={review['review']}"
+    page.goto(live_server["url"] + audit + "#subjects")
+    page.locator("#btnSubjects").click()
+    findings = page.locator("#subjectContent details", has_text="Quality scores from a different subject")
+    expect(findings.locator("summary")).to_contain_text(f"({len(ids)})", timeout=15000)
+    findings.locator("summary").click()
+    findings.locator(f'a[href*="photo_id={ids[1]}&"]').click()
+    _shows_the_review(page, ids[1], ids)
+    page.go_back()
+    expect(page.locator("#auditScope")).to_contain_text("Fixed review · Checked frames")
+
+
+def test_back_from_an_audit_photo_leaves_the_earlier_view_and_checks_alone(live_server, page):
+    _home(live_server, page)
+    review, ids = _fixed_review(page)
+    page.goto(live_server["url"] + f"/library?collection_id={review['collection']}&photo_id={ids[0]}"
+              f"&library_review={review['review']}")
+    expect(page.locator("#viewDialog")).to_be_visible()
+    page.goto(live_server["url"] + "/settings")
+    page.locator("#navLibrary").click()
     _assert_targets(page, ids)
 
 

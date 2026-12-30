@@ -686,6 +686,14 @@ function reconcile(inspected=0) {
 }
 dialog.addEventListener('close', async () => {
   if (!dialog.open && ready && linkedPhoto && !inspecting()) {
+    // A plain photo link has All photos behind it, so closing goes back to
+    // the view this tab had. A link into a fixed review set names its photos,
+    // and closing keeps them as this tab's view.
+    if (scope.view.rules) {
+      linkedPhoto = false;
+      remember();
+      return reconcile();
+    }
     const previous = JSON.parse(sessionStorage.getItem(sessionKey()) || 'null');
     if (previous?.scope) {
       restore(previous);
@@ -1690,17 +1698,18 @@ async function loadFromHistory(checked = history.state?.toolSelection, position 
 async function openLinkedPhoto(id) {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid photo link.');
   if (query.has('catalog') && query.get('catalog') !== catalog.catalog) throw new Error('Photo belongs to another catalog.');
+  /** @type {Scope} */
+  const target = {view:fresh()};
   if (query.has('library_review')) {
-    // Validate before following the link. Detailed Browse carries the fixed
-    // review header on subsequent requests, including read-only restrictions.
-    await request('library/resolve',{view:fresh(),collection_id:Number(query.get('collection_id')),
-      review_token:query.get('library_review'),selection:[id],browse_rules:true});
-    location.replace('/browse' + url.search);
-    return;
+    // The link names one fixed review set. Check the photo is in it before
+    // the grid shows anything, so a stale link never opens other photos.
+    target.collection_id = Number(query.get('collection_id'));
+    target.review_token = query.get('library_review') || '';
+    await request('library/resolve',{...target,selection:[id],browse_rules:true});
   }
   tool = 'browse';
   linkedPhoto = sessionStorage.getItem('vireo.library.active') === catalog.catalog && !!sessionStorage.getItem(sessionKey());
-  scope = {view:fresh()};
+  scope = target;
   restoreBar(scope.view);
   remember();
   const loading = load(id);
