@@ -113,6 +113,15 @@ def test_known_shapes_from_history():
         assert out["summary"] == expected, (job_type, out["summary"])
 
 
+def test_a_website_publish_reports_what_it_reused_and_updated():
+    result = {"data_files": ["a"], "exported_images": 490, "reused_images": 487, "unsaved_images": 2,
+              "updated_photos": ["DSC_0001.NEF"]}
+    out = describe_result("publish-site", result)
+    assert out["summary"] == "490 images published, 3 newly rendered and 487 unchanged"
+    assert out["details"][:2] == ["Changed while publishing, so prepared again:", "DSC_0001.NEF"]
+    assert out["details"][2].startswith("Vireo could not keep 2 finished JPEGs")
+
+
 @pytest.mark.parametrize("job_type, result, summary", [
     ("publish-site", {"data_files": ["a"], "exported_images": 380},
      "380 images published, 308 edited from the camera's JPEG"),

@@ -40,6 +40,7 @@ def describe_auxiliary_storage(path, db_path):
         "card_cleanup": ("Memory card cleanup records", "Records used to track memory card cleanup."),
         "inat-uploads": ("iNaturalist transfer files", "Images prepared for iNaturalist uploads and exports."),
         "inat-exports": ("iNaturalist transfer files", "Images prepared for iNaturalist uploads and exports."),
+        "website-renders": ("Website photo renders", "Finished website JPEGs, kept so publishing again renders only photos that changed."),
         "encounter-evaluation": ("Encounter evaluation results", "Saved test runs and review data. Check for manual reviews before removing old runs."),
         "com.vireo.app": ("Application logs", "Desktop diagnostics. Clearing older logs keeps the current log."),
         "tol-artifacts": ("Species identification data", "Tree of Life reference files. Vireo could not verify these as an unused download."),

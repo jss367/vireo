@@ -471,6 +471,7 @@ def test_publish_preserves_previous_site_on_total_or_system_failure(tmp_path, mo
 
     assert publish()["status"] == "completed"
     previous = snapshot()
+    options["quality"] = 80  # The finished JPEGs of the first publish do not fit.
     load = site_publish.load_export_image
     write = Path.write_bytes
     attempted = []
@@ -1464,7 +1465,7 @@ def test_cache_cleanup_during_publishing_does_not_stop_the_website(tmp_path, mon
 
     def drop_working_copy(*args, **kwargs):
         result = original(*args, **kwargs)
-        copy.unlink()
+        copy.unlink(missing_ok=True)
         other = Database(db._db_path)
         with other.transaction():
             other.conn.execute("UPDATE photos SET working_copy_path=NULL WHERE id=?", (pid,))
@@ -1476,7 +1477,8 @@ def test_cache_cleanup_during_publishing_does_not_stop_the_website(tmp_path, mon
     monkeypatch.setattr(site_publish, "_write_site_data", drop_working_copy)
     job = _automatic_publish(client, tmp_path / "site")
     if rejected:
-        assert job["status"] == "failed" and "alternate.jpg or its edits changed" in job["error"], job
+        assert job["status"] == "failed", job
+        assert "Photos changed while publishing (alternate.jpg)" in job["error"]
     else:
         assert job["status"] == "completed", job
         assert job["result"]["exported_images"] >= 1
@@ -1722,7 +1724,8 @@ def test_cached_selection_checks_challengers_and_revalidates_winner_at_commit(tm
     monkeypatch.setattr(site_publish, "_write_site_data", replace_winner)
     failed = _automatic_publish(client, dest, site_title="Do not publish")
     assert failed["status"] == "failed" and "changed" in failed["error"]
-    assert failed["progress"]["reused"] == 1
+    events = client.application._job_runner.get_events(failed["id"])
+    assert max(e["data"].get("reused") or 0 for e in events if e["type"] == "progress") == 1
     assert cache.read_bytes() == old_cache
     assert (dest / "index.html").read_bytes() == old_site
     db.close()

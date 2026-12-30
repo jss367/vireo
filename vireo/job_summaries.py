@@ -1242,10 +1242,18 @@ def _publish_site(result: dict, config: dict) -> tuple[str, list[str]]:
     target = _text(result.get("index_file")) or _text(result.get("destination"))
     if target:
         summary += f" to {target}"
+    if reused := _int(result, "reused_images"):
+        summary += f", {images - reused:,} newly rendered and {reused:,} unchanged"
     if errors := _message_count(result):
         summary += f", {_n(errors, 'error')}"
     clause, camera_jpegs = _camera_jpegs(result)
-    return summary + clause, _error_details(result) + camera_jpegs
+    details = _error_details(result) + camera_jpegs
+    if updated := _list_details(result.get("updated_photos"), "Changed while publishing, so prepared again:"):
+        details += updated
+    if unsaved := _int(result, "unsaved_images"):
+        details.append(f"Vireo could not keep {_n(unsaved, 'finished JPEG')}, so the next publish renders "
+                       f"{'it' if unsaved == 1 else 'them'} again. Check the free space on the drive.")
+    return summary + clause, details
 
 
 def _export_site(result: dict, config: dict) -> tuple[str, list[str]]:

@@ -59,8 +59,8 @@ SCHEMA = {
     "retained_cache_max_mb": {
         "type": "int", "min": 0, "max": 1048576, "category": "Paths", "scope": "global",
         "label": "Retained generated files limit (MB)",
-        "desc": "Shared limit for full-resolution renders, upload renders and imported computation objects. External editor files are preserved. "
-                "Daily maintenance removes oldest payloads after a one-hour write grace period. Renders are retained unless independent catalog sources are fully readable and unchanged. 0 removes eligible payloads after the grace period; protected files remain. "
+        "desc": "Shared limit for full-resolution renders, upload renders, website photo renders and imported computation objects. External editor files are preserved. "
+                "Daily maintenance removes oldest payloads after a one-hour write grace period. Full-resolution and upload renders are retained unless independent catalog sources are fully readable and unchanged. 0 removes eligible payloads after the grace period; protected files remain. "
                 "Removed computation objects require reimport or recomputation; originals and exports are retained.",
     },
     "retained_cache_max_age_days": {

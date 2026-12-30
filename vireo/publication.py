@@ -63,6 +63,20 @@ _SAVE_EVERY = 20
 _STALE = "This photo or its edits changed. Prepare it again before publishing."
 
 
+class PhotosChanged(ValueError):
+    """Chosen photos that no longer match what this run prepared.
+
+    Preparing the selection again settles them: the other photos keep their
+    finished edits and renders.
+    """
+
+    def __init__(self, names: list[str]) -> None:
+        self.names = names
+        shown = ", ".join(names[:3]) + (f" and {len(names) - 3:,} more" if len(names) > 3 else "")
+        message = _STALE.replace("This photo", shown)
+        super().__init__(message if len(names) == 1 else message.replace(" its ", " their ").replace("it again", "them again"))
+
+
 def _revision(db, pid, *, copies=None, cached_copy=False):
     """Bind the displayed render to the original, workspace and editing decisions.
 
@@ -1039,6 +1053,12 @@ class Publication:
         return _PREVIEWS.dumps({"revision": self.revisions[pid], "override": recipe, "from_copy": from_copy})
 
     def validate(self, ids):
+        """Raise ``PhotosChanged`` naming every photo that changed since it was prepared.
+
+        A changed photo whose original cannot be reached is reported by itself.
+        Preparing it again would only publish the site without it.
+        """
+        changed = {}
         for pid in ids:
             self.checkpoint()
             recipe, from_copy = self._override(pid)
@@ -1048,13 +1068,31 @@ class Publication:
                 current = None
             if (self.revisions[pid] != current
                     or not snapshot_current(self.db, pid, recipe, self.media_dir, from_copy=from_copy)):
-                raise ValueError(_STALE.replace("This photo", self.filenames.get(pid, "This photo")))
+                changed[pid] = self.filenames.get(pid, "This photo")
+                if current is not None and not self._original_exists(pid):
+                    raise ValueError(f"Vireo can no longer reach the original of {changed[pid]}. "
+                                     "Connect its drive and publish again.")
         if self._site_checks:
             subjects = WebsiteSubjects(self.db, self.checkpoint)
             for entry, selected, require_match in self._site_checks:
-                for _, check in subjects.check(entry, selected, self.overrides(selected)):
+                for pid, check in subjects.check(entry, selected, self.overrides(selected)):
                     if check.conflict or (require_match and not check.match):
-                        raise ValueError(_STALE)
+                        changed[pid] = self.filenames.get(pid, "This photo")
+        if changed:
+            raise PhotosChanged(list(changed.values()))
+
+    def validate_or_keep(self, ids):
+        """``validate``, keeping this run's measurements for another attempt."""
+        try:
+            self.validate(ids)
+        except PhotosChanged:
+            if self.prepared:
+                self.prepared.save()
+            raise
+
+    def _original_exists(self, pid):
+        row = self.db.photos.review_rows([pid])[pid]
+        return os.path.exists(os.path.join(row["folder_path"], row["filename"]))
 
     def _restore_override(self, pid, recipe, from_copy):
         self.versions.pop(pid, None)

@@ -28,6 +28,7 @@ from export import (
     used_camera_jpeg,
 )
 from site_render import build_pages, foreign_files, plan_page_paths
+from website_renders import WebsiteRender, WebsiteRenders
 
 log = logging.getLogger(__name__)
 
@@ -112,8 +113,55 @@ def _rel_thumb_path(rel_image_path):
     return "images/thumbs/" + rel_image_path.rsplit("/", 1)[-1]
 
 
+def _render_image(vireo_dir, photo, options, folders, recipe, exif_data):
+    """Render and encode one photo; ``(render, used the camera's JPEG)``."""
+    max_size, quality, wc_max = _output_settings(options)
+    try:
+        img = load_export_image(
+            photo, vireo_dir, folders, recipe=recipe, exif_data=exif_data,
+            max_size=max_size, wc_max=wc_max,
+        )
+        # Encode both JPEGs before touching staging. A codec can raise OSError
+        # for one bad image. A write error affects the whole destination.
+        with contextlib.closing(img):
+            camera_jpeg = used_camera_jpeg(img)
+            image = BytesIO()
+            save_publication_jpeg(img, image, quality)
+            image_size = img.size
+            img.thumbnail((THUMB_LONG_EDGE, THUMB_LONG_EDGE))
+            thumb = BytesIO()
+            save_publication_jpeg(img, thumb, THUMB_QUALITY)
+            return WebsiteRender(image.getvalue(), image_size, thumb.getvalue(), img.size), camera_jpeg
+    except MemoryError as exc:
+        raise MemoryError("Not enough memory to publish. Try a smaller image size.") from exc
+
+
+def _output_settings(options):
+    """``(max_size, quality, wc_max)`` as the renderer takes them."""
+    max_size = options.get("max_size")
+    return (None if max_size is None else int(max_size), int(options.get("quality", 88)),
+            int(config_value(options, "working_copy_max_size")))
+
+
+def _finished_render(vireo_dir, photo, options, folders, recipe, exif_data, renders):
+    """The photo's kept render, or a new one, which is kept for the next publish."""
+    def key():
+        return renders.key(photo, folders.get(photo["folder_id"], ""), recipe, exif_data,
+                           (*_output_settings(options), THUMB_LONG_EDGE, THUMB_QUALITY))
+
+    before = key()
+    if before and (kept := renders.load(photo["id"], before)):
+        return kept, False
+    render, camera_jpeg = _render_image(vireo_dir, photo, options, folders, recipe, exif_data)
+    # A later version can decode a RAW this one could not, so that render is
+    # not kept. Neither is one whose original changed while it was read.
+    if before and not camera_jpeg and key() == before:
+        renders.save(photo["id"], before, render)
+    return render, camera_jpeg
+
+
 def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
-                  recipe, exif_data, camera_jpegs):
+                  recipe, exif_data, camera_jpegs, renders):
     """Write the photo and its thumbnail; ``(fields, None)`` or ``(None, error)``.
 
     ``fields`` are the published image paths and pixel sizes, which the site's
@@ -121,27 +169,10 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
     edit was applied to the camera's JPEG joins ``camera_jpegs``, which stays
     out of the published data.
     """
-    max_size = options.get("max_size")
-    if max_size is not None:
-        max_size = int(max_size)
     try:
-        img = load_export_image(
-            photo, vireo_dir, folders, recipe=recipe, exif_data=exif_data,
-            max_size=max_size, wc_max=int(config_value(options, "working_copy_max_size")),
-        )
-        # Encode both JPEGs before touching staging. A codec can raise OSError
-        # for one bad image. A write error affects the whole destination.
-        with contextlib.closing(img):
-            camera_jpeg = used_camera_jpeg(img)
-            image = BytesIO()
-            save_publication_jpeg(img, image, int(options.get("quality", 88)))
-            image_width, image_height = img.size
-            img.thumbnail((THUMB_LONG_EDGE, THUMB_LONG_EDGE))
-            thumb = BytesIO()
-            save_publication_jpeg(img, thumb, THUMB_QUALITY)
-            thumb_width, thumb_height = img.size
-    except MemoryError as exc:
-        raise MemoryError("Not enough memory to publish. Try a smaller image size.") from exc
+        render, camera_jpeg = _finished_render(vireo_dir, photo, options, folders, recipe, exif_data, renders)
+    except MemoryError:
+        raise
     except Exception as exc:  # broad: image libraries raise varied exceptions for individual photos
         if isinstance(exc, OSError) and exc.errno in _RESOURCE_ERRORS:
             raise
@@ -150,15 +181,15 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
         return None, f"{photo.get('filename') or photo.get('id')}: {reason}"
 
     thumb_rel = _rel_thumb_path(rel_path)
-    for relative, jpeg in ((rel_path, image), (thumb_rel, thumb)):
+    for relative, jpeg in ((rel_path, render.image), (thumb_rel, render.thumb)):
         out_path = Path(destination) / relative
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(jpeg.getbuffer())
+        out_path.write_bytes(jpeg)
     if camera_jpeg:
         camera_jpegs.append(photo["filename"])
     return {
-        "image": rel_path, "image_width": image_width, "image_height": image_height,
-        "thumb": thumb_rel, "thumb_width": thumb_width, "thumb_height": thumb_height,
+        "image": rel_path, "image_width": render.image_size[0], "image_height": render.image_size[1],
+        "thumb": thumb_rel, "thumb_width": render.thumb_size[0], "thumb_height": render.thumb_size[1],
     }, None
 
 
@@ -279,7 +310,7 @@ def _foreign_pages_error(destination, paths):
     )
 
 
-def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_check):
+def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_check, renders):
     """Export every referenced photo into staging; ``(image_paths, exported, errors,
     published, camera_jpegs)``.
 
@@ -318,7 +349,7 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
         rel_path = _rel_image_path(db_photo, context)
         fields, err = _export_image(
             vireo_dir, db_photo, rel_path, staging, options, folders,
-            recipes.get(photo_id), exif_data.get(photo_id), camera_jpegs,
+            recipes.get(photo_id), exif_data.get(photo_id), camera_jpegs, renders,
         )
         if fields:
             exported += 1
@@ -382,8 +413,9 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
         if refusal:
             return {**unpublished, "errors": [refusal]}
 
+    renders = WebsiteRenders(vireo_dir)
     image_paths, exported, errors, published, camera_jpegs = _export_photos(
-        db, vireo_dir, staging, refs, options, progress_cb, cancel_check,
+        db, vireo_dir, staging, refs, options, progress_cb, cancel_check, renders,
     )
     unpublished.update(exported_images=exported, errors=errors)
 
@@ -432,6 +464,7 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
         "exported_images": exported,
         "photo_count": len(refs),
         "errors": errors,
+        **renders.report(),
         **camera_jpeg_report(camera_jpegs),
     }
 

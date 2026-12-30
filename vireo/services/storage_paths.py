@@ -67,7 +67,7 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
     generated = media_root(os.path.abspath(thumb_dir))
     paths = [os.path.join(generated, name) for name in (
         "originals", "raw-cache", "external-edits", "external-dng", "inat-uploads",
-        "inat-exports", "edit-masks", "staging", "local-folders", "local-workspaces",
+        "inat-exports", "website-renders", "edit-masks", "staging", "local-folders", "local-workspaces",
     )]
     paths += [
         thumb_dir, os.path.join(generated, "previews"), os.path.join(generated, "working"),
