@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from filter_fields import FILTER_FIELDS
-from metadata_search import SearchTerm
+from metadata_search import WORD_SEARCH_OPS, SearchTerm
 from repositories.videos import clip_ids_with_text, list_clips
 from video_sightings import observed_at, species_identities
 
@@ -108,18 +108,24 @@ class _ClipRules:
         return self._clips(lambda clip: _names_match(op, value, _species(clip)))
 
     def _keyword(self, op: str, value: Any) -> JsonDict:
+        if op in WORD_SEARCH_OPS:
+            return self._with_text(SearchTerm(value, op), [
+                (clip["id"], name, False) for clip in self.clips for name in (*clip["keywords"], *_species(clip))
+            ])
         return self._clips(lambda clip: _names_match(op, value, [*clip["keywords"], *_species(clip)]))
 
     def _text(self, op: str, value: Any) -> JsonDict:
-        term = SearchTerm(value, "contains" if op == "not_contains" else op)
-        found = clip_ids_with_text(self.db, term, [
+        rule = self._with_text(SearchTerm(value, "contains" if op == "not_contains" else op), [
             (clip["id"], text, text == clip["name"])
             for clip in self.clips
             for text in (clip["name"], clip["folder"], clip["timestamp"], *clip["keywords"], *_species(clip))
             if text
         ])
-        rule: JsonDict = {"field": "photo_ids", "value": sorted(found)}
         return {"mode": "none", "rules": [rule]} if op == "not_contains" else rule
+
+    def _with_text(self, term: SearchTerm, texts: list[tuple[int, str, bool]]) -> JsonDict:
+        """A rule that holds for the clips with a text matching ``term``."""
+        return {"field": "photo_ids", "value": sorted(clip_ids_with_text(self.db, term, texts))}
 
     def _identity(self, clip: JsonDict) -> tuple[set[str], set[str]]:
         """The taxa confirmed on a clip, and those with every group above them."""

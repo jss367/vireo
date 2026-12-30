@@ -106,6 +106,25 @@ def test_word_search_reads_names_folders_keywords_and_sightings(library, op, tex
     assert _names(client, rules=_rule("metadata", op, text)) == names
 
 
+@pytest.mark.parametrize("op, text, names", [
+    ("word", "dawn", ["a.MOV"]),
+    ("word", "awn", []),
+    ("word_prefix", "chor", ["a.MOV"]),
+    ("phrase", "dawn chorus", ["a.MOV"]),
+    ("word", "tailed", ["b.mp4"]),
+    # A keyword search reads tags, never folders or file names.
+    ("word", "trip", []),
+])
+def test_keyword_search_matches_words_within_a_tag(library, op, text, names):
+    client, db = library
+    with db.transaction():
+        _saw(db, next(clip["id"] for clip in list_clips(db) if clip["name"] == "b.mp4"), "Red-tailed Hawk")
+    rules = _rule("keyword", op, text)
+    assert _names(client, rules=rules) == names
+    others = sorted({"a.MOV", "b.mp4", "c.mov"} - set(names))
+    assert _names(client, rules=[{"mode": "none", "rules": rules}]) == others
+
+
 @pytest.mark.parametrize("choice, names", [
     ({"dates": {"id": "2024", "op": "under"}}, ["a.MOV", "b.mp4"]),
     ({"dates": {"id": "2024-01-15,2024-02-02", "op": "days"}}, ["a.MOV", "b.mp4"]),
