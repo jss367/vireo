@@ -466,6 +466,7 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
   box-shadow:0 4px 18px rgb(0 0 0 / 14%);
 }
 #library #selectionStrip[hidden] { display:none; }
+#library #selectionStrip.lv-arriving { pointer-events:none; }
 #library #selectionStrip .lv-review { margin:0; gap:6px 9px; }
 #library main:has(#selectionStrip:not([hidden])) { scroll-padding-bottom:110px; }
 #library .li-predictions .prediction-list:not(:empty) {

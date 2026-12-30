@@ -1174,11 +1174,26 @@ function clearChecked() {
   actionLabel();
 }
 el('clearSelection').addEventListener('click',clearChecked);
+new MutationObserver(selectionStrip).observe(dialog, {attributes:true, attributeFilter:['open']});
 
+// The first click of a double-click selects the card and shows the strip,
+// which may then sit over that card. Let clicks reach the grid until a
+// double-click could no longer follow.
+/** @type {ReturnType<typeof setTimeout>|undefined} */ let stripArrival;
 function selectionStrip() {
   const strip = el('selectionStrip');
-  strip.hidden = tool !== 'browse' || !selected.size || !ready || !!gridActions?.pending();
-  if (strip.hidden) return;
+  const wasHidden = strip.hidden;
+  // The viewer has its own review row, so the strip steps aside while it is open.
+  strip.hidden = tool !== 'browse' || !selected.size || !ready || !!gridActions?.pending() || dialog.open;
+  if (strip.hidden) {
+    strip.replaceChildren();
+    return;
+  }
+  if (wasHidden) {
+    strip.classList.add('lv-arriving');
+    clearTimeout(stripArrival);
+    stripArrival = setTimeout(() => strip.classList.remove('lv-arriving'), 500);
+  }
   const ids = [...selected];
   const marks = reviewRow(menuEdit);
   const rows = (result.photos || []).filter(/** @param {Data} p */ p=>selected.has(p.id));

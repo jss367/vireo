@@ -782,7 +782,28 @@ def create_export_blueprint(
             return False, f"{key} must be a boolean"
         return raw, None
 
-    def _parse_publish_site_options(body: object, require_destination: bool = False) -> tuple[JsonDict, str | None]:
+    def _publish_site_image_options(body: JsonDict) -> tuple[JsonDict, str | None]:
+        """``({"max_size", "quality"}, None)``, or ``({}, message)``."""
+        max_size = body.get("max_size", 2400)
+        if max_size in ("", None):
+            max_size = None
+        elif isinstance(max_size, bool):
+            return {}, "max_size must be a number"
+        else:
+            try:
+                max_size = int(max_size)
+            except (TypeError, ValueError):
+                return {}, "max_size must be a number"
+        quality = body.get("quality", 88)
+        if isinstance(quality, bool):
+            return {}, "quality must be a number"
+        try:
+            quality = int(quality)
+        except (TypeError, ValueError):
+            return {}, "quality must be a number"
+        return {"max_size": max_size, "quality": max(1, min(quality, 100))}, None
+
+    def _parse_publish_site_options(body: object,require_destination: bool = False) -> tuple[JsonDict, str | None]:
         """``(options, None)``, or ``({}, message)`` for a bad body."""
         if not isinstance(body, dict):
             return {}, "request body must be a JSON object"
@@ -849,24 +870,9 @@ def create_export_blueprint(
         if len(site_title) > 120:
             return {}, "site_title must be at most 120 characters"
 
-        max_size = body.get("max_size", 2400)
-        if max_size in ("", None):
-            max_size = None
-        elif isinstance(max_size, bool):
-            return {}, "max_size must be a number"
-        else:
-            try:
-                max_size = int(max_size)
-            except (TypeError, ValueError):
-                return {}, "max_size must be a number"
-        quality = body.get("quality", 88)
-        if isinstance(quality, bool):
-            return {}, "quality must be a number"
-        try:
-            quality = int(quality)
-        except (TypeError, ValueError):
-            return {}, "quality must be a number"
-        quality = max(1, min(quality, 100))
+        image_options, error = _publish_site_image_options(body)
+        if error:
+            return {}, error
 
         return {
             "destination": destination,
@@ -881,8 +887,7 @@ def create_export_blueprint(
             "site_title": site_title,
             "include_map": include_map and include_pages,
             "cover_id": cover_id,
-            "max_size": max_size,
-            "quality": quality,
+            **image_options,
         }, None
 
     def _empty_published_life_list(photos_per_species: int) -> JsonDict:
