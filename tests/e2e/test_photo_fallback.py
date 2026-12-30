@@ -65,7 +65,11 @@ def test_placeholder_keeps_an_inline_image_box_and_goes_when_a_source_loads(live
     box = image.bounding_box()
     assert (round(box["width"]), round(box["height"])) == (120, 80)
 
-    image.evaluate("i => { i.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAAC'; }")
+    image.evaluate("""image => {
+        const pixel = document.createElement('canvas');
+        pixel.width = pixel.height = 1;
+        image.src = pixel.toDataURL();
+    }""")
     expect(image).to_have_js_property("naturalWidth", 1)
     expect(image).not_to_have_attribute("data-photo-unavailable", re.compile(""))
     expect(image).to_have_css("content", "normal")
