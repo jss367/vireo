@@ -54,7 +54,6 @@ interface LibraryComparison {
 }
 
 interface Window {
-  VireoExportJob:{watch(jobId:string):void};
   openContextMenu(event: MouseEvent | {clientX: number; clientY: number; target: EventTarget}, items: LibraryMenuItem[],
     options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
   VireoBrowseCompare: {
@@ -68,7 +67,6 @@ interface Window {
 }
 
 interface Window {
-  VireoExportJob:{watch(jobId:string):void};
   openLightbox(id:number, filename:string, rows:Record<string,any>[], options:{readOnly?:boolean;readOnlyMessage?:string;marksEditable?:boolean;requireEditable?:boolean}):void;
   closeLightbox():void;
   vireoPhotoIsRawJpegPair(photo:Record<string,any>):boolean;
@@ -84,7 +82,6 @@ interface Window {
 }
 
 interface Window {
-  VireoExportJob:{watch(jobId:string):void};
   VIREO_REVEAL_LABEL:string;
   showRevealFeedback(result:unknown):void;
   vireoPendingArchives?:{folder_ids:number[],state:string,source_available?:boolean,error?:string}[];
