@@ -214,7 +214,7 @@ from a background job. It is not the photo's edit until the user accepts it.
 
 Each species row shows one line from the payload's `best_decision`: the photo
 is the top highlight in view (with who chose it and why, when recorded),
-several highlights in view were never compared (a tie, in the warning color),
+several highlights in view were never compared (a tie),
 or nothing is highlighted and the row is in pick or score order. The line is
 the server's reason for the order it sent, so `bucketDecision` renders it only
 while `best_decision.photo_id` is still the row's first loaded photo, and a

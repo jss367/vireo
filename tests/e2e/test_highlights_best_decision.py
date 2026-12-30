@@ -117,6 +117,15 @@ def test_making_a_top_highlight_settles_a_tie_within_the_folder(live_server, pag
         "the newest of 2 highlights here that were never compared", timeout=5000,
     )
     expect(line).to_have_class(re.compile(r"\btie\b"))
+    # Several highlights that were never compared is an ordinary state, so the
+    # line reads like every other reason and not like a warning.
+    assert page.evaluate(
+        """() => {
+          const row = document.querySelector('.bucket-decision.tie').closest('.bucket');
+          const color = (selector) => getComputedStyle(row.querySelector(selector)).color;
+          return color('.bucket-decision') === color('.bucket-meta');
+        }"""
+    )
     first = _hawk_row(page).locator(".highlights-card").first
     assert int(first.get_attribute("data-photo-id")) == hawks[1]
 
