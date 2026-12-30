@@ -54,7 +54,7 @@ export var NAV_ALL_PAGES = [
   {id: 'pipeline',        label: 'Process',         href: '/pipeline',
    keywords: 'process classify detect group stages'},
   {id: 'jobs',            label: 'Jobs',            href: '/jobs'},
-  {id: 'pipeline_review', label: 'Review', href: '/pipeline/review',
+  {id: 'pipeline_review', label: 'Review by encounter', href: '/pipeline/review',
    keywords: 'process review by encounter bursts'},
   {id: 'pipeline_rapid_review', label: 'Review queues', href: '/pipeline/rapid-review',
    keywords: 'rapid review bursts unreviewed picks later'},

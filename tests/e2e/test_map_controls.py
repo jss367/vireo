@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 
 from playwright.sync_api import expect
+from services.photo_ingest import add_photo
+from services.workspace_folders import add_folder
 
 VENDOR = Path(__file__).parent / 'vendor'
 
@@ -216,6 +218,38 @@ def test_gps_review_compares_and_restores_in_a_fixed_review(live_server, page):
     page.goto(first)
     expect(page.locator("#gpsMessage")).to_contain_text("latest GPS Jumps report")
     expect(page.locator("#gpsAction")).to_be_hidden()
+
+
+def test_wrong_positions_on_a_walk_explain_their_evidence(live_server, page):
+    """Speeds look possible here, so Audit and the map both say why the photo is listed."""
+    _use_leaflet(page)
+    db = live_server["db"]
+    folder = add_folder(db, "/photos/walk", name="walk")
+    # (minute, latitude): a stroll with the same wrong spot recorded twice.
+    walk = [(0, 32), (3, 32.0005), (6, 32.001), (9, 32.0062), (12, 32.002), (15, 32.0025), (18, 32.003),
+            (30, 32.0062), (39, 32.004), (42, 32.0035)]
+    for minute, latitude in walk:
+        name = f"walk{minute:02}.jpg"
+        pid = add_photo(db, folder_id=folder, filename=name, extension=".jpg", file_size=1, file_mtime=0,
+                        timestamp=f"2026-01-01T10:{minute:02}:00")
+        exif = {"EXIF": {"DateTimeOriginal": f"2026:01:01 10:{minute:02}:00", "Model": "Walk camera"},
+                "MakerNotes": {"ShutterCount": 100 + minute},
+                "Composite": {"GPSLatitude": latitude, "GPSLongitude": -117}}
+        db.conn.execute("UPDATE photos SET exif_data=?, latitude=?, longitude=-117 WHERE id=?",
+                        (json.dumps(exif), latitude, pid))
+    db.commit()
+    page.goto(live_server["url"] + "/audit#gps")
+    page.locator("#btnGps").click()
+    findings = page.locator("#gpsContent .clock-finding")
+    expect(findings).to_have_count(2)
+    expect(findings.nth(0)).to_contain_text("km/h, leaving out time spent shooting. The photos around it fit a walk.")
+    expect(findings.nth(1)).to_contain_text("Same spot as the flagged position at walk09.jpg")
+    findings.nth(1).get_by_role("link", name="Review on map").click()
+    expect(page.locator("#gpsEvidence")).to_contain_text("Same spot as the flagged position at walk09.jpg.")
+    expect(page.locator(".gps-pin.gps-recorded")).to_be_in_viewport()
+    page.go_back()
+    findings.nth(0).get_by_role("link", name="Review on map").click()
+    expect(page.locator("#gpsEvidence")).to_contain_text("The photos around it fit a walk.")
 
 
 def test_one_way_gps_jump_has_no_correction(live_server, page):

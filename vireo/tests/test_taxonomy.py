@@ -2068,7 +2068,7 @@ def test_populate_taxa_db_from_json_enables_auto_detect(tmp_path):
     populate_taxa_db_from_json(db, tax_path)
 
     # Simulate XMP sync path: add_keyword without is_species.
-    kid = db.keywords.add("Mallard")
+    kid = db.keywords.add("Song Sparrow")
     db.commit()
     row = db.conn.execute(
         "SELECT type FROM keywords WHERE id = ?", (kid,)

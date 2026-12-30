@@ -1,3 +1,4 @@
+import {sourceName} from './map-filters.js';
 import {dateLabel} from './shared.js';
 
 /** @typedef {Record<string, any>} Rule */
@@ -25,7 +26,11 @@ function missingTag(rule) {
 /** @type {Record<string, (rule:Rule) => string|undefined>} */
 const leaves = {
   top_predicted_species: rule => 'Top predicted species is ' + rule.value,
-  photo_ids: rule => specificPhotos(Array.isArray(rule.value) ? rule.value.length : 0),
+  // A review set opens under its own name.
+  photo_ids: rule => {
+    const count = Array.isArray(rule.value) ? rule.value.length : 0;
+    return rule.value_label ? rule.value_label + ' (' + count.toLocaleString() + ')' : specificPhotos(count);
+  },
   metadata: rule => rule.op === 'contains' ? 'Exact text: ' + rule.value
     : rule.op === 'not_contains' ? 'Without the text: ' + rule.value : undefined,
   capture_period: rule => chipLabel('dates', {id:rule.value, op:rule.op}),
@@ -53,7 +58,7 @@ function fieldWords(rule) {
 // button either way.
 /** @param {string} tool */
 export function showFilters(tool) {
-  bar.hideMissingShortcuts(TAG_GROUPED_TOOLS.has(tool) ? MISSING_TAG_FIELDS : []);
+  bar.setShortcutContext(tool, TAG_GROUPED_TOOLS.has(tool) ? MISSING_TAG_FIELDS : []);
 }
 
 // The leaves every photo in the view must match. The bar stores a quick
@@ -79,6 +84,8 @@ export function missingTagNote(tool, view) {
 /** @param {Rule} rule @returns {string} */
 export function describe(rule) {
   if (rule.rules) {
+    const source = sourceName(rule);
+    if (source) return 'Coordinates: ' + source;
     if (rule.rules.length === 1 && rule.mode !== 'none') return describe(rule.rules[0]);
     const mode = rule.mode === 'any' ? 'Any of' : rule.mode === 'none' ? 'None of' : 'All of';
     return mode + ' (' + rule.rules.map(describe).join(', ') + ')';

@@ -19,7 +19,15 @@ from db import Database
 from flask import Blueprint, g, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
 from publication_species import SelectionReview
-from services import ebird, export_history, folder_publication, library_actions, library_sources, site_source
+from services import (
+    ebird,
+    export_history,
+    folder_publication,
+    library_actions,
+    library_sources,
+    site_front_page,
+    site_source,
+)
 from services.photo_versions import export_version_options
 from web.app_hooks import claim_search_lane
 from web.background_jobs import make_background_job
@@ -28,6 +36,7 @@ if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from publication import Publication
     from services.service_types import JobDict, JsonDict, JsonError
+    from site_render import FrontPage
     from web.background_jobs import JobLaunch
     from web.web_types import AppConfig, GetDb, GetRunner, ResolveVisual
 
@@ -499,7 +508,8 @@ def create_export_blueprint(
 
         ``first_output_path`` is the first planned file after numbering conflicts.
         ``list_files`` adds every output path with its location and edit state,
-        and the photos that would not be written.
+        and the photos that would not be written. Set preview_only to compute
+        a live summary without recording approval to start a Library job.
         """
         body = request.get_json(silent=True) or {}
         if "library_manifest" in body:
@@ -590,7 +600,9 @@ def create_export_blueprint(
             )
         except ExportPreflightError as exc:
             return json_error(str(exc), status=409)
-        if "library_manifest" in body:
+        # Canceling a browser request cannot stop a preflight already running
+        # here. Only the explicit review may replace the approved settings.
+        if "library_manifest" in body and body.get("preview_only") is not True:
             files = _preflight_listing(db, preview, hidden, metadata["requested_fields"], version_options)["files"]
             try:
                 library_actions.approve_export(db, body, files)
@@ -779,7 +791,28 @@ def create_export_blueprint(
             return False, f"{key} must be a boolean"
         return raw, None
 
-    def _parse_publish_site_options(body: object, require_destination: bool = False) -> tuple[JsonDict, str | None]:
+    def _publish_site_image_options(body: JsonDict) -> tuple[JsonDict, str | None]:
+        """``({"max_size", "quality"}, None)``, or ``({}, message)``."""
+        max_size = body.get("max_size", 2400)
+        if max_size in ("", None):
+            max_size = None
+        elif isinstance(max_size, bool):
+            return {}, "max_size must be a number"
+        else:
+            try:
+                max_size = int(max_size)
+            except (TypeError, ValueError):
+                return {}, "max_size must be a number"
+        quality = body.get("quality", 88)
+        if isinstance(quality, bool):
+            return {}, "quality must be a number"
+        try:
+            quality = int(quality)
+        except (TypeError, ValueError):
+            return {}, "quality must be a number"
+        return {"max_size": max_size, "quality": max(1, min(quality, 100))}, None
+
+    def _parse_publish_site_options(body: object,require_destination: bool = False) -> tuple[JsonDict, str | None]:
         """``(options, None)``, or ``({}, message)`` for a bad body."""
         if not isinstance(body, dict):
             return {}, "request body must be a JSON object"
@@ -804,24 +837,22 @@ def create_export_blueprint(
         if preset and not 0 <= photos_per_species <= 100:
             return {}, "Choose a photo count from 1 to 100 or All."
         photos_per_species = max(0 if preset else 1, min(photos_per_species, 100))
-        limit_per_bucket = max(1, min(limit_per_bucket, 100))
+        if preset and "limit_per_bucket" not in body:
+            limit_per_bucket = photos_per_species
+        if preset and not 0 <= limit_per_bucket <= 100:
+            return {}, "Choose a gallery count from 1 to 100 or All."
+        limit_per_bucket = max(0 if preset else 1, min(limit_per_bucket, 100))
 
         auto_prepare, error = _publish_site_bool(body, "auto_prepare", False)
         if error:
             return {}, error
-        include_life_list, error = _publish_site_bool(
-            body, "include_life_list", True,
-        )
+        include_life_list, error = _publish_site_bool(body, "include_life_list", True)
         if error:
             return {}, error
-        include_highlights, error = _publish_site_bool(
-            body, "include_highlights", False,
-        )
+        include_highlights, error = _publish_site_bool(body, "include_highlights", False)
         if error:
             return {}, error
-        include_locations, error = _publish_site_bool(
-            body, "include_locations", False,
-        )
+        include_locations, error = _publish_site_bool(body, "include_locations", False)
         if error:
             return {}, error
         if not include_life_list and not include_highlights:
@@ -835,6 +866,9 @@ def create_export_blueprint(
         cover_id = body.get("cover_id")
         if cover_id is not None and (type(cover_id) is not int or cover_id < 1):
             return {}, "cover_id must be a positive photo ID"
+        error = site_front_page.request_error(body)
+        if error:
+            return {}, error
         site_title = body.get("site_title", "")
         if not isinstance(site_title, str):
             return {}, "site_title must be a string"
@@ -842,24 +876,9 @@ def create_export_blueprint(
         if len(site_title) > 120:
             return {}, "site_title must be at most 120 characters"
 
-        max_size = body.get("max_size", 2400)
-        if max_size in ("", None):
-            max_size = None
-        elif isinstance(max_size, bool):
-            return {}, "max_size must be a number"
-        else:
-            try:
-                max_size = int(max_size)
-            except (TypeError, ValueError):
-                return {}, "max_size must be a number"
-        quality = body.get("quality", 88)
-        if isinstance(quality, bool):
-            return {}, "quality must be a number"
-        try:
-            quality = int(quality)
-        except (TypeError, ValueError):
-            return {}, "quality must be a number"
-        quality = max(1, min(quality, 100))
+        image_options, error = _publish_site_image_options(body)
+        if error:
+            return {}, error
 
         return {
             "destination": destination,
@@ -867,15 +886,15 @@ def create_export_blueprint(
             "include_life_list": include_life_list,
             "photos_per_species": photos_per_species,
             "include_highlights": include_highlights,
-            "limit_per_bucket": photos_per_species if preset else limit_per_bucket,
+            "limit_per_bucket": limit_per_bucket,
             **({"species_preset": preset} if preset else {}),
             "include_locations": include_locations,
             "include_pages": include_pages,
             "site_title": site_title,
             "include_map": include_map and include_pages,
             "cover_id": cover_id,
-            "max_size": max_size,
-            "quality": quality,
+            "front_page_collection": body.get("front_page_collection"),
+            **image_options,
         }, None
 
     def _empty_published_life_list(photos_per_species: int) -> JsonDict:
@@ -905,13 +924,16 @@ def create_export_blueprint(
 
     def _build_publish_site_payloads(
         db: Database, options: JsonDict, checked: SelectionReview, *, launch: JsonDict | None = None,
-        rules: list[JsonDict] | None = None,
+        rules: list[JsonDict] | None = None, front_page: FrontPage | None = None,
     ) -> tuple[JsonDict, JsonDict]:
         from highlights_payload import species_site_payloads
         from publication import preparation_status
 
         if options.get("species_preset"):
-            life_list, gallery = species_site_payloads(db, options, settle=checked.settle, rules=rules)
+            life_list, gallery = species_site_payloads(
+                db, options, settle=checked.settle, rules=rules,
+                front_page=front_page.photo_ids if front_page else (),
+            )
             if launch is not None and launch.get("selection_token") != _selection_token(life_list, gallery):
                 raise ValueError("Species choices changed. Review the website selection again.")
             return life_list, gallery
@@ -974,7 +996,8 @@ def create_export_blueprint(
 
     @blueprint.get("/api/website/sites")
     def saved_sites() -> ResponseReturnValue:
-        return jsonify(sites=site_source.sites(get_db()))
+        db = get_db()
+        return jsonify(sites=site_source.sites(db), collections=site_front_page.choices(db))
 
     @blueprint.get("/api/website/destination")
     def api_website_destination() -> ResponseReturnValue:
@@ -1020,18 +1043,22 @@ def create_export_blueprint(
             body = request.get_json()
             summary, members = site_source.resolve(db, body)
             rules = site_source.view_rules(db, body)
+            front_page = site_front_page.chosen(db, options)
             site_source.bind(db, members)
         except ValueError as exc:
             return json_error(str(exc))
         checked = SelectionReview(db)
-        life_list, highlights = _build_publish_site_payloads(db, options, checked, rules=rules)
+        life_list, highlights = _build_publish_site_payloads(
+            db, options, checked, rules=rules, front_page=front_page,
+        )
         photo_ids = _publish_site_photo_ids(life_list, highlights)
         available = map_points(db, photo_ids)
         points = available if options["include_map"] else {}
-        extra: JsonDict = {}
+        extra: JsonDict = site_front_page.summary(front_page, photo_ids)
         if options.get("species_preset"):
             extra["selection_token"] = _selection_token(life_list, highlights)
             extra["label_checks"] = {"changed": checked.changed, "kept": checked.kept}
+            extra["unmeasured"] = checked.unmeasured
             if options["auto_prepare"]:
                 extra["preparation"] = {"without_edits": len(photo_ids) - len(db.edits.get_photo_recipes(photo_ids))}
         elif options["auto_prepare"]:
@@ -1055,6 +1082,9 @@ def create_export_blueprint(
                 "species_count", 0,
             ),
             "highlight_buckets": len(highlights.get("buckets", [])),
+            "checklist_photos": sum(len(e["photos"]) for e in life_list.get("species", [])),
+            "gallery_photos": sum(len(b["photos"]) for b in highlights.get("buckets", []))
+            + len((highlights.get("unidentified") or {}).get("photos") or []),
             "unidentified_photos": len(
                 (highlights.get("unidentified") or {}).get("photos") or []
             ),
@@ -1079,13 +1109,13 @@ def create_export_blueprint(
         try:
             _, members = site_source.resolve(db, body, launch=True)
             rules = site_source.view_rules(db, body)
+            front_page = site_front_page.chosen(db, options)
             site_source.protect_destination(db, destination, body.get("library_source"))
             library_sources.reserve_output(db, destination)
         except ValueError as exc:
             return json_error(str(exc))
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
-        effective_cfg = db.get_effective_config(cfg.load())
-        wc_max_size = config_value(effective_cfg, "working_copy_max_size")
+        wc_max_size = config_value(db.get_effective_config(cfg.load()), "working_copy_max_size")
 
         def work(job: JobDict) -> JsonDict:
             with ctx.thread_db() as thread_db:
@@ -1096,7 +1126,9 @@ def create_export_blueprint(
             from site_publish import publish_site
 
             checked = SelectionReview(thread_db, lambda: ctx.checkpoint(job))
-            life_list, highlights = _build_publish_site_payloads(thread_db, options, checked, launch=body, rules=rules)
+            life_list, highlights = _build_publish_site_payloads(
+                thread_db, options, checked, launch=body, rules=rules, front_page=front_page,
+            )
             run = None
             if options["auto_prepare"]:
                 run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
@@ -1143,6 +1175,7 @@ def create_export_blueprint(
                 options={
                     **options, "working_copy_max_size": wc_max_size,
                     "recipe_overrides": run.overrides(photo_ids) if run else {},
+                    "front_page": front_page,
                 },
                 progress_cb=progress_cb,
                 cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),

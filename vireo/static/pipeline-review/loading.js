@@ -88,6 +88,9 @@ function renderEmptyState(readiness) {
   var actions = /** @type {HTMLElement} */ (document.getElementById('readinessActions'));
   /** @type {HTMLElement} */ (document.getElementById('emptyState')).style.display = '';
   renderReadinessRows(ready);
+  const source = document.getElementById('analysisSource');
+  if (source) source.textContent = 'All ' + ready.total_photos.toLocaleString() +
+    (ready.total_photos === 1 ? ' photo' : ' photos') + ' · independent of Browse filters';
 
   if (ready.state === 'empty') {
     heading.textContent = 'Get started with Review';
@@ -100,7 +103,7 @@ function renderEmptyState(readiness) {
   if (ready.state === 'insufficient') {
     heading.textContent = 'Review needs subject masks first';
     body.textContent = missingMasksText(ready) + pendingNotice;
-    actions.innerHTML = '<a href="/pipeline" class="compute-btn">Open Process</a>';
+    actions.innerHTML = '<a href="/library?tool=process&amp;source=library" class="compute-btn">Open Process</a>';
     return;
   }
 
@@ -292,6 +295,8 @@ function browseBurstStoredIds() {
 }
 
 function renderBrowseBurstReviewShell() {
+  const source = document.getElementById('analysisSource');
+  if (source) source.textContent = 'Browse selection';
   var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
   if (empty) empty.style.display = 'none';
   var sb = /** @type {HTMLElement} */ (document.getElementById('summaryBar'));

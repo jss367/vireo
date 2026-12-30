@@ -177,6 +177,17 @@ def _two_rapid_bursts(page, **kwargs):
     )
 
 
+def test_rapid_review_updates_count_after_refresh(live_server, page):
+    _two_rapid_bursts(page)
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    source = page.locator("#queueSource")
+    expect(source).to_have_text("Saved analysis · 8 photos")
+    page.route("**/api/pipeline/results", lambda route: route.fulfill(json=_two_species_results()))
+    page.evaluate("() => pageModules.loading.refreshRapidReviewFromServer()")
+    expect(source).to_have_text("Saved analysis · 3 photos")
+
+
 def test_rapid_review_compares_eyes_and_votes_in_place(live_server, page):
     _two_rapid_bursts(page)
     page.set_viewport_size({"width": 1440, "height": 910})

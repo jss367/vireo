@@ -162,6 +162,31 @@ def test_raw_copy_race_or_disk_pressure_falls_back_to_source(remote, monkeypatch
     assert not list((remote.parent / "raw-cache").iterdir())
 
 
+@pytest.mark.parametrize("field,copied", [("st_ctime_ns", True), ("st_mtime_ns", False), ("st_ino", False)])
+def test_raw_copy_allows_only_the_change_time_to_differ_on_the_open_file(remote, monkeypatch, field, copied):
+    fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+    fstat = os.fstat
+
+    def opened(fd):
+        st = SimpleNamespace(**{name: getattr(fstat(fd), name) for name in fields})
+        setattr(st, field, getattr(st, field) + 1)
+        return st
+
+    def by_path(path):
+        # Path identities keep the real readings, even where _stat() asks an
+        # open handle, so only the copy reader's own fstat sees the change.
+        if os.name != "nt":
+            return os.stat(path)
+        with open(path, "rb") as handle:
+            return fstat(handle.fileno())
+
+    monkeypatch.setattr(raw_cache, "_stat", by_path)
+    monkeypatch.setattr(raw_cache.os, "fstat", opened)
+    with raw_cache.decode_input(remote) as local:
+        assert (local != remote) is copied
+        assert local.read_bytes() == b"camera bytes"
+
+
 def test_raw_loader_only_redirects_scoped_decodes(tmp_path, monkeypatch):
     import image_loader
 

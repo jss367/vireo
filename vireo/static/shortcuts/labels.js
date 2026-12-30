@@ -8,7 +8,7 @@ export const SHORTCUT_LABELS = {
     _title: 'Navigation',
     import: 'Go to Import',
     pipeline: 'Go to Process',
-    pipeline_review: 'Go to Review',
+    pipeline_review: 'Go to Review by encounter',
     review: 'Go to Identify',
     cull: 'Go to Cull',
     browse: 'Go to Browse',

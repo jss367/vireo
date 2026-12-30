@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from services import gps_jumps, photo_ingest, workspace_folders
+from services import gps_excursions, gps_jumps, photo_ingest, workspace_folders
 
 
 def _add_outing(db, name, fixes):
@@ -108,6 +108,9 @@ def test_receiver_scatter_is_not_flagged(app_and_db):
 
 def test_audit_page_states_the_thresholds_the_check_uses():
     page = (Path(__file__).resolve().parents[1] / "templates" / "audit.html").read_text(encoding="utf-8")
+    assert f"at least {gps_excursions.MIN_ROUTE_STAYS} stops at walking pace" in page
+    assert f"{gps_excursions.MIN_METERS} meters or more off the walk" in page
+    assert f"within {gps_excursions.REPEAT_METERS} meters of a listed position" in page
     assert f"at least {gps_jumps.EXCURSION_MIN_METERS} meters away" in page
     assert "within five minutes" in page and gps_jumps.EXCURSION_MAX_SECONDS == 300
     assert f"at {gps_jumps.EXCURSION_MIN_SPEED * 3.6:.0f} km/h or more" in page

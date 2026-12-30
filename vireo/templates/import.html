@@ -289,7 +289,7 @@ body {
 
     <div class="card" id="sourceCard">
       <h3>Import mode</h3>
-      <p class="hint">To keep checking an archive for new photos, open <a href="/library?folders=1">Library folders</a>.</p>
+      <p class="hint">Add each folder to <a href="/library?folders=1">Library folders</a> and choose Review first, Automatically add new photos or Paused. Vireo checks active folders for new photos while the app is open.</p>
       <div class="row" style="margin-bottom:14px;">
         <label><input type="radio" name="importMode" value="in_place" id="modeInPlace" checked data-import-on="change:updateImportMode"> Add in place</label>
         <label><input type="radio" name="importMode" value="copy" id="modeCopy" data-import-on="change:updateImportMode"> Copy to archive</label>
@@ -559,7 +559,9 @@ body {
         <span class="hint" id="retryImportHint"></span>
         <span class="hint" id="retryImportDirectHint" style="display:none;"></span>
       </div>
+      <p id="importCollectionError" role="alert" hidden></p>
       <div class="result-links" style="margin-top:8px;">
+        <a id="openImportBatch" hidden>Browse this import</a>
         <a href="/library">Open Browse</a> &nbsp;·&nbsp; <a href="/jobs">Open Jobs</a>
       </div>
     </div>

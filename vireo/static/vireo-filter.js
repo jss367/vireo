@@ -367,6 +367,7 @@
       frag.appendChild(box);
     });
     host.insertBefore(frag, hint);
+    host.hidden = !groups.length;
   }
 
   function shortcutById(/** @type {string | undefined} */ id) {
@@ -455,12 +456,19 @@
     return left && right ? sameNode(left, right) : sameNode(a, b);
   }
 
+  // Distinguish unidentified local photos from species missing on
+  // iNaturalist. Custom shortcut labels still take precedence.
+  let shortcutTool = '';
+  function localLabel(/** @type {string} */ label) {
+    return shortcutTool === 'inaturalist' && label === 'Missing species' ? 'Unidentified photos' : label;
+  }
+
   function shortcutLabelFor(/** @type {FilterRule} */ node) {
     // An enum button stores ``field in [value]``, which is still that one
     // button's clause. Two or more values match no single button and fall
     // through to the generic "is one of" wording.
     const match = state.shortcuts.find((s) => sameClause(s.rules, node));
-    return match ? match.label : null;
+    return match ? localLabel(match.label) : null;
   }
 
   // Which of the panel's presets this rule is, or null.
@@ -471,7 +479,7 @@
 
   function presetLabelFor(/** @type {FilterRule} */ node) {
     const preset = presetFor(node);
-    return preset ? preset[0] : null;
+    return preset ? localLabel(preset[0]) : null;
   }
 
   // The Settings quick filter for the same rule when there is one, so a panel
@@ -1628,12 +1636,23 @@
         `<button type="button" data-preset="${escapeHtml(label)}" aria-pressed="false">${escapeHtml(label)}</button>`).join('')}</div></div>`).join('');
   }
 
+  // A configured shortcut toggles its exact clause. The ordinary rating
+  // picker replaces the first rating rule, which may be a different one.
+  function panelUnrated() {
+    if (!$('.vf-quick .vf-shortcuts')) return null;
+    const shortcut = presetShortcut('Unrated', UNRATED);
+    return shortcut.id ? shortcut : null;
+  }
+
   function renderPresets() {
+    const inPanel = !!$('.vf-quick .vf-shortcuts');
     /** @type {HTMLElement[]} */ ($$('.vf-preset-groups [data-preset]')).forEach((btn) => {
       const preset = PRESETS.find(([label]) => label === btn.dataset.preset);
       if (!preset) return;
       const shortcut = presetShortcut(preset[0], preset[1]);
       const active = presetActive(preset);
+      const label = inPanel ? localLabel(shortcut.label) : preset[0];
+      if (btn.textContent !== label) btn.textContent = label;
       // As with the quick-filter buttons, a preset in force stays visible
       // so the filter keeps the control that turns it off.
       btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active);
@@ -1644,7 +1663,10 @@
       group.hidden = !group.querySelector('[data-preset]:not([hidden])');
     });
     const unrated = /** @type {HTMLElement} */ ($('.vf-unrated'));
-    const active = presetFor(quickRatingRule())?.[1] === UNRATED;
+    const shortcut = panelUnrated();
+    const label = shortcut?.label ?? 'Unrated';
+    if (unrated.textContent !== label) unrated.textContent = label;
+    const active = shortcut ? shortcutActive(shortcut) : presetFor(quickRatingRule())?.[1] === UNRATED;
     unrated.classList.toggle('active', active);
     unrated.setAttribute('aria-pressed', String(active));
   }
@@ -1667,6 +1689,18 @@
     hint.hidden = false;
   }
 
+  // Browse keeps its customizable toolbar. In task-specific tools, keep
+  // the same controls inside Filters with the other presets. Moving the
+  // row preserves its listeners, grouped shortcuts and Settings order.
+  function placeShortcuts(/** @type {string} */ tool) {
+    const row = $('.vf-shortcuts');
+    if (!row || !rootEl) return;
+    const browse = tool === 'browse';
+    if (browse === (row.parentElement === rootEl)) return;
+    if (browse) $('.vf-secondary')?.before(row);
+    else $('.vf-quick-grid')?.before(row);
+  }
+
   function renderQuick() {
     // Markup starts disabled; only enable once handlers and restored state
     // are ready, so early clicks cannot be lost or overwritten by init.
@@ -1675,13 +1709,16 @@
       const shortcut = shortcutById(btn.dataset.shortcut);
       if (!shortcut) { btn.hidden = true; return; }
       const active = shortcutActive(shortcut);
-      // A button the view has no use for stays visible while it is on, so
-      // the filter in force keeps the control that turns it off.
-      btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active);
+      btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active) ||
+        (!!btn.closest('.vf-quick') && !!presetFor(shortcut.rules));
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
     renderShortcutHint();
+    // A matching preset uses the configured shortcut, including its group.
+    // Offer it once in the panel. Additional custom rules keep their buttons.
+    const row = /** @type {HTMLElement} */ ($('.vf-shortcuts'));
+    row.hidden = !row.querySelector('button:not([hidden]),.vf-missing-hint:not([hidden])');
     const media = /** @type {HTMLSelectElement | null} */ ($('#browseMediaType'));
     if (media) media.value = state.mediaType;
     const rating = plainForm(quickRatingRule()) || quickRatingRule();
@@ -2601,7 +2638,11 @@
       const preset = btn ? PRESETS.find(([label]) => label === btn.dataset.preset) : null;
       if (preset) togglePreset(preset);
     });
-    /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', () => toggleQuickRating(UNRATED));
+    /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', () => {
+      const shortcut = panelUnrated();
+      if (shortcut) toggleShortcut(shortcut);
+      else toggleQuickRating(UNRATED);
+    });
   }
 
   function installRuleBuilderEvents() {
@@ -3040,6 +3081,7 @@
       configurePage(options);
       rootEl = typeof options.root === 'string' ? /** @type {HTMLElement} */ (document.querySelector(options.root)) : options.root || null;
       if (!rootEl) return Promise.reject(new Error('VireoFilter: missing root element'));
+      placeShortcuts(state.page);
       // The search box is already editable while its event handlers wait
       // for the registry. Remember even a type-then-clear during that gap.
       const searchInput = /** @type {HTMLInputElement} */ ($('.vf-search input'));
@@ -3299,9 +3341,14 @@
       state.scopeLabel = label;
       if (state.ready) renderChips();
     },
-    hideMissingShortcuts(fields) {
+    setShortcutContext(tool, fields) {
+      shortcutTool = tool;
+      placeShortcuts(tool);
       state.hiddenMissingFields = fields.slice();
-      if (state.ready) renderQuick();
+      if (state.ready) {
+        renderQuick();
+        renderChips();
+      }
     },
     setResultTotal(total) {
       state.resultTotal = total;

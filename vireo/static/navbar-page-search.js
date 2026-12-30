@@ -1,5 +1,8 @@
 /** @param {NavPage[]} pages */
 export function createPageSearch(pages) {
+  // Search can deep-link to a preset without creating a second pinnable tab.
+  if (pages.some(p=>p.id === 'highlights')) pages = [...pages,
+    {id:'confirmed_life',label:'Life List',href:'/highlights?preset=life',keywords:'confirmed sightings'}];
   const fuse = window.Fuse && new Fuse(pages, {
     keys: [
       {name: 'label',    weight: 0.6},
@@ -13,6 +16,7 @@ export function createPageSearch(pages) {
 
   /** @param {string} query @param {TextSearchOptions} [options] */
   return function search(query, options = {}) {
+    if (['workspace','workspaces'].includes(query.trim().toLowerCase())) query = 'Folders and history';
     const matches = fuse && !options.matchCase && !options.wholeWord
       ? fuse.search(query).map(r => r.item)
       : pages.filter(page => VireoTextSearch.matchesFields(

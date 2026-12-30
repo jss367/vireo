@@ -145,7 +145,8 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     smoke = jobs["e2e-smoke"]
     windows = [row for row in smoke["strategy"]["matrix"]["include"] if row["os"] == "windows-latest"]
-    assert [row["browser"] for row in windows] == ["chromium"]
+    assert [(row["browser"], row["shard"]) for row in windows] == [("chromium", 1), ("chromium", 2)]
+    assert not any("shard" in row for row in smoke["strategy"]["matrix"]["include"] if row not in windows)
     journeys = next(step for step in smoke["steps"] if step.get("id") == "journeys")
     photos = next(step for step in smoke["steps"] if step.get("id") == "photos")
     ports = next(step for step in smoke["steps"] if "netsh" in step.get("run", ""))
@@ -153,9 +154,55 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     assert "netsh interface ipv4 set dynamicportrange tcp 16384 49152" in ports["run"]
     assert smoke["steps"].index(photos) < smoke["steps"].index(ports) < smoke["steps"].index(journeys)
     assert "PYTEST_ADDOPTS" not in photos.get("env", {})
-    assert journeys["env"]["PYTEST_ADDOPTS"] == "-n 2"
+    shard = "${{ matrix.shard && format('--shard {0}/2', matrix.shard) || '' }}"
+    assert journeys["env"]["PYTEST_ADDOPTS"] == f"-n 2 {shard}"
+    evidence = next(step for step in smoke["steps"] if step.get("name") == "Save browser failure evidence")
+    assert "matrix.shard" in evidence["with"]["name"]
     assert journeys["run"] == "bash scripts/browser_smoke.sh ${{ matrix.browser }}"
     assert not journeys.get("continue-on-error")
+
+
+@pytest.mark.skipif(not os.environ.get("CI") and not shutil.which("node"), reason="GitHub Script requires Node.js")
+@pytest.mark.parametrize("case", ["success", "missing", "duplicate", "failure", "cancelled", "skipped-step"])
+def test_windows_browser_result_requires_both_shards(case):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    check = jobs["windows-browser-result"]
+    assert check["name"] == "e2e-smoke (windows-latest, chromium)"
+    assert check["needs"] == "e2e-smoke"
+    assert check["permissions"] == {"actions": "read"}
+    script = check["steps"][0]["with"]["script"]
+    journeys = next(step for step in jobs["e2e-smoke"]["steps"] if step.get("id") == "journeys")
+    results = [
+        {"name": f"e2e-smoke (windows-latest, chromium, {i})", "conclusion": "success",
+         "steps": [{"name": journeys["name"], "conclusion": "success"}]}
+        for i in (1, 2)
+    ]
+    if case == "missing":
+        results.pop()
+    elif case == "duplicate":
+        results.append(results[0])
+    elif case == "skipped-step":
+        results[0]["steps"][0]["conclusion"] = "skipped"
+    elif case != "success":
+        results[1]["conclusion"] = case
+    harness = """
+        const {jobs, script} = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        process.env.GITHUB_RUN_ATTEMPT = "2";
+        const core = {setFailed: () => { process.exitCode = 1; }};
+        const github = {request: async (route, params) => {
+            if (!route.endsWith("/attempts/{attempt_number}/jobs") || params.run_id !== 42 || params.attempt_number !== 2)
+                throw new Error("Wrong run or attempt");
+            return {data: {jobs}};
+        }};
+        const AsyncFunction = (async () => {}).constructor;
+        new AsyncFunction("core", "context", "github", script)(core, {runId: 42, repo: {}}, github)
+          .catch(error => { console.error(error); process.exitCode = 2; });
+    """
+    completed = subprocess.run(
+        ["node", "-e", harness], input=json.dumps({"jobs": results, "script": script}),
+        capture_output=True, text=True, timeout=10,
+    )
+    assert completed.returncode == (0 if case == "success" else 1), completed.stderr
 
 
 def test_webkit_runs_on_linux_for_prs_and_macos_before_publication():

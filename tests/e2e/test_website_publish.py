@@ -8,6 +8,25 @@ from e2e.library_filters import add_rating_filter
 from e2e.seeded_species import link_seeded_species
 
 
+def test_saved_site_restores_custom_and_gallery_only_limits(live_server, page, tmp_path):
+    source = {"catalog": live_server["db"].library.catalog(), "view": {"version": 1, "source": {"kind": "library"}}}
+    sites = [
+        {"destination": str(tmp_path / str(limit)), "source": source, "settings": {
+            "include_life_list": checklist, "include_highlights": True, "species_preset": "highlights",
+            "photos_per_species": count, "limit_per_bucket": limit,
+        }}
+        for checklist, count, limit in [(True, 8, 7), (False, 1, 3), (False, 1, 0)]
+    ]
+    page.route("**/api/website/sites", lambda route: route.fulfill(json={"sites": sites, "collections": []}))
+    page.goto(live_server["url"] + "/website")
+    for site in sites:
+        page.locator("#siteProfiles").select_option(label=site["destination"])
+        expect(page.locator("#publishGalleryCount")).to_be_visible()
+        options = page.evaluate("async () => (await import('/static/website/publish.js')).publishRequestOptions()")
+        for key, value in site["settings"].items():
+            assert options[key] == value
+
+
 def test_website_starts_with_the_browse_refinements(live_server, page):
     db = live_server["db"]
     db.conn.execute("UPDATE photos SET timestamp='2021-02-01' WHERE id=1")
@@ -28,11 +47,13 @@ def test_summary_lists_replaced_photos_and_labels_to_check(live_server, page):
         "data_file_count": 3, "page_count": 5,
         "label_checks": {"changed": ["Redhead — a.jpg → b.jpg (reason)"],
                          "kept": ["Wren — c.jpg: reason", "Kestrel — d.jpg: reason"]},
+        "unmeasured": ["Osprey — e.jpg"],
     }))
     page.goto(f"{live_server['url']}/website")
     lists = page.locator("#publishPreflight details")
     expect(lists.locator("summary")).to_have_text([
-        "Photos replaced because their labels are disputed (1)", "Labels to check, published as they are (2)"])
+        "Photos replaced because their labels are disputed (1)", "Labels to check, published as they are (2)",
+        "Species whose photo was picked before Vireo measured it. Run Process to compare their photos (1)"])
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     lists.nth(1).locator("summary").click()
     expect(lists.nth(1).get_by_text("Kestrel — d.jpg: reason")).to_be_visible()
@@ -51,6 +72,8 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
             body=json.dumps({
                 "life_list_species": 2,
                 "highlight_buckets": 2 if include_highlights else 0,
+                "checklist_photos": 2,
+                "gallery_photos": 5 if include_highlights else 0,
                 "unidentified_photos": 1 if include_highlights else 0,
                 "gps_count": 1,
                 "image_count": 5 if include_highlights else 2,
@@ -76,10 +99,13 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     expect(page.locator("#publishPrepare")).to_be_checked()
     expect(page.locator("#publishSpeciesPreset")).to_have_value("life")
     expect(page.locator("#publishSpeciesCount")).to_have_value("1")
-    expect(page.locator("#publishHighlights")).to_be_checked()
+    # A gallery of the same photos would repeat the checklist.
+    expect(page.locator("#publishHighlights")).not_to_be_checked()
+    page.locator("#publishHighlights").check()
     expect(page.locator("#publishPreflight")).to_have_text(
         "Will publish 2 confirmed species · 2 gallery groups · "
-        "1 unidentified photo · 5 unique photos · 5 pages · 3 data files."
+        "1 unidentified photo · 2 checklist photos · 5 gallery photos · "
+        "5 unique photos · 5 pages · 3 data files."
     )
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     assert requests[-1]["auto_prepare"] is True
@@ -88,6 +114,14 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["include_highlights"] is True
     assert requests[-1]["include_pages"] is True
 
+    page.locator("#publishSeparate").check()
+    page.locator("#publishGalleryCount").select_option("12")
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    assert requests[-1]["photos_per_species"] == 1
+    assert requests[-1]["limit_per_bucket"] == 12
+    page.locator("#publishSeparate").uncheck()
+    expect(page.locator("#publishGalleryRow")).to_be_hidden()
+
     page.locator("#publishHighlights").uncheck()
     expect(page.locator("#publishPreflight")).to_have_text(
         "Will publish 2 confirmed species · 2 unique photos · 4 pages · 3 data files."
@@ -95,8 +129,8 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["include_highlights"] is False
 
     # Another photo selection sets one shared count for both pages.
-    page.locator("#publishHighlights").check()
     page.locator("#publishSpeciesPreset").select_option("highlights")
+    expect(page.locator("#publishHighlights")).to_be_checked()
     expect(page.locator("#publishSpeciesCount")).to_have_value("5")
     # Publish stays disabled until the summary for this selection arrives.
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
@@ -118,20 +152,55 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["include_pages"] is False
 
 
-@pytest.mark.parametrize("deselected, summary", [
-    (["#publishLifeList"], "Will publish"),
-    (["#publishLifeList", "#publishHighlights"], "Select the species checklist, photo gallery, or both."),
+@pytest.mark.parametrize("toggled, summary", [
+    (["#publishHighlights"], "Will publish"),
+    (["#publishLifeList"], "Select the species checklist, photo gallery, or both."),
 ])
-def test_changing_an_option_cancels_the_running_estimate(live_server, page, deselected, summary):
+def test_changing_an_option_cancels_the_running_estimate(live_server, page, toggled, summary):
     held = []
     page.route("**/api/jobs/publish-site/preflight", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/jobs/publish-site/preflight"):
         page.goto(f"{live_server['url']}/website")
     with page.expect_event("requestfailed", lambda request: request.url.endswith("/publish-site/preflight")):
-        # Both boxes change before the page's short wait to estimate again.
-        page.evaluate("ids => ids.forEach(id => document.querySelector(id).click())", deselected)
+        # The box changes before the page's short wait to estimate again.
+        page.evaluate("ids => ids.forEach(id => document.querySelector(id).click())", toggled)
     expect(page.locator("#publishPreflight")).to_contain_text(summary)
     assert len(held) == 1
+
+
+def test_home_page_photos_come_from_a_chosen_collection(live_server, page, tmp_path):
+    db = live_server["db"]
+    _write_publish_sources(live_server, tmp_path)
+    link_seeded_species(db)
+    ids = [row[0] for row in db.conn.execute("SELECT id FROM photos ORDER BY id")]
+    with db.transaction():
+        db.collections.add("Favorites", json.dumps([{"field": "photo_ids", "value": ids}]))
+    page.goto(f"{live_server['url']}/website")
+    summary = page.locator("#publishPreflight")
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    expect(summary).not_to_contain_text("Home page")
+    picker = page.get_by_label("Home page photos")
+    picker.select_option("Favorites")
+    expect(summary).to_contain_text("from Favorites.")
+
+    page.locator("#publishPrepare").uncheck()
+    page.locator("#publishDest").fill(str(tmp_path / "site"))
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    page.locator("#publishSubmitBtn").click()
+    expect(page.locator("#publishDone")).to_be_visible(timeout=30_000)
+    page.goto((tmp_path / "site" / "index.html").as_uri())
+    expect(page.get_by_role("heading", name="Favorites")).to_be_visible()
+
+    # The saved site remembers the collection, and says so once it is gone.
+    with db.transaction():
+        db.conn.execute("DELETE FROM collections WHERE name = 'Favorites'")
+    page.goto(f"{live_server['url']}/website")
+    page.locator("#siteProfiles").select_option(label=str(tmp_path / "site"))
+    expect(summary).to_contain_text("The front page collection no longer exists")
+    expect(picker.locator("option:checked")).to_have_text("Collection no longer available")
+    expect(page.locator("#publishSubmitBtn")).to_be_disabled()
+    picker.select_option("")
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
 
 
 def test_tab_accepts_only_the_empty_site_title(live_server, page):
@@ -210,6 +279,7 @@ def test_publish_site_requires_some_content(live_server, page):
     page.goto(f"{live_server['url']}/website")
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
 
+    page.locator("#publishHighlights").check()
     page.locator("#publishLifeList").uncheck()
     expect(page.locator("#publishLocations")).to_be_disabled()
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()

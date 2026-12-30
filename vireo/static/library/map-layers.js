@@ -13,6 +13,7 @@ const bases = new Map([
 
 /** @type {Promise<void> | undefined} */
 let clusters;
+let mapLayer = 'Street';
 async function loadClusters() {
   const base = 'https://unpkg.com/leaflet.markercluster@1.5.3/dist/';
   const link = node('link');
@@ -51,7 +52,7 @@ export async function startMap(element, signal, mini) {
     }
   }, {capture:true, signal});
   const observer = new ResizeObserver(() => {
-    if (!signal.aborted) map.invalidateSize({pan:false});
+    if (!signal.aborted) map.invalidateSize({pan:!mini});
   });
   observer.observe(element);
   signal.addEventListener('abort', () => {
@@ -79,10 +80,14 @@ export function addLayers(L, map, warning, controls) {
     layer.on('tileload', () => { if (active === layer) warning.hidden = true; });
     layer.addTo(map);
   }
-  show('Street');
+  show(controls ? mapLayer : 'Street');
   if (controls) {
     const switcher = select('Map layer', Array.from(bases.keys(), name => [name,name]));
-    switcher.addEventListener('change', () => show(switcher.value));
+    switcher.value = mapLayer;
+    switcher.addEventListener('change', () => {
+      mapLayer = switcher.value;
+      show(mapLayer);
+    });
     controls.append(switcher);
   }
 }

@@ -14,12 +14,21 @@ const folder = /** @type {HTMLInputElement} */ (document.getElementById('publish
 /** @param {string} id */
 function field(id) { return /** @type {HTMLInputElement} */ (document.getElementById(id)); }
 
+// Saved sites can use limits outside the menu's suggested values.
+/** @param {string} id @param {number} count */
+function restoreCount(id,count) {
+  const select = /** @type {HTMLSelectElement} */ (document.getElementById(id));
+  const value = String(count);
+  if (!Array.from(select.options).some(option => option.value === value)) select.add(new Option(value,value));
+  select.value = value;
+}
+
 /** @param {Data} options */
 function restoreOptions(options) {
   const pairs = {
     publishPages:'include_pages', publishLifeList:'include_life_list', publishHighlights:'include_highlights',
     publishMap:'include_map', publishPrepare:'auto_prepare', publishLocations:'include_locations',
-    publishSpeciesCount:'photos_per_species', publishSpeciesPreset:'species_preset',
+    publishSpeciesPreset:'species_preset',
     publishMaxSize:'max_size', publishTitle:'site_title',
   };
   for (const [id,key] of Object.entries(pairs)) {
@@ -28,6 +37,10 @@ function restoreOptions(options) {
     if (item.type === 'checkbox') item.checked = options[key];
     else item.value = options[key] ?? '';
   }
+  field('publishSeparate').checked = !!options.species_preset && options.limit_per_bucket != null &&
+    options.limit_per_bucket !== options.photos_per_species;
+  if (options.photos_per_species != null) restoreCount('publishSpeciesCount',options.photos_per_species);
+  restoreCount('publishGalleryCount',options.limit_per_bucket ?? 3);
   const preset = field('publishSpeciesPreset');
   if (!options.species_preset && 'include_life_list' in options) {
     // An existing site keeps its two limits until the user chooses a preset.
@@ -35,6 +48,12 @@ function restoreOptions(options) {
     preset.dataset.checklist = String(options.photos_per_species ?? 1);
     preset.dataset.gallery = String(options.limit_per_bucket ?? 3);
   }
+  const frontPage = /** @type {HTMLSelectElement} */ (document.getElementById('publishFrontPage'));
+  const chosen = String(options.front_page_collection || '');
+  if (chosen && !Array.from(frontPage.options).some(option => option.value === chosen)) {
+    frontPage.add(new Option('Collection no longer available', chosen));
+  }
+  frontPage.value = chosen;
   const cover = field('publishCover');
   cover.value = '';
   cover.dataset.saved = String(options.cover_id || '');
@@ -80,6 +99,8 @@ export async function initializeSource(changed) {
   try {
     /** @type {[Data, Data]} */
     const [catalog, profiles] = await Promise.all([safeFetch('/api/library/views'), safeFetch('/api/website/sites')]);
+    const frontPage = /** @type {HTMLSelectElement} */ (document.getElementById('publishFrontPage'));
+    for (const row of profiles.collections || []) frontPage.add(new Option(row.name, String(row.id)));
     const current = currentView(catalog);
     const controls = Array.from(document.querySelectorAll('.website section input, .website section select'));
     const defaults = controls.filter(el=>el !== folder && el !== sites).map(el=>{

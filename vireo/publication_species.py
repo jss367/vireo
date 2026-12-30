@@ -194,13 +194,16 @@ class SelectionReview:
     species, gives its place to the best-ranked photo whose animal does match,
     from its own burst or a later moment. When
     the species has none, the photo stays, because the label is the
-    photographer's. Both outcomes are listed for the person publishing.
+    photographer's. Both outcomes are listed for the person publishing, and so
+    are the species whose photo was picked without measurements: Vireo cannot
+    tell how sharp or well placed the animal is until a Process run.
     """
 
     def __init__(self, db, checkpoint=lambda: None):
         self.subjects = WebsiteSubjects(db, checkpoint)
         self.changed = []
         self.kept = []
+        self.unmeasured = []
 
     def settle(self, rows, count, *, listed=None):
         """The photos each ``(row, moments)`` shows, with disputed ones replaced.
@@ -224,6 +227,10 @@ class SelectionReview:
 
     def _row(self, row, moments, count, reviewed):
         shown = moments[:count]
+        first = shown[0][0] if shown else None
+        if (first and len(moments) > len(shown) and reviewed(first)
+                and first.get("is_analyzed") is False and not first.get("is_highlighted")):
+            self.unmeasured.append(f"{row['species']} — {first['filename']}")
         ids = [m[0]["id"] for m in shown if reviewed(m[0]) and not m[0].get("is_highlighted")]
         disputed = {pid: check.conflict for pid, check in self.subjects.check(row, ids, {}) if check.conflict}
         later = [[p for p in m if reviewed(p)] for m in moments[count:count + REPLACEMENT_SEARCH]] if count else []

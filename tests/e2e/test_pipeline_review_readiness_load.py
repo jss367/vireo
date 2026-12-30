@@ -160,6 +160,7 @@ def test_review_without_masks_names_what_is_missing_and_the_stage_to_run(live_se
         "Eye positions (Eye Keypoints)", "Off",
     ])
     process = page.locator("#readinessActions").get_by_role("link", name="Open Process")
-    expect(process).to_have_attribute("href", "/pipeline")
+    expect(page.locator("#analysisSource")).to_contain_text("All 4 photos")
+    expect(process).to_have_attribute("href", "/library?tool=process&source=library")
     # Drawn as a button: the accent fill has room around the words.
     assert process.evaluate("link => getComputedStyle(link).paddingLeft") == "16px"

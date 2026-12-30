@@ -17,6 +17,8 @@ interface GpsCorrection {
 }
 interface GpsExcursion extends GpsMove, GpsCorrection {
   kind: 'excursion'; neighbor: string; back: number; return_seconds: number;
+  // Set when the rest of an outing on foot is the evidence.
+  speed_kmh?: number; repeats?: string | null;
   // Older reports only saved the neighboring position chosen for the correction.
   before_id?: number; after_id?: number;
   filenames?: string[]; before_point?: GpsPoint; after_point?: GpsPoint;

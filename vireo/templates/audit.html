@@ -210,7 +210,7 @@
     <div>
       <h3>Photo checks <span id="photosTime">Typically minutes</span></h3>
       <p id="photosDescription">Check for missing originals, XMP keyword differences, subject issues, camera clock errors and GPS jumps.
-        <span id="folderChecks">Also scan folders for untracked files and stray sidecars.</span></p>
+        <span id="folderChecks">Scan linked Library folders for untracked files and stray sidecars.</span></p>
       <small id="photosLast"></small>
     </div>
     <button class="btn btn-primary" id="btnPhotos" data-check="photos" disabled type="button"
@@ -301,6 +301,7 @@
   <div class="tab-panel" id="panel-untracked">
     <div class="section">
       <div class="action-bar">
+        <strong>Linked Library folders</strong>
         <button class="btn btn-primary" id="btnUntracked" data-check="untracked" disabled type="button">Check for Untracked</button>
         <button type="button" class="btn btn-secondary" id="btnImportAllUntracked">Import All</button>
         <button class="btn btn-secondary" id="sendToPipelineBtn" type="button" style="display:none;">Send to Process</button>
@@ -314,6 +315,7 @@
   <div class="tab-panel" id="panel-sidecars">
     <div class="section">
       <div class="action-bar">
+        <strong>Linked Library folders</strong>
         <button class="btn btn-primary" id="btnSidecars" data-check="sidecars" disabled type="button">Check for Stray Sidecars</button>
         <button type="button" class="btn btn-danger" id="btnDeleteAllSidecars">Move All Strays to Trash</button>
         <span class="status-msg" id="sidecarStatus"></span>
@@ -326,7 +328,7 @@
     <div class="section">
       <div class="action-bar"><button id="btnGps" data-check="gps" disabled type="button" class="btn btn-primary">Check GPS jumps</button>
         <span id="gpsStatus" class="status-msg"></span></div>
-      <p>Check camera GPS positions that change faster than the camera could have traveled. A position at least 300 meters away that returns near the starting point within five minutes, at 144 km/h or more on either leg, can support a correction. A move of at least a kilometer with no return is listed above 1,260 km/h. Approved coordinates are stored in this catalog and used for photo exports.</p>
+      <p>Check camera GPS positions that change faster than the camera could have traveled. In an outing with at least 5 stops at walking pace, Vireo lists positions 150 meters or more off the walk that leave too little time to get there and back, and other stops within 50 meters of a listed position. In other outings, a position at least 300 meters away that returns near the starting point within five minutes, at 144 km/h or more on either leg, can support a correction. A move of at least a kilometer with no return is listed above 1,260 km/h. A wrong position within walking distance can go unlisted. Approved coordinates are stored in this catalog and used for photo exports.</p>
       <div id="gpsContent"></div>
     </div>
   </div>

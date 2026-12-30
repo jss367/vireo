@@ -13,7 +13,7 @@ const pageTasks = {
   library_tools: {description: 'Manage folders and local copies', aliases: ['folders', 'folder']},
   location_review: {description: 'Assign places by coordinates or capture time', aliases: ['geotag', 'geotagging', 'GPS', 'GPX']},
   review: {description: 'Confirm or correct suggested species', aliases: ['review species', 'species predictions', 'correct species']},
-  pipeline_review: {description: 'Organize encounters and bursts', aliases: ['encounters', 'bursts', 'classic review']},
+  pipeline_review: {description: 'Organize encounters and bursts', aliases: ['review', 'encounters', 'bursts', 'classic review']},
   pipeline_rapid_review: {description: 'Stage picks and rejects one burst at a time', aliases: ['quick review', 'burst picks']},
   cull: {description: 'Choose which photos to keep for each species', aliases: ['keepers', 'culling', 'review keepers', 'by species', 'review by species']},
   move: {description: 'Organize photos and folders', aliases: ['move']},

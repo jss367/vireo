@@ -206,6 +206,8 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
     assert default.status_code == 200
     assert default.get_json() == {
         "life_list_species": 2,
+        "checklist_photos": 2,
+        "gallery_photos": 0,
         "highlight_buckets": 0,
         "unidentified_photos": 0,
         "image_count": 2,
@@ -222,6 +224,8 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
     assert with_highlights.status_code == 200
     assert with_highlights.get_json() == {
         "life_list_species": 2,
+        "checklist_photos": 2,
+        "gallery_photos": 3,
         "highlight_buckets": 2,
         "unidentified_photos": 1,
         "image_count": 3,
@@ -2635,4 +2639,135 @@ def test_trip_export_preset_writes_one_edited_jpeg_with_selected_metadata(tmp_pa
         assert image.size == (450, 900)
     metadata = extract_metadata([str(jpeg)])[str(jpeg)]
     assert metadata["Composite"]["GPSPosition"] == "-33.86 -117.25"
+    db.close()
+
+
+@pytest.mark.parametrize("checklist,gallery", [(1, 3), (3, 1), (1, 0), (0, 1)])
+def test_separate_website_limits_share_ranking_within_the_source(tmp_path, monkeypatch, checklist, gallery):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    dest = tmp_path / "site"
+    body = dict(library_source=source, species_preset="life", photos_per_species=checklist, destination=str(dest),
+                limit_per_bucket=gallery, include_life_list=True, include_highlights=True, cover_choices=True)
+    response = client.post("/api/jobs/publish-site/preflight", json=body)
+    assert response.status_code == 200, response.json
+    plan = response.json
+    assert plan["checklist_photos"] == (1 if checklist == 1 else 2)
+    assert plan["gallery_photos"] == (1 if gallery == 1 else 2)
+    assert plan["image_count"] == 2
+    assert {p["id"] for p in plan["covers"]} == {1, 2}
+    if checklist == 1 and gallery == 3:
+        run = client.post("/api/jobs/publish-site", json={
+            **body, "source_token": plan["source_token"], "selection_token": plan["selection_token"]})
+        job = wait_for_job_via_client(client, run.json["job_id"])
+        assert job["status"] == "completed", job
+        life = json.loads((dest / "data/life-list.json").read_text())["species"][0]
+        bucket = json.loads((dest / "data/highlights.json").read_text())["buckets"][0]
+        assert life["best"]["id"] == 2
+        assert [p["id"] for p in bucket["photos"]] == [2, 1]
+    db.close()
+
+
+def test_gallery_limit_applies_to_each_unconfirmed_row(monkeypatch):
+    import highlights_payload as payload
+
+    rows = {"buckets": [], "undecided": [{"photos": [{"id": 1}, {"id": 2}]}],
+            "unidentified": {"photos": [{"id": 3}, {"id": 4}]}}
+    monkeypatch.setattr(payload, "ranked_highlights", lambda *args, **kwargs: rows)
+    monkeypatch.setattr(payload, "with_undecided_split", lambda data: data)
+    _, other = payload.selected_species_photos(None, None, None, other_limit=1)
+    assert [p["id"] for p in other] == [1, 3]
+    _, other = payload.selected_species_photos(None, None, None, other_limit=1, always={1, 2, 4})
+    assert [p["id"] for p in other] == [1, 2, 3, 4]
+
+
+def _collection(db, name, ids, visual=None):
+    with db.transaction():
+        return db.collections.add(name, json.dumps([{"field": "photo_ids", "value": ids}]), visual)
+
+
+@pytest.mark.parametrize("checklist,gallery", [(1, 3), (3, 1), (0, 1), (1, 0)])
+def test_front_page_additions_survive_separate_section_limits(tmp_path, monkeypatch, checklist, gallery):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    favorites = _collection(db, "Favorites", [1])
+    body = dict(library_source=source, species_preset="life", photos_per_species=checklist,
+                limit_per_bucket=gallery, include_life_list=True, include_highlights=True,
+                front_page_collection=favorites)
+    plan = client.post("/api/jobs/publish-site/preflight", json=body).json
+    assert plan["front_page"]["shown"] == 1
+    assert plan["checklist_photos"] == plan["gallery_photos"] == plan["image_count"] == 2
+    db.close()
+
+
+def test_front_page_shows_a_collection_beside_the_photos_per_species(tmp_path, monkeypatch):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    # Photo 2 leads its species, so photo 1 is published only for the front page.
+    favorites = _collection(db, "Favorites", [1])
+    dest = tmp_path / "site"
+    body = dict(library_source=source, species_preset="life", photos_per_species=1, auto_prepare=False,
+                front_page_collection=favorites, destination=str(dest))
+    pre = client.post("/api/jobs/publish-site/preflight", json=body).json
+    assert pre["front_page"] == {"name": "Favorites", "shown": 1, "left_out": 0}
+    assert pre["image_count"] == 2 and pre["life_list_species"] == 1
+    without = client.post("/api/jobs/publish-site/preflight", json={**body, "front_page_collection": None}).json
+    assert "front_page" not in without and without["image_count"] == 1
+
+    run = client.post("/api/jobs/publish-site", json={
+        **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "completed", job
+    entry = json.loads((dest / "data/life-list.json").read_text())["species"][0]
+    assert [p["id"] for p in entry["photos"]] == [2, 1]  # the species keeps its own lead
+    index = (dest / "index.html").read_text(encoding="utf-8")
+    assert entry["photos"][1]["image"] in index.split("<h2>Favorites</h2>", 1)[1]
+    assert not (dest / "highlights.html").exists()
+    listed = client.get("/api/website/sites").json
+    assert listed["sites"][0]["settings"]["front_page_collection"] == favorites
+    assert {"id": favorites, "name": "Favorites"} in listed["collections"]
+    db.close()
+
+
+def test_front_page_counts_chosen_photos_the_selection_leaves_out(tmp_path, monkeypatch):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    others = [r[0] for r in db.conn.execute("SELECT id FROM photos WHERE id NOT IN (1, 2) ORDER BY id LIMIT 1")]
+    assert others
+    favorites = _collection(db, "Favorites", [2, *others])
+    pre = client.post("/api/jobs/publish-site/preflight", json=dict(
+        library_source=source, species_preset="life", front_page_collection=favorites)).json
+    assert pre["front_page"] == {"name": "Favorites", "shown": 1, "left_out": 1}
+    db.close()
+
+
+def test_front_page_refuses_a_collection_it_cannot_show(tmp_path, monkeypatch):
+    from services import site_front_page
+
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+
+    def error(**options):
+        response = client.post("/api/jobs/publish-site/preflight", json={"library_source": source, **options})
+        assert response.status_code == 400
+        return response.json["error"]
+
+    assert "no longer exists" in error(species_preset="life", front_page_collection=12345)
+    favorites = _collection(db, "Favorites", [1, 2])
+    assert "photo selection" in error(front_page_collection=favorites)
+    searched = _collection(db, "Sunsets", [1], visual='{"prompt": "sunset"}')
+    assert "searches photos by description" in error(species_preset="life", front_page_collection=searched)
+    assert searched not in [c["id"] for c in client.get("/api/website/sites").json["collections"]]
+    monkeypatch.setattr(site_front_page, "FRONT_PAGE_LIMIT", 1)
+    assert "at most 1" in error(species_preset="life", front_page_collection=favorites)
+    db.close()
+
+
+def test_publishing_without_the_gallery_removes_the_page_shared_earlier(tmp_path, monkeypatch):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    dest = tmp_path / "site"
+    body = dict(library_source=source, species_preset="life", photos_per_species=1, auto_prepare=False,
+                destination=str(dest))
+    for gallery in (True, False):
+        request = {**body, "include_highlights": gallery}
+        pre = client.post("/api/jobs/publish-site/preflight", json=request).json
+        run = client.post("/api/jobs/publish-site", json={
+            **request, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
+        assert wait_for_job_via_client(client, run.json["job_id"])["status"] == "completed"
+        assert (dest / "highlights.html").exists() is gallery
     db.close()

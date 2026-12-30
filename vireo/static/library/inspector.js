@@ -5,6 +5,7 @@ import {evidence} from './photo-tools.js';
 import {tagControls} from './inspector-tags.js';
 import {gpsPanel,placeSuggestion} from './inspector-gps.js';
 import {fileDetails} from './metadata.js';
+import {inlinePredictions} from './predictions.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {(action:string, keywordType?:string)=>void} Saved */
@@ -64,7 +65,7 @@ async function viewTags(scope, signal) {
       if (!rows.length) continue;
       const counts = node('dl');
       counts.id = 'inspector-' + type;
-      body.append(node('h3','Top ' + label),counts);
+      body.append(node('h3',type === 'taxonomy' ? 'Top species · confirmed tags' : 'Top ' + label),counts);
       let expanded = false;
       const more = button('Show all',() => {
         expanded = !expanded;
@@ -210,12 +211,19 @@ async function inspect(scope, ids, signal, refresh, saved) {
       }
     }
     showMetadata(data,save,signal,scope);
+    if (ids.length > 1 && ids.length <= 100) {
+      const panel = node('section','','li-predictions');
+      body.querySelector('fieldset')?.before(panel);
+      void inlinePredictions(scope,ids,signal,panel).catch(()=>{
+        if (!signal.aborted) panel.replaceChildren(button('Retry predictions',refresh));
+      });
+    }
   } catch (error) {
     if (!signal.aborted) retry(error,refresh);
   }
 }
 
-/** @param {()=>{browse:boolean, ready:boolean, scope:Data, result:Data, selected:Set<number>}} state
+/** @param {()=>{tool:string, ready:boolean, scope:Data, result:Data, selected:Set<number>}} state
  *  @param {Saved} saved */
 export function bindInspector(state, saved) {
   const syncPanels = bindPanels(refresh);
@@ -224,10 +232,10 @@ export function bindInspector(state, saved) {
     controller.abort();
     controller = new AbortController();
     const {signal} = controller;
-    const {browse,ready,scope,result,selected} = state();
+    const {tool,ready,scope,result,selected} = state();
     const plot = body.querySelector('.lv-histogram');
     if (plot instanceof HTMLDetailsElement) histogramOpen = plot.open;
-    syncPanels(browse);
+    syncPanels(tool);
     body.replaceChildren();
     body.inert = false;
     if (pane.hidden) return;

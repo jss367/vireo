@@ -118,7 +118,9 @@ function describe(f) {
   } else {
     row('recorded', 'Recorded · ' + (f.first === f.last ? f.first : f.first + ' – ' + f.last), f.original);
     row('after', 'After · ' + f.after, f.after_point);
-    evidence.append(out + ' out, then ' + f.back + ' m back in ' + f.return_seconds + ' s.');
+    evidence.append(out + ' out, then ' + f.back + ' m back in ' + f.return_seconds + ' s.' + (f.repeats
+      ? ' Same spot as the flagged position at ' + f.repeats + '.' : f.speed_kmh == null ? ''
+      : ' About ' + f.speed_kmh + ' km/h between GPS readings, leaving out time spent shooting. The photos around it fit a walk.'));
     row('suggested', (f.reviewed ? 'In use' : 'Suggested') + ' · ' + f.neighbor, f.suggested);
   }
   evidence.append(details);

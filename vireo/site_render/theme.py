@@ -170,9 +170,9 @@ _INDEX = """{% extends "base.html" %}
 {% for item in roots %}{{ branch(item, "") }}{% endfor %}
 </div>
 {% endif %}
-{% if featured %}
-<h2>Featured</h2>
-{{ gallery(featured, "f") }}
+{% if front_page %}
+<h2>{{ front_page_title }}</h2>
+{{ gallery(front_page, "f") }}
 {% endif %}
 {% endblock %}
 """

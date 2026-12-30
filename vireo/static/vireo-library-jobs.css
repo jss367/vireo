@@ -30,3 +30,25 @@
 @media (max-width:620px) {
   #library #libraryExtraction .setting-row, #library .lv-process-pickers { grid-template-columns:minmax(0,1fr); gap:6px; }
 }
+
+#library .lv-plan {
+  padding:16px 20px; margin:8px 0 12px; background:var(--bg-secondary);
+  border:1px solid var(--border-secondary); border-radius:12px; color:var(--text-primary);
+}
+#library .lv-plan-head { display:flex; align-items:center; flex-wrap:wrap; gap:5px 16px; }
+#library .lv-plan-head h2 { margin:0; font-size:20px; }
+#library .lv-plan-head span { color:var(--text-secondary); }
+#library .lv-plan .lv-job { margin-top:10px; }
+#library .lv-plan .lv-process-section { margin-top:11px; padding-top:10px; }
+#library .lv-plan .lv-dialog-footer { margin:8px 0 0; }
+#library .lv-plan .lv-hint { margin:5px 0; font-size:12px; }
+#library .lv-plan .lv-process-pickers :is(#labelsPicker,#modelPicker) { max-height:96px; }
+#library .lv-plan button#libraryReviewPlan { padding-inline:20px; }
+#library #toolSummary:has(.lv-plan) { margin-bottom:12px; }
+#library #toolSummary:has(.lv-plan) > button { margin:0 6px 4px 0; font-size:12px; }
+
+#library .lv-output-preview { display:grid; gap:4px; padding:10px 14px; margin-bottom:14px;
+  background:var(--bg-tertiary); border-radius:8px; font-size:13px; overflow-wrap:anywhere; }
+
+#library .lv-plan-head button { margin-left:auto; }
+#library .lv-plan .lv-job[inert] { opacity:.45; pointer-events:none; }

@@ -379,3 +379,56 @@ def test_clearing_every_quick_filter_leaves_a_working_bar(live_server, page):
     status = _open_settings(page, live_server)
     _saved(page, status, lambda: page.click("text=Restore the default buttons"))
     expect(page.locator("#cfgFilterShortcutsList [data-shortcut-row]")).to_have_count(5)
+
+
+def test_custom_shortcuts_follow_the_view_in_and_out_of_browse(live_server, page):
+    status = _open_settings(page, live_server)
+    _saved(page, status, lambda: page.fill('[data-shortcut-row="missing_species"] input', "No ID yet"))
+    page.select_option("#cfgShortcutField", "rating")
+    page.select_option("#cfgShortcutOp", ">=")
+    page.select_option("#cfgShortcutValue select", "4")
+    page.fill("#cfgShortcutLabel", "Keepers")
+    _saved(page, status, lambda: page.click("text=+ Add quick filter"))
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    keepers = page.locator(".vf-shortcuts").get_by_role("button", name="Keepers")
+    keepers.click()
+    expect(cards).to_have_count(1)
+    page.get_by_test_id("nav-pipeline").click()
+    expect(page.locator("#toolSummary")).to_contain_text("Preview process")
+    expect(keepers).to_be_hidden()
+    expect(page.locator(".vf-chips")).to_contain_text("Keepers")
+    page.locator(".vf-filters-btn").click()
+    expect(keepers).to_have_attribute("aria-pressed", "true")
+    keepers.click()
+    panel = page.locator("#vireoFilterPopover")
+    panel.get_by_role("button", name="No ID yet", exact=True).click()
+    page.locator(".vf-done").click()
+    expect(cards).to_have_count(3)
+    page.get_by_test_id("nav-browse").click()
+    expect(keepers).to_be_visible()
+    expect(page.locator("#viewSort")).to_be_visible()
+    expect(page.locator("#sizeLabel")).to_be_visible()
+    page.locator(".vf-shortcuts").get_by_role("button", name="No ID yet").click()
+    expect(cards).to_have_count(5)
+
+
+def test_configured_unrated_in_process_keeps_other_rating_rules(live_server, page):
+    response = page.request.post(live_server["url"] + "/api/config", data={"filter_shortcuts": [
+        {"id": "unrated", "label": "No stars", "rules": {"field": "rating", "op": "is", "value": 0}},
+        {"id": "lower", "label": "Under four", "rules": {"field": "rating", "op": "<=", "value": 3}},
+    ]})
+    assert response.ok, response.text()
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    for label in ("No stars", "Under four"):
+        page.locator(".vf-shortcuts").get_by_role("button", name=label).click()
+    page.get_by_test_id("nav-pipeline").click()
+    page.locator(".vf-filters-btn").click()
+    unrated = page.locator("#vireoFilterPopover").get_by_role("button", name="No stars", exact=True)
+    expect(unrated).to_have_attribute("aria-pressed", "true")
+    unrated.click()
+    expect(unrated).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".vf-chips")).to_contain_text("Under four")
+    expect(page.locator(".vf-chips")).not_to_contain_text("No stars")
