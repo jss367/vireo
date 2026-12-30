@@ -510,7 +510,7 @@ def test_staging_verify_leads_with_the_verdict():
 
     unreachable = dict(base, verified=0, unreachable=40, can_delete=False, status="unreachable")
     out = describe_result("staging-verify", unreachable)
-    assert out["summary"].startswith("abc: 40 files could not be compared because the archive is unreachable")
+    assert out["summary"].startswith("abc: 40 files could not be compared because the archive is offline")
 
     unchecked = dict(base, verified=39, unchecked=1, can_delete=False, status="unchecked")
     out = describe_result("staging-verify", unchecked)

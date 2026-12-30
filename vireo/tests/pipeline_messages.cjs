@@ -56,7 +56,7 @@ test('missing or empty errors yield nothing', () => {
 });
 
 test('a stage with a real error is a failure, not a note, on its card', () => {
-  const fatal = '[extract_masks] Fatal: 2 of 5 photos unreachable.';
+  const fatal = '[extract_masks] Fatal: 2 of 5 photos offline.';
   const out = splitPipelineMessages([SUBTHRESHOLD, fatal], [SUBTHRESHOLD]);
   same(out.errors, {extract_masks: fatal});
   same(out.notes, {});
@@ -66,7 +66,7 @@ test('a stage with a real error is a failure, not a note, on its card', () => {
 
 test('a Fatal entry wins over an earlier generic error for its stage', () => {
   const generic = '[extract_masks] 1 of 2 photos failed mask extraction';
-  const fatal = '[extract_masks] Fatal: 1 of 2 photos unreachable.';
+  const fatal = '[extract_masks] Fatal: 1 of 2 photos offline.';
   same(splitPipelineMessages([generic, fatal], []).errors, {extract_masks: fatal});
   same(splitPipelineMessages([fatal, generic], []).errors, {extract_masks: fatal});
 });

@@ -20,7 +20,7 @@ page leads that species with over the same photos:
 Two things a reader of the list could otherwise not see are reported:
 
 - ``meta.missing_folders``: the photos of the scope the list leaves out
-  because their folder is marked missing (an unmounted drive), the folders,
+  because their folder is offline (an unmounted drive), the folders,
   and the confirmed species on those photos that appear nowhere in the list.
   Their previews cannot be shown, so they are counted, not listed.
 - With ``distinct_bursts``, each species lists only the best-ranked frame of
@@ -183,9 +183,9 @@ def _missing_folders_note(photo_count, folders, species_count):
         else f"{species_count} species confirmed on them are"
     )
     return (
-        f"{photos} not listed: {owner} marked missing ({where}). "
+        f"{photos} not listed: {owner} offline ({where}). "
         f"{unlisted} not in this list. Reconnect the drive, then choose Review "
-        "on the missing folders notice and Check Again to include them."
+        "on the offline folders notice and Check Again to include them."
     )
 
 

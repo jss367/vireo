@@ -1189,7 +1189,7 @@ def _staging_verify(result: dict, config: dict) -> tuple[str, list[str]]:
     elif status == "unreachable":
         summary = (
             f"{name}: {_n(_int(result, 'unreachable'), 'file')} could not be compared "
-            f"because the archive is unreachable {tally}"
+            f"because the archive is offline {tally}"
         )
     elif status == "unchecked":
         unchecked = _int(result, "unchecked")

@@ -405,7 +405,7 @@ def test_an_unreachable_drive_keeps_the_startup_pass_open_for_a_few_launches(
     result = library.run_pass()
 
     assert (result["replaced"], result["waiting"]) == (0, 1)
-    assert "because their drive is not connected" in result["summary"]
+    assert "because their drive is offline" in result["summary"]
     assert is_stand_in_thumbnail(library.thumb(photo_id))
     assert thumbnail_repair.startup_pass_due(library.db)
 

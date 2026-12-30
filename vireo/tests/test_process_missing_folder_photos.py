@@ -1,4 +1,4 @@
-"""Process says which photos it leaves out because their folder is marked missing.
+"""Process says which photos it leaves out because their folder is offline.
 
 A folder keeps the ``missing`` mark until the next folder check, even after
 its drive comes back. ``collections.get_photos`` leaves its photos out, so a
@@ -18,7 +18,7 @@ from services import photo_ingest, pipeline_scope, workspace_folders
 from test_pipeline_detect_summary import _finished, _groups
 from test_pipeline_job import FakeRunner, _drop_jpeg, _make_job, _open_db, _setup_fake_downloaded_model
 
-CHECK = "Choose Review on the missing folders notice and Check Again"
+CHECK = "Choose Review on the offline folders notice and Check Again"
 
 
 def _catalog(tmp_path, *, reachable=1, missing=2):
@@ -44,17 +44,17 @@ def _catalog(tmp_path, *, reachable=1, missing=2):
 @pytest.mark.parametrize("folders,processed,finished,expected", [
     ({}, 3, True, None),
     ({"/a": [1, 2]}, 3, False,
-     f"2 photos will be skipped: their folder is marked missing (/a). {CHECK} to include them"),
+     f"2 photos will be skipped: their folder is offline (/a). {CHECK} to include them"),
     ({"/a": [1, 2]}, 0, False,
-     f"None of the 2 photos can be processed: their folder is marked missing (/a). {CHECK} to include them"),
+     f"None of the 2 photos can be processed: their folder is offline (/a). {CHECK} to include them"),
     ({"/a": [1]}, 0, False,
-     f"The only photo cannot be processed: its folder is marked missing (/a). {CHECK} to include them"),
+     f"The only photo cannot be processed: its folder is offline (/a). {CHECK} to include them"),
     ({"/b": [1], "/a": [2, 3]}, 5, True,
-     f"3 more photos were skipped: their folders are marked missing (/a and 1 more). {CHECK}, then run Process again"),
+     f"3 more photos were skipped: their folders are offline (/a and 1 more). {CHECK}, then run Process again"),
     ({"/a": [1]}, 4, True,
-     f"1 more photo was skipped: its folder is marked missing (/a). {CHECK}, then run Process again"),
+     f"1 more photo was skipped: its folder is offline (/a). {CHECK}, then run Process again"),
     ({"/a": [1, 2]}, 0, True,
-     f"All 2 photos were skipped: their folder is marked missing (/a). {CHECK}, then run Process again"),
+     f"All 2 photos were skipped: their folder is offline (/a). {CHECK}, then run Process again"),
 ])
 def test_missing_folder_note_wording(folders, processed, finished, expected):
     assert pipeline_scope.missing_folder_note(folders, processed=processed, finished=finished) == expected
@@ -79,7 +79,7 @@ def test_plan_for_a_photo_scope_leaves_out_photos_in_a_missing_folder(tmp_path):
     assert plan["scope"]["photo_count"] == 1
     assert plan["scope"]["missing_folder_count"] == 2
     assert plan["scope"]["missing_folder_note"].startswith(
-        "2 photos will be skipped: their folder is marked missing (/Volumes/NAS/Brazil)")
+        "2 photos will be skipped: their folder is offline (/Volumes/NAS/Brazil)")
     db.close()
 
 
@@ -125,7 +125,7 @@ def test_detect_summary_adds_the_skipped_photos_to_a_run_that_processed_others()
 
     assert step["summary"] == (
         "Animal found in 2 of 3 photos. 1 has nothing at or above the detector confidence setting (0.20). "
-        "2 more photos were skipped: their folder is marked missing "
+        "2 more photos were skipped: their folder is offline "
         f"(/Volumes/NAS/Brazil). {CHECK}, then run Process again"
     )
     assert result["missing_folders"] == {"/Volumes/NAS/Brazil": 2}
@@ -136,7 +136,7 @@ def test_detect_fails_the_run_when_every_photo_was_skipped():
     step, result, _ = _finished([], [], missing_folders={"/Volumes/NAS/Brazil": [8, 9]})
 
     note = (
-        "All 2 photos were skipped: their folder is marked missing "
+        "All 2 photos were skipped: their folder is offline "
         f"(/Volumes/NAS/Brazil). {CHECK}, then run Process again"
     )
     assert step["summary"] == note
@@ -176,7 +176,7 @@ def test_a_run_over_a_missing_folder_alone_fails_and_says_why(tmp_path, monkeypa
     job, result, summaries = _run(tmp_path, monkeypatch, db_path, db, ws_id, gone_ids)
 
     note = (
-        "All 2 photos were skipped: their folder is marked missing "
+        "All 2 photos were skipped: their folder is offline "
         f"(/Volumes/NAS/Brazil). {CHECK}, then run Process again"
     )
     assert summaries == [note]

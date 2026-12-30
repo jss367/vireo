@@ -1906,7 +1906,7 @@ def test_best_of_each_species_reports_missing_folders_and_distinct_bursts(mcp):
     # The two eagles and the fixture's three untagged photos.
     assert (missing["photo_count"], missing["species"]) == (5, ["Bald Eagle"])
     assert missing["folders"][0]["path"] == "/photos/2024"
-    assert "marked missing" in missing["note"]
+    assert "their folders are offline (/photos/2024 and 1 more)" in missing["note"]
 
 
 def test_choose_best_photo_requires_a_reason_and_reports_the_apps_refusal(mcp):

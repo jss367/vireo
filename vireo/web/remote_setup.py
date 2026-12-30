@@ -437,7 +437,7 @@ def create_remote_setup_blueprint(get_db: GetDb, json_error: JsonError, config: 
         if res.get("ok") and volume_offline:
             res["message"] = (
                 f"Connection OK, but the volume holding the local archive "
-                f"root '{archive_root}' is not reachable right now, so "
+                f"root '{archive_root}' is offline right now, so "
                 f"whether the folder exists can't be checked. The Import "
                 f"page won't offer \"Then move to NAS\" for this target "
                 f"until it is.")

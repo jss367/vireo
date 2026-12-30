@@ -30,11 +30,11 @@ def test_remove_all_missing_folders(live_server, page, tmp_path):
     expect(page.locator("#missingFoldersList .missing-folder-row")).to_have_count(3)
     answer_dialogs(page)
     button.click()
-    expect(page.locator("#missingFoldersList")).to_have_text("✓All folders are accounted for.")
+    expect(page.locator("#missingFoldersList")).to_have_text("✓No folders are offline.")
     expect(button).to_be_hidden()
     confirmations = dialogs(page)
     assert len(confirmations) == 1
-    assert "3 missing folders" in confirmations[0]
+    assert "3 offline folders" in confirmations[0]
     assert "6 photos" in confirmations[0]
     assert "won't be touched" in confirmations[0]
     assert [row[0] for row in db.conn.execute("SELECT id FROM folders")] == [healthy]
@@ -69,7 +69,7 @@ def test_remove_all_failure_refreshes_remaining_folders(live_server, page):
 
     page.unroute(f"**/api/folders/{failed_id}")
     button.click()
-    expect(page.locator("#missingFoldersList")).to_have_text("✓All folders are accounted for.")
+    expect(page.locator("#missingFoldersList")).to_have_text("✓No folders are offline.")
     expect(button).to_be_hidden()
 
 

@@ -538,7 +538,7 @@ class _TrashRun:
             self._mark_already_missing(filepath)
         else:
             self.preflight_errors[filepath] = (
-                "Source path is unreachable"
+                "Source folder is offline"
             )
             log.warning(
                 "Trash preflight: source unreachable for %s", filepath,
@@ -701,7 +701,7 @@ class _TrashRun:
             else:
                 if missing_path not in evidence.finder_recheck_errors:
                     self.send_errors[missing_path] = (
-                        "Source path is unreachable"
+                        "Source folder is offline"
                     )
                 log.warning(
                     "Rejecting Finder 'missing' outcome for %s: "

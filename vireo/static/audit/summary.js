@@ -46,8 +46,8 @@ function summaryHeadline(s) {
   if (s.status === 'problems') {
     var parts = [];
     if (s.missing_folders > 0) {
-      parts.push(counted(s.missing_folders, 'folder') + ' missing — ' +
-        counted(s.missing_folder_photos, 'photo') + ' unreachable and excluded from all checks');
+      parts.push(counted(s.missing_folders, 'folder') + ' offline — ' +
+        counted(s.missing_folder_photos, 'photo') + ' excluded from all checks');
     }
     if (s.problem_count > 0) {
       parts.push(counted(s.problem_count, 'problem') + ' found — see tabs below');

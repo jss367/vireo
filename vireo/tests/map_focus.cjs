@@ -58,7 +58,7 @@ test('no location at all points at assigning one', () => {
 test('an offline-folder photo blames the folder, not the coordinates', () => {
   const view = describeUnplottableFocus({id: 5, filename: 'a.jpg', reason: 'unavailable'});
   assert.equal(view.title, 'a.jpg is not on the map');
-  assert.match(view.detail, /^Its folder is offline or missing/);
+  assert.match(view.detail, /^Its folder is offline,/);
 });
 
 test('an unknown photo says so', () => {

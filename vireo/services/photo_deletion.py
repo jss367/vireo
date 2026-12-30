@@ -603,7 +603,7 @@ class _BatchDeleteRun:
                     )
                     failures.append({
                         "path": filepath,
-                        "error": "Source path is unreachable",
+                        "error": "Source folder is offline",
                     })
                 self._finish_disk_path(filepath)
                 continue

@@ -176,7 +176,7 @@ def create_folders_blueprint(
     def folder_health(ctx: JobLaunch) -> ResponseReturnValue:
         def work(op: Operation) -> JsonDict:
             def progress(checked: int, total: int, missing: int, path: str | None) -> None:
-                op.progress(f"Checking folders · {missing} missing", checked, total, path or "", unit="folders")
+                op.progress(f"Checking folders · {missing} offline", checked, total, path or "", unit="folders")
 
             reply = run_folder_check(op.db, progress, op)
             data = reply.get_json()

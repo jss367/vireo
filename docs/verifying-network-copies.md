@@ -81,7 +81,7 @@ a trusted host key and Python 3 on the NAS, and never prompts for a password
 during a check.
 
 Each check groups folders into one connection per target. If you're away
-from the network and the NAS is unreachable, Jobs lists the unchecked
+from the network and the NAS is offline, Jobs lists the unchecked
 folders. Vireo waits at least five minutes before another automatic SSH
 attempt after a connection failure. Use **Check again** to retry sooner.
 A folder listed over SSH can still appear offline for local access.

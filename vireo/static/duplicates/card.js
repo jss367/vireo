@@ -71,7 +71,7 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
     // tell), so this loser file may be the only remaining copy. Suppress
     // the trash button and explain why.
     var msg = winnerOfflineProtect
-      ? 'Trash disabled \u2014 kept file is on an unreachable volume; reconnect it before removing copies.'
+      ? 'Trash disabled \u2014 kept file is on an offline volume; reconnect it before removing copies.'
       : 'Trash disabled \u2014 kept file is missing, this may be the only copy.';
     html += '<div class="trash-status" data-trash-status>' + msg + '</div>';
   }
