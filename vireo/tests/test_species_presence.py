@@ -291,6 +291,20 @@ def test_a_co_subject_the_classifier_named_something_else_keeps_a_tag_the_subjec
     assert _kinds(presence)["Dunlin"] == SUBJECT
 
 
+def test_a_misnamed_co_subject_does_not_take_the_other_animals_score():
+    """A sharp phoebe is the measured subject. The blurred horse behind it is
+    larger and reads as a duck, so the horse tag keeps the photo and not the
+    phoebe's score."""
+    phoebe = _subject("Say's Phoebe", (0.46, 0.45, 0.045, 0.08), rank=1, detector_confidence=0.947)
+    horse = _subject("Fulvous Whistling-Duck", (0.6, 0.1, 0.4, 0.23), rank=2, detector_confidence=0.847)
+    horse["confidence"] = 0.198
+    row = {"species_names": ["Horse", "Say's phoebe"], "subject_predictions": [phoebe, horse],
+           "width": 5408, "height": 3608, "crop_geometry": None}
+    presence = species_presence(row, photo_species_memberships(row, None, 0.70))
+    assert _kinds(presence) == {"Horse": SUBJECT, "Say's phoebe": SUBJECT}
+    assert _measured(presence) == {"Horse": False, "Say's phoebe": True}
+
+
 @pytest.mark.parametrize("subjects, crop", [
     # The main bird's prediction matches neither tag: the user identified it
     # against the model, so which bird is which is unknown.

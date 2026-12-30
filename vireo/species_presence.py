@@ -47,7 +47,9 @@ the main bird matches another species they tagged: an unconfirmed prediction
 for the main bird is the model's guess, and it does not outrank a tag. It
 also stays the subject while a co-subject-sized region in view matches none
 of the photo's species: the classifier often names a lookalike, so that
-region may be the tagged species. A recipe that also corrects lens
+region may be the tagged species. The score still belongs to the bird that was
+measured, so a photo of a sharp phoebe in front of a blurred horse does not
+rank as a sharp photo of the horse. A recipe that also corrects lens
 distortion (the manual amount or the lens profile) resamples the frame
 before the crop with a warp this module does not reproduce, so its crop
 demotes nothing.
@@ -292,18 +294,19 @@ def species_presence(row, memberships, canonicalize_species=None):
 
     for name in names:
         key = species_match_key(name)
+        # A tag outranks the model's name for the measured region: a tagged
+        # species loses the score only to another tagged one.
+        other_scored = (
+            scored_key in bucket_keys and scored_key != key
+            and (key not in tagged or scored_key in tagged)
+        )
         if key in tagged and (main_key not in tagged or unnamed_co_subject):
+            presence[name] = Presence(SUBJECT, measured=not other_scored)
             continue
         located = [s for s in subjects if key_of(s) == key]
         shown = [s for s in located if id(s) in viewed]
         share = max((_area(s) for s in shown), default=None)
         if any(s is main or is_co_subject(s) for s in shown):
-            # A tag outranks the model's name for the measured region: a
-            # tagged species loses the score only to another tagged one.
-            other_scored = (
-                scored_key in bucket_keys and scored_key != key
-                and (key not in tagged or scored_key in tagged)
-            )
             presence[name] = Presence(SUBJECT, share, measured=not other_scored)
         elif geometry and located and not shown:
             presence[name] = Presence(OUTSIDE_CROP)
