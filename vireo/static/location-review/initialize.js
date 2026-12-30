@@ -90,7 +90,7 @@ export async function refreshLocationReview() {
     state.queuedCorrections = 0;
     state.renderToken += 1;
     state.initialGroupCount = state.groups.length;
-    var scopeParts = [formatNumber(preview.reviewable) + ' photos ready for review'];
+    var scopeParts = [formatNumber(preview.reviewable) + (preview.reviewable === 1 ? ' photo' : ' photos') + ' ready for review'];
     var assigned = (preview.skipped || []).filter(function(photo) { return photo.reason === 'already_has_location'; }).length;
     var withCoordinates = (preview.skipped || []).length - assigned;
     if (assigned) scopeParts.push(formatNumber(assigned) + ' already assigned');

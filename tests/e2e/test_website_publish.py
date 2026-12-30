@@ -8,6 +8,25 @@ from e2e.library_filters import add_rating_filter
 from e2e.seeded_species import link_seeded_species
 
 
+def test_saved_site_restores_custom_and_gallery_only_limits(live_server, page, tmp_path):
+    source = {"catalog": live_server["db"].library.catalog(), "view": {"version": 1, "source": {"kind": "library"}}}
+    sites = [
+        {"destination": str(tmp_path / str(limit)), "source": source, "settings": {
+            "include_life_list": checklist, "include_highlights": True, "species_preset": "highlights",
+            "photos_per_species": count, "limit_per_bucket": limit,
+        }}
+        for checklist, count, limit in [(True, 8, 7), (False, 1, 3), (False, 1, 0)]
+    ]
+    page.route("**/api/website/sites", lambda route: route.fulfill(json={"sites": sites, "collections": []}))
+    page.goto(live_server["url"] + "/website")
+    for site in sites:
+        page.locator("#siteProfiles").select_option(label=site["destination"])
+        expect(page.locator("#publishGalleryCount")).to_be_visible()
+        options = page.evaluate("async () => (await import('/static/website/publish.js')).publishRequestOptions()")
+        for key, value in site["settings"].items():
+            assert options[key] == value
+
+
 def test_website_starts_with_the_browse_refinements(live_server, page):
     db = live_server["db"]
     db.conn.execute("UPDATE photos SET timestamp='2021-02-01' WHERE id=1")
@@ -53,6 +72,8 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
             body=json.dumps({
                 "life_list_species": 2,
                 "highlight_buckets": 2 if include_highlights else 0,
+                "checklist_photos": 2,
+                "gallery_photos": 5 if include_highlights else 0,
                 "unidentified_photos": 1 if include_highlights else 0,
                 "gps_count": 1,
                 "image_count": 5 if include_highlights else 2,
@@ -83,7 +104,8 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     page.locator("#publishHighlights").check()
     expect(page.locator("#publishPreflight")).to_have_text(
         "Will publish 2 confirmed species · 2 gallery groups · "
-        "1 unidentified photo · 5 unique photos · 5 pages · 3 data files."
+        "1 unidentified photo · 2 checklist photos · 5 gallery photos · "
+        "5 unique photos · 5 pages · 3 data files."
     )
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     assert requests[-1]["auto_prepare"] is True
@@ -91,6 +113,14 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["photos_per_species"] == requests[-1]["limit_per_bucket"] == 1
     assert requests[-1]["include_highlights"] is True
     assert requests[-1]["include_pages"] is True
+
+    page.locator("#publishSeparate").check()
+    page.locator("#publishGalleryCount").select_option("12")
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    assert requests[-1]["photos_per_species"] == 1
+    assert requests[-1]["limit_per_bucket"] == 12
+    page.locator("#publishSeparate").uncheck()
+    expect(page.locator("#publishGalleryRow")).to_be_hidden()
 
     page.locator("#publishHighlights").uncheck()
     expect(page.locator("#publishPreflight")).to_have_text(

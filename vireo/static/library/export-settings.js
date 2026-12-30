@@ -97,6 +97,63 @@ export function exportBody(count) {
   };
 }
 
+/**
+ * Preview the exact manifest without starting a preparation job. A delayed
+ * response must never overwrite the result for a later preset or template.
+ * @param {HTMLElement} editor @param {AbortSignal} signal @param {number} count
+ * @param {()=>Promise<string>} manifest
+ */
+export function liveExportSummary(editor,signal,count,manifest) {
+  const summary = node('div','','lv-output-preview');
+  summary.setAttribute('role','status');
+  editor.prepend(summary);
+  let timer = 0;
+  let revision = 0;
+  let controller = new AbortController();
+  function cancel() {
+    ++revision;
+    controller.abort();
+    clearTimeout(timer);
+  }
+  function update() {
+    if (signal.aborted || editor.inert || editor.hidden) return;
+    cancel();
+    const current = revision;
+    summary.textContent = 'Checking output…';
+    if (input('folderPreparation').value) {
+      summary.textContent = 'Check export to prepare the photos and review final names and metadata.';
+      return;
+    }
+    timer = window.setTimeout(async()=>{
+      controller = new AbortController();
+      const check = controller.signal;
+      try {
+        /** @type {Data} */
+        const settings = exportBody(count);
+        const token = await manifest();
+        if (check.aborted) return;
+        const plan = await request('jobs/export/preflight',{...settings,library_manifest:token,list_files:false,preview_only:true},check);
+        if (signal.aborted || current !== revision) return;
+        const info = plan.location_summary;
+        const included = settings.metadata_fields.includes('location');
+        const changes = plan.rename_count === 1 ? '1 name change' : plan.rename_count + ' name changes';
+        summary.replaceChildren(node('strong','Output preview · ' + changes),
+          node('span',plan.first_output_path || 'No output files'),
+          node('span',info.gps_count + ' with GPS · ' + info.place_count + ' with places · ' +
+            (included ? 'Location included' : 'Location omitted')));
+      } catch (error) {
+        if (current === revision && !signal.aborted && !check.aborted) {
+          summary.textContent = error instanceof Error ? error.message : 'Check export to review output.';
+        }
+      }
+    },350);
+  }
+  for (const event of ['change','input','vireo:job-settings-saved']) editor.addEventListener(event,update,{signal});
+  signal.addEventListener('abort',()=>{ cancel(); summary.remove(); },{once:true});
+  update();
+  return {cancel,update};
+}
+
 /** @param {HTMLElement} review @param {Data} plan @param {Data} body */
 export function renderExportPlan(review,plan,body) {
   const info = plan.location_summary;
@@ -108,9 +165,8 @@ export function renderExportPlan(review,plan,body) {
   review.append(node('p',image),node('p',path),
     node('p',info.photo_count + (info.photo_count === 1 ? ' file' : ' files') + ' · ' + plan.rename_count + ' renamed'),
     node('p','Metadata · ' + plan.metadata.description));
-  if (body.metadata_fields.includes('location')) {
-    review.append(node('p',info.gps_count + ' with GPS available · ' + info.place_count + ' with places available'));
-  }
+  review.append(node('p',info.gps_count + ' with GPS available · ' + info.place_count + ' with places available · ' +
+    (body.metadata_fields.includes('location') ? 'Location included' : 'Location omitted')));
   if (plan.rename_count) {
     const renames = node('ul');
     for (const file of plan.renames) renames.append(node('li',file.requested_name + ' → ' + file.export_name));

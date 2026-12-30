@@ -32,6 +32,8 @@ function syncControls() {
   if (unidentified.disabled) unidentified.checked = false;
   field('confidenceSlider').disabled = ['life','confirmed'].includes(confirmation);
   const preset = presets[field('speciesPreset').value];
+  const picker = /** @type {HTMLSelectElement} */ (document.getElementById('speciesPreset'));
+  field('speciesHeading').textContent = preset && picker.selectedOptions[0]?.text || 'Highlights';
   field('presetHint').textContent = preset?.hint || 'Your filters apply within the current photo view.';
   describeLimit();
 }

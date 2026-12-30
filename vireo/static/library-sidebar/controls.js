@@ -99,6 +99,10 @@ export function bindDivider(handle, pane, {storage, max, apply, direction = 1, c
   let start = 0;
   handle.addEventListener('pointerdown', event => {
     if (event.button || !event.isPrimary) return;
+    // Pointer capture routes moves to the divider, but WebKit can still
+    // start a text selection. Keep keyboard focus when canceling that default.
+    event.preventDefault();
+    handle.focus({preventScroll:true});
     handle.setPointerCapture(event.pointerId);
     start = size() - position(event);
   });

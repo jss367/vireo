@@ -425,6 +425,11 @@ def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(li
         assert page.request.get(f"{url}/api/photos/{target}/edit-recipe").json()["recipe"]["adjustments"]["exposure"] == 1.5
 
 
+def _is_map_request(request):
+    # Opening the context menu also checks edit availability on this endpoint.
+    return request.url.endswith("/api/library/resolve") and request.post_data_json.get("tool") == "map"
+
+
 def test_map_action_uses_right_clicked_selection(live_server, page):
     db = live_server["db"]
     cards = _home(live_server, page)
@@ -439,7 +444,7 @@ def test_map_action_uses_right_clicked_selection(live_server, page):
     cards.last.locator("img").click(button="right")
     item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
     expect(item).to_have_attribute("aria-disabled", "false")
-    with page.expect_request("**/api/library/resolve") as request:
+    with page.expect_request(_is_map_request) as request:
         item.click()
     assert request.value.post_data_json["view"]["rules"] == [{"field": "photo_ids", "value": ids}]
     expect(page.locator("#toolSummary")).to_contain_text("1 with coordinates")
@@ -491,7 +496,7 @@ def test_map_action_knows_coordinates_without_the_location_card_field(live_serve
     cards.last.locator("input").check()
     cards.last.locator("img").click(button="right")
     expect(item).to_have_attribute("aria-disabled", "false")
-    with page.expect_request("**/api/library/resolve"):
+    with page.expect_request(_is_map_request):
         item.click()
     expect(page.locator("#toolSummary")).to_contain_text("1 with coordinates")
     expect(page.locator("#coverage")).to_contain_text("2 photos")

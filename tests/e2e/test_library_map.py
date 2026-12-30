@@ -46,6 +46,23 @@ def _open(live_server, page, tool="map", *, offline=False):
     return a, b
 
 
+def test_reach_every_map_batch(live_server, page, monkeypatch):
+    from repositories.library_views import LibraryRepository
+
+    points = LibraryRepository.points
+    monkeypatch.setattr(LibraryRepository, "points",
+                        lambda self, rel, limit=1, page=1: points(self, rel, limit=1, page=page))
+    a, b = _open(live_server, page)
+    row = page.locator(".lv-map-row")
+    expect(row).to_have_attribute("data-id", str(a))
+    batches = page.get_by_label("Photos plotted on map")
+    batches.select_option(index=1)
+    expect(row).to_have_attribute("data-id", str(b))
+    expect(batches.locator("option:checked")).to_have_text("Plot 2–2")
+    batches.select_option(index=0)
+    expect(row).to_have_attribute("data-id", str(a))
+
+
 def test_map_navigation(live_server, page):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))

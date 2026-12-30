@@ -74,7 +74,7 @@ def _assert_targets(page, ids, label="Export…"):
     ("Lightroom", "/lightroom"),
     ("Logs", "/logs"),
     ("Organize", "/move"),
-    ("Review", "/pipeline/review"),
+    ("Review by encounter", "/pipeline/review"),
     ("Review queues", "/pipeline/rapid-review"),
     ("Settings", "/settings"),
     ("Shortcuts", "/shortcuts"),

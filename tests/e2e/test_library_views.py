@@ -1112,12 +1112,13 @@ def test_review_tab_offers_a_review_set_when_the_tool_cannot_show_the_whole_libr
     # folder's Process run can have written. The tab fixes the photos on screen instead.
     _open_page(page, "Cull")
     expect(summary.get_by_role("button", name="Review these 5 photos in Cull")).to_be_visible()
+    expect(summary).to_contain_text("with subject masks · 0 with quality scores in this view")
     expect(summary.get_by_role("button", name="Open Cull")).to_have_count(0)
     expect(page).to_have_url(url + "/library?tool=cull")
     page.locator(".lv-card input").first.check()
-    expect(summary).to_contain_text("Clear the selection to review every photo in this view.")
+    expect(summary.get_by_role("button", name="Review all 5 photos in view")).to_be_visible()
     _open_page(page, "Identify")
-    expect(summary).to_contain_text("Clear the selection to review your whole library.")
+    expect(summary.get_by_role("button", name="Review all 5 photos in view")).to_be_visible()
 
     # ID Conflicts reads one collection. With none that holds every photo, its tab does the same.
     with db.transaction():
@@ -1133,6 +1134,20 @@ def test_review_tab_offers_a_review_set_when_the_tool_cannot_show_the_whole_libr
     _open_page(page, "ID Conflicts")
     expect(page.get_by_role("button", name="Review these 5 photos in ID Conflicts")).to_be_visible()
     expect(page).to_have_url(url + "/library?tool=id-conflicts")
+
+
+def test_identify_all_keeps_the_checkmark_when_returning(live_server, page):
+    db = live_server["db"]
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card input").first.check()
+    _open_page(page, "Identify")
+    expect(page.locator("#toolSummary")).to_contain_text("1 selected · 5 in view")
+    page.get_by_role("button", name="Review all 5 photos in view").click()
+    page.wait_for_url("**/review?collection_id=*")
+    review, = db.library.reviews(db.catalog_key)
+    assert review["count"] == 5
+    _return_to_library(page)
+    expect(page.locator(".lv-card input:checked")).to_have_count(1)
 
 
 def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(live_server, page):

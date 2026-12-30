@@ -197,3 +197,50 @@ def test_dashboard_strip_spreads_picks_across_days_before_repeating_a_day(birds,
     samples = [row["id"] for row in response.get_json()["samples"]]
     assert len(samples) == len(set(samples)) == 8
     assert samples[0] in picks and samples[1] == 1
+
+
+def test_library_dashboard_attention_follows_photo_scope_and_separates_tags(birds, app_and_db):
+    _, db = app_and_db
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET latitude=NULL, longitude=NULL")
+        db.conn.execute("UPDATE photos SET latitude=40, longitude=-70 WHERE id=2")
+        db.conn.execute("UPDATE photos SET file_hash='same' WHERE id IN (1,3)")
+    response = birds.post("/api/library/resolve", json={**_scope(1, 2), "dashboard_coverage": True})
+    attention = response.get_json()["attention"]
+    assert attention["missing_location"] == 1  # Photo 1 has a place name without a point.
+    assert attention["missing_previews"] == 2
+    assert attention["duplicate_groups"] == 1  # Catalog-wide check includes photo 3.
+
+
+def test_attention_includes_independently_retained_photos(birds, app_and_db):
+    _, db = app_and_db
+    with db.transaction():
+        db.library.retain_photos([1, 2])
+        db.pending_changes.queue(1, "rating", "4")
+        db.conn.execute("UPDATE photos SET file_hash='same' WHERE id IN (1,2)")
+        folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=1").fetchone()[0]
+        db.workspace_folders.remove(db.catalog_key, folder)
+    response = birds.post("/api/library/resolve", json={**_scope(1, 2), "dashboard_coverage": True})
+    attention = response.get_json()["attention"]
+    assert attention["pending_sync"] == db.pending_changes.count() == 1
+    assert attention["duplicate_groups"] == 1
+
+
+def test_map_batches_reach_the_last_location(app_and_db):
+    app, db = app_and_db
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET latitude=NULL, longitude=NULL")
+        db.conn.execute("""
+            WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<10001)
+            INSERT INTO photos(folder_id,filename,extension,file_size,file_mtime,timestamp,latitude,longitude)
+            SELECT (SELECT folder_id FROM photos WHERE id=1),'point'||n||'.jpg','.jpg',1,1,
+                   '2025-01-01T00:00:00',3,CASE WHEN n=10001 THEN 100 ELSE 4 END FROM seq""")
+    client = app.test_client()
+    query = {"tool":"map", "view":{"version":1, "source":{"kind":"library"}}}
+    first = client.post("/api/library/resolve", json=query).get_json()
+    last = client.post("/api/library/resolve", json={**query, "page":2}).get_json()
+    assert first["located"] == last["located"] == 10001
+    assert len(first["points"]) == first["limit"] == 10000
+    assert [p["filename"] for p in last["points"]] == ["point10001.jpg"]
+    assert last["points"][0]["lng"] == 100
+    assert first["points"][-1]["id"] < last["points"][0]["id"]

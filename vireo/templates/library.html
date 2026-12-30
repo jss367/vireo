@@ -48,6 +48,7 @@
       <ul class="lv-menu">
         <li><button type="button" id="reopenReview" disabled>Reopen review…</button></li>
         <li><button type="button" id="manageCollections">Manage smart collections…</button></li>
+        <li><label><input id="inspectOnOpen" type="checkbox"> Open Inspect on double-click</label></li>
         <li><button type="button" id="detailedGrid" title="Open this view in the earlier photo grid">Detailed grid</button></li>
         <li><button type="button" id="detectionGrid" aria-pressed="false">Detection boxes</button></li>
         <li><button type="button" id="calendarGrid">Calendar heatmap</button></li>
@@ -89,6 +90,18 @@
             <option value="prediction_confidence_asc">Lowest confidence</option>
           </select>
           <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
+          <span id="browseShortcuts" hidden>
+            <button type="button" id="quickCalendar" aria-label="Browse by calendar" title="Calendar heatmap">
+              <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="3.5" width="14" height="12.5" rx="2"/><path d="M2 7h14M5.5 1v5m7-5v5M5 10h2m1 0h2m1 0h2m-8 3h2m1 0h2"/>
+              </svg>
+            </button>
+            <button type="button" id="quickBoxes" aria-label="Show subject boxes" title="Detection boxes" aria-pressed="false">
+              <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M2 6V2h4m6 0h4v4M2 12v4h4m6 0h4v-4"/><rect x="5" y="6" width="8" height="6" rx="1"/>
+              </svg>
+            </button>
+          </span>
           <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
           <details id="gridOptions" hidden>
             <summary>Grid</summary>
@@ -116,6 +129,7 @@
     <div id="earlierResults" class="lv-loading" role="status"></div>
     <div id="viewResults" aria-live="polite"></div>
     <div id="laterResults" class="lv-loading" role="status"></div>
+    <div id="selectionStrip" role="group" aria-label="Selected photos" hidden></div>
     <section id="keywordManager" aria-label="Manage keywords" hidden>
       <button type="button" id="backToKeywords">← Keywords in this view</button>
       {% include '_keyword_manager.html' %}

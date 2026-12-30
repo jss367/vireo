@@ -5,11 +5,7 @@ import re
 from datetime import date
 
 from repositories.audit_coverage import date_coverage, subject_settings
-
-# Capture days use the camera's local calendar, even with a UTC offset.
-# Validate the date portion separately so SQLite cannot shift it across midnight.
-_DAY = """CASE WHEN date(substr(p.timestamp, 1, 10), '+0 days') = substr(p.timestamp, 1, 10)
-                AND substr(p.timestamp, 1, 4) != '0000' THEN substr(p.timestamp, 1, 10) END"""
+from repositories.photo_sql import CAPTURE_DAY_SQL as _DAY
 
 # Resolve a place by its assigned identity, never a folder or a GPS guess.
 # Place IDs are unique. Unlinked location keywords keep their local identity.

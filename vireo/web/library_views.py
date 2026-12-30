@@ -212,6 +212,9 @@ def create_library_blueprint(
                 return jsonify(
                     folders=db.stats.library_coverage(resolved.rel, floor),
                     charts=db.stats.library_charts(resolved.rel),
+                    attention=db.stats.library_attention(
+                        resolved.rel, config_value(db.effective_config(), "preview_max_size"), db.pending_changes.count(),
+                    ),
                 )
             if body.get("predicted_species") is True:
                 return jsonify(species=db.library.predicted_species(resolved.rel))
@@ -269,6 +272,8 @@ def create_library_blueprint(
                     result["folder_paths"] = db.library.chosen_folder_paths(choice)
             if body.get("tool") == "review":
                 result["review"] = resolved.review()
+                if body.get("review_tool") == "cull":
+                    result["cull"] = db.stats.cull_coverage(resolved.rel)
             if not body.get("preview"):
                 result.update(resolved.page(body))
                 # The text checklist and taxonomy summary have no photo covers to hydrate.
