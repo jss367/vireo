@@ -166,7 +166,7 @@ global by name. The hooks it uses:
 | `setWildlifeExcludedFor` | The context menu's wildlife toggle |
 | `removeDeletedLightboxPhoto` | Delete: drops the photo's row, and its companion's when the server deleted both, from the page's grid before the lightbox moves on |
 | `getLightboxListPosition` | The counter: the photo's place in the whole result when the lightbox's list is a loaded window of it (Browse) |
-| `getLightboxOpenOptions` | The read-only state for the next photo after navigation or Delete |
+| `getLightboxOpenOptions` | The read-only state for the next photo after navigation or Delete. `marksEditable` beside `readOnly` leaves the rating, flag and color label editable, as the Library does for a photo whose original is offline. |
 | `getLightboxBrowseDisabledHint` | Edit Photo and Open in Browse, disabled while the page has unsaved work |
 | `getDetailPhotoId` | Refreshing the page's detail-panel image after an edit |
 | `loadHighlights` / `updateHighlightsLightboxControls` | Reloading Highlights after a curation change |

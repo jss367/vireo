@@ -1520,19 +1520,20 @@ def test_library_paste_checks_for_a_drive_disconnected_during_composition(shared
 
 
 @pytest.mark.parametrize("action,edit", [("rating", {"rating": 5}), ("color_label", {"color": "blue"})])
-def test_inspector_metadata_requires_every_target_to_be_editable(shared, action, edit):
-    client, db, _, offline, _ = shared
+def test_inspector_marks_reach_offline_photos_and_refuse_hidden_ones(shared, action, edit):
+    """A rating or a color label is a mark in the catalog, so an offline photo
+    takes one. A photo outside the library still stops the whole edit."""
+    client, db, _, offline, hidden = shared
     path = f"/api/batch/{action}"
-    batch = dict(edit, photo_ids=[1, offline])
     history = db.edit_history.list_recent()
     changes = db.pending_changes.list_all()
-    response = client.post(path, json=dict(batch, require_editable=True))
+    response = client.post(path, json=dict(edit, photo_ids=[1, hidden], require_editable=True))
     assert response.status_code == 409
     assert response.get_json()["code"] == "photos_unavailable"
     assert db.edit_history.list_recent() == history
     assert db.pending_changes.list_all() == changes
-    assert client.post(path, json=dict(edit, photo_ids=[1], require_editable=True)).get_json()["updated"] == 1
-    assert client.post(path, json=batch).get_json()["updated"] == 2
+    saved = client.post(path, json=dict(edit, photo_ids=[1, offline], require_editable=True))
+    assert saved.get_json()["updated"] == 2
 
 
 def test_library_edits_reject_a_missing_target_without_changing_other_callers(shared):
@@ -1542,9 +1543,11 @@ def test_library_edits_reject_a_missing_target_without_changing_other_callers(sh
     assert client.post(url, json={**paste, "require_editable": True}).status_code == 409
     assert not db.get_photo_edit_recipe(1)
     assert client.post(url, json=paste).get_json()["applied"] == [1]
-    flag = f"/api/photos/{offline}/flag"
-    assert client.post(flag, json={"flag": "rejected", "require_editable": True}).status_code == 409
-    assert client.post(flag, json={"flag": "rejected"}).status_code == 200
+    # A flag is a mark in the catalog. An offline photo takes one, and a photo outside the library does not.
+    checked = {"flag": "rejected", "require_editable": True}
+    assert client.post(f"/api/photos/{offline}/flag", json=checked).status_code == 200
+    assert db.photos.get(offline)["flag"] == "rejected"
+    assert client.post(f"/api/photos/{hidden}/flag", json=checked).status_code == 409
 
 
 def test_grid_inspector_requires_a_nonempty_visible_selection_and_scopes_suggestions(shared):

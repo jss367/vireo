@@ -123,8 +123,12 @@ async function viewTags(scope, signal) {
   }
 }
 
+// A rating, flag or color label is a mark in the catalog that reads no file, so an offline photo
+// takes one. Every other field waits for the photo's drive.
+const MARKS = new Set(['rating','flag','color_label']);
+
 /** @param {HTMLElement} parent @param {Metadata} data @param {Save} save */
-function reviewControls(parent, data, save) {
+function markControls(parent, data, save) {
   const row = node('div','','li-review');
   /** @param {string} name @param {string} action @param {string[][]} options @param {(string|number)[]} values */
   function control(name, action, options, values) {
@@ -151,6 +155,10 @@ function reviewControls(parent, data, save) {
   control('Color','color_label',[['','None'],['red','Red'],['yellow','Yellow'],['green','Green'],
     ['blue','Blue'],['purple','Purple']],data.colors);
   parent.append(row);
+}
+
+/** @param {HTMLElement} parent @param {Metadata} data @param {Save} save */
+function wildlifeControl(parent, data, save) {
   const excluded = data.wildlife_excluded;
   const mixed = excluded > 0 && excluded < data.count;
   const wildlife = node('div','','li-wildlife');
@@ -183,10 +191,12 @@ function showMetadata(data, save, signal, scope) {
     if (photo.timestamp) info.append(node('small',window.VireoTime.captureDateTime(photo.timestamp)));
     body.append(info);
   }
-  if (!data.editable) body.append(node('p','Read only. Some selected photos are offline.'));
+  if (!data.editable) body.append(node('p',(data.count === 1 ? 'This photo is offline.' : 'Some selected photos are offline.')
+    + ' You can still rate, flag and color label ' + (data.count === 1 ? 'it' : 'them') + '. Other fields are read only.'));
+  markControls(body,data,save);
   const editor = node('fieldset');
   editor.disabled = !data.editable;
-  reviewControls(editor,data,save);
+  wildlifeControl(editor,data,save);
   tagControls(editor,data,save,signal,photo ? gpsPanel(scope,photo.id,data.gps,signal) : null);
   if (data.count > 1 && data.unlocated && data.anchor_gps?.source === 'camera') {
     editor.append(placeSuggestion(data.anchor_gps,signal,save,data.unlocated,data.anchor_name));
@@ -217,7 +227,8 @@ async function inspect(scope, ids, signal, refresh, saved) {
     if (data.count !== ids.length) throw new Error('Selection changed. Select the photos again.');
     /** @type {Save} */
     async function save(action, change, confirmation) {
-      if (signal.aborted || body.inert || !data.editable) return;
+      const mark = MARKS.has(action);
+      if (signal.aborted || body.inert || !data.editable && !mark) return;
       const heading = title.textContent;
       body.inert = true;
       try {
@@ -226,7 +237,7 @@ async function inspect(scope, ids, signal, refresh, saved) {
         title.textContent = 'Saving changes…';
         const check = await request('library/resolve',{...target,check_edits:true},signal);
         if (signal.aborted) return;
-        if (!check.editable) throw new Error('Some photos are offline.');
+        if (!check.editable && !mark) throw new Error('Some photos are offline.');
         // After dispatch the write can commit even if the selection changes.
         // Always reconcile the current grid, never restore the old selection.
         const result = await request('batch/' + action, {

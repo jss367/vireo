@@ -24,6 +24,8 @@ interface PhotoMenuOptions {
   filename?: string;
   closePreview?: () => void;
   readOnlyHint?: string | (() => string | undefined);
+  /** A read-only photo that still takes a rating, flag or color label. */
+  marksEditable?: boolean | (() => boolean);
   unavailableHint?: string;
   editHint?: string;
   lightboxHint?: string;

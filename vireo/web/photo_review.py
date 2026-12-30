@@ -164,7 +164,7 @@ def create_photo_review_blueprint(
             return json_error("photo_ids must be a list of positive signed 64-bit integer IDs")
         db = get_db()
         try:
-            with metadata_guard(db, body, photo_ids):
+            with metadata_guard(db, body, photo_ids, marks=True):
                 updated = PhotoReviewService(db).set_ratings(photo_ids, rating)
         except ValueError as exc:
             return json_error(str(exc), 403)

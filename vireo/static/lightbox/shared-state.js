@@ -19,6 +19,9 @@ export const lbState = {
   photoList: [],
   readOnly: false,
   readOnlyMessage: 'This lightbox is read-only',
+  // A read-only photo whose rating, flag and color label can still be set,
+  // as for a Library photo whose original is offline.
+  marksEditable: false,
   // The original photo's size in pixels and its EXIF orientation, when the
   // API metadata has them.
   /** @type {number | null} */

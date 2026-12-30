@@ -97,22 +97,32 @@ def check_location(db: Database, body: JsonDict, ids: list[int]) -> None:
         _check_rows(db, guard, ids, LOCATION_FIELDS)
 
 
-def check_editable(db: Database, ids: list[int]) -> None:
-    """Recheck the whole Library selection under the writer lock before saving."""
-    if db.photo_visibility.visible_photo_ids(ids) != ids or not db.library.can_edit(ids):
-        raise ReviewConflict(
-            "All selected photos must be visible and online. No changes saved.",
-            "photos_unavailable", ids,
-        )
+def check_editable(db: Database, ids: list[int], *, marks: bool = False) -> None:
+    """Recheck the whole Library selection under the writer lock before saving.
+
+    A rating, flag or color label is a mark in the catalog that reads no
+    file, so ``marks`` admits a photo whose folder is offline. Every other
+    edit needs each photo online.
+    """
+    visible = db.photo_visibility.visible_photo_ids(ids) == ids
+    if visible and (marks or db.library.can_edit(ids)):
+        return
+    raise ReviewConflict(
+        "All selected photos must be visible. No changes saved." if marks
+        else "All selected photos must be visible and online. No changes saved.",
+        "photos_unavailable", ids,
+    )
 
 
-def inspector_targets(db: Database, body: JsonDict, ids: list[int], *, location: bool = False) -> list[int]:
+def inspector_targets(
+    db: Database, body: JsonDict, ids: list[int], *, location: bool = False, marks: bool = False,
+) -> list[int]:
     """Recheck the displayed tags, wildlife exclusions and target availability in the edit transaction."""
     observed = "inspector_revision" in body or "only_unlocated" in body
     if not observed and body.get("require_editable") is not True:
         return ids
     db.hold_writer_lock()
-    check_editable(db, ids)
+    check_editable(db, ids, marks=marks)
     if not observed:
         return ids
     revision, _, unlocated, _ = selection_metadata(db, ids)
@@ -126,15 +136,17 @@ def inspector_targets(db: Database, body: JsonDict, ids: list[int], *, location:
 
 
 @contextmanager
-def metadata_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
-    """Keep the inspector's eligibility check and metadata write in one transaction."""
+def metadata_guard(db: Database, body: JsonDict, ids: list[int], *, marks: bool = False) -> Iterator[None]:
+    """Keep the inspector's eligibility check and metadata write in one transaction.
+
+    ``marks`` is for a rating or a color label, which an offline photo accepts."""
     if body.get("require_editable") is not True and "inspector_revision" not in body:
         yield
         return
     if not isinstance(ids, list) or not all(map(valid_id, ids)):
         raise ReviewConflict("Expected a list of photo IDs", "invalid_request", [], 400)
     with db.transaction(immediate=True):
-        inspector_targets(db, body, ids)
+        inspector_targets(db, body, ids, marks=marks)
         yield
 
 
@@ -158,7 +170,7 @@ def flag_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
             if guard is not None:
                 _check_rows(db, guard, ids, FLAG_FIELDS)
             if require_editable:
-                inspector_targets(db, body, ids)
+                inspector_targets(db, body, ids, marks=True)
             yield
     finally:
         if lock is not None:

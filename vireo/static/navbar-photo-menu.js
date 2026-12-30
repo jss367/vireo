@@ -151,16 +151,21 @@ export function openDialog(ids, action, options = {}) {
   showToast('Select a single photo to open this dialog in Browse.', 'warning');
 }
 
-/** @param {number[]} ids @param {PhotoMenuOptions} options */
-function writeHint(ids, options) {
+/**
+ * Why these photos refuse a write, if they do. A rating, flag or color label
+ * is a `mark`, which a read-only photo still takes when its page says so.
+ * @param {number[]} ids @param {PhotoMenuOptions} options @param {boolean} [mark]
+ */
+function writeHint(ids, options, mark = false) {
   const hint = options.readOnlyHint;
   const local = typeof hint === 'function' ? hint() : hint;
-  if (local) return local;
+  const open = typeof options.marksEditable === 'function' ? options.marksEditable() : options.marksEditable;
+  if (local) return mark && open ? undefined : local;
   const getOptions = Vireo.pageHook('getLightboxOpenOptions');
   if (!getOptions) return;
   for (const id of ids) {
     const state = getOptions(id);
-    if (state?.readOnly) return state.readOnlyMessage || 'This photo is read-only';
+    if (state?.readOnly && !(mark && state.marksEditable)) return state.readOnlyMessage || 'This photo is read-only';
   }
 }
 
@@ -168,14 +173,14 @@ function writeHint(ids, options) {
 function photoActions(ids, options) {
   // A grid keeps the captured selection. The lightbox can advance while the
   // menu is open, so it supplies the identity of the visible frame at use time.
-  /** @param {(id:number, photos:number[]) => unknown} run @param {boolean} [write] */
+  /** @param {(id:number, photos:number[]) => unknown} run @param {boolean | 'mark'} [write] */
   function action(run, write = false) {
     return () => {
       const id = options.currentId ? options.currentId() : ids[0];
       if (!id) return;
       const photos = options.currentId ? [id] : ids;
       if (write) {
-        const reason = writeHint(photos, options);
+        const reason = writeHint(photos, options, write === 'mark');
         if (reason) return showToast(reason, 'warning');
       }
       return run(id, photos);
@@ -199,14 +204,14 @@ function chipRows(options, action, reason, staged) {
   function colorChip(c, name) {
     return {...guard, label: c ? '●' : '○', color: c, colorBaseTitle: name,
       title: c && window.VireoColorLabels ? window.VireoColorLabels.title(c, name) : name,
-      onClick: action((_, ids) => options.color ? options.color(c) : color(ids, c), true)};
+      onClick: action((_, ids) => options.color ? options.color(c) : color(ids, c), 'mark')};
   }
   /** @param {VireoHookFlag} value @param {string} label @param {string} title */
   function flagChip(value, label, title) {
     return {...guard, label, title, onClick: action((_, ids) => {
       if (options.flag) return options.flag(value);
       ids.forEach(id => _lbApplyFlag(id, value));
-    }, true)};
+    }, 'mark')};
   }
   const colors = {chips: [colorChip(null, 'Clear color label'), colorChip('red', 'Set red label'),
     colorChip('yellow', 'Set yellow label'), colorChip('green', 'Set green label'),
@@ -216,7 +221,7 @@ function chipRows(options, action, reason, staged) {
   return [
     {chips: [0, 1, 2, 3, 4, 5].map(n => ({...guard, label: n ? String(n) : '☆',
       title: n ? 'Rate ' + n + (n === 1 ? ' star' : ' stars') : 'Clear rating',
-      onClick: action((_, photos) => options.rate ? options.rate(n) : ratePhotos(photos, n), true)}))},
+      onClick: action((_, photos) => options.rate ? options.rate(n) : ratePhotos(photos, n), 'mark')}))},
     colors,
     {chips: [flagChip('flagged', '⚑', flags.pick), flagChip('rejected', '✕', flags.reject),
       flagChip('none', '○', flags.clear)]},
@@ -248,7 +253,7 @@ export function buildPhotoMenu(photoIds, options = {}) {
     };
   }
   /** @type {PhotoMenuItem[]} */
-  const items = chipRows(options, action, readOnly, options.stagesFlags ?? !!Vireo.pageHook('stagesPhotoFlags')?.(id));
+  const items = chipRows(options, action, unavailable || writeHint(ids, options, true), options.stagesFlags ?? !!Vireo.pageHook('stagesPhotoFlags')?.(id));
   /** @param {string} label @param {string | undefined} hint @param {() => unknown} onClick */
   function add(label, hint, onClick) {
     const reason = unavailable || hint;
