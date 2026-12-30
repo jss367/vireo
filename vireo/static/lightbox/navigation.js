@@ -95,6 +95,9 @@ function beginOpen(/** @type {number} */ photoId, /** @type {LightboxOpenOptions
   var nextReadOnlyMessage = Object.prototype.hasOwnProperty.call(options, 'readOnlyMessage')
     ? options.readOnlyMessage
     : lbState.readOnlyMessage;
+  var nextMarksEditable = Object.prototype.hasOwnProperty.call(options, 'readOnly')
+    ? !!options.marksEditable
+    : (alreadyOpen && lbState.marksEditable);
   lbState.progressiveTargetKey = null;
   // Each photo earns its own quiet period. The outgoing photo's swap is dead as
   // soon as the session begins below, so neither its pending tier nor an
@@ -103,6 +106,7 @@ function beginOpen(/** @type {number} */ photoId, /** @type {LightboxOpenOptions
   _lbResetDetailStatus();
   _lbSetPreviewLoading(false);
   lbState.readOnly = nextReadOnly;
+  lbState.marksEditable = nextMarksEditable;
   lbState.readOnlyMessage = nextReadOnlyMessage || 'This lightbox is read-only';
   _lbApplyReadOnlyState();
   if (alreadyOpen && vireoLightboxSession.requestedPhotoId() != null) {

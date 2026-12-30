@@ -88,7 +88,7 @@ def create_photo_labels_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
         if not photo_ids:
             return json_error("photo_ids required")
         db = get_db()
-        with metadata_guard(db, body, photo_ids):
+        with metadata_guard(db, body, photo_ids, marks=True):
             updated = PhotoLabelService(db).set_labels(photo_ids, color)
         return jsonify({"ok": True, "updated": updated})
 

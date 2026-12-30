@@ -66,6 +66,7 @@ export function closeLightbox(/** @type {Event | undefined} */ e = undefined) {
   var image = /** @type {HTMLImageElement | null} */ (document.getElementById('lightboxImg'));
   if (image) { image.src = ''; image.onload = null; image.onerror = null; }
   lbState.readOnly = false;
+  lbState.marksEditable = false;
   lbState.readOnlyMessage = 'This lightbox is read-only';
   _lbApplyReadOnlyState();
   document.dispatchEvent(new CustomEvent('lightbox:closed', {
@@ -92,6 +93,7 @@ export function buildLightboxContextMenu(/** @type {number} */ pid, compact = fa
     closePreview: () => leaveFullscreenForDialog(),
     rate: value => applyLightboxRating(value),
     readOnlyHint: () => lbState.readOnly ? lbState.readOnlyMessage : undefined,
+    marksEditable: () => lbState.marksEditable,
     currentId: () => vireoLightboxSession.displayedPhotoId() ?? vireoLightboxSession.requestedPhotoId(),
     editHint: edit?.disabled ? edit.title : undefined,
     edit: edit ? () => edit.click() : undefined,

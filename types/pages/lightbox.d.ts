@@ -116,7 +116,7 @@ type LightboxPreloadSnapshot = Readonly<Pick<LightboxPreloadEntry, 'requestId' |
 interface LightboxPoint { x: number; y: number }
 interface LightboxEyeAnchor { offsetX: number; offsetY: number }
 interface LightboxViewportState { zoom: number; centerX: number; centerY: number; oneToOne: boolean; pending1To1: boolean }
-interface LightboxOpenOptions { fallbackViewportState?: LightboxViewportState | null; eyeTrackAnchor?: LightboxEyeAnchor | null; preserveOneToOne?: boolean; readOnly?: boolean; readOnlyMessage?: string }
+interface LightboxOpenOptions { fallbackViewportState?: LightboxViewportState | null; eyeTrackAnchor?: LightboxEyeAnchor | null; preserveOneToOne?: boolean; readOnly?: boolean; readOnlyMessage?: string; marksEditable?: boolean }
 interface LightboxViewportPhoto {
   width: number | null; height: number | null; orientation: unknown;
   recipe: LightboxRecipe | null; originalUnavailable: boolean;
