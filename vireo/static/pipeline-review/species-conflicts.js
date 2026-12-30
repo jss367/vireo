@@ -47,6 +47,17 @@ export function speciesCandidateForReviewUnit(enc, burst) {
   return null;
 }
 
+// Whether the user confirmed the species of this burst, or of an encounter
+// whose bursts carry no species of their own. A confirmed species is the
+// user's decision, so classifier output that disagrees with it is not
+// reported as a conflict. The warning would ask a question they answered.
+/** @param {ReviewEncounter | null | undefined} enc @param {ReviewBurst | null | undefined} burst */
+export function reviewUnitSpeciesConfirmed(enc, burst) {
+  var override = burst && burst.species_override;
+  if (override) return !!override.confirmed;
+  return !!(enc && enc.species_confirmed);
+}
+
 /** @param {ReviewPhoto} photo @param {string | null} expectedSpecies @param {((name: string | null) => string) | null} [normalizeSpecies] @param {string | null | undefined} [expectedIdentityKey] */
 export function analyzePhotoSpeciesConflict(photo, expectedSpecies, normalizeSpecies, expectedIdentityKey) {
   normalizeSpecies = normalizeSpecies || normalizedSpeciesName;
@@ -219,13 +230,14 @@ export function buildSpeciesConflictEvidence(photoMap) {
   (currentReviewResults().encounters || []).forEach(function(enc) {
     if (enc.bursts && enc.bursts.length > 0) {
       enc.bursts.forEach(function(burst) {
+        if (reviewUnitSpeciesConfirmed(enc, burst)) return;
         var expected = speciesCandidateForReviewUnit(enc, burst);
         (burst.photo_ids || burst || []).forEach(function(pid) {
           var photo = requireReviewValue(photoMap)[pid];
           if (photo) evidence[pid] = analyzePhotoSpeciesConflict(photo, expected, normalizeSpecies, speciesCandidateKeyForReviewUnit(enc, burst, expected));
         });
       });
-    } else {
+    } else if (!reviewUnitSpeciesConfirmed(enc, null)) {
       var expected = speciesCandidateForReviewUnit(enc, null);
       (enc.photo_ids || []).forEach(function(pid) {
         var photo = requireReviewValue(photoMap)[pid];
@@ -288,19 +300,14 @@ function summarizeSpeciesConflicts(photoIds, evidence) {
   };
 }
 
-/** @param {ReviewEncounter} enc @param {ReviewConflictEvidence} evidence @param {Set<number> | null} [hiddenIds] @param {(photoId: number) => boolean} [inScope] */
-export function renderEncounterSpeciesConflict(enc, evidence, hiddenIds, inScope) {
-  // Match the set of photos that renderResults() will actually draw for this
-  // encounter: when hide-confirmed is on, confirmed bursts are skipped, so a
-  // conflict living only in a confirmed burst shouldn't be tallied here (the
-  // SPECIES_CONFLICT count already filters the same way). Under a
-  // Folder/Collection scope filter, also skip out-of-scope photos so the
-  // badge never summarizes hidden evidence; `inScope` defaults to always-true
-  // so unscoped callers are unaffected.
+/** @param {ReviewEncounter} enc @param {ReviewConflictEvidence} evidence @param {(photoId: number) => boolean} [inScope] */
+export function renderEncounterSpeciesConflict(enc, evidence, inScope) {
+  // Photos in a confirmed burst carry no evidence, so the tally covers only
+  // the photos whose species is still a suggestion, with or without Hide
+  // confirmed. Under a Folder/Collection scope filter, also skip out-of-scope
+  // photos so the badge never summarizes hidden evidence; `inScope` defaults
+  // to always-true so unscoped callers are unaffected.
   var ids = enc.photo_ids || [];
-  if (hiddenIds && hiddenIds.size) {
-    ids = ids.filter(function(pid) { return !hiddenIds.has(pid); });
-  }
   if (typeof inScope === 'function') {
     ids = ids.filter(inScope);
   }

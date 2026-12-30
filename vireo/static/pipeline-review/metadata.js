@@ -7,7 +7,7 @@ import { grmState } from './group-session.js';
 import { findEncounterForPhoto, findPhotoInResults } from './inspection.js';
 import { escapeHtml } from './shared.js';
 import {
-  analyzePhotoSpeciesConflict, formatSpeciesConfidence, speciesCandidateForReviewUnit,
+  analyzePhotoSpeciesConflict, formatSpeciesConfidence, reviewUnitSpeciesConfirmed, speciesCandidateForReviewUnit,
   speciesCandidateKeyForReviewUnit,
 } from './species-conflicts.js';
 import { currentReviewResults, requireReviewValue, state } from './state.js';
@@ -228,7 +228,7 @@ export function buildPipelineMetadataHtml(photo) {
   // review unit's own candidate key, an encounter holding two identified taxa
   // that share a display name falls back to the ambiguous "name:" key, and
   // the modal would read that as agreement while the card reads a conflict.
-  var speciesConflict = analyzePhotoSpeciesConflict(
+  var speciesConflict = reviewUnitSpeciesConfirmed(conflictEnc, conflictBurst) ? null : analyzePhotoSpeciesConflict(
     photo, conflictExpected, null,
     speciesCandidateKeyForReviewUnit(conflictEnc, conflictBurst, conflictExpected));
   if (speciesConflict && speciesConflict.severity) {
