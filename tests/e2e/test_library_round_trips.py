@@ -183,6 +183,28 @@ def test_outside_photo_link_preserves_the_return_view(live_server, page):
     _assert_targets(page, ids)
 
 
+def test_closing_a_photo_link_records_the_restored_view_in_history(live_server, page):
+    cards = _home(live_server, page)
+    photo = live_server["data"]["photos"][-1]
+    page.goto(live_server["url"] + f"/library?photo_id={photo}")
+    expect(page.locator("#dialogBody h2")).to_contain_text("robin")
+    page.locator("#closeViewDialog").click()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
+    expect(cards).to_have_count(3)
+    # The entry the link opened on now holds the restored view, not All photos.
+    state = page.evaluate("history.state")
+    assert state["linkedPhoto"] is False
+    assert "hawk" in json.dumps(state["scope"])
+    page.locator("#findPhotos").fill("robin")
+    expect(cards).to_have_count(1)
+    page.go_back()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
+    expect(cards).to_have_count(3)
+    page.reload()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
+    expect(cards).to_have_count(3)
+
+
 def test_browser_back_rechecks_changed_members_and_keeps_tabs_independent(live_server, page):
     from services import catalog_deletion
 

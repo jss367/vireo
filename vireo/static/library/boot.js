@@ -689,6 +689,9 @@ dialog.addEventListener('close', async () => {
     if (previous?.scope) {
       restore(previous);
       tool = 'browse';
+      // This entry still holds the linked photo's All photos scope. Record
+      // the restored view here, since loadFromHistory skips the rewrite.
+      remember();
       return loadFromHistory(previous.toolSelection,previous.position).catch(failure);
     }
   }
