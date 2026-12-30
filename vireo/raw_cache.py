@@ -52,11 +52,24 @@ def _identity(st):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
+def _stat(path):
+    """Stat that agrees with os.fstat on an open handle.
+
+    On Windows a stat by name can be answered from the directory entry, whose
+    size and timestamps lag behind the file just after a write, so identities
+    taken by name and by handle disagree for a while. Ask an open handle there.
+    """
+    if os.name != "nt":
+        return os.stat(path)
+    with open(path, "rb") as handle:
+        return os.fstat(handle.fileno())
+
+
 def _discard(key, entry):
     if entry.path is not None:
         try:
             if entry.identity is not None and entry.path.exists() and (
-                _identity(entry.path.stat()) != entry.identity
+                _identity(_stat(entry.path)) != entry.identity
             ):
                 # A different file has replaced our private copy.
                 _copies.pop(key, None)
@@ -143,11 +156,12 @@ def _fill(entry, source, identity):
                 raise OSError("Short RAW read")
             dst.write(chunk)
             left -= len(chunk)
-        if _identity(os.fstat(src.fileno())) != identity or _identity(source.stat()) != identity:
+        if _identity(os.fstat(src.fileno())) != identity or _identity(_stat(source)) != identity:
             raise OSError("RAW changed during copy")
-    if entry.path.stat().st_size != entry.size:
+    st = _stat(entry.path)
+    if st.st_size != entry.size:
         raise OSError("Short RAW write")
-    entry.identity = _identity(entry.path.stat())
+    entry.identity = _identity(st)
 
 
 def _other_volume(root, st):
@@ -157,7 +171,7 @@ def _other_volume(root, st):
 def _acquire(root, source):
     import config
 
-    st = source.stat()
+    st = _stat(source)
     if not st.st_size or not _other_volume(root, st):
         return None
     limit = raw_limit(config.load())
@@ -167,12 +181,12 @@ def _acquire(root, source):
     key = (root, str(source.absolute()), identity)
     with _writers[hash(key) % len(_writers)]:
         # A concurrent reader can spend seconds filling this key.
-        if _identity(source.stat()) != identity:
+        if _identity(_stat(source)) != identity:
             return None
         with _lock:
             entry = _copies.get(key)
             if entry:
-                if entry.path and entry.path.is_file() and entry.identity == _identity(entry.path.stat()) and (
+                if entry.path and entry.path.is_file() and entry.identity == _identity(_stat(entry.path)) and (
                     entry.readers or time.monotonic() - entry.last_use < _IDLE_SECONDS
                 ):
                     entry.readers += 1
