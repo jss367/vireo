@@ -593,8 +593,14 @@ jobs:
         include:
           - os: ubuntu-latest
             browser: chromium
+          # A slow Windows runner cannot finish every journey in the time
+          # limit, so two of them each run half.
           - os: windows-latest
             browser: chromium
+            shard: 1
+          - os: windows-latest
+            browser: chromium
+            shard: 2
           - os: ubuntu-latest
             browser: webkit
     runs-on: ${{ matrix.os }}
@@ -667,13 +673,13 @@ jobs:
         # comparisons above still run serially before the journeys.
         env:
           PYTEST_ADDOPTS: "-n 2"
-        run: bash scripts/browser_smoke.sh ${{ matrix.browser }}
+        run: bash scripts/browser_smoke.sh ${{ matrix.browser }} ${{ matrix.shard && format('{0}/2', matrix.shard) || '' }}
 
       - name: Save browser failure evidence
         if: failure() && steps.worker.outputs.status_id == '' && steps.journeys.outcome == 'failure'
         uses: actions/upload-artifact@v6
         with:
-          name: browser-failures-${{ runner.os }}-${{ matrix.browser }}
+          name: browser-failures-${{ runner.os }}-${{ matrix.browser }}${{ matrix.shard && format('-{0}', matrix.shard) || '' }}
           path: test-results/
           retention-days: 7
 

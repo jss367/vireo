@@ -145,7 +145,8 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     smoke = jobs["e2e-smoke"]
     windows = [row for row in smoke["strategy"]["matrix"]["include"] if row["os"] == "windows-latest"]
-    assert [row["browser"] for row in windows] == ["chromium"]
+    assert [(row["browser"], row["shard"]) for row in windows] == [("chromium", 1), ("chromium", 2)]
+    assert not any("shard" in row for row in smoke["strategy"]["matrix"]["include"] if row not in windows)
     journeys = next(step for step in smoke["steps"] if step.get("id") == "journeys")
     photos = next(step for step in smoke["steps"] if step.get("id") == "photos")
     ports = next(step for step in smoke["steps"] if "netsh" in step.get("run", ""))
@@ -154,8 +155,34 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     assert smoke["steps"].index(photos) < smoke["steps"].index(ports) < smoke["steps"].index(journeys)
     assert "PYTEST_ADDOPTS" not in photos.get("env", {})
     assert journeys["env"]["PYTEST_ADDOPTS"] == "-n 2"
-    assert journeys["run"] == "bash scripts/browser_smoke.sh ${{ matrix.browser }}"
+    slice_of_two = "${{ matrix.shard && format('{0}/2', matrix.shard) || '' }}"
+    assert journeys["run"] == f"bash scripts/browser_smoke.sh ${{{{ matrix.browser }}}} {slice_of_two}"
+    evidence = next(step for step in smoke["steps"] if step.get("name") == "Save browser failure evidence")
+    assert "matrix.shard" in evidence["with"]["name"]
     assert not journeys.get("continue-on-error")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Runs the script with a stand-in python on PATH")
+@pytest.mark.parametrize("args,shard,performance,memory", [
+    (["chromium"], "1/1", True, True),
+    (["chromium", "1/2"], "1/2", True, False),
+    (["chromium", "2/2"], "2/2", False, True),
+])
+def test_browser_script_slices_cover_every_check_once(tmp_path, args, shard, performance, memory):
+    calls = tmp_path / "calls"
+    fake = tmp_path / "python"
+    fake.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+    fake.chmod(0o755)
+    subprocess.run(
+        ["bash", "scripts/browser_smoke.sh", *args], cwd=ROOT, check=True,
+        env=os.environ | {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+    runs = calls.read_text().splitlines()
+    assert any("viewer_performance" in run for run in runs) is performance
+    assert any("viewer_memory" in run for run in runs) is memory
+    [journeys] = [run for run in runs if "--shard" in run]
+    assert f"--shard {shard} " in journeys
+    assert "tests/e2e/test_library_layout.py" in journeys
 
 
 def test_webkit_runs_on_linux_for_prs_and_macos_before_publication():
