@@ -56,7 +56,7 @@ class MissingOriginalsServer:
 
 def _open_browse_with_two_missing_selected(live_server, page):
     server = MissingOriginalsServer(page)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     record_toasts(page)
     page.evaluate(
         """() => {

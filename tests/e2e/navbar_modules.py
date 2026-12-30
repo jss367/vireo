@@ -81,7 +81,6 @@ STATE_FIELDS = {
     "_missingFoldersMutationGen": ("navbar-folder-banners.js", "missingFolders", "mutationGen"),
     "_missingFoldersMutationInFlight": ("navbar-folder-banners.js", "missingFolders", "mutationInFlight"),
     "_missingFoldersMutationEpoch": ("navbar-folder-banners.js", "missingFolders", "mutationEpoch"),
-    "_missingFoldersReconciliationPending": ("navbar-folder-banners.js", "missingFolders", "reconciliationPending"),
     "_missingFoldersServerVersion": ("navbar-folder-banners.js", "missingFolders", "serverVersion"),
 }
 

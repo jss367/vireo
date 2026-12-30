@@ -16,7 +16,7 @@ async function lint(code, filePath) {
 // Every first-party script is checked for undefined names and unused
 // variables: classic scripts by the base rules, modules by their own blocks.
 // `a-new-shared-script.js` stands for a classic script added later.
-for (const file of ['browse/panel-requests.js', 'browse/panel-loaders.js', 'vireo-panel-loader.js',
+for (const file of ['library/selection.js', 'library/inspector.js', 'vireo-panel-loader.js',
   'import-recovery.js', 'pipeline-messages.js', 'vireo-export-job.js',
   'vireo-visible-poll.js', 'vireo-thumbnail-queue.js', 'vireo-predictions.js',
   'vireo-filter.js', 'vireo-utils.js', 'vireo-work-locally.js', 'tauri-bridge.js',
@@ -62,7 +62,7 @@ test('a classic script names the globals it defines for other code as exported',
 
 test('an error handler that does nothing says why', async () => {
   const ruleIds = async (code, file) => (await lint(code, 'vireo/static/' + file)).map(message => message.ruleId);
-  for (const file of ['vireo-utils.js', 'navbar-tabs.js', 'browse/detail.js']) {
+  for (const file of ['vireo-utils.js', 'navbar-tabs.js', 'library/metadata.js']) {
     assert.deepEqual(await ruleIds('try { window.focus(); } catch (e) {}', file), ['no-empty'], file);
     assert.deepEqual(await ruleIds('fetch("/x").catch(() => {});', file), ['vireo/explain-empty-catch'], file);
     assert.deepEqual(await ruleIds('fetch("/x").catch(function() {});', file), ['vireo/explain-empty-catch'], file);

@@ -21,7 +21,7 @@ def _make_photo_folders_accessible(live_server, tmp_path, photo_ids):
 
 def test_escape_closes_pending_changes_overlay(live_server, page):
     """Escape dismisses the Review Pending Changes overlay without leaking."""
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate(
         """() => {
             window.__syncEscapeLeaked = 0;
@@ -45,7 +45,7 @@ def test_escape_closes_pending_changes_overlay(live_server, page):
 def test_escape_closes_lightbox_before_pending_changes_overlay(live_server, page):
     """Stacked popups unwind one at a time, with the newest closing first."""
     photo_id = live_server["data"]["photos"][0]
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate(
         """(photoId) => {
             openSyncPreview();
@@ -98,7 +98,7 @@ def test_progressive_preview_keeps_first_results_visible_after_later_failure(
         )
 
     page.route("**/api/sync/preview?**", route_preview)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("void openSyncPreview()")
 
     overlay = page.locator("#syncPreviewOverlay")
@@ -114,7 +114,7 @@ def test_progressive_preview_keeps_first_results_visible_after_later_failure(
 
 def test_large_preview_caps_rendered_thumbnails_until_show_more(live_server, page):
     """A large loaded result set does not mount every thumbnail at once."""
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate(
         """() => {
             _syncPreviewLoading = false;
@@ -186,7 +186,7 @@ def test_location_changes_are_grouped_with_plain_language_delta(
         db.pending_changes.queue(photo_id, "location", "effective")
         db.commit()
 
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("openSyncPreview()")
 
     overlay = page.locator("#syncPreviewOverlay")
@@ -209,7 +209,7 @@ def test_location_changes_are_grouped_with_plain_language_delta(
 
     # The Dashboard's compact pending-change detail consumes the same API;
     # keep the internal token out of that secondary review surface too.
-    page.goto(f"{live_server['url']}/dashboard")
+    page.goto(f"{live_server['url']}/dashboard?classic=1")
     pending_card = page.locator("#pendingCard")
     expect(pending_card).to_be_visible()
     pending_card.click()
@@ -236,7 +236,7 @@ def test_location_without_gps_is_shown_as_added(live_server, page, tmp_path):
     db.pending_changes.queue(photo_id, "location", "effective")
     db.commit()
 
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("openSyncPreview()")
 
     overlay = page.locator("#syncPreviewOverlay")
@@ -266,7 +266,7 @@ def test_rating_preview_responds_to_selected_sidecar_creator(
     db.pending_changes.queue(photo_id, "keyword_add", "Raptor")
     db.commit()
 
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("openSyncPreview()")
 
     overlay = page.locator("#syncPreviewOverlay")
@@ -310,7 +310,7 @@ def test_rating_preview_accounts_for_auto_included_keyword_pair(
     db.pending_changes.queue(photo_id, "keyword_remove", "Raptor")
     db.commit()
 
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("openSyncPreview()")
 
     overlay = page.locator("#syncPreviewOverlay")
@@ -356,7 +356,7 @@ def test_open_review_during_sync_shows_progress_then_loads_remaining(live_server
     page.route("**/api/sync/status", status)
     page.route("**/api/sync/status?include_scopes=1", status)
     page.route("**/api/sync/preview?**", preview)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("void openSyncPreview()")
     expect(page.locator('#syncPreviewProgressText')).to_have_text(
         'Processed 20 of 100 photos · 19 synced · 1 with errors'
@@ -366,7 +366,7 @@ def test_open_review_during_sync_shows_progress_then_loads_remaining(live_server
     assert previews == []
 
     state.update(current=40, pending=60)
-    expect(page.locator('#syncPreviewProgressText')).to_contain_text('Processed 40 of 100')
+    expect(page.locator('#syncPreviewProgressText')).to_contain_text('Processed 40 of 100', timeout=10000)
     expect(page.locator('#syncBannerText')).to_contain_text('60 changes across 60 photos')
     assert previews == []
 

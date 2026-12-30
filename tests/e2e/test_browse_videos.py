@@ -17,7 +17,7 @@ def test_scan_seek_review_and_save(page, live_server, tmp_path):
     clip = clips / "bird.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=3",
                     "-c:v", "libx264", "-threads", "2", str(clip)], check=True)
-    page.goto(live_server["url"] + "/browse?panel=videos")
+    page.goto(live_server["url"] + "/library?panel=videos")
     page.locator("#videoSource").fill(str(clips))
     page.locator("#videoScan button").click()
     page.locator("#videoGrid button").click(timeout=12000)
@@ -44,7 +44,7 @@ def test_linked_moment_survives_fallback_to_playback_copy(page, live_server, tmp
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=3",
                     "-c:v", "libx264", "-threads", "2", str(clip)], check=True)
     root = live_server["url"]
-    page.goto(root + "/browse?panel=videos")
+    page.goto(root + "/library?panel=videos")
     page.locator("#videoSource").fill(str(tmp_path))
     page.locator("#videoScan button").click()
     expect(page.locator("#videoGrid button")).to_have_count(1, timeout=12000)
@@ -68,7 +68,7 @@ def test_linked_moment_survives_fallback_to_playback_copy(page, live_server, tmp
 
     page.route("**/api/videos/*/stream?*", lambda route: route.abort())
     page.route("**/api/videos/*/proxy?*", serve_copy)
-    page.goto(root + "/browse?video_id=" + str(indexed["id"])
+    page.goto(root + "/library?video_id=" + str(indexed["id"])
               + "&version=" + indexed["version"] + "&seconds=1.5")
     expect(page.locator("#videoHeading")).to_have_text("wildlife.mp4")
     page.wait_for_function("document.querySelector('#videoPlayer').src.includes('/proxy?')")
@@ -87,7 +87,7 @@ def test_confirm_find_revisit_and_remove_video_sighting(page, live_server, tmp_p
         "samples": 3, "model": "test", "picks": [1.5],
         "moments": [{"seconds": 1.5, "subjects": [{"species": "Osprey"}]}],
     }))
-    page.goto(root + "/browse?panel=videos")
+    page.goto(root + "/library?panel=videos")
     page.locator("#videoSource").fill(str(tmp_path))
     page.locator("#videoScan button").click()
     page.locator("#videoGrid button").click(timeout=12000)
@@ -97,7 +97,6 @@ def test_confirm_find_revisit_and_remove_video_sighting(page, live_server, tmp_p
     expect(page.locator("#sightingList button")).to_have_count(0)
     page.get_by_role("button", name="Confirm sighting").click()
     expect(page.locator("#sightingList")).to_contain_text("1.50s · Osprey")
-    expect(page.locator("#grid > .browse-video-card")).to_contain_text("Osprey")
     page.locator("#videoBack").click()
     page.locator("#videoSearch").fill("Osprey")
     expect(page.locator("#videoGrid button")).to_have_count(1)

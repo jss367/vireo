@@ -2494,7 +2494,7 @@ def test_undo_elsewhere_warns_when_process_review_results_go_stale(
     """The navbar's undo shows the warning on every page, not just Review."""
     _add_species_in_pipeline_review(live_server, page, "Yellow-breasted Chat")
     _fail_pipeline_cache_refresh(monkeypatch)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     expect(page.locator("#historyUndoBtn")).to_be_enabled()
 
     page.locator("#historyUndoBtn").click()

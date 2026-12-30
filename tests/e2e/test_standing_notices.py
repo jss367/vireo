@@ -16,8 +16,8 @@ def _duplicate_copies(route):
 
 
 def test_a_page_without_notices_has_a_quiet_bell(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     expect(page.locator("#notificationBadge")).to_be_hidden()
     open_notices(page)
     expect(page.locator("#standingNoticesEmpty")).to_have_text("Nothing needs attention.")
@@ -30,7 +30,7 @@ def test_sync_start_error_is_visible_with_the_notice_panel_closed(live_server, p
     page.route("**/api/jobs/sync", lambda route: route.fulfill(
         status=503, json={"error": "Synthetic sync unavailable"},
     ))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     expect(page.locator("#notificationBadge")).to_be_visible()
     expect(page.locator("#notificationHistory")).to_be_hidden()
     page.evaluate("void runSync()")
@@ -45,8 +45,8 @@ def test_sync_start_error_is_visible_with_the_notice_panel_closed(live_server, p
 ])
 def test_notice_review_transfers_keyboard_focus(live_server, page, banner, overlay):
     page.route('**/api/sync/status', _pending_sync)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator('.grid-card').first.wait_for(state='visible')
+    page.goto(f"{live_server['url']}/library")
+    page.locator('.lv-card').first.wait_for(state='visible')
     page.evaluate("id => { document.getElementById(id).style.display = 'flex'; }", banner)
     open_notices(page)
     action = page.locator(f'#{banner} [data-notice-closes-panel]')
@@ -60,8 +60,8 @@ def test_notice_review_transfers_keyboard_focus(live_server, page, banner, overl
 def test_pending_import_keeps_its_progress_visible(live_server, page):
     held = []
     page.route('**/api/catalog/new-images/snapshot', lambda route: held.append(route))
-    page.goto(f"{live_server['url']}/browse")
-    page.locator('.grid-card').first.wait_for(state='visible')
+    page.goto(f"{live_server['url']}/library")
+    page.locator('.lv-card').first.wait_for(state='visible')
     page.evaluate("() => { document.getElementById('newImagesBanner').style.display = 'flex'; }")
     open_notices(page)
     button = page.locator('#newImagesBanner .banner-cta')
@@ -75,14 +75,14 @@ def test_pending_import_keeps_its_progress_visible(live_server, page):
 
 
 def test_notices_mark_the_bell_and_take_no_row_above_the_photos(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
-    first_card = page.locator(".grid-card").first
+    page.goto(f"{live_server['url']}/library")
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     top_without_notices = first_card.bounding_box()["y"]
 
     page.route("**/api/sync/status", _pending_sync)
     page.route("**/api/duplicates/disk-cleanup-summary", _duplicate_copies)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     badge = page.locator("#notificationBadge")
     expect(badge).to_be_visible()
     expect(badge).to_be_empty()
@@ -138,8 +138,8 @@ def test_a_downloaded_update_waits_under_the_bell(live_server, page):
     """A ready update badges the bell instead of opening a dialog, and a failed
     install keeps it ready with the reason."""
     page.add_init_script(_FAKE_SHELL_WITH_READY_UPDATE)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     expect(page.locator("#notificationBadge")).to_be_visible()
     open_notices(page)
     notice = page.locator("#updateReadyNotice")
@@ -173,8 +173,8 @@ def test_a_restart_waiting_for_jobs_names_them_and_counts_down(live_server, page
     """While a restart waits for the user's jobs, the notice names them; when
     they finish, a banner counts down and Not Now keeps the update ready."""
     page.add_init_script(_FAKE_SHELL_WAITING_FOR_JOBS)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     open_notices(page)
     notice = page.locator("#updateReadyNotice")
     expect(notice).to_contain_text("Vireo will restart to install it after Import finishes.")
@@ -205,6 +205,6 @@ def test_a_restart_waiting_for_jobs_names_them_and_counts_down(live_server, page
 
 
 def test_no_update_notice_without_a_desktop_shell(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     expect(page.locator("#updateReadyNotice")).to_be_hidden()

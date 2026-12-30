@@ -118,7 +118,7 @@ navigation. Edit-save and upload ownership checks similarly prevent stale
 completions from changing newer state.
 
 `navbar-lightbox-subjects.js` is a separate integration module of the navbar.
-Page-specific integrations, such as `browse/lightbox.js`, run after the navbar
+Page-specific integrations, such as `library/boot.js`, run after the navbar
 and reach the lightbox through `navbar-globals.js` (classic pages) or by
 importing it (module pages).
 
@@ -161,7 +161,7 @@ global by name. The hooks it uses:
 | `setRatingFor` / `setReviewRating` | Stars, keyboard shortcuts, native menu commands and context menu ratings |
 | `setFlagFor` / `setReviewFlag` | `_lbApplyFlag` (flag buttons, keys, context menu); without one it POSTs the shared flag endpoint |
 | `handleMissesLightboxFlagShortcut` | The flag keys and buttons on Misses, which keep unflag-as-miss local |
-| `setColorLabelFor`, `copyPhotoPaths`, `revealPhoto` / `revealReviewPhoto` | Local handling for the shared commands, with API fallbacks |
+| `copyPhotoPaths`, `revealPhoto` / `revealReviewPhoto` | Local handling for the shared commands, with API fallbacks |
 | `openPhotoExportModal`, `batchAddKeyword`, `addToCollection` | Open the page’s own dialog when registered. Otherwise Browse opens the form for the displayed photo. |
 | `setWildlifeExcludedFor` | The context menu's wildlife toggle |
 | `removeDeletedLightboxPhoto` | Delete: drops the photo's row, and its companion's when the server deleted both, from the page's grid before the lightbox moves on |

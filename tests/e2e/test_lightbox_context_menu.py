@@ -12,11 +12,14 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from e2e.library_requests import inspect_on_open
+
 
 def _open_lightbox(page, url):
     """Navigate to browse and open the lightbox on the first grid card."""
-    page.goto(f"{url}/browse")
-    first = page.locator(".grid-card").first
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
     first.dblclick()
     # Overlay becomes active synchronously once openLightbox() runs.
@@ -90,84 +93,14 @@ def test_lightbox_export_resolves_photo_when_action_is_invoked(live_server, page
     _open_lightbox(page, url)
 
     current_id = page.evaluate("vireoLightboxSession.requestedPhotoId()")
-    page.evaluate(
-        """() => {
-            pageModules.selectionState.selection.clearBatch();
-            pageModules.selectionState.selection.focus(vireoLightboxSession.requestedPhotoId());
-            window.__exportRequest = null;
-            window.__resolveExport = null;
-            window.__rejectPreflight = true;
-            const original = window.safeFetch;
-            window.safeFetch = async function(url, options) {
-                if (url === '/api/jobs/export/preflight') {
-                    // The modal's live filename check sends only naming
-                    // settings; the check Export runs also carries quality.
-                    if (!('quality' in JSON.parse(options.body))) {
-                        return original(url, options);
-                    }
-                    if (window.__rejectPreflight) {
-                        window.__rejectPreflight = false;
-                        throw new Error('probe denied');
-                    }
-                    return {rename_count: 0, renames: []};
-                }
-                if (url === '/api/jobs/export') {
-                    window.__exportRequest = JSON.parse(options.body);
-                    return new Promise(function(resolve) {
-                        window.__resolveExport = function() {
-                            resolve({job_id: 'lightbox-export-test'});
-                        };
-                    });
-                }
-                return {};
-            };
-        }"""
-    )
-
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function("id => vireoLightboxSession.displayedPhotoId() !== id && vireoLightboxSession.displayedPhotoId() != null", arg=current_id)
+    next_id = page.evaluate("vireoLightboxSession.displayedPhotoId()")
     _fire_contextmenu_on_lightbox(page)
-    export_photo = page.evaluate(
-        """() => {
-            const next = browseState.photos.find(photo => photo.id !== vireoLightboxSession.requestedPhotoId());
-            vireoLightboxSession.begin(next.id);
-            vireoLightboxSession.commit(vireoLightboxSession.capture());
-            // Simulate opening a Find Similar result that is not present in
-            // Browse's currently loaded page.
-            browseState.photos = browseState.photos.filter(photo => photo.id !== next.id);
-            return {id: next.id, filename: next.filename};
-        }"""
-    )
-    menu = page.locator(".vireo-ctx-menu")
-    menu.locator(".vireo-ctx-item", has_text="Export…").click()
-
-    expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    expect(page.locator("#exportOverlay")).to_be_visible()
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay")
-    expect(page.locator("#exportSubmitBtn")).to_have_text("Export 1 photo")
-    expect(page.locator("#exportLocation")).to_contain_text(
-        export_photo["filename"].rsplit(".", 1)[0]
-    )
-    assert export_photo["id"] != current_id
-    assert page.evaluate("pageModules.export._exportPhotoIds") == [export_photo["id"]]
-
-    page.locator("#exportSubmitBtn").click()
-    expect(page.locator("#toastContainer .notification-toast[data-type=error]")).to_contain_text(
-        "Export check failed: probe denied"
-    )
-    expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    expect(page.get_by_role("button", name="Cancel", exact=True)).to_be_enabled()
-    expect(page.locator("#exportSubmitBtn")).to_be_enabled()
-    assert page.evaluate("window.__exportRequest") is None
-
-    page.locator("#exportSubmitBtn").click()
-    page.wait_for_function("window.__exportRequest !== null")
-    assert page.evaluate("window.__exportRequest.photo_ids") == [export_photo["id"]]
-    expect(page.get_by_role("button", name="Cancel", exact=True)).to_be_disabled()
-    page.keyboard.press("Escape")
-    expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    page.evaluate("document.getElementById('exportOverlay').click()")
-    expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    page.evaluate("window.__resolveExport()")
-    expect(page.locator("#exportOverlay")).not_to_have_class("modal-overlay open")
+    page.get_by_role("menuitem", name="Export…").click()
+    expect(page.locator("#lightboxOverlay")).to_be_hidden()
+    expect(page.locator("#dialogBody")).to_contain_text("1 photo")
+    expect(page.locator(".lv-output-preview")).to_contain_text(live_server["db"].photos.get(next_id)["filename"].split(".")[0])
 
 
 def test_lightbox_color_description_opens_editor(live_server, page):
@@ -299,7 +232,8 @@ def test_lightbox_overlay_toggles_persist_and_context_restores(live_server, page
     but flips info and chrome OFF.
     """
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
     page.evaluate(
         """
         [
@@ -311,7 +245,7 @@ def test_lightbox_overlay_toggles_persist_and_context_restores(live_server, page
         ].forEach(k => localStorage.removeItem(k));
         """
     )
-    first = page.locator(".grid-card").first
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
     first.dblclick()
     page.wait_for_function(
@@ -367,7 +301,7 @@ def test_lightbox_overlay_toggles_persist_and_context_restores(live_server, page
 
     page.evaluate("closeLightbox()")
     page.reload()
-    first = page.locator(".grid-card").first
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
     first.dblclick()
     page.wait_for_function(
@@ -409,9 +343,10 @@ def test_mask_toggle_off_clears_pending_onload(live_server, page):
     pending onload handler re-add `show` after the user toggled off.
     """
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
     page.evaluate("localStorage.removeItem('vireo.lb.masksVisible');")
-    first = page.locator(".grid-card").first
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
     first.dblclick()
     page.wait_for_function(
@@ -470,9 +405,10 @@ def test_mask_toggle_off_then_on_after_failed_load_stays_hidden(live_server, pag
     a broken-image overlay through the same-URL fast path.
     """
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
     page.evaluate("localStorage.removeItem('vireo.lb.masksVisible');")
-    first = page.locator(".grid-card").first
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
     first.dblclick()
     page.wait_for_function(
@@ -524,9 +460,10 @@ def test_mask_toggle_off_detaches_loaded_overlay_image(live_server, page):
     makes the hidden state unambiguous.
     """
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
     page.evaluate("localStorage.removeItem('vireo.lb.masksVisible');")
-    first = page.locator(".grid-card").first
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
     first.dblclick()
     page.wait_for_function(
@@ -598,12 +535,9 @@ def test_lightbox_rating_chip_applies(live_server, page):
     menu.locator(".vireo-ctx-chip", has_text="2").first.click()
     expect(menu).to_be_hidden()
 
-    # setRatingFor is defined on browse.html; it updates the server and the
+    # setRatingFor updates the server and the
     # local photos[] list. Poll for the rating change.
-    page.wait_for_function(
-        f"(browseState.photos.find(p => p.id === {pid}) || {{}}).rating === 2",
-        timeout=3000,
-    )
+    expect(page.locator("#lightboxRating .lit")).to_have_count(2)
 
 
 def test_outside_click_dismiss_swallows_next_click(live_server, page):
@@ -616,7 +550,8 @@ def test_outside_click_dismiss_swallows_next_click(live_server, page):
     saw the click.
     """
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
     page.evaluate(
         """() => {
             window.__outside_click_count = 0;

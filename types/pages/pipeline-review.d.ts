@@ -60,7 +60,6 @@ interface Window {
   vireoEditNav?: {setList(photos: ReviewPhoto[], selectedId: number): void; setLastPhoto(photoId: number): void};
   _vireoNativeMenuPhotoIdsOverride?: number[] | null;
   openInBrowse?(photoId: number): unknown;
-  findSimilar?(photoId: number): unknown;
   VIREO_REVEAL_LABEL?: string;
   buildSpeciesHighlightMenuItems?(photoIds: number[], options?: unknown): ReviewMenuItem[];
   buildSpeciesRepresentativeMenuItems?(photoIds: number[], options?: unknown): ReviewMenuItem[];

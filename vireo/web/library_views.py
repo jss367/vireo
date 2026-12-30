@@ -20,7 +20,7 @@ from photo_payload import (
     render_key_for_recipe,
 )
 from preview_cache import lightbox_fit_preview_sizes
-from services import archive_changes, browse_queries, library_actions, library_highlights
+from services import archive_changes, browse_queries, library_actions, library_highlights, library_videos
 from services.library_views import ResolvedView, VisualSetupRequired, edit_saved
 from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
@@ -85,6 +85,26 @@ def _body() -> JsonDict:
     return data
 
 
+def _filter_choices(db: Database, resolved: ResolvedView, facet: object) -> ResponseReturnValue:
+    """Collect scoped suggestions, including clips for the mixed-media species picker."""
+    if not isinstance(facet, dict) or not isinstance(facet.get("field"), str) or facet["field"] not in SUGGEST_FIELDS:
+        raise ValueError("Unknown filter field")
+    query = facet.get("q")
+    if query is not None and not isinstance(query, str):
+        raise ValueError("Expected a filter search term")
+    limit = positive(facet.get("limit", 20))
+    mixed = facet["field"] == "species" and facet.get("videos") is True
+    clips = library_videos.species_counts(resolved) if mixed else []
+    values = db.library.source().filter_choices(
+        facet["field"], rules=resolved.rules, folder_id=resolved.folder,
+        q=query, limit=limit,
+        include_species=(clip["value"] for clip in clips),
+    )
+    if mixed:
+        return jsonify(values=values, videos=clips)
+    return jsonify(values=values)
+
+
 def create_library_blueprint(
     get_db: GetDb, config: AppConfig, visual: VisualScope, cache: CatalogReadCache, render_cache: RenderCache,
     *, suggest_edits: SuggestEdits,
@@ -128,6 +148,7 @@ def create_library_blueprint(
         settings = db.effective_config()
         return jsonify(
             catalog=db.library.catalog(),
+            active=db.catalog_key,
             card_fields=settings.get("browse_card_fields"),
             thumb_default=settings.get("browse_thumb_default"),
             origins=db.library.origins(),
@@ -207,6 +228,9 @@ def create_library_blueprint(
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
+            if body.get("analysis") is True:
+                floor = config_value(db.effective_config(), "detector_confidence")
+                return jsonify(db.photos.library_analysis(resolved.rel, floor))
             if body.get("dashboard_coverage") is True:
                 floor = config_value(db.effective_config(), "detector_confidence")
                 return jsonify(
@@ -237,17 +261,7 @@ def create_library_blueprint(
                     return jsonify(rules=rules, preparation_token=library_actions.preparation_token(db, ids))
                 return jsonify(rules=rules)
             if "facet" in body:
-                facet = body["facet"]
-                if not isinstance(facet, dict) or not isinstance(facet.get("field"), str) or facet["field"] not in SUGGEST_FIELDS:
-                    raise ValueError("Unknown filter field")
-                query = facet.get("q")
-                if query is not None and not isinstance(query, str):
-                    raise ValueError("Expected a filter search term")
-                values = db.library.source().get_filter_field_values(
-                    facet["field"], rules=resolved.rules, folder_id=resolved.folder,
-                    q=query, limit=positive(facet.get("limit", 20)), include_offline_folders=True,
-                )
-                return jsonify(values=values)
+                return _filter_choices(db, resolved, body["facet"])
             if "photo_id" in body:
                 return jsonify(photo_detail(db, resolved, positive(body["photo_id"])))
             if body.get("ids_only") is True:
@@ -292,7 +306,9 @@ def create_library_blueprint(
                     labels = db.photo_labels.get_for_photos(ids)
                     for card in cards:
                         card["color_label"] = labels.get(card["id"])
-                        card["render_key"] = render_key_for_recipe(recipes.get(card["id"]))
+                        # Inspect needs both values before the first preview request.
+                        card["edit_recipe"] = recipes.get(card["id"])
+                        card["render_key"] = render_key_for_recipe(card["edit_recipe"])
             return jsonify(result)
 
     @bp.post("/api/library/species-highlights")

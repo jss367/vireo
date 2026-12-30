@@ -71,12 +71,13 @@ export function gpsPanel(scope, id, point, signal) {
 
 // Only send camera coordinates to the configured geocoder on request.
 // The inspector owns the selection and cancels a lookup if it changes.
-/** @param {LibraryGps} point @param {AbortSignal} signal @param {import('./inspector-tags.js').Save} save */
-export function placeSuggestion(point,signal,save) {
+/** @param {LibraryGps} point @param {AbortSignal} signal @param {import('./inspector-tags.js').Save} save
+ * @param {number} [count] @param {string} [name] */
+export function placeSuggestion(point,signal,save,count=0,name='') {
   const row = node('div','','li-gps');
   const status = node('small');
   status.setAttribute('role','status');
-  const find = button('Suggest place from GPS',async()=>{
+  const find = button(count ? 'Suggest a shared place from GPS' : 'Suggest place from GPS',async()=>{
     find.disabled = true;
     status.textContent = 'Looking up coordinates…';
     try {
@@ -87,13 +88,18 @@ export function placeSuggestion(point,signal,save) {
         status.textContent = 'No match. Check the Google Maps key in Settings or enter a place name.';
         return;
       }
-      const accept = button('Accept place',()=>save('location',{place_id:data.place_id,only_unlocated:true}));
+      const accept = button(count ? 'Fill missing locations…' : 'Accept place',()=>save('location',
+        {place_id:data.place_id,only_unlocated:true}, count ? {
+          title:'Use “' + data.summary + '” for ' + count.toLocaleString() + (count === 1 ? ' photo?' : ' photos?'),
+          message:'This suggestion uses the coordinates of ' + name + ' only. Existing place tags will stay unchanged.',
+          confirmLabel:'Fill missing locations',
+        } : undefined));
       row.replaceChildren(node('strong',data.summary),accept);
     } catch (error) {
       if (!signal.aborted) status.textContent = error instanceof Error ? error.message : 'Place lookup failed.';
     } finally { find.disabled = false; }
   });
-  status.textContent = 'Look up this photo’s coordinates with Google Maps.';
+  status.textContent = count ? 'Use the camera coordinates of ' + name + ' for selected photos missing a place.' : 'Look up this photo’s coordinates with Google Maps.';
   row.append(find,status);
   return row;
 }

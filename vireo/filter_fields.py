@@ -54,8 +54,7 @@ MUTATIONS = (MUTATION_KEYWORD, MUTATION_PREDICTION, MUTATION_WILDLIFE, MUTATION_
 
 # Fields whose value only a keyword edit can move. Accepting a prediction
 # writes a species keyword too, but the accept path already fans out
-# ``MUTATION_KEYWORD`` alongside ``MUTATION_PREDICTION``
-# (``_afterPredictionMutation`` in ``vireo/static/browse/prediction-panels.js``),
+# ``MUTATION_KEYWORD`` alongside ``MUTATION_PREDICTION``,
 # so listing ``MUTATION_PREDICTION`` here would only add false positives on
 # the status-only prediction paths (reject, mark reviewed) that touch no
 # keywords, forcing an unnecessary reset of every keyword-filtered grid.

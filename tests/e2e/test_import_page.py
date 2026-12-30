@@ -2771,7 +2771,7 @@ def test_import_restores_destination_and_offers_ssh_for_matching_mount(live_serv
     expect(page.locator("#remoteSubpath")).to_have_value("Raw Files/Brazil")
 
 
-@pytest.mark.parametrize("path", ["/browse", "/import", "/jobs", "/dashboard", "/storage"])
+@pytest.mark.parametrize("path", ["/library", "/import", "/jobs", "/dashboard", "/storage"])
 def test_pending_archive_panel_sends_remembered_destination(live_server, page, path):
     state = {"sent": False}
 

@@ -2,6 +2,7 @@
 
 declare function exposureSummaryParts(metadata: unknown): string[];
 interface Window {
+  VireoExportJob:{watch(jobId:string):void};
   safeFetch<T>(url:string, options?:RequestInit):Promise<T>;
   openPanoramaModal(ids:number[], kind:'panorama'|'hdr'|'stack'):void;
   closePanoramaModal():void;
@@ -45,6 +46,7 @@ interface LibraryMenuItem extends PhotoMenuItem {
 }
 
 interface LibraryComparison {
+  refreshMetadata(id: number): Promise<void>;
   open(ids: number[]): Promise<void> | void;
   close(): void;
   step(delta: number): void;
@@ -69,6 +71,10 @@ interface Window {
   closeLightbox():void;
   vireoPhotoIsRawJpegPair(photo:Record<string,any>):boolean;
   _vireoPairSource(id:number):string|null;
+  vireoThumbnailUrl(photo:Record<string,any>):string;
+  vireoRememberPhotoPair(photo:Record<string,any>):void;
+  vireoTogglePairSource(id:number):void;
+  vireoUpdatePairSourceControls(id:number):void;
   lightboxNav(delta:number):void;
   refreshLightboxCounter():void;
   vireoLightboxSession: {capture():unknown;isCurrent(token:unknown):boolean;requestedPhotoId():number|null;displayedPhotoId():number|null};

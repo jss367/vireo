@@ -28,7 +28,7 @@ def test_candidate_origin_in_subjects_and_inspector(live_server, page, tmp_path)
         region, "BioCLIP", "validation", .55, score_kind="cosine",
     )
     db.commit()
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     page.evaluate("pid => openLightbox(pid, 'candidate.jpg')", photo)
     page.locator("#lightboxSubjectSummary").click()
     expect(page.locator("#lightboxSubjectDetails")).to_contain_text(

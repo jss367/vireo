@@ -561,14 +561,14 @@ def test_navbar_has_jobs_link(app_and_db):
     """Navbar on any page includes a link to /jobs."""
     app, _ = app_and_db
     client = app.test_client()
-    assert 'href="/jobs"' in page_with_scripts(client, '/browse')
+    assert 'href="/jobs"' in page_with_scripts(client, '/library')
 
 
 def test_bottom_panel_has_compact_jobs(app_and_db):
     """Bottom panel Jobs tab has compact layout with View link."""
     app, _ = app_and_db
     client = app.test_client()
-    resp = client.get('/browse')
+    resp = client.get('/library')
     html = resp.data.decode()
     assert 'bp-compact-job' in html or 'View history' in html or 'No active jobs' in html
 

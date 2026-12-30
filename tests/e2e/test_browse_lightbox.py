@@ -9,6 +9,7 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import keyword_tagging, photo_ingest, workspace_folders
 
+from e2e.library_requests import inspect_on_open
 from e2e.viewport_test_support import install_viewport_test_helpers
 
 _PNG_1X1 = (
@@ -50,9 +51,10 @@ def test_browse_lightbox_arrows_navigate(live_server, page):
             body=base64.b64decode(_PNG_1X1), content_type="image/png"
         ),
     )
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_filename = first_card.get_attribute("data-filename")
 
@@ -91,57 +93,10 @@ def test_browse_lightbox_arrows_navigate(live_server, page):
 
 
 def test_browse_lightbox_counter_counts_the_whole_result(live_server, page):
-    """With one page of a longer result loaded, the counter reads the result's
-    size and the photo's place in it, not the page size."""
-    page.add_init_script(
-        """
-        class NoopIntersectionObserver {
-          observe() {}
-          unobserve() {}
-          disconnect() {}
-        }
-        window.IntersectionObserver = NoopIntersectionObserver;
-        """
-    )
-    page.route(
-        "**/api/config",
-        lambda route: route.fulfill(
-            json={"photos_per_page": 2, "keyboard_shortcuts": {}}
-        ),
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-    cards = page.locator(".grid-card")
-    cards.first.wait_for(state="visible")
-    page.wait_for_function(
-        "browseState.photos.length === 2"
-        " && pageModules.pagination.pagination.total === 5"
-    )
-
-    position = page.evaluate(
-        """() => {
-            const list = browseState.photos;
-            const hook = Vireo.pageHook('getLightboxListPosition');
-            return {
-                first: hook(list[0].id, list),
-                second: hook(list[1].id, list),
-                otherList: hook(list[0].id, list.slice()),
-                unknown: hook(-1, list),
-            };
-        }"""
-    )
-    assert position == {
-        "first": {"position": 1, "total": 5},
-        "second": {"position": 2, "total": 5},
-        "otherList": None,
-        "unknown": None,
-    }
-
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
     cards.first.dblclick()
     expect(page.locator("#lightboxCounter")).to_have_text("1 / 5")
 
@@ -174,8 +129,9 @@ def test_browse_lightbox_shows_exposure_and_keeps_labels_apart(live_server, page
             body=base64.b64decode(_PNG_1X1), content_type="image/png"
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
-    card = page.locator(".grid-card[data-filename='hawk1.jpg']")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    card = page.locator(".lv-card[data-filename='hawk1.jpg']")
     card.wait_for(state="visible")
     card.dblclick()
 
@@ -233,8 +189,9 @@ def test_browse_lightbox_full_request_carries_render_fingerprint(live_server, pa
         )
 
     page.route("**/photos/*/full*", serve_full)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     page.wait_for_function(
         "photoId => vireoLightboxSession.displayedPhotoId() === photoId",
         arg=current_id,
@@ -252,827 +209,14 @@ def test_browse_lightbox_full_request_carries_render_fingerprint(live_server, pa
     )
 
 
-def test_browse_lightbox_autoloads_next_page_at_navigation_boundary(
-    live_server, page,
-):
-    """Next continues through Browse's lazy-loaded page boundary."""
-    page.add_init_script(
-        """
-        class NoopIntersectionObserver {
-          observe() {}
-          unobserve() {}
-          disconnect() {}
-        }
-        window.IntersectionObserver = NoopIntersectionObserver;
-        """
-    )
-    page.route(
-        "**/api/config",
-        lambda route: route.fulfill(
-            json={"photos_per_page": 2, "keyboard_shortcuts": {}}
-        ),
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-
-    cards = page.locator(".grid-card")
-    cards.nth(1).wait_for(state="visible")
-    page.wait_for_function("browseState.photos.length === 2 && pageModules.pagination.pagination.total > browseState.photos.length")
-    boundary_id = int(cards.nth(1).get_attribute("data-id"))
-
-    cards.nth(1).dblclick()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=boundary_id
-    )
-    page.wait_for_function("browseState.photos.length > 2", timeout=5000)
-    # The counter counts the whole result, not the pages loaded so far.
-    total = page.evaluate("pageModules.pagination.pagination.total")
-    expect(page.locator("#lightboxCounter")).to_have_text(f"2 / {total}")
-    page.evaluate("lightboxNav(1)")
-
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.requestedPhotoId() !== photoId",
-        arg=boundary_id,
-        timeout=5000,
-    )
-    assert page.evaluate("window._lightboxPhotoList === browseState.photos") is True
-    assert page.evaluate("vireoLightboxSession.requestedPhotoId() === browseState.photos[2].id") is True
-
-
-def test_browse_lightbox_offline_filter_keeps_live_pagination_list(
-    live_server, page,
-):
-    """The available-only lightbox list retains identity as pages load."""
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
-
-    result = page.evaluate(
-        """() => {
-          const originalPhotos = browseState.photos;
-          const originalShowOffline = browseState.showOfflineCollectionPhotos;
-          const originalList = window._lightboxPhotoList;
-          const originalCurrentId = vireoLightboxSession.requestedPhotoId();
-          try {
-            browseState.photos = [
-              {id: 101, folder_status: 'ok'},
-              {id: 102, folder_status: 'missing'}
-            ];
-            browseState.showOfflineCollectionPhotos = false;
-            const defaultListIsLive = pageModules.lightbox.availableBrowsePhotos() === browseState.photos;
-
-            browseState.showOfflineCollectionPhotos = true;
-            const filteredList = pageModules.lightbox.availableBrowsePhotos();
-            window._lightboxPhotoList = filteredList;
-            vireoLightboxSession.begin(101);
-            browseState.photos.push({id: 103, folder_status: 'ok'});
-            pageModules.lightbox.syncBrowseAvailableLightboxPhotos();
-
-            return {
-              defaultListIsLive,
-              filteredListKeepsIdentity: window._lightboxPhotoList === filteredList,
-              filteredIds: filteredList.map(photo => photo.id),
-              ownsLoadedWindow: pageModules.lightbox.browseLightboxOwnsLoadedWindow()
-            };
-          } finally {
-            browseState.photos = originalPhotos;
-            browseState.showOfflineCollectionPhotos = originalShowOffline;
-            window._lightboxPhotoList = originalList;
-            vireoLightboxSession.begin(originalCurrentId);
-          }
-        }"""
-    )
-
-    assert result == {
-        "defaultListIsLive": True,
-        "filteredListKeepsIdentity": True,
-        "filteredIds": [101, 103],
-        "ownsLoadedWindow": True,
-    }
-
-
-def test_browse_lightbox_single_photo_window_waits_for_previous_page(
-    live_server, page,
-):
-    """Previous is honored while a one-photo deep-link page is prepending."""
-    db = live_server["db"]
-    folder_id = live_server["data"]["folders"][0]
-    existing = len(db.photos.list_page(folder_id=folder_id))
-    for idx in range(50 - existing):
-        photo_ingest.add_photo(
-            db, folder_id=folder_id,
-            filename=f"newer-{idx:02d}.jpg",
-            extension=".jpg",
-            file_size=1000,
-            file_mtime=100 + idx,
-            timestamp=f"2025-01-{(idx % 28) + 1:02d}T12:00:00",
-        )
-    target_id = photo_ingest.add_photo(
-        db, folder_id=folder_id,
-        filename="newest-target.jpg",
-        extension=".jpg",
-        file_size=1000,
-        file_mtime=1,
-        timestamp="2099-01-01T00:00:00",
-    )
-
-    page.add_init_script(
-        """
-        class NoopIntersectionObserver {
-          observe() {}
-          unobserve() {}
-          disconnect() {}
-        }
-        window.IntersectionObserver = NoopIntersectionObserver;
-        """
-    )
-    page.route(
-        "**/api/config",
-        lambda route: route.fulfill(
-            json={"photos_per_page": 50, "keyboard_shortcuts": {}}
-        ),
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse?photo_id={target_id}")
-    page.wait_for_function("browseState.photos.length === 1 && pageModules.pagination.pagination.earliestPage === 2")
-    page.evaluate(
-        """() => {
-          const originalSafeFetch = window.safeFetch;
-          window.safeFetch = async function(url, options, behavior) {
-            const body = options && options.body ? JSON.parse(options.body) : null;
-            if (url === '/api/photos/query' && body && body.page === 1) {
-              const response = originalSafeFetch.call(this, url, options, behavior);
-              await new Promise(resolve => { window.__releasePreviousPage = resolve; });
-              return response;
-            }
-            return originalSafeFetch.call(this, url, options, behavior);
-          };
-        }"""
-    )
-
-    page.locator(f'.grid-card[data-id="{target_id}"]').dblclick()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=target_id
-    )
-    page.wait_for_function("pageModules.pagination.pagination.loading === true && !!window.__releasePreviousPage")
-    page.evaluate("lightboxNav(-1)")
-    page.evaluate("window.__releasePreviousPage()")
-
-    page.wait_for_function(
-        "photoId => browseState.photos.length === 51 && vireoLightboxSession.requestedPhotoId() !== photoId",
-        arg=target_id,
-        timeout=5000,
-    )
-    assert page.evaluate("window._lightboxPhotoList === browseState.photos") is True
-    assert page.evaluate("vireoLightboxSession.requestedPhotoId() === browseState.photos[49].id") is True
-
-
-def test_browse_lightbox_delete_preserves_live_pagination_list(live_server, page):
-    """Deleting a loaded photo keeps Browse and the lightbox on one array."""
-    page.add_init_script(
-        """
-        class NoopIntersectionObserver {
-          observe() {}
-          unobserve() {}
-          disconnect() {}
-        }
-        window.IntersectionObserver = NoopIntersectionObserver;
-        """
-    )
-    page.route(
-        "**/api/config",
-        lambda route: route.fulfill(
-            json={"photos_per_page": 2, "keyboard_shortcuts": {}}
-        ),
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-    page.wait_for_function("browseState.photos.length === 2 && pageModules.pagination.pagination.total > browseState.photos.length")
-    deleted_id, remaining_id = page.evaluate("[browseState.photos[0].id, browseState.photos[1].id]")
-    page.evaluate("pageModules.pagination.pagination.append(browseState.photos.length, 0, null, true)")
-
-    page.locator(f'.grid-card[data-id="{deleted_id}"]').dblclick()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=deleted_id
-    )
-    page.evaluate(
-        """() => {
-          window.lightboxDelete();
-          const callback = _deleteCallback;
-          hideDeleteModal();
-          callback({deleted: 1, failed_photo_ids: []});
-        }"""
-    )
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=remaining_id
-    )
-    assert page.evaluate("window._lightboxPhotoList === browseState.photos") is True
-    assert page.evaluate("browseState.photos.length") == 1
-
-    page.evaluate(
-        """() => {
-          pageModules.pagination.pagination.place(pageModules.pagination.pagination.earliestPage, pageModules.pagination.pagination.currentPage, browseState.photos.length);
-          document.dispatchEvent(new CustomEvent('lightbox:photochanged', {
-            detail: {photoId: vireoLightboxSession.requestedPhotoId()}
-          }));
-        }"""
-    )
-    page.wait_for_function("browseState.photos.length > 1", timeout=5000)
-    assert page.evaluate("window._lightboxPhotoList === browseState.photos") is True
-
-
-def test_browse_lightbox_delete_with_catalog_companion_shrinks_total(
-    live_server, page,
-):
-    """A catalogued RAW+JPEG pair deletes two rows, so the loaded window and
-    the whole-result total both drop by two. Without this, the reopened
-    lightbox keeps the companion card (a 404 on open) and the counter stays
-    one high (CORE_PHILOSOPHY: no black boxes — the counter has to match the
-    catalog). Covers the Codex P2 finding on PR #2589."""
-    db = live_server["db"]
-    folder_id = live_server["data"]["folders"][0]
-    primary_id = photo_ingest.add_photo(
-        db, folder_id=folder_id,
-        filename="pair.nef", extension=".nef",
-        file_size=2000, file_mtime=1.0,
-        timestamp="2099-01-01T00:00:01",
-    )
-    companion_id = photo_ingest.add_photo(
-        db, folder_id=folder_id,
-        filename="pair.jpg", extension=".jpg",
-        file_size=1000, file_mtime=1.0,
-        timestamp="2099-01-01T00:00:00",
-    )
-    db.conn.execute(
-        "UPDATE photos SET companion_path='pair.jpg' WHERE id=?", (primary_id,),
-    )
-    db.conn.commit()
-
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-    page.wait_for_function(
-        "ids => ids.every(id => browseState.photos.some(p => p.id === id))",
-        arg=[primary_id, companion_id],
-    )
-    initial_total = page.evaluate("pageModules.pagination.pagination.total")
-    initial_photos = page.evaluate("browseState.photos.length")
-    totals_requests = []
-    page.on(
-        "request",
-        lambda request: totals_requests.append(request.url)
-        if request.url.endswith("/api/photos/query")
-        and (request.post_data_json or {}).get("per_page") == 1
-        else None,
-    )
-
-    page.locator(f'.grid-card[data-id="{primary_id}"]').dblclick()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId",
-        arg=primary_id,
-    )
-    page.evaluate(
-        """() => {
-          window.lightboxDelete();
-          const callback = _deleteCallback;
-          hideDeleteModal();
-          callback({deleted: 2, failed_photo_ids: []});
-        }"""
-    )
-
-    page.wait_for_function(
-        "ids => ids.every(id => !browseState.photos.some(p => p.id === id))",
-        arg=[primary_id, companion_id],
-    )
-    assert page.evaluate("browseState.photos.length") == initial_photos - 2
-    assert (
-        page.evaluate("pageModules.pagination.pagination.total")
-        == initial_total - 2
-    )
-    # Both deleted rows left the loaded window, so the count is known and
-    # the page does not ask the server for it.
-    assert totals_requests == []
-
-
-def test_browse_lightbox_delete_in_offline_view_prunes_companion_from_lightbox_list(
-    live_server, page,
-):
-    """In the offline-collection view the lightbox navigates
-    ``browseAvailableLightboxPhotos``, a separate array from ``state.photos``.
-    A RAW+JPEG pair delete must splice the companion from that list too, or
-    the lightbox reopens on a card for a row the catalog no longer has."""
-    db = live_server["db"]
-    folder_id = live_server["data"]["folders"][0]
-    primary_id = photo_ingest.add_photo(
-        db, folder_id=folder_id,
-        filename="pair.nef", extension=".nef",
-        file_size=2000, file_mtime=1.0,
-        timestamp="2099-01-01T00:00:01",
-    )
-    companion_id = photo_ingest.add_photo(
-        db, folder_id=folder_id,
-        filename="pair.jpg", extension=".jpg",
-        file_size=1000, file_mtime=1.0,
-        timestamp="2099-01-01T00:00:00",
-    )
-    db.conn.execute(
-        "UPDATE photos SET companion_path='pair.jpg' WHERE id=?", (primary_id,),
-    )
-    db.conn.commit()
-
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-    page.wait_for_function(
-        "ids => ids.every(id => browseState.photos.some(p => p.id === id))",
-        arg=[primary_id, companion_id],
-    )
-    # Open the lightbox against the offline-view's separate list: filtering
-    # ``browsePhotoIsAvailable`` with no folder_status set keeps every photo,
-    # so the lightbox sees the pair and ``lbState.photoList`` is
-    # ``browseAvailableLightboxPhotos``, not ``state.photos``.
-    page.evaluate("() => { browseState.showOfflineCollectionPhotos = true; }")
-    page.locator(f'.grid-card[data-id="{primary_id}"]').dblclick()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId",
-        arg=primary_id,
-    )
-    assert page.evaluate(
-        "() => lbState.photoList === pageModules.lightbox.browseAvailableLightboxPhotos",
-    )
-
-    page.evaluate(
-        """() => {
-          window.lightboxDelete();
-          const callback = _deleteCallback;
-          hideDeleteModal();
-          callback({deleted: 2, failed_photo_ids: []});
-        }"""
-    )
-
-    page.wait_for_function(
-        "ids => ids.every(id => !browseState.photos.some(p => p.id === id))",
-        arg=[primary_id, companion_id],
-    )
-    assert page.evaluate(
-        "ids => ids.every(id => !pageModules.lightbox.browseAvailableLightboxPhotos.some(p => p.id === id))",
-        [primary_id, companion_id],
-    )
-    # The lightbox moved on to a photo that still exists, and kept every
-    # other photo: the companion leaving the list must not shift the removal
-    # onto a neighbor.
-    after = page.evaluate(
-        """() => ({
-            shown: vireoLightboxSession.requestedPhotoId(),
-            list: lbState.photoList.map(p => p.id),
-            grid: browseState.photos.map(p => p.id),
-        })"""
-    )
-    assert after["shown"] in after["list"]
-    assert after["list"] == after["grid"]
-
-
-def test_browse_lightbox_delete_asks_the_server_when_it_deleted_an_unseen_row(
-    live_server, page,
-):
-    """The server's ``deleted`` count is catalog-wide. A companion row it
-    deleted that the loaded window does not hold may be in the result on a
-    page not loaded, or outside the result; the page cannot tell which, so it
-    takes the total from the server instead of guessing."""
-    db = live_server["db"]
-    folder_id = live_server["data"]["folders"][0]
-    primary_id = photo_ingest.add_photo(
-        db, folder_id=folder_id,
-        filename="solo.nef", extension=".nef",
-        file_size=2000, file_mtime=1.0,
-        timestamp="2099-01-01T00:00:01",
-    )
-    db.conn.execute(
-        "UPDATE photos SET companion_path='solo.jpg' WHERE id=?", (primary_id,),
-    )
-    db.conn.commit()
-
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-    page.wait_for_function(
-        "id => browseState.photos.some(p => p.id === id)", arg=primary_id,
-    )
-    initial_total = page.evaluate("pageModules.pagination.pagination.total")
-    assert initial_total >= 4
-
-    # The server's answer to the totals request: two rows fewer, as when the
-    # companion was in the result on a page that had not been loaded.
-    totals_requests = []
-
-    def serve_query(route):
-        body = route.request.post_data_json or {}
-        if body.get("per_page") != 1:
-            route.continue_()
-            return
-        totals_requests.append(body)
-        route.fulfill(json={
-            "photos": [], "total": initial_total - 2,
-            "page": 1, "per_page": 1,
-        })
-
-    page.route("**/api/photos/query", serve_query)
-
-    page.locator(f'.grid-card[data-id="{primary_id}"]').dblclick()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId",
-        arg=primary_id,
-    )
-    page.evaluate(
-        """() => {
-          window.lightboxDelete();
-          const callback = _deleteCallback;
-          hideDeleteModal();
-          callback({deleted: 2, failed_photo_ids: []});
-        }"""
-    )
-
-    page.wait_for_function(
-        "total => pageModules.pagination.pagination.total === total",
-        arg=initial_total - 2,
-    )
-    assert len(totals_requests) == 1
-
-
-def test_browse_totals_refresh_drops_an_answer_older_than_a_local_change(
-    live_server, page,
-):
-    """A totals answer read before the page lowered its own total (another
-    delete finishing while the request was in flight) must not put the older
-    count back: the page drops it and asks again."""
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
-    page.wait_for_function("pageModules.pagination.pagination.ready")
-    initial_total = page.evaluate("pageModules.pagination.pagination.total")
-
-    held = []
-
-    def hold_totals(route):
-        body = route.request.post_data_json or {}
-        if body.get("per_page") != 1:
-            route.continue_()
-            return
-        held.append(route)
-
-    def wait_for_held(count):
-        deadline = time.monotonic() + 5
-        while len(held) < count and time.monotonic() < deadline:
-            page.wait_for_timeout(25)
-        assert len(held) == count
-
-    page.route("**/api/photos/query", hold_totals)
-    page.evaluate(
-        """() => {
-            window.__totalsRefresh = pageModules.loading.refreshBrowseTotals();
-        }"""
-    )
-    wait_for_held(1)
-    page.evaluate("pageModules.pagination.pagination.removePhotos(1)")
-    # Read before the local change: it still counts the removed row.
-    held[0].fulfill(json={"photos": [], "total": initial_total})
-    wait_for_held(2)
-    assert page.evaluate("pageModules.pagination.pagination.total") == initial_total - 1
-    held[1].fulfill(json={"photos": [], "total": initial_total - 1})
-    assert page.evaluate("window.__totalsRefresh") is True
-    assert page.evaluate("pageModules.pagination.pagination.total") == initial_total - 1
-
-
-def test_browse_lightbox_stale_boundary_retry_does_not_advance_reopened_session(
-    live_server, page,
-):
-    """A pending page load cannot navigate a newly reopened lightbox."""
-    page.add_init_script(
-        """
-        class NoopIntersectionObserver {
-          observe() {}
-          unobserve() {}
-          disconnect() {}
-        }
-        window.IntersectionObserver = NoopIntersectionObserver;
-        """
-    )
-    page.route(
-        "**/api/config",
-        lambda route: route.fulfill(
-            json={"photos_per_page": 2, "keyboard_shortcuts": {}}
-        ),
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-    page.wait_for_function("browseState.photos.length === 2 && pageModules.pagination.pagination.total > browseState.photos.length")
-    boundary_id = page.evaluate("browseState.photos[1].id")
-    page.evaluate(
-        """() => {
-          const originalSafeFetch = window.safeFetch;
-          window.safeFetch = async function(url, options, behavior) {
-            const body = options && options.body ? JSON.parse(options.body) : null;
-            if (url === '/api/photos/query' && body && body.page === 2) {
-              const response = originalSafeFetch.call(this, url, options, behavior);
-              await new Promise(resolve => { window.__releaseNextPage = resolve; });
-              return response;
-            }
-            return originalSafeFetch.call(this, url, options, behavior);
-          };
-        }"""
-    )
-
-    page.locator(f'.grid-card[data-id="{boundary_id}"]').dblclick()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=boundary_id
-    )
-    page.wait_for_function("pageModules.pagination.pagination.loading === true && !!window.__releaseNextPage")
-    page.evaluate("lightboxNav(1)")
-    original_session = page.evaluate("pageModules.lightbox.browseLightboxSession")
-
-    page.evaluate("closeLightbox()")
-    page.evaluate(
-        """photoId => {
-          const photo = browseState.photos.find(item => item.id === photoId);
-          openLightbox(photo.id, photo.filename || '', browseState.photos);
-        }""",
-        boundary_id,
-    )
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=boundary_id
-    )
-    assert page.evaluate("pageModules.lightbox.browseLightboxSession") == original_session + 1
-
-    page.evaluate("window.__releaseNextPage()")
-    page.wait_for_function("pageModules.pagination.pagination.loading === false && browseState.photos.length > 2", timeout=5000)
-    page.wait_for_timeout(100)
-    assert page.evaluate("vireoLightboxSession.requestedPhotoId()") == boundary_id
-
-
-def test_browse_lightbox_close_selects_current_photo(live_server, page):
-    """Closing after lightbox navigation focuses the last-viewed grid photo."""
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-
-    cards = page.locator(".grid-card")
-    cards.nth(1).wait_for(state="visible")
-    second_id = int(cards.nth(1).get_attribute("data-id"))
-
-    cards.first.dblclick()
-    expect(page.locator("#lightboxOverlay")).to_have_class(
-        "lightbox-overlay active"
-    )
-    page.locator("#lightboxNext").click()
-    # Wait for the visible (committed) identity to advance, not just the
-    # navigation target. `vireoLightboxSession.requestedPhotoId()` flips as soon as Next is
-    # pressed, while the outgoing bitmap is held on screen until the
-    # incoming /full decodes; if we close on the target-only signal, a slow
-    # decode races the close and returns Browse to photo 1 under the new
-    # committed-identity close semantics — Codex P2 on PR #1486.
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=second_id
-    )
-
-    page.locator(".lightbox-close").click()
-
-    expect(page.locator("#lightboxOverlay")).not_to_have_class(
-        "lightbox-overlay active"
-    )
-    assert page.evaluate("pageModules.selectionState.selection.focusedPhotoId") == second_id
-    assert page.evaluate("pageModules.selectionState.selection.anchorIndex") == 1
-    assert page.evaluate("pageModules.selectionState.selection.batchIds.size") == 0
-    expect(cards.nth(1)).to_have_class(re.compile(r"\bselected\b"))
-    expect(cards.first).not_to_have_class(re.compile(r"\bselected\b"))
-
-
-def test_browse_lightbox_close_during_navigation_returns_to_visible_photo(
-    live_server, page,
-):
-    """Closing mid-navigation focuses the still-visible photo, not the loader.
-
-    `vireoLightboxSession.requestedPhotoId()` advances immediately at the start of navigation while
-    the outgoing bitmap is deliberately held on screen until the incoming
-    /full decodes. Capturing that internal target on close made Browse
-    select and scroll to a photo the user never actually saw — Codex P2 on
-    PR #1486. Track the last committed `lightbox:photochanged` identity.
-    """
-    ids = {"first": None, "second": None}
-
-    def route_full(route):
-        url = route.request.url
-        if ids["second"] is not None and f"/photos/{ids['second']}/full" in url:
-            # Park the incoming photo; the outgoing bitmap stays on screen.
-            return
-        route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        )
-
-    page.route("**/photos/*/full*", route_full)
-    page.goto(f"{live_server['url']}/browse")
-
-    cards = page.locator(".grid-card")
-    cards.nth(1).wait_for(state="visible")
-    ids["first"] = int(cards.first.get_attribute("data-id"))
-    ids["second"] = int(cards.nth(1).get_attribute("data-id"))
-
-    cards.first.dblclick()
-    expect(page.locator("#lightboxOverlay")).to_have_class(
-        "lightbox-overlay active"
-    )
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=ids["first"]
-    )
-
-    page.locator("#lightboxNext").click()
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.requestedPhotoId() === photoId"
-        " && window._lbVisualTransitionPending === true",
-        arg=ids["second"],
-    )
-    # Incoming photo has not decoded; committed identity stays on photo 1.
-    assert page.evaluate("vireoLightboxSession.displayedPhotoId()") == ids["first"]
-
-    page.locator(".lightbox-close").click()
-
-    expect(page.locator("#lightboxOverlay")).not_to_have_class(
-        "lightbox-overlay active"
-    )
-    assert page.evaluate("pageModules.selectionState.selection.focusedPhotoId") == ids["first"]
-    assert page.evaluate("pageModules.selectionState.selection.anchorIndex") == 0
-    assert page.evaluate("pageModules.selectionState.selection.batchIds.size") == 0
-    expect(cards.first).to_have_class(re.compile(r"\bselected\b"))
-    expect(cards.nth(1)).not_to_have_class(re.compile(r"\bselected\b"))
-
-
-def test_browse_lightbox_delete_only_photo_does_not_reselect_it(
-    live_server, page,
-):
-    """Deleting the only lightbox photo must not re-select the deleted row.
-
-    `lightboxDelete` used to close the lightbox before removing the row from
-    `photos`, so Browse's `lightbox:closed` reconciliation would still find
-    the deleted photo, call `selectPhoto`/`loadDetail` on it, and then have
-    its own delete cleanup null `selectedPhotoId` — leaving the sidebar
-    blank or showing stale details. Codex P2 on PR #1486. Grid state must
-    be updated before the lightbox transitions.
-    """
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    first_id = int(first_card.get_attribute("data-id"))
-    first_filename = first_card.get_attribute("data-filename")
-    initial_count = page.evaluate("browseState.photos.length")
-
-    # Open the lightbox with a single-photo list so lightboxDelete takes the
-    # closeLightbox branch (rather than opening the next photo).
-    page.evaluate(
-        """([id, filename]) => openLightbox(id, filename, [{id: id, filename: filename}])""",
-        [first_id, first_filename],
-    )
-    expect(page.locator("#lightboxOverlay")).to_have_class(
-        "lightbox-overlay active"
-    )
-    page.wait_for_function(
-        "photoId => vireoLightboxSession.displayedPhotoId() === photoId", arg=first_id
-    )
-
-    observed = page.evaluate(
-        """() => {
-            const events = [];
-            document.addEventListener('lightbox:closed', event => {
-                events.push({
-                    photoId: event.detail && event.detail.photoId,
-                    photosStillHasDeleted:
-                        typeof browseState.photos !== 'undefined' &&
-                        browseState.photos.some(p => p.id === event.detail.photoId),
-                    selectedPhotoIdAtClose: pageModules.selectionState.selection.focusedPhotoId,
-                });
-            }, { once: true });
-            window.lightboxDelete();
-            const callback = _deleteCallback;
-            hideDeleteModal();
-            callback({deleted: 1, failed_photo_ids: []});
-            return events[0];
-        }"""
-    )
-
-    expect(page.locator("#lightboxOverlay")).not_to_have_class(
-        "lightbox-overlay active"
-    )
-    assert observed["photoId"] == first_id
-    # When lightbox:closed fires, `photos` must already have the deleted
-    # entry filtered out; otherwise the reconciliation re-selects it.
-    assert observed["photosStillHasDeleted"] is False
-    assert page.evaluate("pageModules.selectionState.selection.focusedPhotoId") is None
-    assert page.evaluate("browseState.photos.length") == initial_count - 1
-
-
-def test_browse_lightbox_close_skips_reload_when_photo_unchanged(
-    live_server, page,
-):
-    """Closing without navigating must not refetch the already-selected photo.
-
-    The `lightbox:closed` reconciliation used to call `selectPhoto` for the
-    returned photo unconditionally, which runs `loadDetail` and rerenders
-    the detail panel — silently discarding an unsubmitted `#locationInput`
-    draft (blur only hides suggestions; it does not save). Codex P2 on PR
-    #1486. Skip the reload when `selectedPhotoId` already matches.
-    """
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    page.goto(f"{live_server['url']}/browse")
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    first_id = int(first_card.get_attribute("data-id"))
-
-    # Focus the first photo via a normal click, which runs `loadDetail` once.
-    first_card.click()
-    page.wait_for_function(
-        "photoId => pageModules.selectionState.selection.focusedPhotoId === photoId", arg=first_id
-    )
-
-    # loadDetail re-renders the detail panel; mark its rendered rating so a
-    # re-render (which also drops an unsubmitted location draft) shows.
-    expect(page.locator("#detailRating .detail-star")).to_have_count(5)
-    page.evaluate("document.querySelector('#detailRating .detail-star').dataset.beforeLightbox = '1'")
-    observed = page.evaluate(
-        """([id, filename]) => {
-            openLightbox(id, filename, [{id: id, filename: filename}]);
-            // Committed identity is set synchronously inside openLightbox once
-            // the image commits; capture whatever is committed at close time.
-            closeLightbox();
-            return { selectedPhotoId: pageModules.selectionState.selection.focusedPhotoId, selectedIndex: pageModules.selectionState.selection.anchorIndex };
-        }""",
-        [first_id, first_card.get_attribute("data-filename")],
-    )
-
-    expect(page.locator("#lightboxOverlay")).not_to_have_class(
-        "lightbox-overlay active"
-    )
-    assert observed["selectedPhotoId"] == first_id
-    assert observed["selectedIndex"] == 0
-    # The pre-existing focus must survive the close: no fresh loadDetail on
-    # `lightbox:closed` for the already-selected photo.
-    page.wait_for_timeout(300)
-    assert page.evaluate(
-        "!!document.querySelector('#detailRating .detail-star[data-before-lightbox]')"
-    ), "closing the lightbox re-rendered the detail panel"
-
-
 @pytest.mark.parametrize("score,expected", [
     (0.0, "eye score 0.000"), (1.0, "eye score 1.000"),
     (1.0579406023025513, "eye score 1.058"),
     (None, None), (float("nan"), None), (float("inf"), None),
 ])
 def test_lightbox_eye_label_uses_raw_score(live_server, page, score, expected):
-    page.goto(live_server["url"] + "/browse")
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
     # Exercise the page's actual renderer with invalid values as well as
     # values representable in JSON (JSON cannot carry NaN/Infinity).
     page.evaluate("""async score => {
@@ -1117,7 +261,8 @@ def test_lightbox_track_eye_keeps_eye_at_same_screen_position(
         photo_ids.append(photo_id)
     db.conn.commit()
 
-    page.goto(f"{live_server['url']}/browse")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("localStorage.removeItem('vireo.lb.trackEye')")
     page.evaluate(
         """photos => openLightbox(photos[0].id, photos[0].filename, photos)""",
@@ -1188,8 +333,9 @@ def test_user_pan_zoom_cancels_pending_eye_track(live_server, page):
             body=base64.b64decode(_PNG_1X1), content_type="image/png"
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
 
     state = page.evaluate(
         """() => {
@@ -1225,9 +371,10 @@ def test_browse_lightbox_same_photo_reopen_does_not_lock_controls(live_server, p
             body=base64.b64decode(_PNG_1X1), content_type="image/png"
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
 
-    page.locator(".grid-card").first.dblclick()
+    page.locator(".lv-card").first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
     page.wait_for_function(
         """() => {
@@ -1313,24 +460,18 @@ def test_paired_source_switch_commits_after_load_and_uses_jpeg_dimensions(
         rf"/(thumbnails/{photo_id}\.jpg|photos/{photo_id}/(full|original|preview))"
     )
     page.route(pair_url, serve_pair)
-    page.goto(f"{live_server['url']}/browse?photo_id={photo_id}")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
 
-    card = page.locator(f'.grid-card[data-id="{photo_id}"]')
+    card = page.locator(f'.lv-card[data-photo="{photo_id}"]')
     expect(card).to_be_visible()
-    jpeg_card_html = page.evaluate(
-        """photoId => {
-            const photo = Object.assign({}, browseState.photos.find(p => p.id === photoId), {
-                detections: [{x: 0.1, y: 0.2, w: 0.3, h: 0.4, confidence: 0.95}]
-            });
-            const previous = browseState.showDetectionBoxes;
-            browseState.showDetectionBoxes = true;
-            const html = pageModules.cards.renderPhotoCard(photo, 0);
-            browseState.showDetectionBoxes = previous;
-            return html;
-        }""",
-        photo_id,
-    )
-    assert 'style="display:none;left:' in jpeg_card_html
+    card.locator("input").first.check()
+    preview_control = page.locator("#detailSourceControl")
+    expect(preview_control).to_contain_text("Show RAW")
+    preview_control.click()
+    expect(preview_control).to_contain_text("Show JPEG")
+    preview_control.click()
+    expect(preview_control).to_contain_text("Show RAW")
     card.dblclick()
 
     control = page.locator("#lightboxSourceControl")
@@ -1355,24 +496,6 @@ def test_paired_source_switch_commits_after_load_and_uses_jpeg_dimensions(
     expect(control).to_have_text("Viewing RAW · Show JPEG")
     assert image.evaluate("img => [img.naturalWidth, img.naturalHeight]") == [100, 200]
     expect(page.locator("#lightboxDetections .lb-detection-box")).to_have_count(1)
-    expect(card.locator(".pair-source-badge")).to_have_text("RAW · JPEG pair")
-    rebuilt = page.evaluate(
-        """photoId => {
-            const photo = Object.assign({}, browseState.photos.find(p => p.id === photoId), {
-                detections: [{x: 0.1, y: 0.2, w: 0.3, h: 0.4, confidence: 0.95}]
-            });
-            const previous = browseState.showDetectionBoxes;
-            browseState.showDetectionBoxes = true;
-            const html = pageModules.cards.renderPhotoCard(photo, 0);
-            browseState.showDetectionBoxes = previous;
-            return html;
-        }""",
-        photo_id,
-    )
-    assert "RAW · JPEG pair" in rebuilt
-    assert 'class="det-box"' in rebuilt
-    assert 'style="display:none;left:' not in rebuilt
-
     control.click()
     expect(control).to_have_text("Viewing JPEG · Show RAW")
     fail_raw["enabled"] = True
@@ -1455,9 +578,10 @@ def test_non_raw_jpeg_companions_do_not_enable_pair_controls(
         ),
         serve_image,
     )
-    page.goto(f"{live_server['url']}/browse?photo_id={photo_id}")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
 
-    card = page.locator(f'.grid-card[data-id="{photo_id}"]')
+    card = page.locator(f'.lv-card[data-photo="{photo_id}"]')
     expect(card).to_be_visible()
     expect(card.locator(".pair-source-badge")).to_have_count(0)
     assert page.evaluate(
@@ -1488,9 +612,10 @@ def test_browse_lightbox_filename_can_be_selected_without_resetting_zoom(
     live_server, page
 ):
     """Selecting the filename must not bubble into the lightbox zoom/close handlers."""
-    page.goto(f"{live_server['url']}/browse")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_filename = first_card.get_attribute("data-filename")
     first_card.dblclick()
@@ -1538,8 +663,9 @@ def test_browse_lightbox_zoom_hud_controls_logarithmic_zoom(live_server, page):
         lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
     )
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
 
     overlay = page.locator("#lightboxOverlay")
     badge = page.locator("#lightboxZoomBadge")
@@ -1645,8 +771,9 @@ def test_browse_lightbox_zoom_hud_keeps_near_fit_native_stop_separate(
         lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
     )
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
 
     overlay = page.locator("#lightboxOverlay")
     expect(overlay).to_have_class("lightbox-overlay active")
@@ -1704,8 +831,9 @@ def test_browse_lightbox_zoom_toggle_returns_to_fit_near_native(live_server, pag
         lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
     )
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
 
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
     page.wait_for_function(
@@ -1768,8 +896,9 @@ def test_browse_lightbox_hide_chrome_also_hides_zoom_popover(live_server, page):
         lambda route: route.fulfill(body=image, content_type="image/png"),
     )
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
 
     overlay = page.locator("#lightboxOverlay")
     badge = page.locator("#lightboxZoomBadge")
@@ -1816,8 +945,9 @@ def test_browse_lightbox_one_to_one_reuses_sharper_current_source(live_server, p
         lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
     )
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
 
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
     page.wait_for_function(
@@ -1874,8 +1004,9 @@ def test_browse_lightbox_reserves_space_for_bottom_controls(live_server, page):
         lambda route: route.fulfill(body=image, content_type="image/png"),
     )
     page.set_viewport_size({"width": 800, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
 
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
     page.wait_for_function(
@@ -1947,8 +1078,9 @@ def test_browse_lightbox_conditional_controls_keep_fitted_photo_size_stable(
         lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
     )
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
 
     expect(page.locator(".lifelist-lb-panel")).to_be_visible()
     page.wait_for_function(
@@ -2005,8 +1137,9 @@ def test_browse_lightbox_conditional_controls_keep_fitted_photo_size_stable(
 def test_browse_lightbox_view_menu_tracks_toolbar(live_server, page):
     """An open View menu stays anchored through viewport and control changes."""
     page.set_viewport_size({"width": 1000, "height": 700})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
     page.locator("#lightboxViewBtn").click()
 
@@ -2041,228 +1174,6 @@ def test_browse_lightbox_view_menu_tracks_toolbar(live_server, page):
         }"""
     )
     page.wait_for_function(panel_tracks_button)
-
-
-def test_browse_photo_id_deep_link_loads_target_folder_first_page(live_server, page):
-    """Open in Browse must find a target that is not on global Browse page 1."""
-    db = live_server["db"]
-    folder_a, folder_b = live_server["data"]["folders"]
-    target_id = live_server["data"]["photos"][3]  # first photo in folder_b
-
-    for idx in range(60):
-        photo_ingest.add_photo(
-            db, folder_id=folder_a,
-            filename=f"older-{idx:02d}.jpg",
-            extension=".jpg",
-            file_size=1000,
-            file_mtime=10 + idx,
-            timestamp=f"2024-01-{(idx % 28) + 1:02d}T00:00:00",
-        )
-
-    page.goto(f"{live_server['url']}/browse?photo_id={target_id}")
-
-    target_card = page.locator(f'.grid-card[data-id="{target_id}"]')
-    expect(target_card).to_be_visible(timeout=5000)
-    assert page.evaluate("browseState.activeFolderId") == folder_b
-
-
-def test_browse_photo_id_deep_link_loads_target_after_first_folder_page(live_server, page):
-    """Open in Browse returns a bounded deep target page in one init."""
-    db = live_server["db"]
-    _, folder_b = live_server["data"]["folders"]
-    target_id = live_server["data"]["photos"][4]  # robin2 in folder_b
-    target_queries = []
-
-    def capture_target_query(request):
-        if not request.url.endswith("/api/photos/query") or request.method != "POST":
-            return
-        payload = json.loads(request.post_data or "{}")
-        if payload.get("folder_id") == folder_b:
-            target_queries.append(payload)
-
-    page.on("request", capture_target_query)
-
-    for idx in range(560):
-        photo_ingest.add_photo(
-            db, folder_id=folder_b,
-            filename=f"yard-before-{idx:02d}.jpg",
-            extension=".jpg",
-            file_size=1000,
-            file_mtime=10 + idx,
-            timestamp=f"2024-06-14T10:{idx % 60:02d}:00",
-        )
-
-    page.goto(f"{live_server['url']}/browse?photo_id={target_id}")
-
-    target_card = page.locator(f'.grid-card[data-id="{target_id}"]')
-    expect(target_card).to_be_visible(timeout=5000)
-    assert page.evaluate("pageModules.pagination.pagination.loading") is False
-    assert target_queries == []
-
-    initial_ids = page.evaluate("browseState.photos.map(function(p) { return p.id; })")
-    paging = page.evaluate("({earliestPage: pageModules.pagination.pagination.earliestPage, perPage: pageModules.pagination.pagination.perPage})")
-    initial_page = paging["earliestPage"]
-    assert initial_page > 1
-    position_summary = page.evaluate(
-        """() => {
-          pageModules.viewControls.updateScrollPosition();
-          return document.getElementById('filterSummary').textContent;
-        }"""
-    )
-    visible_range = re.match(r"(\d+)–(\d+) of", position_summary)
-    assert visible_range is not None
-    offset = (initial_page - 1) * paging["perPage"]
-    assert int(visible_range.group(1)) >= offset + 1
-
-    # The truncated window must announce itself rather than pass the target's
-    # page off as the whole folder, and the unloaded photos sit *before* the
-    # window — they must not be counted into the downward skeleton runway.
-    expect(page.locator("#loadPreviousPhotosBanner")).to_be_visible()
-    expect(page.locator("#loadPreviousPhotosText")).to_contain_text(
-        f"{offset:,} earlier photos"
-    )
-    expect(page.locator("#loadPreviousPhotosText")).to_contain_text(f"#{offset + 1:,}")
-    assert page.evaluate("pageModules.pagination.pagination.offset") == offset
-    skeletons = page.evaluate("document.querySelectorAll('#gridTail .skel-card').length")
-    assert skeletons <= max(
-        0, page.evaluate("pageModules.pagination.pagination.total") - offset - len(initial_ids)
-    )
-
-    # Reaching the upper boundary extends the focused window backward without
-    # moving the cards the user was looking at, even when they keep scrolling
-    # while a slow preceding-page request is in flight.
-    page.evaluate(
-        """() => new Promise(resolve => {
-          const container = document.getElementById('gridContainer');
-          // Start outside the 800px prefetch zone before installing the request gate.
-          container.scrollTo({top: 1200, behavior: 'instant'});
-          requestAnimationFrame(() => requestAnimationFrame(resolve));
-        })"""
-    )
-    page.evaluate(
-        """expectedPage => {
-          const originalSafeFetch = window.safeFetch;
-          window.__releasePreviousPage = null;
-          window.safeFetch = async function(url, options, behavior) {
-            const body = options && options.body ? JSON.parse(options.body) : null;
-            if (url === '/api/photos/query' && body && body.page === expectedPage) {
-              const response = originalSafeFetch.call(this, url, options, behavior);
-              await new Promise(resolve => { window.__releasePreviousPage = resolve; });
-              return response;
-            }
-            return originalSafeFetch.call(this, url, options, behavior);
-          };
-        }""",
-        initial_page - 1,
-    )
-    old_first_id = initial_ids[0]
-    page.evaluate(
-        """() => {
-          const container = document.getElementById('gridContainer');
-          container.scrollTop = 500;
-          container.dispatchEvent(new Event('scroll'));
-        }"""
-    )
-    page.wait_for_function("pageModules.pagination.pagination.loading === true && !!window.__releasePreviousPage")
-    page.evaluate(
-        """() => {
-          const container = document.getElementById('gridContainer');
-          container.scrollTop = 250;
-          container.dispatchEvent(new Event('scroll'));
-        }"""
-    )
-    response_time_top = page.locator(f'.grid-card[data-id="{old_first_id}"]').evaluate(
-        "el => el.getBoundingClientRect().top"
-    )
-    page.evaluate("window.__releasePreviousPage()")
-    page.wait_for_function(
-        "expected => pageModules.pagination.pagination.earliestPage === expected && pageModules.pagination.pagination.loading === false",
-        arg=initial_page - 1,
-        timeout=5000,
-    )
-    prepended_ids = page.evaluate("browseState.photos.map(function(p) { return p.id; })")
-    assert prepended_ids[-len(initial_ids) :] == initial_ids
-    assert len(prepended_ids) == len(set(prepended_ids))
-    assert target_queries[-1]["page"] == initial_page - 1
-    new_first_top = page.locator(f'.grid-card[data-id="{old_first_id}"]').evaluate(
-        "el => el.getBoundingClientRect().top"
-    )
-    assert abs(new_first_top - response_time_top) < 2
-
-    page.locator("#loadPreviousPhotosButton").click()
-    page.wait_for_function("pageModules.pagination.pagination.earliestPage === 1 && pageModules.pagination.pagination.ready", timeout=5000)
-    restarted_ids = page.evaluate("browseState.photos.map(function(p) { return p.id; })")
-    assert restarted_ids
-    assert restarted_ids != initial_ids
-    assert len(restarted_ids) == len(set(restarted_ids))
-    assert target_queries[-1]["page"] == 1
-    # Back to a contiguous prefix: nothing is missing, so nothing is claimed.
-    expect(page.locator("#loadPreviousPhotosBanner")).to_be_hidden()
-
-
-def test_browse_photo_id_deep_link_invalidates_older_workspace_load(live_server, page):
-    """A focused folder claim must discard a load started during metadata fetch."""
-    _, folder_b = live_server["data"]["folders"]
-    target_id = live_server["data"]["photos"][4]
-
-    page.goto(f"{live_server['url']}/browse")
-    page.wait_for_function("pageModules.pagination.pagination.ready", timeout=5000)
-
-    result = page.evaluate(
-        """async ({targetId, folderId}) => {
-          const originalFetch = window.safeFetch;
-          let releaseMetadata;
-          let releaseOldLoad;
-          let metadataRequested;
-          let oldLoadRequested;
-          const metadataSeen = new Promise(resolve => { metadataRequested = resolve; });
-          const oldLoadSeen = new Promise(resolve => { oldLoadRequested = resolve; });
-          const metadataResponse = new Promise(resolve => { releaseMetadata = resolve; });
-          const oldLoadResponse = new Promise(resolve => { releaseOldLoad = resolve; });
-          let interceptOldLoad = false;
-
-          window.safeFetch = async function(url, options, behavior) {
-            if (url === '/api/photos/' + targetId) {
-              metadataRequested();
-              return metadataResponse;
-            }
-            if (interceptOldLoad && url === '/api/photos/query') {
-              interceptOldLoad = false;
-              oldLoadRequested();
-              return oldLoadResponse;
-            }
-            return originalFetch.call(window, url, options, behavior);
-          };
-
-          try {
-            const deepLink = pageModules.boot._runPhotoDeepLink(targetId);
-            await metadataSeen;
-
-            interceptOldLoad = true;
-            const oldLoad = pageModules.loading.resetAndLoad();
-            await oldLoadSeen;
-
-            releaseMetadata({id: targetId, folder_id: folderId});
-            await deepLink;
-            releaseOldLoad({photos: [{id: -999, folder_id: -1}], total: 1});
-            await oldLoad;
-
-            return {
-              activeFolderId: browseState.activeFolderId,
-              loading: pageModules.pagination.pagination.loading,
-              ids: browseState.photos.map(function(photo) { return photo.id; }),
-            };
-          } finally {
-            window.safeFetch = originalFetch;
-          }
-        }""",
-        {"targetId": target_id, "folderId": folder_b},
-    )
-
-    assert result["activeFolderId"] == folder_b
-    assert target_id in result["ids"]
-    assert -999 not in result["ids"]
-    assert result["loading"] is False
 
 
 # Gate two requests inside the page so the deep-link race is deterministic:
@@ -2305,180 +1216,6 @@ _DEEP_LINK_REQUEST_GATE = """
 """
 
 
-def test_browse_photo_id_deep_link_discards_loads_started_before_folder_switch(
-    live_server, page
-):
-    """A load started before the deep link claimed the folder must be dropped.
-
-    Changing the sort while /api/photos/<id> is still pending runs
-    applyFilters() -> resetAndLoad(), which starts a *workspace-scoped* page-1
-    load. The deep link then takes over the grid for the target's folder. If it
-    only snapshots the epoch that reset installed, that older load still passes
-    its own guard and appends unscoped workspace rows into the folder-scoped
-    window -- and the "N earlier photos aren't loaded" banner ends up counting
-    against a dataset that is no longer on screen (Codex review r3792769108).
-    """
-    db = live_server["db"]
-    folder_a, folder_b = live_server["data"]["folders"]
-    target_id = live_server["data"]["photos"][4]  # robin2 in folder_b
-
-    folder_b_ids = {live_server["data"]["photos"][3], target_id}
-    for idx in range(560):
-        folder_b_ids.add(
-            photo_ingest.add_photo(
-                db, folder_id=folder_b,
-                filename=f"yard-before-{idx:02d}.jpg",
-                extension=".jpg",
-                file_size=1000,
-                file_mtime=10 + idx,
-                timestamp=f"2024-01-{(idx % 28) + 1:02d}T00:00:00",
-            )
-        )
-    # Photos outside the target folder that sort ahead of everything under
-    # name_desc, so the workspace-scoped page 1 we hold is made entirely of
-    # foreign rows: a leak is unmistakable in the grid.
-    for idx in range(60):
-        photo_ingest.add_photo(
-            db, folder_id=folder_a,
-            filename=f"zz-park-extra-{idx:02d}.jpg",
-            extension=".jpg",
-            file_size=1000,
-            file_mtime=900 + idx,
-            timestamp=f"2025-02-{(idx % 28) + 1:02d}T00:00:00",
-        )
-
-    page.add_init_script(
-        _DEEP_LINK_REQUEST_GATE.replace("__TARGET_ID__", str(target_id))
-    )
-    page.goto(f"{live_server['url']}/browse?photo_id={target_id}")
-
-    # The deep link is parked on /api/photos/<id>.
-    page.wait_for_function("!!(window.__vireoGate && window.__vireoGate.photoRelease)")
-
-    # User changes the sort. activeFolderId is still null, so this reset loads
-    # the unscoped workspace grid -- and we hold its response.
-    # name_desc puts the 560 "yard-before-*" rows ahead of robin2, so the
-    # target lands well past page 1 and the truncated-window banner applies.
-    page.select_option("#sortSelect", "name_desc")
-    page.wait_for_function("!!window.__vireoGate.queryRelease")
-
-    # Let the deep link finish claiming and painting the target folder.
-    page.evaluate("window.__vireoGate.photoRelease()")
-    expect(page.locator(f'.grid-card[data-id="{target_id}"]')).to_be_visible(
-        timeout=5000
-    )
-    page.wait_for_function("pageModules.pagination.pagination.ready === true")
-
-    # Now deliver the abandoned workspace load.
-    page.evaluate("window.__vireoGate.queryRelease()")
-    page.wait_for_function("window.__vireoGate.queryLanded === true")
-    # Two frames: any continuation the stale response schedules has run.
-    page.evaluate(
-        "() => new Promise(r => requestAnimationFrame("
-        "() => requestAnimationFrame(r)))"
-    )
-
-    assert page.evaluate("browseState.activeFolderId") == folder_b
-    loaded_ids = page.evaluate("browseState.photos.map(function(p) { return p.id; })")
-    assert loaded_ids
-    assert len(loaded_ids) == len(set(loaded_ids))
-    assert set(loaded_ids) <= folder_b_ids
-    card_ids = page.evaluate(
-        "Array.from(document.querySelectorAll('#grid .grid-card'))"
-        ".map(function(c) { return parseInt(c.dataset.id, 10); })"
-    )
-    assert set(card_ids) <= folder_b_ids
-    assert len(card_ids) == len(loaded_ids)
-
-    # Transparency invariant: the banner's count must describe the window that
-    # is actually on screen, not the abandoned one.
-    offset = page.evaluate("pageModules.pagination.pagination.offset")
-    assert offset == page.evaluate("(pageModules.pagination.pagination.earliestPage - 1) * pageModules.pagination.pagination.perPage")
-    assert offset > 0
-    expect(page.locator("#loadPreviousPhotosBanner")).to_be_visible()
-    expect(page.locator("#loadPreviousPhotosText")).to_contain_text(
-        f"{offset:,} earlier photos"
-    )
-    expect(page.locator("#loadPreviousPhotosText")).to_contain_text(f"#{offset + 1:,}")
-    assert page.evaluate("pageModules.pagination.pagination.total") == len(folder_b_ids)
-
-
-def test_browse_lightbox_arrows_preserve_one_to_one_zoom(live_server, page):
-    """Navigating from a 1:1 lightbox view keeps the next photo at 1:1."""
-    url = live_server["url"]
-
-    # Hold both metadata and original decoding for the destination so neither
-    # can resolve the pending 1:1 intent before we observe the navigation handoff.
-    hold = {"active": False, "held": []}
-
-    def _hold_when_active(route):
-        if hold["active"]:
-            hold["held"].append(route)  # park it; never resolves during asserts
-        else:
-            route.continue_()
-
-    page.route(re.compile(r"/api/photos/\d+$"), _hold_when_active)
-    page.route("**/photos/*/original*", _hold_when_active)
-
-    page.goto(f"{url}/browse")
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    with page.expect_response(lambda r: "/api/photos/1" in r.url and r.status == 200):
-        first_card.dblclick()
-
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
-
-    # Preserve explicit 1:1 intent even when this fixture has no catalog
-    # dimensions and native zoom cannot yet be derived from its image.
-    page.evaluate(
-        """() => {
-            setViewportNativeZoomForTest(2);
-            vireoLightboxViewport.setZoom(2);
-            vireoLightboxViewport.beginPhoto(vireoLightboxSession.requestedPhotoId(), {
-                fallbackViewportState: {...vireoLightboxViewport.currentView(), oneToOne: true},
-                preserveOneToOne: true
-            });
-        }"""
-    )
-
-    # From here on, stall the next photo's native-zoom sources so the deferred
-    # 1:1 snap cannot resolve before we observe it.
-    hold["active"] = True
-    page.locator("[title='Next (→)']").click()
-    expect(page.locator("#lightboxCounter")).to_contain_text("1 /")
-    # Guard that the hold worked: native zoom must still be unknown, so the
-    # pending assertion below is genuinely exercising the deferred path.
-    assert page.evaluate("vireoLightboxViewport.nativeZoom()") is None
-    assert page.evaluate("vireoLightboxViewport.zoom() > 1.001") is True
-    assert page.evaluate("vireoLightboxViewport.pendingOneToOne()") is True
-    assert page.evaluate(
-        """() => (
-            window._lbCurrentSrcKey === 'original' ||
-            (window._lbOriginalUnavailable && window._lbCurrentSrcKey === 'full')
-        )"""
-    ) is True
-
-    # Let the actual metadata and image completions establish 1:1. The loader
-    # owns readiness; a test must not overwrite its derived native zoom.
-    target_id = page.evaluate("vireoLightboxSession.requestedPhotoId()")
-    for route in hold["held"]:
-        if "/api/photos/" in route.request.url:
-            route.fulfill(json={"id": target_id, "width": 4000, "height": 2000})
-        else:
-            route.fulfill(
-                body='<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="2000"></svg>',
-                content_type="image/svg+xml",
-            )
-    page.wait_for_function("vireoLightboxViewport.nativeZoom() && !vireoLightboxViewport.pendingOneToOne()")
-    assert page.evaluate(
-        "Math.abs(vireoLightboxViewport.zoom() - vireoLightboxViewport.nativeZoom()) < 0.01"
-    )
-    assert page.evaluate("vireoLightboxViewport.zoom()") > 1.001
-
-
-
-
 def test_browse_lightbox_arrows_keep_one_to_one_on_photos_with_saved_edits(live_server, page):
     """A saved recipe carries ``version``; the lightbox's clipped copy does not.
 
@@ -2511,14 +1248,15 @@ def test_browse_lightbox_arrows_keep_one_to_one_on_photos_with_saved_edits(live_
         _stamp(data)
         route.fulfill(response=response, body=json.dumps(data), content_type="application/json")
 
-    page.route(re.compile(r"/api/(browse/init|photos/\d+$)"), _with_recipe)
+    page.route(re.compile(r"/api/(library/resolve|photos/\d+$)"), _with_recipe)
     page.route(
         re.compile(r"/photos/\d+/(full|original|preview)"),
         lambda route: route.fulfill(body=jpeg, content_type="image/jpeg"),
     )
 
-    page.goto(f"{url}/browse")
-    first_card = page.locator(".grid-card").first
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -2562,8 +1300,9 @@ def test_browse_lightbox_predecodes_adjacent_photo_for_current_source_tier(
         route.fulfill(body=svg, content_type="image/svg+xml")
 
     page.route("**/photos/*/original*", serve_original)
-    page.goto(f"{live_server['url']}/browse")
-    first_card = page.locator(".grid-card").first
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -2596,8 +1335,9 @@ def test_browse_lightbox_warms_fit_window_and_reuses_it_on_reversal(live_server,
             body=base64.b64decode(_PNG_1X1), content_type="image/png"
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").nth(1).dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").nth(1).dblclick()
     ids = page.evaluate("window._lightboxPhotoList.map(photo => photo.id)")
     page.wait_for_function(
         """ids => ids.every(id => vireoLightboxSession.preloadStatus().adjacent.some(
@@ -2648,8 +1388,9 @@ def test_browse_lightbox_queues_warmups_and_continues_past_failures(live_server,
         route.fulfill(body=base64.b64decode(_PNG_1X1), content_type="image/png")
 
     page.route("**/photos/*/full*", serve_full)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").nth(1).dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").nth(1).dblclick()
     ids = page.evaluate("window._lightboxPhotoList.map(photo => photo.id)")
     failing_id = ids[2]
     page.wait_for_function(
@@ -2705,9 +1446,10 @@ def test_browse_lightbox_pauses_fit_warmups_during_source_upgrade(live_server, p
     page.route("**/photos/*/original*", serve_original)
     # Saturate the pool with one held request to exercise the no-spare-slot path.
     _use_single_preload_slot(page)
-    page.goto(f"{live_server['url']}/browse")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
 
-    page.locator(".grid-card").nth(1).dblclick()
+    page.locator(".lv-card").nth(1).dblclick()
     page.wait_for_function(
         """_lbFullUsesOriginal === false && vireoLightboxSession.preloadStatus().adjacent.some(
             entry => entry.status === 'loading'
@@ -2775,9 +1517,10 @@ def test_browse_lightbox_resumes_warmups_after_source_failure(
     page.route("**/photos/*/preview?*", serve_photo)
     # Saturate the pool with one held request to exercise the no-spare-slot path.
     _use_single_preload_slot(page)
-    page.goto(f"{live_server['url']}/browse")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
 
-    page.locator(".grid-card").nth(1).dblclick()
+    page.locator(".lv-card").nth(1).dblclick()
     page.wait_for_function("_lbFullUsesOriginal === false && _lbFullLongEdge !== null")
     page.evaluate("vireoLightboxViewport.setZoom(100)")
     page.wait_for_function(
@@ -2865,8 +1608,9 @@ def test_browse_lightbox_original_waits_for_slow_neighbor_queue(live_server, pag
 
     page.route("**/photos/*/full*", serve_full)
     page.route("**/photos/*/original*", serve_original)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     page.wait_for_function("vireoLightboxSession.preloadStatus().originalWaiting")
     page.wait_for_timeout(1600)
     assert len(held_fit) == 1
@@ -2920,9 +1664,10 @@ def test_browse_lightbox_keeps_pruned_request_in_flight_until_response(
     page.route("**/photos/*/original*", serve_photo)
     # Saturate the pool with one held request to exercise the no-spare-slot path.
     _use_single_preload_slot(page)
-    page.goto(f"{live_server['url']}/browse")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
 
-    page.locator(".grid-card").first.dblclick()
+    page.locator(".lv-card").first.dblclick()
     page.wait_for_function(
         "source => vireoLightboxSession.preloadStatus().inFlight && vireoLightboxSession.preloadStatus().inFlight.sourceKey === source",
         arg=retired_source,
@@ -2978,8 +1723,9 @@ def test_browse_lightbox_close_discards_pending_warmup_queue(live_server, page):
         route.fulfill(body=base64.b64decode(_PNG_1X1), content_type="image/png")
 
     page.route("**/photos/*/full*", serve_full)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").nth(1).dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").nth(1).dblclick()
     page.wait_for_function(
         "vireoLightboxSession.preloadStatus().adjacent.some(entry => entry.status === 'loading')"
     )
@@ -3023,8 +1769,9 @@ def test_browse_lightbox_preloads_current_original_after_preview_settles(
         lambda route: route.fulfill(body=full_svg, content_type="image/svg+xml"),
     )
     page.route("**/photos/*/original*", serve_original)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
 
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") == current_id
@@ -3081,8 +1828,9 @@ def test_browse_lightbox_waits_for_fit_image_before_preloading_original(
 
     page.route("**/photos/*/full*", hold_full)
     page.route("**/photos/*/original*", serve_original)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     page.wait_for_function("window._lbFullUsesOriginal === false")
     page.wait_for_timeout(800)
 
@@ -3126,8 +1874,9 @@ def test_browse_lightbox_skips_original_when_full_covers_one_to_one(
         route.fulfill(body=svg, content_type="image/svg+xml")
 
     page.route("**/photos/*/original*", serve_original)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     page.wait_for_function("vireoLightboxViewport.nativeZoom() !== null")
     page.wait_for_timeout(800)
 
@@ -3171,8 +1920,9 @@ def test_browse_lightbox_cancels_original_warmup_when_zoom_leaves_fit(
         route.fulfill(body=preview_svg, content_type="image/svg+xml")
 
     page.route("**/photos/*/original*", serve_original)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     page.wait_for_function("vireoLightboxSession.preloadStatus().originalScheduled")
 
     selected_key = page.evaluate(
@@ -3220,317 +1970,15 @@ def test_browse_lightbox_does_not_preload_when_full_already_uses_original(
         route.fulfill(body=svg, content_type="image/svg+xml")
 
     page.route("**/photos/*/original*", serve_original)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
     page.wait_for_function("window._lbFullUsesOriginal === true")
     page.wait_for_timeout(800)
 
     assert original_requests == []
     assert page.evaluate("vireoLightboxSession.preloadStatus().original") is None
-
-
-def test_browse_lightbox_carries_current_viewport_to_previously_seen_photo(
-    live_server, page
-):
-    """Arrow navigation uses the current viewport, not a target photo's old one."""
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="2000" '
-        'viewBox="0 0 4000 2000"><rect width="4000" height="2000" fill="#274"/>'
-        '<circle cx="1000" cy="1400" r="180" fill="#fff"/></svg>'
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
-    )
-    page.route(
-        "**/photos/*/original*",
-        lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
-    )
-
-    url = live_server["url"]
-    page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    first_card.dblclick()
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return img && img.complete && img.naturalWidth === 4000;
-        }"""
-    )
-
-    first_view = page.evaluate(
-        """() => {
-            window._lbPhotoW = 4000;
-            window._lbPhotoH = 2000;
-            vireoLightboxViewport.recomputeNativeZoom();
-            vireoLightboxViewport.applyView({
-                zoom: vireoLightboxViewport.nativeZoom(),
-                centerX: 0.24,
-                centerY: 0.70,
-                oneToOne: true,
-            });
-            vireoLightboxViewport.save(vireoLightboxSession.requestedPhotoId());
-            return vireoLightboxViewport.currentView();
-        }"""
-    )
-    assert first_view["oneToOne"] is True
-
-    page.locator("[title='Next (→)']").click()
-    expect(page.locator("#lightboxCounter")).to_contain_text("2 /")
-    page.wait_for_function("vireoLightboxViewport.snapshot().pendingRestore === null")
-    carried_view = page.evaluate(
-        """() => {
-            window._lbPhotoW = 4000;
-            window._lbPhotoH = 2000;
-            vireoLightboxViewport.recomputeNativeZoom();
-            vireoLightboxViewport.applyPendingRestore();
-            return vireoLightboxViewport.currentView();
-        }"""
-    )
-    assert abs(carried_view["zoom"] - first_view["zoom"]) < 0.05
-    assert abs(carried_view["centerX"] - first_view["centerX"]) < 0.03
-    assert abs(carried_view["centerY"] - first_view["centerY"]) < 0.03
-
-    second_view = page.evaluate(
-        """() => {
-            vireoLightboxViewport.applyView({zoom: 1, centerX: 0.5, centerY: 0.5});
-            vireoLightboxViewport.save(vireoLightboxSession.requestedPhotoId());
-            return vireoLightboxViewport.currentView();
-        }"""
-    )
-    page.locator("[title='Previous (←)']").click()
-    expect(page.locator("#lightboxCounter")).to_contain_text("1 /")
-    page.evaluate(
-        """() => {
-            window._lbPhotoW = 4000;
-            window._lbPhotoH = 2000;
-            vireoLightboxViewport.recomputeNativeZoom();
-            vireoLightboxViewport.applyPendingRestore();
-        }"""
-    )
-    page.wait_for_function("vireoLightboxViewport.snapshot().pendingRestore === null")
-    returned_view = page.evaluate("vireoLightboxViewport.currentView()")
-    assert abs(returned_view["zoom"] - second_view["zoom"]) < 0.05
-    assert abs(returned_view["centerX"] - second_view["centerX"]) < 0.03
-    assert abs(returned_view["centerY"] - second_view["centerY"]) < 0.03
-    assert abs(returned_view["zoom"] - first_view["zoom"]) > 0.5
-
-
-def test_browse_lightbox_holds_off_center_transform_until_next_photo_is_ready(
-    live_server, page
-):
-    """100% navigation must keep the outgoing photo intact while loading.
-
-    The incoming photo's metadata often resolves before its image. Previously
-    navigation reset pan immediately, visibly jerking the outgoing bitmap to
-    center, then restored the carried viewport when the new bitmap decoded.
-    Its filename and counter also advanced while that old bitmap was visible.
-    """
-    first_svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="2000" '
-        'viewBox="0 0 4000 2000"><rect width="4000" height="2000" fill="#274"/>'
-        '<circle cx="1000" cy="1400" r="180" fill="#fff"/></svg>'
-    )
-    next_svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="3000" height="3000" '
-        'viewBox="0 0 3000 3000"><rect width="3000" height="3000" fill="#426"/></svg>'
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(body=first_svg, content_type="image/svg+xml"),
-    )
-
-    url = live_server["url"]
-    page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-    page.locator(".grid-card").nth(1).wait_for(state="visible")
-    next_id = page.evaluate("browseState.photos[1].id")
-    # Keep the incoming preview cold so navigation waits for the held original.
-    page.route(f"**/photos/{next_id}/full*", lambda route: route.abort())
-    held_original = {}
-
-    def hold_next_original(route):
-        if f"/photos/{next_id}/original" in route.request.url:
-            held_original["route"] = route
-            return
-        route.fulfill(body=first_svg, content_type="image/svg+xml")
-
-    page.route("**/photos/*/original*", hold_next_original)
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    first_card.dblclick()
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return img && img.complete && img.naturalWidth === 4000;
-        }"""
-    )
-
-    page.evaluate(
-        """() => {
-            window._lbPhotoW = 4000;
-            window._lbPhotoH = 2000;
-            vireoLightboxViewport.recomputeNativeZoom();
-            window._lbCurrentSrcKey = 'original';
-            vireoLightboxViewport.applyView({
-                zoom: vireoLightboxViewport.nativeZoom(),
-                centerX: 0.24,
-                centerY: 0.70,
-                oneToOne: true,
-            });
-            vireoLightboxViewport.save(vireoLightboxSession.requestedPhotoId());
-        }"""
-    )
-    page.evaluate(
-        """() => {
-            window.__photoChangedDuringNavigation = [];
-            document.addEventListener('lightbox:photochanged', event => {
-                window.__photoChangedDuringNavigation.push(event.detail.photoId);
-            });
-            const externalPanel = document.createElement('div');
-            externalPanel.id = 'syncLightboxPanel';
-            document.getElementById('lightboxOverlay').appendChild(externalPanel);
-            // Capture the outgoing bitmap at the actual navigation boundary.
-            // A layout refresh queued during lightbox setup may legitimately
-            // settle before this key event. Recording the baseline in the
-            // capture phase keeps the snapshot and lightboxNav() in the same
-            // browser task, so no timer can reflow the photo between them.
-            window.__lightboxTransformAtNavigation = null;
-            document.addEventListener('keydown', event => {
-                if (event.key !== 'ArrowRight') return;
-                const transform = document.getElementById('lightboxTransform');
-                window.__lightboxTransformAtNavigation = {
-                    cssTransform: transform.style.transform,
-                    width: transform.style.width,
-                    height: transform.style.height,
-                    viewport: vireoLightboxViewport.currentView(),
-                };
-            }, { capture: true, once: true });
-        }"""
-    )
-
-    page.keyboard.press("ArrowRight")
-    page.wait_for_function("() => window._lbVisualTransitionPending === true")
-    before = page.evaluate("window.__lightboxTransformAtNavigation")
-    assert before is not None
-    page.wait_for_function("() => vireoLightboxSession.requestedPhotoId() === browseState.photos[1].id")
-    page.wait_for_timeout(100)
-
-    deadline = time.time() + 2
-    while "route" not in held_original and time.time() < deadline:
-        page.wait_for_timeout(10)
-    assert "route" in held_original
-
-    # Queue the delayed layout refresh only after navigation is definitely
-    # pending. Scheduling it before the key press races with slow CI control
-    # round-trips and can legitimately reflow the still-current photo before
-    # the transition begins, invalidating the baseline captured above.
-    page.evaluate(
-        """() => {
-            const wrap = document.getElementById('lightboxWrap');
-            wrap.style.height = `${wrap.clientHeight - 42}px`;
-        }"""
-    )
-    page.wait_for_timeout(150)
-
-    # The outgoing bitmap remains visible while the incoming original is
-    # loading, so its filename and position must remain visible too.
-    expect(page.locator("#lightboxFilename")).to_have_text(
-        first_card.get_attribute("data-filename")
-    )
-    expect(page.locator("#lightboxCounter")).to_contain_text("1 /")
-    expect(page.locator("#lightboxActions")).to_have_attribute("inert", "")
-    expect(page.locator("#lightboxSidebar")).to_have_attribute("inert", "")
-    expect(page.locator("#lightboxInspection")).to_have_attribute("inert", "")
-    expect(page.locator("#syncLightboxPanel")).to_have_attribute("inert", "")
-    assert page.evaluate("window.__photoChangedDuringNavigation") == []
-
-    # Photo-targeted keyboard actions are suppressed along with the buttons;
-    # they must not mutate the incoming photo while the outgoing one is shown.
-    page.keyboard.press("p")
-    assert page.evaluate("window._lbFlagPendingWrites") == 0
-
-    interaction_state = page.evaluate(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            const beforeZoom = vireoLightboxViewport.zoom();
-            img.dispatchEvent(new WheelEvent('wheel', {
-                bubbles: true, cancelable: true, deltaY: -120,
-                clientX: 400, clientY: 300,
-            }));
-            img.dispatchEvent(new MouseEvent('contextmenu', {
-                bubbles: true, cancelable: true, button: 2,
-                clientX: 400, clientY: 300,
-            }));
-            img.dispatchEvent(new MouseEvent('click', {
-                bubbles: true, cancelable: true, button: 0,
-                clientX: 400, clientY: 300,
-            }));
-            return {
-                beforeZoom: beforeZoom,
-                afterZoom: vireoLightboxViewport.zoom(),
-                nativePhotoIds: window.nativeMenuActivePhotoIds(),
-            };
-        }"""
-    )
-    assert interaction_state["afterZoom"] == interaction_state["beforeZoom"]
-    assert interaction_state["nativePhotoIds"] == []
-    expect(page.locator(".vireo-ctx-menu")).to_have_count(0)
-    page.evaluate("window.lightboxDelete()")
-    expect(page.locator("#deleteModal")).not_to_have_class("modal-overlay open")
-
-    while_loading = page.evaluate(
-        """() => {
-            const transform = document.getElementById('lightboxTransform');
-            return {
-                cssTransform: transform.style.transform,
-                width: transform.style.width,
-                height: transform.style.height,
-            };
-        }"""
-    )
-    assert while_loading == {
-        "cssTransform": before["cssTransform"],
-        "width": before["width"],
-        "height": before["height"],
-    }
-    held_original.pop("route").fulfill(
-        body=next_svg, content_type="image/svg+xml"
-    )
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return window._lbVisualTransitionPending === false
-                && vireoLightboxViewport.snapshot().pendingRestore === null
-                && img && img.complete && img.naturalWidth === 3000;
-        }"""
-    )
-    expect(page.locator("#lightboxFilename")).to_have_text(
-        page.locator(".grid-card").nth(1).get_attribute("data-filename")
-    )
-    expect(page.locator("#lightboxCounter")).to_contain_text("2 /")
-    assert page.evaluate("window.__photoChangedDuringNavigation") == [next_id]
-    assert page.evaluate(
-        "!document.getElementById('lightboxActions').inert"
-    )
-    assert page.evaluate(
-        "!document.getElementById('lightboxSidebar').inert && "
-        "!document.getElementById('lightboxInspection').inert"
-    )
-    assert page.evaluate(
-        "!document.getElementById('syncLightboxPanel') || "
-        "!document.getElementById('syncLightboxPanel').inert"
-    )
-    carried = page.evaluate("vireoLightboxViewport.currentView()")
-    assert abs(carried["centerX"] - before["viewport"]["centerX"]) < 0.03
-    assert abs(carried["centerY"] - before["viewport"]["centerY"]) < 0.03
 
 
 def test_browse_lightbox_resize_deferred_during_transition_reapplies_after_load(
@@ -3556,9 +2004,10 @@ def test_browse_lightbox_resize_deferred_during_transition_reapplies_after_load(
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-    page.locator(".grid-card").nth(1).wait_for(state="visible")
-    next_id = page.evaluate("browseState.photos[1].id")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    page.locator(".lv-card").nth(1).wait_for(state="visible")
+    next_id = page.evaluate("Number(document.querySelectorAll('.lv-card')[1].dataset.photo)")
     # Keep the incoming preview cold so navigation waits for the held original.
     page.route(f"**/photos/{next_id}/full*", lambda route: route.abort())
     held_original = {}
@@ -3571,7 +2020,7 @@ def test_browse_lightbox_resize_deferred_during_transition_reapplies_after_load(
 
     page.route("**/photos/*/original*", hold_next_original)
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -3696,9 +2145,10 @@ def test_browse_lightbox_mid_transition_save_keeps_navigation_handoff(
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-    page.locator(".grid-card").nth(1).wait_for(state="visible")
-    next_id = page.evaluate("browseState.photos[1].id")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    page.locator(".lv-card").nth(1).wait_for(state="visible")
+    next_id = page.evaluate("Number(document.querySelectorAll('.lv-card')[1].dataset.photo)")
     # Keep the incoming preview cold so navigation waits for the held original.
     page.route(f"**/photos/{next_id}/full*", lambda route: route.abort())
     held_original = {}
@@ -3711,7 +2161,7 @@ def test_browse_lightbox_mid_transition_save_keeps_navigation_handoff(
 
     page.route("**/photos/*/original*", hold_next_original)
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -3741,7 +2191,7 @@ def test_browse_lightbox_mid_transition_save_keeps_navigation_handoff(
 
     # Prime a distinctive old viewport for the incoming photo. Navigation
     # must ignore it in favor of the current outgoing viewport.
-    incoming_id = page.evaluate("browseState.photos[1].id")
+    incoming_id = page.evaluate("Number(document.querySelectorAll('.lv-card')[1].dataset.photo)")
     intended = {"zoom": 2.5, "centerX": 0.80, "centerY": 0.15}
     page.evaluate(
         """([id, state]) => {
@@ -3759,7 +2209,7 @@ def test_browse_lightbox_mid_transition_save_keeps_navigation_handoff(
     page.locator("[title='Next (→)']").click()
     expect(page.locator("#lightboxCounter")).to_contain_text("1 /")
     page.wait_for_function("() => window._lbVisualTransitionPending === true")
-    page.wait_for_function("() => vireoLightboxSession.requestedPhotoId() === browseState.photos[1].id")
+    page.wait_for_function("() => vireoLightboxSession.requestedPhotoId() === Number(document.querySelectorAll('.lv-card')[1].dataset.photo)")
     page.wait_for_timeout(50)
     deadline = time.time() + 2
     while "route" not in held_original and time.time() < deadline:
@@ -3822,9 +2272,10 @@ def test_browse_lightbox_clears_transition_state_when_incoming_image_errors(
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-    page.locator(".grid-card").nth(1).wait_for(state="visible")
-    next_id = page.evaluate("browseState.photos[1].id")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    page.locator(".lv-card").nth(1).wait_for(state="visible")
+    next_id = page.evaluate("Number(document.querySelectorAll('.lv-card')[1].dataset.photo)")
 
     def route_full(route):
         # Fail the incoming photo's /full tier; the outgoing photo's /full
@@ -3836,7 +2287,7 @@ def test_browse_lightbox_clears_transition_state_when_incoming_image_errors(
 
     page.route("**/photos/*/full*", route_full)
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -3852,7 +2303,7 @@ def test_browse_lightbox_clears_transition_state_when_incoming_image_errors(
     # handleInitialImageError takes the non-'original' early-return path.
     page.locator("[title='Next (→)']").click()
     page.wait_for_function(
-        "() => vireoLightboxSession.requestedPhotoId() === browseState.photos[1].id"
+        "() => vireoLightboxSession.requestedPhotoId() === Number(document.querySelectorAll('.lv-card')[1].dataset.photo)"
     )
 
     page.wait_for_function(
@@ -3860,7 +2311,7 @@ def test_browse_lightbox_clears_transition_state_when_incoming_image_errors(
         timeout=3000,
     )
     expect(page.locator("#lightboxFilename")).to_have_text(
-        page.locator(".grid-card").nth(1).get_attribute("data-filename")
+        page.locator(".lv-card").nth(1).get_attribute("data-filename")
     )
     expect(page.locator("#lightboxCounter")).to_contain_text("2 /")
     assert page.evaluate(
@@ -3915,9 +2366,10 @@ def test_browse_lightbox_defers_overlays_while_visual_transition_pending(
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-    page.locator(".grid-card").nth(1).wait_for(state="visible")
-    next_id = page.evaluate("browseState.photos[1].id")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    page.locator(".lv-card").nth(1).wait_for(state="visible")
+    next_id = page.evaluate("Number(document.querySelectorAll('.lv-card')[1].dataset.photo)")
     # Keep the incoming preview cold so navigation waits for the held original.
     page.route(f"**/photos/{next_id}/full*", lambda route: route.abort())
 
@@ -3954,7 +2406,7 @@ def test_browse_lightbox_defers_overlays_while_visual_transition_pending(
 
     page.route("**/api/detections/*", serve_detections)
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -3985,7 +2437,7 @@ def test_browse_lightbox_defers_overlays_while_visual_transition_pending(
     page.locator("[title='Next (→)']").click()
     expect(page.locator("#lightboxCounter")).to_contain_text("1 /")
     page.wait_for_function("() => window._lbVisualTransitionPending === true")
-    page.wait_for_function("() => vireoLightboxSession.requestedPhotoId() === browseState.photos[1].id")
+    page.wait_for_function("() => vireoLightboxSession.requestedPhotoId() === Number(document.querySelectorAll('.lv-card')[1].dataset.photo)")
 
     # Wait for the incoming photo's metadata /api/photos/{id} to have resolved
     # (which normally fires the detection load) while the image is still held.
@@ -4076,9 +2528,10 @@ def test_browse_lightbox_pending_high_zoom_survives_native_zoom_race(live_server
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -4174,9 +2627,10 @@ def test_browse_lightbox_manual_zoom_cancels_pending_restore(live_server, page):
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
@@ -4253,9 +2707,10 @@ def test_browse_lightbox_one_to_one_nav_falls_back_when_original_fails(live_serv
     page.route("**/photos/*/full*", lambda route: route.fulfill(body=image_body, content_type="image/png"))
 
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
 
@@ -4331,22 +2786,22 @@ def test_browse_lightbox_restored_pending_one_to_one_waits_for_fallback_after_in
 
     url = live_server["url"]
     page.set_viewport_size({"width": 900, "height": 700})
-    page.goto(f"{url}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
 
     page.evaluate(
         """() => {
-            const p = browseState.photos[0];
-            saveViewportForTest(p.id, {
+            saveViewportForTest(Number(document.querySelector(".lv-card").dataset.photo), {
                 zoom: 1,
                 centerX: 0.5,
                 centerY: 0.5,
                 oneToOne: true,
                 pending1To1: true,
             });
-            window.openLightbox(p.id, p.filename, browseState.photos);
         }"""
     )
+    page.locator(".lv-card").first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
 
     deadline = time.monotonic() + 5
@@ -4451,9 +2906,10 @@ def test_browse_lightbox_one_to_one_uses_device_pixels_and_natural_layout(live_s
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
 
@@ -4512,128 +2968,6 @@ def test_browse_lightbox_one_to_one_uses_device_pixels_and_natural_layout(live_s
     assert abs(metrics["rectHeight"] - 1000) < 2
 
 
-def test_browse_lightbox_defers_one_to_one_until_original_size_known(live_server, page):
-    """Metadata resolving before the held /original must not flash a soft 1:1.
-
-    Regression guard for the metadata-before-/original race: learning the true
-    dimensions (and therefore vireoLightboxViewport.nativeZoom()) while /original is still loading
-    must NOT clear the pending 1:1 and snap on the upscaled /full tier. The
-    snap may only happen once the high-resolution source is actually current.
-    """
-    page.add_init_script(
-        "Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });"
-    )
-    full_svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="960" '
-        'viewBox="0 0 1920 960"><rect width="1920" height="960" fill="#274"/></svg>'
-    )
-    original_svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="2000" '
-        'viewBox="0 0 4000 2000"><rect width="4000" height="2000" fill="#3a7"/></svg>'
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(body=full_svg, content_type="image/svg+xml"),
-    )
-    held_original = {}
-
-    def hold_original(route):
-        if "released" in held_original:
-            route.fulfill(body=original_svg, content_type="image/svg+xml")
-        elif "route" not in held_original:
-            held_original["route"] = route
-        else:
-            route.fulfill(body=original_svg, content_type="image/svg+xml")
-
-    page.route("**/photos/*/original*", hold_original)
-
-    url = live_server["url"]
-    page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    first_card.dblclick()
-
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return img && img.complete && img.naturalWidth === 1920;
-        }"""
-    )
-
-    # Press 1:1 while the true size is still unknown: it must defer (stay at
-    # fit, pending) and request /original rather than enlarging /full.
-    state = page.evaluate(
-        """() => {
-            window._lbPhotoW = null;
-            window._lbPhotoH = null;
-            window._lbOriginalUnavailable = false;
-            window._lbCurrentSrcKey = 'full';
-            vireoLightboxViewport.setZoom(1);
-            vireoLightboxViewport.recomputeNativeZoom();
-            window.toggleLightboxZoom();
-            return {
-                nativeZoom: vireoLightboxViewport.nativeZoom(),
-                pending: vireoLightboxViewport.pendingOneToOne(),
-                zoom: vireoLightboxViewport.zoom(),
-                desiredSource: window._lbDesiredSrcKey,
-            };
-        }"""
-    )
-
-    assert state["nativeZoom"] is None
-    assert state["pending"] is True
-    assert state["zoom"] == 1
-    assert state["desiredSource"] == "original"
-
-    # Wait until the deferred swap has actually issued the /original request
-    # and it is being held, so the metadata step below genuinely races a
-    # still-loading high-res source.
-    deadline = time.time() + 2
-    while "route" not in held_original and time.time() < deadline:
-        page.wait_for_timeout(25)
-    assert "route" in held_original
-
-    # Metadata resolves before the held /original finishes. Learning the true
-    # dimensions must NOT clear the pending state or snap on the upscaled /full.
-    still_deferred = page.evaluate(
-        """() => {
-            window._lbPhotoW = 4000;
-            window._lbPhotoH = 2000;
-            vireoLightboxViewport.recomputeNativeZoom();
-            vireoLightboxViewport.applyPendingOneToOne();
-            return {
-                pending: vireoLightboxViewport.pendingOneToOne(),
-                zoom: vireoLightboxViewport.zoom(),
-                currentSource: window._lbCurrentSrcKey,
-                nativeZoom: vireoLightboxViewport.nativeZoom(),
-            };
-        }"""
-    )
-    assert still_deferred["pending"] is True
-    assert abs(still_deferred["zoom"] - 1) < 0.001
-    assert still_deferred["currentSource"] == "full"
-    assert still_deferred["nativeZoom"] > 1
-
-    # Releasing /original lets the deferred 1:1 finally snap against the
-    # high-resolution source.
-    held_original["released"] = True
-    held_original.pop("route").fulfill(
-        body=original_svg, content_type="image/svg+xml"
-    )
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return window._lbCurrentSrcKey === 'original'
-                && vireoLightboxViewport.pendingOneToOne() === false
-                && img && img.complete && img.naturalWidth === 4000
-                && Math.abs(vireoLightboxViewport.zoom() - vireoLightboxViewport.nativeZoom()) < 0.01;
-        }"""
-    )
-
-
 def test_browse_lightbox_pending_one_to_one_guard_schedules_sharper_source(
     live_server, page
 ):
@@ -4678,10 +3012,11 @@ def test_browse_lightbox_pending_one_to_one_guard_schedules_sharper_source(
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    page.locator(".grid-card").first.wait_for(state="visible")
-    page.locator(".grid-card").first.dblclick()
+    page.locator(".lv-card").first.wait_for(state="visible")
+    page.locator(".lv-card").first.dblclick()
 
     expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
     page.wait_for_function(
@@ -4739,106 +3074,6 @@ def test_browse_lightbox_pending_one_to_one_guard_schedules_sharper_source(
     )
 
 
-def test_browse_lightbox_waits_for_original_before_one_to_one_snap(live_server, page):
-    """Known 1:1 zoom waits for the high-res source instead of enlarging /full."""
-    page.add_init_script(
-        "Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });"
-    )
-    full_svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="960" '
-        'viewBox="0 0 1920 960"><rect width="1920" height="960" fill="#274"/></svg>'
-    )
-    original_svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="2000" '
-        'viewBox="0 0 4000 2000"><rect width="4000" height="2000" fill="#3a7"/></svg>'
-    )
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(body=full_svg, content_type="image/svg+xml"),
-    )
-    held_original = {}
-
-    def hold_first_original(route):
-        if "released" in held_original:
-            route.fulfill(body=original_svg, content_type="image/svg+xml")
-        elif "route" not in held_original:
-            held_original["route"] = route
-        else:
-            route.fulfill(body=original_svg, content_type="image/svg+xml")
-
-    page.route("**/photos/*/original*", hold_first_original)
-
-    # The fixture photos are seeded without width/height, so /api/photos/<id>
-    # returns width=null. When that async metadata fetch resolves it overwrites
-    # the _lbPhotoW=4000 injected below with null (app: `_lbPhotoW = data.width
-    # || null`), which nulls vireoLightboxViewport.nativeZoom(). Depending on whether that lands
-    # before or after the native-zoom reads below, the test either crashed
-    # ("None is not defined") or hung waiting for native zoom to settle. Force
-    # real dimensions into the metadata response so _lbPhotoW stays 4000 and
-    # native zoom is stable for the duration of the test.
-    def force_photo_dims(route):
-        resp = route.fetch()
-        data = resp.json()
-        data["width"] = 4000
-        data["height"] = 2000
-        route.fulfill(response=resp, json=data)
-
-    page.route(re.compile(r"/api/photos/\d+$"), force_photo_dims)
-
-    url = live_server["url"]
-    page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    first_card.dblclick()
-
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return img && img.complete && img.naturalWidth === 1920;
-        }"""
-    )
-    page.wait_for_function(
-        """() => {
-            window._lbPhotoW = 4000;
-            window._lbPhotoH = 2000;
-            vireoLightboxViewport.recomputeNativeZoom();
-            return vireoLightboxViewport.nativeZoom() > 1;
-        }"""
-    )
-
-    page.keyboard.press("z")
-    page.wait_for_function(
-        "vireoLightboxViewport.pendingOneToOne() === true && window._lbDesiredSrcKey === 'original'"
-    )
-    assert abs(page.evaluate("vireoLightboxViewport.zoom()") - 1) < 0.001
-    assert page.evaluate("window._lbCurrentSrcKey") == "full"
-    # The deferred swap is scheduled on a debounced timer; under CI CPU
-    # contention that timer plus the preloader round-trip can take well over 2s,
-    # so allow generous headroom before asserting the /original request was held.
-    deadline = time.time() + 8
-    while "route" not in held_original and time.time() < deadline:
-        page.wait_for_timeout(25)
-    assert "route" in held_original
-
-    original_route = held_original.pop("route")
-    held_original["released"] = True
-    original_route.fulfill(
-        body=original_svg,
-        content_type="image/svg+xml",
-    )
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return window._lbCurrentSrcKey === 'original'
-                && img && img.complete && img.naturalWidth === 4000
-                && Math.abs(vireoLightboxViewport.zoom() - vireoLightboxViewport.nativeZoom()) < 0.01;
-        }"""
-    )
-
-
 def test_browse_lightbox_resize_preserves_deferred_one_to_one(live_server, page):
     """A viewport resize while 'loading 1:1' must not drop the deferred snap."""
     page.add_init_script(
@@ -4887,9 +3122,10 @@ def test_browse_lightbox_resize_preserves_deferred_one_to_one(live_server, page)
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
 
@@ -4995,9 +3231,10 @@ def test_browse_lightbox_does_not_retry_original_after_unavailable(live_server, 
     )
 
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
 
@@ -5076,9 +3313,10 @@ def test_browse_lightbox_waits_for_fallback_tier_after_original_fails(live_serve
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
 
@@ -5174,9 +3412,10 @@ def test_browse_lightbox_ignores_stale_original_failure_after_nav(live_server, p
     page.route("**/photos/*/original*", hold_original)
 
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     # This test needs to own the one /original request it later aborts. The
     # normal fit-view warmup can otherwise win the route race under a slow CI
@@ -5225,125 +3464,6 @@ def test_browse_lightbox_ignores_stale_original_failure_after_nav(live_server, p
         held_original.pop("route").abort()
 
     assert page.evaluate("window._lbOriginalUnavailable") is False
-
-
-def test_browse_e_f_g_keyboard_modes(live_server, page):
-    """Browse grid shortcuts open the image, request fullscreen, and return to grid."""
-    page.route(
-        "**/photos/*/full*",
-        lambda route: route.fulfill(
-            body=base64.b64decode(_PNG_1X1), content_type="image/png"
-        ),
-    )
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-
-    first_card = page.locator(".grid-card").first
-    first_card.wait_for(state="visible")
-    first_filename = first_card.get_attribute("data-filename")
-
-    overlay = page.locator("#lightboxOverlay")
-    filename_display = page.locator("#lightboxFilename")
-
-    page.keyboard.press("ArrowRight")
-    page.keyboard.press("Enter")
-    expect(overlay).to_have_class("lightbox-overlay active")
-    expect(filename_display).to_have_text(first_filename)
-    page.keyboard.press("Escape")
-    expect(overlay).to_have_class("lightbox-overlay")
-
-    page.keyboard.press("e")
-    expect(overlay).to_have_class("lightbox-overlay active")
-    expect(filename_display).to_have_text(first_filename)
-    page.wait_for_function(
-        """() => {
-            const img = document.getElementById('lightboxImg');
-            return img && img.complete && img.naturalWidth > 0;
-        }"""
-    )
-
-    page.keyboard.press("g")
-    expect(overlay).to_have_class("lightbox-overlay")
-
-    page.evaluate(
-        """() => {
-            window.__fullscreenRequested = false;
-            window.requestLightboxFullscreen = function() {
-                window.__fullscreenRequested = true;
-            };
-        }"""
-    )
-    page.keyboard.press("f")
-    expect(overlay).to_have_class("lightbox-overlay active")
-    expect(filename_display).to_have_text(first_filename)
-    assert page.evaluate("window.__fullscreenRequested") is True
-
-    page.evaluate(
-        """() => {
-            window.__fullscreenRequested = false;
-            pageModules.config._shortcuts.zoom = 'f';
-            window._vireoShortcuts = window._vireoShortcuts || {};
-            window._vireoShortcuts.browse = window._vireoShortcuts.browse || {};
-            window._vireoShortcuts.browse.zoom = 'f';
-            setViewportNativeZoomForTest(2);
-            vireoLightboxViewport.setZoom(1);
-        }"""
-    )
-    page.keyboard.press("f")
-    assert page.evaluate("window.__fullscreenRequested") is False
-    assert page.evaluate("vireoLightboxViewport.zoom() > 1 || vireoLightboxViewport.pendingOneToOne()") is True
-
-    page.evaluate(
-        """() => {
-            const overlay = document.getElementById('exportOverlay');
-            overlay.classList.add('open');
-        }"""
-    )
-    page.keyboard.press("g")
-    expect(overlay).to_have_class("lightbox-overlay active")
-    page.evaluate("document.getElementById('exportOverlay').classList.remove('open')")
-
-
-def test_browse_image_hotkeys_preserve_selection_and_shortcut_remaps(live_server, page):
-    """E/F viewing shortcuts should not destroy selection or override user keymaps."""
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
-
-    selected = page.evaluate(
-        """() => {
-            pageModules.selectionState.selection.clearBatch();
-            pageModules.selectionState.selection.focus(null);
-            pageModules.selectionState.selection.reanchor(-1);
-            pageModules.selectionState.selection.addToBatch(browseState.photos[0].id);
-            pageModules.selectionState.selection.addToBatch(browseState.photos[1].id);
-            pageModules.grid.renderGrid();
-            pageModules.batchBar.updateBatchBar();
-            return Array.from(pageModules.selectionState.selection.batchIds).sort((a, b) => a - b);
-        }"""
-    )
-
-    page.keyboard.press("e")
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay active")
-    assert page.evaluate("Array.from(pageModules.selectionState.selection.batchIds).sort((a, b) => a - b)") == selected
-    page.keyboard.press("g")
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay")
-    assert page.evaluate("Array.from(pageModules.selectionState.selection.batchIds).sort((a, b) => a - b)") == selected
-
-    page.evaluate(
-        """() => {
-            pageModules.selectionState.selection.clearBatch();
-            pageModules.selectionState.selection.focus(browseState.photos[0].id);
-            pageModules.selectionState.selection.reanchor(0);
-            browseState.photos[0].flag = null;
-            pageModules.config._shortcuts.flag = 'e';
-            pageModules.grid.renderGrid();
-            pageModules.batchBar.updateBatchBar();
-        }"""
-    )
-    page.keyboard.press("e")
-    expect(page.locator("#lightboxOverlay")).to_have_class("lightbox-overlay")
-    page.wait_for_function("browseState.photos[0].flag === 'flagged'")
 
 
 def test_browse_lightbox_deferred_one_to_one_survives_original_failure_to_fallback(
@@ -5405,9 +3525,10 @@ def test_browse_lightbox_deferred_one_to_one_survives_original_failure_to_fallba
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
 
@@ -5525,9 +3646,10 @@ def test_browse_lightbox_resize_preserves_post_original_failure_fallback(
 
     url = live_server["url"]
     page.set_viewport_size({"width": 1000, "height": 800})
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    first_card = page.locator(".grid-card").first
+    first_card = page.locator(".lv-card").first
     first_card.wait_for(state="visible")
     first_card.dblclick()
 

@@ -350,7 +350,6 @@ interface NavbarApi {
   vireoRefreshPhotoRenders?: (photoIds: number[]) => void;
   vireoThumbnailUrl?: (photo: NavPhoto | number) => string;
   coerceSelectionOnContext?: (selection: Set<number>, photoId: number | null) => number[];
-  markMissingFoldersReconciliationPending?: () => void;
 }
 declare var Keymap: VireoKeymap;
 declare var VireoViewPreferences: {restoreAll(root?: ParentNode): void; set(name: string, value: string | number): void; get(name: string, fallback?: string | number): string | number;};

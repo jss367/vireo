@@ -39,7 +39,7 @@ def _open_subjects(page, photo):
 def test_keep_a_person_region_as_an_animal_and_undo(live_server, page, tmp_path):
     db = live_server["db"]
     photo, region = _person_only_photo(db, tmp_path)
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     _open_subjects(page, photo)
 
     expect(page.locator("#lightboxSubjectSummary")).to_have_text("Subjects (0) · 1 person/vehicle")
@@ -78,7 +78,7 @@ def test_keep_a_person_region_as_an_animal_and_undo(live_server, page, tmp_path)
     # One Undo step returns the region to the detector's label.
     assert page.request.post(live_server["url"] + "/api/undo").ok
     assert db.detections.row(region)["category"] == "person"
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     _open_subjects(page, photo)
     expect(page.locator("#lightboxSubjectUnkept")).to_contain_text("person · 44% · not checked for an animal")
     expect(page.locator(".lb-subject-card")).to_have_count(0)
@@ -104,7 +104,7 @@ def _classify(db, region):
 def test_taking_a_keep_back_says_its_predictions_were_removed(live_server, page, tmp_path):
     db = live_server["db"]
     photo, region = _person_only_photo(db, tmp_path)
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     _open_subjects(page, photo)
     unkept = page.locator("#lightboxSubjectUnkept")
 

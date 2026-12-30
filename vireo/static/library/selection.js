@@ -11,6 +11,10 @@ const pairs = window.VireoBrowseCompare.create({
   showToast:message => failure(new Error(message)),
 });
 window.VireoBrowseCompare.bindControls(document, () => pairs);
+document.addEventListener('photo:metadatachanged',event => {
+  if (!pairs.isOpen() || !(event instanceof CustomEvent)) return;
+  for (const id of event.detail?.photoIds || []) void pairs.refreshMetadata(id).catch(failure);
+});
 window.addEventListener('keydown', event => {
   if (!pairs.isOpen()) return;
   if (event.key === 'ArrowLeft') pairs.step(-1);
@@ -70,9 +74,9 @@ export function mapHint(ids, rows) {
 }
 
 /** @param {MouseEvent} event @param {number[]} ids @param {Data} row
- * @param {{open:()=>void, map:()=>void, mapHint?:string, paste:()=>Promise<boolean>, details:(action?:string)=>void, exportPhotos:()=>void,
+ * @param {{locations:(time:boolean)=>void, open:()=>void, map:()=>void, mapHint?:string, paste:()=>Promise<boolean>, details:(action?:string)=>void, exportPhotos:()=>void,
  *   edit:()=>void, versions:()=>void, copy:()=>void, evidence:()=>void, review:import('./keyboard.js').Review, narrow:()=>void}} handlers */
-export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,exportPhotos,edit,versions,copy,evidence,review,narrow}) {
+export function photoMenu(event, ids, row, {locations,open,map,mapHint,paste,details,exportPhotos,edit,versions,copy,evidence,review,narrow}) {
   event.preventDefault();
   const menu = window.buildPhotoMenu(ids, {
     here:'browse', filename:row.filename,
@@ -91,6 +95,8 @@ export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,expor
   const copied = window.vireoEditNav?.getCopiedRecipe();
   menu.push({separator:true},
     {label:'Details and metadata…',onClick:() => details()},
+    {label:'Name locations from GPS',onClick:()=>locations(false)},
+    {label:'Group missing GPS by time',onClick:()=>locations(true)},
     {label:'Set photo pin…',onClick:() => details('pin')},
     {label:'Show on map',disabled:!!mapHint,disabledHint:mapHint,onClick:map},
     {label:'Copy edit settings',onClick:() => copySettings(row).catch(failure)},

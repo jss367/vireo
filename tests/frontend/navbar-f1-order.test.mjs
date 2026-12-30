@@ -7,8 +7,8 @@ import {moduleAsScript} from './module-source.mjs';
 
 const read = path => readFileSync(path, 'utf8');
 const navbar = read(process.env.VIREO_NAVBAR_TEMPLATE || 'vireo/templates/_navbar.html');
-const page = read('vireo/templates/browse.html').replace(/\{%\s*include\s+'_navbar\.html'\s*%\}/, navbar);
-const paths = ['/static/navbar-boot.js', '/static/help.js', '/static/browse/boot.js'];
+const page = read('vireo/templates/library.html').replace(/\{%\s*include\s+'_navbar\.html'\s*%\}/, navbar);
+const paths = ['/static/navbar-boot.js', '/static/help.js', '/static/library/boot.js'];
 const tags = [...page.matchAll(/<script\b([^>]*)>/g)].map(match => {
   const attrs = match[1];
   return {src: attrs.match(/\bsrc="([^"]+)"/)?.[1], deferred: /\bdefer\b|\btype="module"/.test(attrs)};
@@ -52,7 +52,7 @@ function harness({sheet = false, lightbox = false} = {}) {
   if (lightbox) elements.lightboxOverlay.classList.add('active');
   const ctx = vm.createContext({
     HTMLElement: Element, HTMLInputElement: class extends Element {},
-    navigator: {platform: 'MacIntel'}, location: {pathname: '/browse'},
+    navigator: {platform: 'MacIntel'}, location: {pathname: '/library'},
     document: {body: new Element('BODY'), getElementById: id => elements[id] || null,
       createElement: () => new Element(), querySelector: selector => {
         if (selector.includes('.help-overlay.active') && elements.helpModal.classList.contains('active')) return elements.helpModal;

@@ -4,7 +4,7 @@ def test_browser_transport_authenticates_internal_mutations(live_server, page):
     url = live_server["url"]
     photo_id = live_server["data"]["photos"][0]
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     cookies = page.context.cookies(url)
     session = next(cookie for cookie in cookies if cookie["name"] == "vireo_session")
     assert session["httpOnly"] is True

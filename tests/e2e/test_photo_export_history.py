@@ -68,8 +68,8 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     exported = dest / "2024-03-10" / "hawk1.jpg"
     moved = exported.rename(dest / "moved.jpg")
 
-    page.goto(f"{root}/browse")
-    page.locator(f'.grid-card[data-id="{pid}"]').click()
+    page.goto(f"{root}/library")
+    page.locator(f'.lv-card[data-photo="{pid}"] img').dblclick()
     history.locator("summary").click()
     expect(history).to_contain_text("File unavailable")
     history.get_by_text("Locate…").click()
@@ -77,12 +77,19 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     history.get_by_text("Verify and relink").click()
     expect(history.locator(".eh-path")).to_have_text(str(moved))
     history.get_by_text("Re-export…").click()
+    page.get_by_role("button", name="Back to settings").click()
     expect(page.locator("#exportDest")).to_have_value(str(dest))
     expect(page.locator("#exportQuality")).to_have_value("78")
     expect(page.locator("#exportPreset")).to_have_value("custom")
     assert page.evaluate("localStorage.getItem('vireo.export.lastPreset')") == "saved:Main"
     expect(page.locator("#exportTemplate")).to_have_value("{date}/{original}")
     page.locator("#exportSubmitBtn").click()
+    page.get_by_role("button", name="Start export").click()
+    expect(page.locator("#dialogBody")).to_contain_text("Follow progress in Jobs")
+    expect(page.locator("#toastContainer")).to_contain_text("exported", ignore_case=True,timeout=15000)
+    page.locator("#closeViewDialog").click()
+    page.locator(f'.lv-card[data-photo="{pid}"] img').dblclick()
+    history.locator("summary").click()
     expect(history.locator("article")).to_have_count(2, timeout=15000)
     assert moved.is_file() and exported.is_file()
 
@@ -123,8 +130,8 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     latest = db.photo_exports.records(pid)[0]
     assert latest["path"] == str(numbered)
 
-    page.goto(f"{root}/browse?photo_id={pid}")
-    card = page.locator(f'.grid-card[data-id="{pid}"]')
+    page.goto(f"{root}/library?source=library")
+    card = page.locator(f'.lv-card[data-photo="{pid}"]')
     expect(card).to_be_visible()
     # A pair discovered after the grid loaded must be reflected at right-click.
     with db.transaction():
@@ -147,7 +154,7 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
         menu.get_by_text("Reveal latest JPEG export in Finder").click()
     other = live_server["data"]["photos"][1]
     with page.expect_response(f"{root}/api/photos/{other}/reveal-targets"):
-        page.locator(f'.grid-card[data-id="{other}"]').click(button="right")
+        page.locator(f'.lv-card[data-photo="{other}"]').click(button="right")
     expect(menu.get_by_text("Reveal in Finder", exact=True)).to_be_visible()
     expect(menu.get_by_text("JPEG in Finder")).to_have_count(0)
     expect(menu.get_by_text("JPEG Export in Finder")).to_have_count(0)

@@ -44,7 +44,7 @@ def test_navbar_buttons_round_trip_saved_actions(live_server, page, action):
     if action == 'edit-recipe':
         method, body = 'PUT', {'rotation': 90}
     before = state()
-    page.goto(live_server['url'] + '/browse')
+    page.goto(live_server['url'] + '/library')
     expect(page.locator('#historyUndoBtn')).to_be_disabled()
     status = page.evaluate('''async ({url, method, body}) => {
       const response = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});

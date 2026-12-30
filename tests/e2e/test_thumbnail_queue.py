@@ -147,20 +147,20 @@ def test_late_body_from_previous_edit_cannot_replace_new_pixels(page):
 
 def test_browse_reject_works_while_thumbnail_downloads_are_pending(live_server, page):
     pending = []
-    page.route('**/thumbnails/*', lambda route: pending.append(route))
-    page.goto(f"{live_server['url']}/browse", wait_until='domcontentloaded')
-    cards = page.locator('#grid > .grid-card')
+    page.route('**/api/library/media/*/*/thumbnail*', lambda route: pending.append(route))
+    page.goto(f"{live_server['url']}/library", wait_until='domcontentloaded')
+    cards = page.locator('.lv-card')
     expect(cards).to_have_count(5)
-    page.wait_for_function("document.querySelectorAll('#grid img[data-thumbnail-src]').length === 5")
+    page.wait_for_function("document.querySelectorAll('.lv-card img[data-thumbnail-src]').length === 5")
     cards.nth(0).click(modifiers=['ControlOrMeta'])
     cards.nth(1).click(modifiers=['ControlOrMeta'])
     with page.expect_response(lambda response: '/api/batch/flag' in response.url) as saved:
         page.keyboard.press('x')
     assert saved.value.ok
-    expect(page.locator('#grid .flag-rejected')).to_have_count(2)
+    expect(page.locator('.lv-card .lv-reject')).to_have_count(2)
     assert pending  # No thumbnail response was needed to apply the action.
     # Edits must refresh the canonical URL even before a thumbnail has a src.
-    photo_id = int(cards.nth(0).get_attribute('data-id'))
+    photo_id = int(cards.nth(0).get_attribute('data-photo'))
     page.evaluate('''id => {
       _vireoBumpRenderVersion(id);
       vireoRefreshPhotoRenders([id]);
@@ -173,18 +173,22 @@ def test_browse_reject_works_while_thumbnail_downloads_are_pending(live_server, 
 
 
 def test_browse_displays_cached_thumbnails_and_refreshes_after_edits(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
-    image = page.locator('#grid > .grid-card img').first
+    page.goto(f"{live_server['url']}/library")
+    image = page.locator('.lv-card img').first
     expect(image).to_have_attribute('src', re.compile(r'^blob:'))
-    page.wait_for_function("document.querySelector('#grid > .grid-card img').naturalWidth > 0")
-    photo_id = int(page.locator('#grid > .grid-card').first.get_attribute('data-id'))
+    page.wait_for_function("document.querySelector('.lv-card img').naturalWidth > 0")
+    photo_id = int(page.locator('.lv-card').first.get_attribute('data-photo'))
+    from e2e.test_library_image_loading import _local_only_recipe
+
     previous_url = image.get_attribute('src')
-    page.evaluate("""id => {
-      _lbEditVersionByPhoto[String(id)] = 'queue-test';
-      _lbRefreshThumbnailCache(id, 'queue-test');
-    }""", photo_id)
-    expect(image).to_have_attribute('data-thumbnail-src', re.compile(r'editv=queue-test'))
+    previous_key = image.get_attribute('data-thumbnail-src')
+    db = live_server["db"]
+    with db.transaction():
+        db.set_photo_edit_recipe(photo_id, _local_only_recipe(1))
+    page.reload()
+    expect(image).to_have_attribute("src", re.compile(r"^blob:"))
+    expect(image).not_to_have_attribute("data-thumbnail-src", previous_key)
     page.wait_for_function('''previous => {
-      const img = document.querySelector('#grid > .grid-card img');
+      const img = document.querySelector('.lv-card img');
       return img.src !== previous && img.complete && img.naturalWidth > 0;
     }''', arg=previous_url)

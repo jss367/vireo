@@ -69,6 +69,10 @@ class _ClipRules:
         if "rules" in node:
             return {"mode": node.get("mode", "all"), "rules": [self._translate(child) for child in node["rules"]]}
         field = node["field"]
+        if field == "library_media":
+            return self._clips(lambda clip: node.get("value") == "videos")
+        if field == "available_photos":
+            return self._clips(lambda clip: True)
         if field in _COLUMN_FIELDS:
             return node
         # A fixed list of photos never names a clip.
@@ -194,3 +198,12 @@ def in_view(resolved: ResolvedView) -> JsonDict:
         return result
     result["clips"] = [clip for clip in clips if clip["id"] in matching]
     return result
+
+
+def species_counts(resolved: ResolvedView) -> list[JsonDict]:
+    """One vote per matching clip even when the same species appears several times."""
+    counts: dict[str, int] = {}
+    for clip in in_view(resolved)["clips"]:
+        for name in _species(clip):
+            counts[name] = counts.get(name, 0) + 1
+    return [{"value": name, "count": count} for name, count in counts.items()]

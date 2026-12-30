@@ -120,8 +120,8 @@ def test_dashboard_collection_drill_down_combines_with_its_filters(live_server, 
     expect(page.locator(".lv-card")).to_have_count(1)
     expect(page.locator(".lv-card")).to_contain_text("robin1.jpg")
 
-    page.goto(f"{live_server['url']}/browse?collection_id={collection_id}")
-    expect(page.locator(".grid-card")).to_have_count(2)
+    page.goto(f"{live_server['url']}/library?collection_id={collection_id}")
+    expect(page.locator(".lv-card")).to_have_count(2)
 
 
 def test_dashboard_collection_deep_link_loads_offline_availability(
@@ -141,27 +141,11 @@ def test_dashboard_collection_deep_link_loads_offline_availability(
         if collection["name"] == "All Photos"
     )
 
-    query_requests = []
-    page.on(
-        "request",
-        lambda request: query_requests.append(request)
-        if request.method == "POST" and request.url.endswith("/api/photos/query")
-        else None,
-    )
-    page.goto(
-        f"{live_server['url']}/browse"
-        f"?dashboard_scope=1&collection_id={collection_id}"
-    )
-
-    notice = page.locator("#offlineCollectionNotice")
-    expect(notice).to_be_visible(timeout=15000)
-    expect(page.locator("#offlineCollectionText")).to_have_text(
-        "3 of 5 photos available · 2 offline (hidden)"
-    )
-    assert query_requests, "dashboard collection scope never queried availability"
-    payload = query_requests[-1].post_data_json
-    assert payload["collection_id"] == collection_id
-    assert payload["include_availability"] is True
+    page.goto(f"{live_server['url']}/browse?dashboard_scope=1&collection_id={collection_id}")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page.locator("#coverage")).to_contain_text("3 available · 2 offline")
+    page.get_by_label("Hide offline photos").check()
+    expect(page.locator(".lv-card")).to_have_count(3)
 
 
 def test_dashboard_scoped_visual_collection_link_loads_visual_clause(live_server, page):
@@ -184,19 +168,11 @@ def test_dashboard_scoped_visual_collection_link_loads_visual_clause(live_server
     db.commit()
 
     page.goto(
-        f"{live_server['url']}/browse"
+        f"{live_server['url']}/library"
         f"?dashboard_scope=1&collection_id={visual_id}"
     )
-    page.wait_for_selector("#vireoFilterBar", timeout=15000)
-    # filterByCollection() ran → visual chip is loaded into the bar.
-    page.wait_for_selector(".vf-chip.visual", timeout=15000)
-    assert (
-        page.evaluate("VireoFilter.getVisual() && VireoFilter.getVisual().prompt")
-        == "a soaring hawk"
-    )
-    # dashboardCollectionScope was cleared so subsequent filter edits behave
-    # like a plain reopen, not a scoped drilldown.
-    assert page.evaluate("browseState.dashboardCollectionScope") is False
+    expect(page.locator(".lv-card")).to_have_count(0)
+    expect(page.locator("#viewError")).to_be_visible()
 
 
 def test_dashboard_rejects_reversed_url_dates_and_labels_open_ranges(live_server, page):

@@ -3,6 +3,8 @@
 import pytest
 from playwright.sync_api import expect
 
+from e2e.library_requests import inspect_on_open
+
 
 def _open(page, ids):
     # Review and other grids can supply a list with no rating. The detail
@@ -27,10 +29,11 @@ def _expect_rating(group, value):
 
 
 def test_browse_stars_shortcuts_and_context_menu_share_one_rating(live_server, page):
-    page.goto(live_server["url"] + "/browse")
-    first = page.locator(".grid-card").first
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
+    first = page.locator(".lv-card").first
     first.dblclick()
-    photo_id = int(first.get_attribute("data-id"))
+    photo_id = int(first.get_attribute("data-photo"))
     stars = page.get_by_role("group", name="Star rating")
     expect(stars.locator("button")).to_have_count(5)
     _expect_rating(stars, 4)
@@ -50,16 +53,15 @@ def test_browse_stars_shortcuts_and_context_menu_share_one_rating(live_server, p
     page.locator("#lightboxImg").dispatch_event("contextmenu", {"clientX": 200, "clientY": 100})
     page.locator(".vireo-ctx-chip", has_text="5").click()
     _expect_rating(stars, 5)
-    assert page.evaluate("id => browseState.photos.find(p => p.id === id).rating", photo_id) == 5
     assert live_server["db"].photos.get(photo_id)["rating"] == 5
-    assert writes == [{"photo_ids": [photo_id], "rating": n} for n in (3, 0, 5)]
+    assert writes == [{"photo_ids": [photo_id], "rating": n, "require_editable": True} for n in (3, 0, 5)]
 
     assert page.evaluate("doUndo()")
     _expect_rating(stars, 0)
     assert page.evaluate("doRedo()")
     _expect_rating(stars, 5)
 
-    page.evaluate("pageModules.shared.setKeyboardShortcuts({browse: {rate_0: 'q', rate_2: 'j'}})")
+    page.evaluate("Object.assign(window._vireoShortcuts.browse, {rate_0: 'q', rate_2: 'j'})")
     page.keyboard.press("2")
     _expect_rating(stars, 5)
     page.keyboard.press("j")
@@ -122,8 +124,9 @@ def test_slow_initial_detail_cannot_replace_a_confirmed_rating(live_server, page
 
 
 def test_rapid_ratings_restore_the_last_success_when_a_later_save_fails(live_server, page):
-    page.goto(live_server["url"] + "/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.dblclick()
     stars = page.get_by_role("group", name="Star rating")
     _expect_rating(stars, 4)
     writes = []
@@ -175,14 +178,18 @@ def test_rating_save_follows_its_photo_across_navigation(live_server, page):
 
 
 def test_undo_supersedes_a_save_still_refreshing_browse(live_server, page):
-    page.goto(live_server["url"] + "/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.dblclick()
     stars = page.get_by_role("group", name="Star rating")
     _expect_rating(stars, 4)
+    page.wait_for_function("vireoLightboxSession.displayedPhotoId() !== null && !lbState.visualTransitionPending")
     # The history guard ends with the POST. A grid hook can still be
     # refreshing a stack cover while the user undoes the saved rating.
     page.evaluate("""() => {
-        const save = Vireo.pageHook('setRatingFor');
+        const save = (id, rating) => window.safeFetch('/api/batch/rating', {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({photo_ids:[id],rating})
+        });
         Vireo.registerPageHooks({setRatingFor: async (id, rating) => {
             const ok = await save(id, rating);
             await new Promise(resolve => { window.finishRefresh = resolve; });

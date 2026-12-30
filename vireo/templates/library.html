@@ -49,7 +49,6 @@
         <li><button type="button" id="reopenReview" disabled>Reopen review…</button></li>
         <li><button type="button" id="manageCollections">Manage smart collections…</button></li>
         <li><label><input id="inspectOnOpen" type="checkbox"> Open Inspect on double-click</label></li>
-        <li><button type="button" id="detailedGrid" title="Open this view in the earlier photo grid">Detailed grid</button></li>
         <li><button type="button" id="detectionGrid" aria-pressed="false">Detection boxes</button></li>
         <li><button type="button" id="calendarGrid">Calendar heatmap</button></li>
         <li><a href="/import">Import photos</a></li>
@@ -82,6 +81,10 @@
             </svg>
           </button>
           <div class="lv-view-controls">
+            <select id="viewMedia" aria-label="Media type" title="Media type">
+              <option value="">All media</option><option value="photos">Photos</option><option value="videos">Videos</option>
+            </select>
+            <label id="availabilityLabel"><input id="onlineOnly" type="checkbox"> Hide offline photos</label>
             <select id="viewSort" aria-label="Photo order">
               <option value="date_desc">Newest</option><option value="date">Oldest</option>
               <option value="rating">Rating</option><option value="quality">Quality</option>
@@ -164,6 +167,7 @@
 <link rel="stylesheet" href="/static/vireo-browse-compare.css">
 <link rel="stylesheet" href="/static/vireo-batch-edits.css">
 <script defer src="/static/vireo-dialog.js"></script>
+<script defer src="/static/vireo-export-job.js"></script>
 <script defer src="/static/vireo-preview-histogram.js"></script>
 <script defer src="/static/vireo-batch-edits.js"></script>
 <script defer src="/static/vireo-release-originals.js"></script>

@@ -42,10 +42,10 @@ def batch_photos(live_server, tmp_path):
 
 
 def _open_batch(page, live_server, ids):
-    page.goto(live_server['url'] + '/browse')
+    page.goto(live_server['url'] + '/library')
     for pid in ids:
-        page.locator(f'.grid-card[data-id="{pid}"]').click(modifiers=['Meta'])
-    page.locator('#batchDevelopBtn').click()
+        page.locator(f'.lv-card[data-photo="{pid}"]').click(modifiers=['Meta'])
+    page.locator("#selectionStrip").get_by_role("button", name="Edit", exact=True).click()
     dialog = page.get_by_role('dialog')
     expect(dialog.get_by_label('Adjustment', exact=True)).to_be_enabled()
     return dialog
@@ -207,14 +207,14 @@ def test_batch_adjustments_work_when_optional_presets_fail(live_server, page, ba
         assert live_server['db'].get_photo_edit_recipe(pid)['adjustments']['exposure'] == .7
 
 
-@pytest.mark.parametrize("entry", ["More", "right-click"])
+@pytest.mark.parametrize("entry", ["Actions", "right-click"])
 def test_menu_edits_both_selected_photos(live_server, page, batch_photos, entry):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     for pid in batch_photos:
-        card = page.locator(f'.grid-card[data-id="{pid}"]')
+        card = page.locator(f'.lv-card[data-photo="{pid}"]')
         card.click(modifiers=["Meta"])
-    if entry == "More":
-        page.locator("#batchMoreBtn").click()
+    if entry == "Actions":
+        page.locator("#actionMenu").click()
     else:
         card.click(button="right")
     page.get_by_role("menuitem", name="Edit selected photos…", exact=True).click()

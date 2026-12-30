@@ -77,12 +77,14 @@ def test_storage_releases_all_cached_originals(live_server, page, cached_photo):
 
 @pytest.mark.parametrize("scope", ["selection", "folder"])
 def test_browse_releases_originals_from_context_menu(live_server, page, cached_photo, scope):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     if scope == "selection":
-        page.locator(f'.grid-card[data-id="{cached_photo["id"]}"]').click(button="right")
+        page.locator(f'.lv-card[data-photo="{cached_photo["id"]}"]').click(button="right")
         page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Local storage", exact=True).click()
     else:
-        page.locator(f'.tree-item[data-folder-id="{cached_photo["folder_id"]}"]').click(button="right")
+        from e2e.test_library_navigation import _library_section
+        folders = _library_section(page, "Folders")
+        folders.locator(f'[data-row="manage-{cached_photo["folder_id"]}"]').click()
     target = "for 1 selected photo" if scope == "selection" else "in this folder and subfolders"
     item = page.locator(".vireo-ctx-menu").get_by_text(f"Release cached originals {target}…", exact=True)
     expect(item).to_be_visible()

@@ -395,7 +395,10 @@ export function _lbRenderEyeCrosshair(/** @type {LightboxPhoto | null | undefine
   _lbApplyTrackEyeState();
 }
 
+// A source switch can request boxes again for the same photo before the first response.
+let detectionRequest = 0;
 export function _lbLoadDetections(/** @type {number} */ photoId) {
+  const request = ++detectionRequest;
   const container = document.getElementById('lightboxDetections');
   if (!container) return;
   container.innerHTML = '';
@@ -406,8 +409,7 @@ export function _lbLoadDetections(/** @type {number} */ photoId) {
   /** @type {Promise<LightboxDetection[]>} */ (safeFetch('/api/detections/' + photoId, {}, {toast: lbOverlays.boxesVisible}))
     .then(function(detections) {
       if (!detections || detections.length === 0) return;
-      // Only render if still viewing the same photo
-      if (vireoLightboxSession.requestedPhotoId() !== photoId) return;
+      if (request !== detectionRequest || vireoLightboxSession.requestedPhotoId() !== photoId) return;
       if (!_lbSourceOverlaysAvailable()) {
         container.innerHTML = '';
         _lbApplyBoxesVisibility();

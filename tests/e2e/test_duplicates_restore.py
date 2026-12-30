@@ -229,7 +229,7 @@ def _seed_catalog_cleanup(db):
 
 def test_cleanup_banner_opens_current_copies_without_a_saved_scan(live_server, page):
     _seed_catalog_cleanup(live_server["db"])
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     expect(page.locator("#dupCleanupMsg")).to_contain_text("1 duplicate file copy could be cleaned up")
     open_notices(page)
     page.locator("#dupCleanupBanner a").click()

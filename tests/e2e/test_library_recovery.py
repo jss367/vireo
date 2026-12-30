@@ -144,7 +144,7 @@ def test_desktop_tool_switch_closes_the_previous_grid_inspector(live_server, pag
     expect(overlay).to_be_hidden()
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") is None
 
-    page.evaluate("handleNativeMenuCommand('navigate', '/browse')")
+    page.evaluate("handleNativeMenuCommand('navigate', '/library')")
     expect(cards).to_have_count(5)
     cards.last.locator("button").press("i")
     expect(overlay).to_be_visible()
@@ -514,8 +514,8 @@ def test_photo_menu_names_inspect_and_sets_delete_apart(live_server, page):
     cards.first.locator("img").click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     labels = menu.locator(".vireo-ctx-item").all_text_contents()
-    # Sentence case: only the first word, page names and proper nouns are capitalized.
-    allowed = {"Browse", "Finder", "File", "Explorer", "JPEG", "iNaturalist", "Highlights", "RAW"}
+    # Sentence case: capitalize the first word, page names, proper nouns and acronyms.
+    allowed = {"Browse", "Finder", "File", "Explorer", "GPS", "JPEG", "iNaturalist", "Highlights", "RAW"}
     for label in labels:
         words = label.replace("…", "").split()
         assert all(word[0].islower() or word in allowed or not word[0].isalpha() for word in words[1:]), label

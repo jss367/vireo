@@ -10,7 +10,6 @@ from PIL import Image
 from playwright.sync_api import expect
 
 from e2e.library_requests import card_id, hold, settle
-from e2e.test_browse_edit_render_key import _local_only_recipe
 from e2e.test_library_recovery import _home
 
 PREVIEW = "**/api/library/media/*/*/preview?*"
@@ -381,3 +380,14 @@ def test_every_locked_step_gets_its_own_quiet_period(live_server, page, images):
     expect(page.locator(".lv-switching")).to_have_count(0)
     expect(page.locator(STATUS)).to_be_empty()
     assert len(pending) == 2
+
+
+def _local_only_recipe(subject_exposure):
+    return {
+        "local": {
+            "mask": {"ref": "a1b2c3d4e5f6", "source_digest": "sha1:0011223344556677"},
+            "regions": [
+                {"region": "subject", "adjustments": {"exposure": subject_exposure}},
+            ],
+        },
+    }

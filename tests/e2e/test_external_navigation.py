@@ -76,7 +76,7 @@ def _resolve_token_validation(page, held):
 
 
 def test_native_dialog_options_for_multiple_folders_and_filtered_files(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate("""async () => {
         await pickDirectory('Select source folders', {multiple: true});
@@ -98,7 +98,7 @@ def test_native_dialog_options_for_multiple_folders_and_filtered_files(live_serv
 
 
 def test_github_draft_goes_to_the_browser_but_stays_out_of_logs(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate("window.logInfo = message => window.lastOpenLog = message")
     page.locator("#helpToggle").click()
@@ -115,7 +115,7 @@ def test_github_draft_goes_to_the_browser_but_stays_out_of_logs(live_server, pag
 
 
 def test_native_quick_open_reviews_checked_metadata_before_opening(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     original_url = page.url
     _mock_tauri(page)
 
@@ -147,7 +147,7 @@ def test_missing_token_keeps_setup_in_view_in_place_of_send(
     live_server, page,
 ):
     page.set_viewport_size({"width": 1000, "height": 540})
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate("document.documentElement.setAttribute('data-theme', 'vireo-gold')")
 
@@ -178,7 +178,7 @@ def test_missing_token_keeps_setup_in_view_in_place_of_send(
 
 
 def test_valid_inline_token_switches_modal_to_direct_submission(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     submissions = []
 
@@ -229,7 +229,7 @@ def test_valid_inline_token_switches_modal_to_direct_submission(live_server, pag
 
 
 def test_stale_token_validation_does_not_reopen_closed_modal(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     held_token_checks = _defer_token_validation(page)
     page.evaluate("item => openInatQuickModal([item], [])", _item())
@@ -245,7 +245,7 @@ def test_stale_token_validation_does_not_reopen_closed_modal(live_server, page):
 
 
 def test_stale_token_validation_does_not_replace_new_quick_modal(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     held_token_checks = _defer_token_validation(page)
     page.evaluate("item => openInatQuickModal([item], [])", _item())
@@ -265,7 +265,7 @@ def test_stale_token_validation_does_not_replace_new_quick_modal(live_server, pa
 
 
 def test_token_free_export_uses_checked_metadata(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate(
         """
@@ -334,7 +334,7 @@ def test_token_free_export_uses_checked_metadata(live_server, page):
 
 
 def test_folder_picker_result_does_not_export_replacement_modal(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate(
         """
@@ -384,7 +384,7 @@ def test_folder_picker_result_does_not_export_replacement_modal(live_server, pag
 
 
 def test_export_button_guards_pending_folder_picker(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate(
         """
@@ -421,7 +421,7 @@ def test_export_button_guards_pending_folder_picker(live_server, page):
 
 
 def test_closing_quick_modal_closes_export_stream(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate(
         """
@@ -458,7 +458,7 @@ def test_closing_quick_modal_closes_export_stream(live_server, page):
 
 
 def test_quick_open_can_omit_all_metadata_for_generic_upload(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate("item => openInatQuickModal([item], [])", _item())
 
@@ -477,7 +477,7 @@ def test_quick_open_can_omit_all_metadata_for_generic_upload(live_server, page):
 
 
 def test_native_open_failure_stays_put_and_offers_retry_and_copy(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     original_url = page.url
     _mock_tauri(page, fail_open=True)
 
@@ -496,7 +496,7 @@ def test_native_open_failure_stays_put_and_offers_retry_and_copy(live_server, pa
 
 
 def test_browser_popup_block_never_replaces_vireo(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     original_url = page.url
     page.evaluate(
         """
@@ -522,7 +522,7 @@ def test_browser_popup_block_never_replaces_vireo(live_server, page):
 
 
 def test_quick_upload_uses_real_link_when_tauri_bridge_is_missing(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("delete window.__TAURI_INTERNALS__")
     fallback_base = f"{live_server['url']}/fake-inaturalist-upload"
     page.evaluate(
@@ -572,13 +572,13 @@ def test_internal_links_are_not_claimed_by_external_handler(live_server, page):
     page.goto(f"{live_server['url']}/settings")
     _mock_tauri(page)
 
-    assert page.evaluate("_isExternalHttpUrl('/browse')") is False
+    assert page.evaluate("_isExternalHttpUrl('/library')") is False
     assert page.evaluate("_isExternalHttpUrl('https://example.com')") is True
     assert _open_commands(page) == []
 
 
 def test_batch_quick_uploads_require_explicit_per_item_open(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page, fail_copy=True)
     items = [
         _item(1),
@@ -618,7 +618,7 @@ def test_batch_quick_uploads_require_explicit_per_item_open(live_server, page):
 
 
 def test_native_copy_url_uses_system_clipboard_plugin(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.evaluate("item => openInatQuickModal([item], [])", _item())
     page.evaluate(
@@ -658,7 +658,7 @@ def test_native_copy_url_uses_system_clipboard_plugin(live_server, page):
 
 
 def test_batch_quick_open_preserves_preparation_failures(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
 
     failures = [
@@ -685,7 +685,7 @@ def test_copy_url_fallback_does_not_reuse_stale_failure_modal_value(live_server,
     once with URL A, a subsequent copyExternalUrl(URL_B) call whose clipboard
     write rejects must copy URL_B — not the stale value still sitting in
     #externalOpenModalUrl."""
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     stale_url = "https://www.inaturalist.org/observations/upload?taxon_name=Stale"
     fresh_url = "https://www.inaturalist.org/observations/upload?taxon_name=Fresh"
 
@@ -726,7 +726,7 @@ def test_copy_url_fallback_does_not_reuse_stale_failure_modal_value(live_server,
 
 
 def test_duplicate_quick_upload_does_not_auto_open(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
 
     page.evaluate("item => openInatQuickModal([item], [])", _item(1, duplicate=True))
@@ -768,7 +768,7 @@ def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, 
     monkeypatch.setattr(inat_oauth, "_system_store", lambda: store)
     provider = MagicMock(side_effect=[{"access_token": "grant"}, {"api_token": "jwt"}, {"login": "birder42"}])
     monkeypatch.setattr(inat_oauth, "_request", provider)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("item => openInatQuickModal([item], [])", _item())
     page.get_by_role("link", name="Connect once in Settings").click()
     expect(page.locator("#inatClientId")).to_have_value(inat_oauth.DEFAULT_CLIENT_ID)
@@ -790,7 +790,7 @@ def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, 
     expect(page.locator("#inatAccountStatus")).to_have_text("Connected as birder42")
     expect(page.locator("#cfgInatToken")).to_be_hidden()
     store.set_password.assert_called_once()
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1)")
     expect(page.locator("#inatModalTitle")).to_contain_text("as birder42")
     expect(page.locator("#inatSubmitBtn")).to_be_enabled()
@@ -803,7 +803,7 @@ def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, 
 
 
 def test_native_inat_review_always_opens_and_publish_can_stay_in_vireo(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _mock_tauri(page)
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json={**_item(), "mode": "direct"}))
     url = "https://www.inaturalist.org/observations/new?local_photo_id=87"

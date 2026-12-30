@@ -2,6 +2,8 @@ import base64
 
 from playwright.sync_api import expect
 
+from e2e.library_requests import inspect_on_open
+
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
@@ -9,9 +11,10 @@ PNG_1X1 = base64.b64decode(
 
 def test_browse_compare_two_selected_photos(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    cards = page.locator(".grid-card")
+    cards = page.locator(".lv-card")
     cards.first.wait_for(state="visible")
     assert cards.count() >= 2
 
@@ -21,7 +24,7 @@ def test_browse_compare_two_selected_photos(live_server, page):
     cards.nth(0).click(modifiers=["Meta"])
     cards.nth(1).click(modifiers=["Meta"])
 
-    compare_btn = page.locator("#compareBtn")
+    compare_btn = page.locator("#selectionStrip").get_by_role("button", name="Compare")
     expect(compare_btn).to_be_visible()
     compare_btn.click()
 
@@ -37,9 +40,10 @@ def test_browse_compare_two_selected_photos(live_server, page):
 
 def test_browse_compare_steps_through_selected_pairs(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    cards = page.locator(".grid-card")
+    cards = page.locator(".lv-card")
     cards.first.wait_for(state="visible")
     assert cards.count() >= 3
 
@@ -49,7 +53,7 @@ def test_browse_compare_steps_through_selected_pairs(live_server, page):
     cards.nth(0).click(modifiers=["Meta"])
     cards.nth(1).click(modifiers=["Meta"])
     cards.nth(2).click(modifiers=["Meta"])
-    page.locator("#compareBtn").click()
+    page.locator("#selectionStrip").get_by_role("button", name="Compare").click()
 
     page.keyboard.press("ArrowRight")
 
@@ -60,9 +64,10 @@ def test_browse_compare_steps_through_selected_pairs(live_server, page):
 
 def test_browse_compare_opens_with_c_shortcut(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    cards = page.locator(".grid-card")
+    cards = page.locator(".lv-card")
     cards.first.wait_for(state="visible")
     assert cards.count() >= 2
 
@@ -81,17 +86,19 @@ def test_browse_compare_zoom_is_independent_and_can_be_reset(live_server, page):
         "**/photos/*/original*",
         lambda route: route.fulfill(status=200, content_type="image/png", body=PNG_1X1),
     )
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    cards = page.locator(".grid-card")
+    cards = page.locator(".lv-card")
     cards.first.wait_for(state="visible")
     assert cards.count() >= 2
 
     cards.nth(0).click(modifiers=["Meta"])
     cards.nth(1).click(modifiers=["Meta"])
-    page.locator("#compareBtn").click()
+    page.locator("#selectionStrip").get_by_role("button", name="Compare").click()
 
     left = page.locator("#browseCompareWrapA")
+    expect(page.locator("#browseCompareImgA")).to_have_attribute("data-photo-id", cards.first.get_attribute("data-photo"))
     left.dispatch_event(
         "wheel", {"deltaY": -300, "clientX": 250, "clientY": 250}
     )
@@ -116,15 +123,16 @@ def test_browse_compare_zoom_is_independent_and_can_be_reset(live_server, page):
 
 def test_browse_compare_double_click_toggles_detail_zoom(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    cards = page.locator(".grid-card")
+    cards = page.locator(".lv-card")
     cards.first.wait_for(state="visible")
     assert cards.count() >= 2
 
     cards.nth(0).click(modifiers=["Meta"])
     cards.nth(1).click(modifiers=["Meta"])
-    page.locator("#compareBtn").click()
+    page.locator("#selectionStrip").get_by_role("button", name="Compare").click()
 
     left = page.locator("#browseCompareWrapA")
     left.dblclick(position={"x": 200, "y": 200})
@@ -141,17 +149,19 @@ def test_browse_compare_keeps_preview_when_original_fails(live_server, page):
         lambda route: route.fulfill(status=200, content_type="image/png", body=PNG_1X1),
     )
     page.route("**/photos/*/original*", lambda route: route.fulfill(status=404))
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    cards = page.locator(".grid-card")
+    cards = page.locator(".lv-card")
     cards.first.wait_for(state="visible")
     assert cards.count() >= 2
 
     cards.nth(0).click(modifiers=["Meta"])
     cards.nth(1).click(modifiers=["Meta"])
-    page.locator("#compareBtn").click()
+    page.locator("#selectionStrip").get_by_role("button", name="Compare").click()
 
     image = page.locator("#browseCompareImgA")
+    expect(image).to_have_attribute("data-photo-id", cards.first.get_attribute("data-photo"))
     page.locator("#browseCompareWrapA").dblclick(position={"x": 200, "y": 200})
 
     expect(image).to_have_attribute("data-original-loaded", "failed")

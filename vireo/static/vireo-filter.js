@@ -1936,8 +1936,7 @@
     const scopedRules = composeScopeRules(context, rulesWithout(node));
     const scope = state.getScope ? state.getScope() : null;
     const visual = (state.visual && !state.muted) ? state.visual : null;
-    const video = node.field === 'species' ? state.videoSpecies?.(scopedRules, picker.query.trim()) : undefined;
-    const parts = { f: node.field, rules: scopedRules, scope, view: viewScope?.(scopedRules, visual), visual, video, q: /** @type {string | undefined} */ (undefined) };
+    const parts = { f: node.field, rules: scopedRules, scope, view: viewScope?.(scopedRules, visual), visual, q: /** @type {string | undefined} */ (undefined) };
     if (node.field !== 'folder') parts.q = picker.query.trim();
     return JSON.stringify(parts);
   }
@@ -2084,43 +2083,26 @@
     });
   }
 
-  // Matches the server's non-folder clamp in ``/api/filters/values``. Past
-  // this many matching photo species, a species missing from the photo list
-  // is still merged as if it had no photos.
-  const MIXED_PHOTO_FACET_LIMIT = 500;
-
-  /** @param {URLSearchParams} params @param {FilterGroup} rules @returns {Promise<{values: FilterFacet[]}>} */
-  function photoFacets(params, rules) {
-    if (!viewScope) return /** @type {Promise<{values: FilterFacet[]}>} */ (fetchJson(`/api/filters/values?${params}`));
-    const facet = {field:params.get('field'), q:params.get('q'), limit:Number(params.get('limit'))};
-    return /** @type {Promise<{values: FilterFacet[]}>} */ (fetchJson('/api/library/resolve', {
+  // Merge the scoped clip counts before limiting the picker to its visible rows.
+  async function requestFacets(/** @type {URLSearchParams} */ params, /** @type {FilterGroup} */ rules) {
+    const limit = Number(params.get('limit'));
+    const q = params.get('q') || '';
+    const facet = {field:params.get('field'), q, limit, videos:state.page === 'browse'};
+    const {values, videos} = /** @type {{values:FilterFacet[],videos?:FilterFacet[]}} */ (await (viewScope ? fetchJson('/api/library/resolve', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({...viewScope(rules, state.muted ? null : state.visual), facet}),
-    }));
-  }
-
-  // Browse has the clip library in memory. Other pages use photo facets alone.
-  async function requestFacets(/** @type {URLSearchParams} */ params, /** @type {FilterGroup} */ rules) {
-    const video = params.get('field') === 'species' ? state.videoSpecies?.(rules, params.get('q') || '') : undefined;
-    const limit = Number(params.get('limit'));
-    if (video?.only) return {media: 'videos', values: video.values.slice(0, limit)};
-    // Merging needs each candidate's full photo count, not only the photo
-    // top ``limit``: a species just outside it can climb into the combined
-    // ranking on its clip count. Ask for the server's 500-value cap and
-    // apply the caller's limit after merging.
-    const photoParams = new URLSearchParams(params);
-    if (video?.values.length) photoParams.set('limit', String(Math.max(limit, MIXED_PHOTO_FACET_LIMIT)));
-    const {values} = await photoFacets(photoParams, rules);
-    if (!video?.values.length) return {media: 'photos', values};
+    }) : fetchJson(`/api/filters/values?${params}`)));
+    if (!videos?.length) return {media:'photos', values:values.slice(0, limit)};
     const combined = new Map(values.map(entry => [entry.value.toLowerCase(), entry]));
-    for (const entry of video.values) {
+    for (const entry of videos) {
+      if (q && !window.VireoTextSearch.matchesFields(entry.value,q)) continue;
       const key = entry.value.toLowerCase();
       const photo = combined.get(key);
       if (photo) photo.count += entry.count;
       else combined.set(key, entry);
     }
     const ranked = [...combined.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
-    return {media: 'photos and videos', values: ranked.slice(0, limit)};
+    return {media: values.length ? 'photos and videos' : 'videos', values: ranked.slice(0, limit)};
   }
 
   function requestPickerValues(/** @type {FilterLeaf} */ node, /** @type {FilterPicker} */ picker) {
@@ -2193,7 +2175,7 @@
         const params = scopeParams();
         params.set('limit', '10000');
         params.delete('q');  // folder search is client-side
-        scopedPromise = photoFacets(params, scopedRules).catch(() => null);
+        scopedPromise = requestFacets(params, scopedRules).catch(() => null);
       }
       Promise.all([foldersPromise, scopedPromise]).then(([folders, scoped]) => {
         const paths = scoped && scoped.values
@@ -3069,7 +3051,6 @@
     state.getContextRules = options.getContextRules || null;
     state.getScope = options.getScope || null;
     viewScope = options.viewScope;
-    state.videoSpecies = options.videoSpecies;
     state.onCollectionSaved = options.onCollectionSaved || null;
     state.excludedValues = options.excludedValues || {};
   }

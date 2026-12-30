@@ -162,13 +162,18 @@ export function histogram(stage,signal) {
   function update() {
     if (!section.open) return;
     const image = stage.querySelector('img');
+    if (image && !image.complete) {
+      canvas.hidden = true;
+      stats.textContent = 'Loading preview…';
+      return;
+    }
     const values = image && window.previewHistogram(image,canvas);
     canvas.hidden = !values;
     stats.textContent = values ? 'Near black ' + values.low + ' · Near channel limit ' + values.high :
       'Preview histogram unavailable.';
   }
   const observer = new MutationObserver(update);
-  observer.observe(stage,{childList:true});
+  observer.observe(stage,{childList:true,subtree:true,attributes:true,attributeFilter:['src']});
   signal.addEventListener('abort',() => observer.disconnect(),{once:true});
   stage.addEventListener('load',update,{capture:true,signal});
   stage.addEventListener('error',update,{capture:true,signal});

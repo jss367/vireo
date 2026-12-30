@@ -59,7 +59,7 @@ def test_saved_edit_shows_the_uncropped_original_and_the_outgoing_crop(live_serv
 def test_unedited_photo_shows_full_size_preview_in_a_short_window(live_server, page, photo):
     page.set_viewport_size({"width": 1024, "height": 670})
     page.route(f"**/api/inat/prepare/{photo}", lambda r: r.fulfill(json={"filename": "bird.jpg", "mode": "direct"}))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("id => submitToInat(id)", photo)
     expect(page.locator(".inat-edit-label")).to_have_text("Original")
     expect(page.get_by_alt_text("Unedited full frame")).to_be_in_viewport(ratio=1)
@@ -116,7 +116,7 @@ def test_continue_automatic_edit_and_return_to_observation(live_server, page, ph
 def test_discard_editor_draft_keeps_batch_choices(live_server, page, photo):
     _automatic(page, 1, "quick")
     _automatic(page, photo, "quick")
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("id => submitToInatBatch([1, id])", photo)
     page.locator("#inatAuto0").uncheck()
     page.locator("#inatTab1").click()
@@ -137,7 +137,7 @@ def test_discard_editor_draft_keeps_batch_choices(live_server, page, photo):
 def test_preview_retry_and_automatic_edit_switch(live_server, page, photo):
     _automatic(page, photo, "direct")
     page.route(f"**/photos/{photo}/edit-preview?size=720*", lambda r: r.fulfill(status=503), times=1)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("id => submitToInat(id)", photo)
     preview = page.locator(".inat-outgoing")
     preview.get_by_role("button", name="Preview unavailable · Retry").click()
@@ -158,7 +158,7 @@ def test_preview_retry_and_automatic_edit_switch(live_server, page, photo):
 
 def test_automatic_draft_cannot_replace_an_edit_saved_elsewhere(live_server, page, photo):
     _automatic(page, photo, "direct")
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("id => submitToInat(id)", photo)
     page.get_by_role("button", name="Keep editing").click()
     expect(page.locator("#exposureValue")).to_have_text("0.3")

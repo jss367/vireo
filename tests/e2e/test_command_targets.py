@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import ACCEPT, CANCEL, DIALOG, INPUT
+from e2e.library_requests import inspect_on_open
 from e2e.test_jobs_page import _move_folder_job
 from e2e.test_photo_context_menu import _serve_photos
 from e2e.test_sync_panel import _make_photo_folders_accessible
@@ -59,12 +60,13 @@ def test_no_prediction_request_for_an_empty_filter(live_server, page):
 @pytest.mark.parametrize("overlay", ["compare", "videos", "sync"])
 def test_no_grid_writes_behind_another_view(live_server, page, overlay):
     _serve_photos(page)
-    page.goto(live_server["url"] + "/browse")
-    cards = page.locator(".grid-card")
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
     cards.first.click()
     cards.nth(2).click(modifiers=["Shift"])
     if overlay == "compare":
-        page.locator("#compareBtn").click()
+        page.locator("#selectionStrip").get_by_role("button", name="Compare").click()
         expect(page.locator("#browseCompareImgB")).to_be_visible()
     elif overlay == "videos":
         page.keyboard.press("ControlOrMeta+K")
@@ -89,25 +91,24 @@ def test_no_grid_writes_behind_another_view(live_server, page, overlay):
     expect(page.locator("#exportOverlay")).to_be_hidden()
 
 
-def test_export_uses_viewed_photo_then_original_grid_selection(live_server, page):
+def test_export_uses_viewed_photo_then_original_grid_selection(live_server, page, export_originals):
     _serve_photos(page)
-    page.goto(live_server["url"] + "/browse")
-    cards = page.locator(".grid-card")
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
     cards.first.click()
     cards.nth(1).click(modifiers=["Shift"])
     selection = page.evaluate("Vireo.pageHook('getActiveSelection')()")
     assert len(selection) == 2
-    page.keyboard.press("Enter")
+    cards.first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_be_visible()
     page.wait_for_function("nativeMenuActivePhotoIds().length === 1")
-    current = page.evaluate("vireoLightboxSession.requestedPhotoId()")
     _command(page, "export_selected")
     expect(page.locator("#lightboxOverlay")).to_be_hidden()
-    expect(page.locator("#exportSubmitBtn")).to_have_text("Export 1 photo")
-    assert page.evaluate("pageModules.export._exportPhotoIds") == [current]
-    page.evaluate("pageModules.export.closeExportModal()")
+    expect(page.locator("#dialogBody")).to_contain_text("1 photo")
+    page.locator("#closeViewDialog").click()
     _command(page, "export_selected")
-    assert page.evaluate("pageModules.export._exportPhotoIds") == selection
+    expect(page.locator("#dialogBody")).to_contain_text("2 photos")
 
 
 def test_native_sync_honors_checked_changes_and_empty_set(live_server, page, tmp_path):
@@ -123,7 +124,8 @@ def test_native_sync_honors_checked_changes_and_empty_set(live_server, page, tmp
         route.fulfill(status=409, json={"error": "Intercepted"})
 
     page.route("**/api/jobs/sync", block)
-    page.goto(live_server["url"] + "/browse")
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
     page.evaluate("openSyncPreview()")
     overlay = page.locator("#syncPreviewOverlay")
     overlay.get_by_text("Keyword additions").locator("input").uncheck()
@@ -182,6 +184,7 @@ def test_cancel_uses_selected_job_and_never_substitutes(live_server, page):
 
 
 def test_add_folders_in_place_opens_import_source_picker(live_server, page):
+    inspect_on_open(page)
     page.goto(live_server["url"] + "/library-tools")
     _command(page, "tools_scan_library")
     expect(page.locator("#modeInPlace")).to_be_checked()

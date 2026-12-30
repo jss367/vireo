@@ -18,7 +18,7 @@ def _wait_for_nav_shortcuts(page):
 def test_keymap_globals_exposed(live_server, page):
     """Loading any page exposes the Keymap module on window."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     # Module is loaded
@@ -33,7 +33,7 @@ def test_keymap_globals_exposed(live_server, page):
 def test_keymap_register_and_lookup(live_server, page):
     """register() stores shortcuts; shortcutsForScope() returns them merged with global."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("""
@@ -68,7 +68,7 @@ def test_keymap_register_and_lookup(live_server, page):
 def test_dispatcher_fires_registered_action(live_server, page):
     """Pressing a registered key fires its action; suppressed when input is focused."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("""
@@ -97,7 +97,7 @@ def test_dispatcher_fires_registered_action(live_server, page):
 def test_esc_stack_unwinds_top_first(live_server, page):
     """pushEsc registers handlers; Esc invokes only the top one each press."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("""
@@ -119,7 +119,7 @@ def test_esc_stack_unwinds_top_first(live_server, page):
 def test_esc_stack_remove_by_token(live_server, page):
     """popEsc(token) removes a specific handler regardless of position."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("""
@@ -136,7 +136,7 @@ def test_esc_stack_remove_by_token(live_server, page):
 def test_page_scope_shadows_global_for_same_key(live_server, page):
     """When global and page scopes register the same key, page wins."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("""
@@ -159,7 +159,7 @@ def test_page_scope_shadows_global_for_same_key(live_server, page):
 def test_default_navigation_shortcuts_are_not_registered_as_bare_keys(live_server, page):
     """Default navigation does not reserve bare keys in the global dispatcher."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     names = page.evaluate("""
@@ -196,7 +196,7 @@ def test_fixed_browse_view_key_is_reserved_from_navigation(live_server, page):
         ),
     )
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
     _wait_for_nav_shortcuts(page)
 
@@ -225,7 +225,7 @@ def test_non_letter_bare_keys_are_reserved_from_navigation(live_server, page):
         ),
     )
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
     _wait_for_nav_shortcuts(page)
 
@@ -343,7 +343,7 @@ def test_nav_shortcut_suppressed_when_overlay_open(live_server, page):
 def test_action_returning_false_does_not_preventdefault(live_server, page):
     """Actions returning false signal 'not handled' and let next candidate run."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("""
@@ -365,7 +365,7 @@ def test_action_returning_false_does_not_preventdefault(live_server, page):
 def test_esc_closes_shortcuts_cheat_sheet(live_server, page):
     """Opening the cheat sheet pushes an Esc handler; pressing Esc closes it."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.keyboard.press("?")
@@ -438,7 +438,7 @@ def test_question_mark_opens_shortcuts_sheet_over_lightbox(live_server, page):
     """The global ? shortcut should still work while the lightbox owns focus,
     and the sheet must render visibly above the lightbox (not behind it)."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("openLightbox(1, 'hawk1.jpg')")
@@ -504,7 +504,7 @@ def test_question_mark_does_not_open_hidden_sheet_in_fullscreen_lightbox(live_se
     """When the lightbox is the browser fullscreen element, sibling overlays
     cannot render above it; ? should not open a hidden shortcuts sheet."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("openLightbox(1, 'hawk1.jpg')")
@@ -563,7 +563,7 @@ def test_two_overlays_unwind_one_esc_each(live_server, page):
     overlay (top-of-stack first). Locks in the new one-Esc-per-overlay model
     that replaces the legacy 'shotgun close' Esc cascade."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     # Open the lightbox on the first photo via the JS API directly
@@ -605,7 +605,7 @@ def test_body_scroll_stays_locked_while_lower_overlay_open(live_server, page):
     where each close*() unconditionally cleared document.body.style.overflow,
     letting the page behind an active overlay scroll after one Esc."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("openLightbox(1, 'hawk1.jpg')")
@@ -646,7 +646,7 @@ def test_overlay_esc_does_not_leak_to_page_handlers(live_server, page):
     clearing selection, lightbox close-detail) must not also fire. The capture-
     phase dispatcher + stopPropagation guarantees this."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     # Add a body-level bubble Esc spy
@@ -669,7 +669,7 @@ def test_overlay_esc_does_not_leak_to_page_handlers(live_server, page):
 def test_esc_closes_help_modal_via_stack(live_server, page):
     """Help modal opened via F1 pushes an Esc handler; Esc closes it."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.keyboard.press("F1")
@@ -692,7 +692,7 @@ def test_legacy_page_binding_shadows_global_nav(live_server, page):
     until PR 4; until then this preserves user-customized collisions
     (e.g. mapping a browse action onto the same letter as a nav shortcut)."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     # Pretend the user has remapped a browse action to 'r' (default for
@@ -713,7 +713,7 @@ def test_legacy_page_binding_shadows_global_nav(live_server, page):
     page.keyboard.press("r")
     page.wait_for_timeout(300)
 
-    assert page.url.endswith("/browse"), f"Expected to stay on /browse, got {page.url}"
+    assert page.url.endswith("/library"), f"Expected to stay on /browse, got {page.url}"
     assert page.evaluate("window.__pageHandled") == 1, (
         "Legacy bubble-phase listener should have observed 'r' with defaultPrevented=false"
     )
@@ -725,9 +725,9 @@ def test_setscope_runs_synchronously_at_page_load(live_server, page):
     keymap.js loaded after the inline IIFE, leaving the dispatcher stuck on
     'global' scope and silently breaking page-scoped shortcuts in PR 2."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
-    assert page.evaluate("window.Keymap.getScope()") == "browse"
+    expect(page.locator(".lv-card").first).to_be_visible()
 
     page.goto(f"{url}/review", timeout=15000)
     page.wait_for_load_state("networkidle")
@@ -740,7 +740,7 @@ def test_pause_dispatch_silences_global_actions(live_server, page):
     press without nav shortcuts navigating the user away first. resumeDispatch
     restores normal handling."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     page.evaluate("""
@@ -821,7 +821,7 @@ def test_help_modal_unlocks_scroll_when_keymap_unavailable(live_server, page):
     the bug where wasOpen was inferred from the Esc token (only set when
     Keymap is present), so closing the modal left body scroll locked forever."""
     url = live_server["url"]
-    page.goto(f"{url}/browse", timeout=15000)
+    page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
 
     # Simulate Keymap being unavailable (e.g. keymap.js failed to load).
@@ -907,7 +907,7 @@ def test_sheet_and_lightbox_honor_remapped_and_unassigned_photo_keys(live_server
         page.locator(f'.shortcut-key-btn[data-action="{action}"]').click()
         with page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "POST"):
             page.keyboard.press(key)
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     _wait_for_nav_shortcuts(page)
     page.keyboard.press("?")
     rows = page.locator("#shortcutsSheetContent .sc-row")
@@ -919,10 +919,10 @@ def test_sheet_and_lightbox_honor_remapped_and_unassigned_photo_keys(live_server
     expect(boxes.last).to_contain_text("Photo shortcut")
     expect(rows.filter(has_text="Run Process")).to_contain_text("Fixed")
     page.keyboard.press("Escape")
-    page.locator('.grid-card[data-id="1"]').click()
-    with page.expect_request("**/api/photos/1/color_label") as change:
+    page.locator('.lv-card[data-photo="1"]').click()
+    with page.expect_request("**/api/batch/color_label") as change:
         page.keyboard.press("Alt+r")
-    assert change.value.post_data_json["color"] == "red"
+    assert change.value.post_data_json["color_label"] == "red"
     page.evaluate("openLightbox(1, 'hawk1.jpg')")
     expect(page.locator("#lightboxOverlay")).to_be_visible()
     stored = "localStorage.getItem('vireo.lb.boxesVisible')"

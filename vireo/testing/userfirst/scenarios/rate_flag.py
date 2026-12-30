@@ -7,14 +7,15 @@ persisted state.
 
 
 def run(session):
-    session.goto("/browse")
+    session.goto("/library")
+    session.page.wait_for_selector(".lv-card[data-photo]")
     session.screenshot("before-rating")
 
     # Grab the first photo's data-id from the grid
     first_id = session.eval(
         """(() => {
-            const card = document.querySelector('.grid-card[data-id]');
-            return card ? parseInt(card.getAttribute('data-id'), 10) : null;
+            const card = document.querySelector('.lv-card[data-photo]');
+            return card ? parseInt(card.getAttribute('data-photo'), 10) : null;
         })()"""
     )
     session.assert_that(first_id is not None, "expected at least one photo card")
@@ -47,7 +48,8 @@ def run(session):
     session.assert_that(flag_status == 200, f"expected flag API 200, got {flag_status}")
 
     # Reload browse to see the updated state
-    session.goto("/browse")
+    session.goto("/library")
+    session.page.wait_for_selector(".lv-card[data-photo]")
     session.screenshot("after-rating-and-flag")
 
     # Verify the *specific* photo we targeted shows the flag badge. A grid-wide
@@ -55,9 +57,9 @@ def run(session):
     # includes pre-flagged photos.
     target_flag = session.eval(
         f"""(() => {{
-            const card = document.querySelector('.grid-card[data-id="{first_id}"]');
+            const card = document.querySelector('.lv-card[data-photo="{first_id}"]');
             if (!card) return 'card-missing';
-            return card.querySelector('.grid-card-flag.flag-flagged') ? 'flagged' : 'not-flagged';
+            return card.querySelector('.lv-card-flag.lv-pick') ? 'flagged' : 'not-flagged';
         }})()"""
     )
     session.assert_that(
@@ -70,14 +72,13 @@ def run(session):
     # insufficient.
     target_stars = session.eval(
         f"""(() => {{
-            const card = document.querySelector('.grid-card[data-id="{first_id}"]');
+            const card = document.querySelector('.lv-card[data-photo="{first_id}"]');
             if (!card) return null;
-            const el = card.querySelector('.grid-card-rating');
-            return el ? el.textContent : '';
+            const el = card.querySelector('.lv-card-rating');
+            return el ? el.getAttribute('aria-label') : '';
         }})()"""
     )
-    star_count = target_stars.count("\u2605") if isinstance(target_stars, str) else -1
     session.assert_that(
-        star_count == 4,
+        target_stars == "4 stars",
         f"expected photo {first_id} to show 4 stars, got {target_stars!r}",
     )

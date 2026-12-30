@@ -25,11 +25,12 @@ def field_photos(live_server, tmp_path):
 
 
 def _open_browse_export(page, live_server, ids):
-    page.goto(live_server["url"] + "/browse")
+    page.add_init_script("localStorage.setItem('vireo.library.viewSort','date')")
+    page.goto(live_server["url"] + "/library")
     for pid in ids:
-        page.locator(f'.grid-card[data-id="{pid}"]').click(modifiers=["Meta"])
-    page.locator("#batchBar").get_by_role("button", name="Export", exact=True).click()
-    expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
+        page.locator(f'.lv-card[data-photo="{pid}"]').click(modifiers=["Meta"])
+    page.locator("#selectionStrip").get_by_role("button", name="Export", exact=True).click()
+    expect(page.locator("#exportSubmitBtn")).to_be_visible()
 
 
 def _expect_toast(page, kind, summary):
@@ -54,6 +55,9 @@ def test_browse_export_reports_where_the_photos_went(live_server, page, field_ph
     with page.expect_response(lambda r: r.url.endswith("/api/jobs/export/preflight")):
         page.locator("#exportDest").fill(str(dest))
     page.locator("#exportSubmitBtn").click()
+    page.get_by_role("button", name="Start export").click()
+    expect(page.locator("#viewDialog")).to_contain_text("Follow progress in Jobs")
+    page.locator("#closeViewDialog").click()
 
     label = page.evaluate("window.VIREO_REVEAL_LABEL")
     reveal = page.locator("#toastContainer").get_by_role("button", name=label, exact=True)
@@ -84,6 +88,9 @@ def test_reveal_can_retry_after_the_export_drive_returns(live_server, page, fiel
     with page.expect_response("**/api/jobs/export/preflight"):
         page.locator("#exportDest").fill(str(dest))
     page.locator("#exportSubmitBtn").click()
+    page.get_by_role("button", name="Start export").click()
+    expect(page.locator("#viewDialog")).to_contain_text("Follow progress in Jobs")
+    page.locator("#closeViewDialog").click()
     _expect_toast(page, "success", "Exported 1 photo. No metadata selected.")
 
     offline = dest.rename(dest.with_name("unplugged"))
@@ -100,7 +107,7 @@ def test_reveal_can_retry_after_the_export_drive_returns(live_server, page, fiel
     assert revealed == [str(dest / "kestrel-a.jpg")]
 
 
-def test_browse_export_reports_an_unreachable_original_folder(
+def test_library_export_stops_when_the_original_folder_goes_offline(
     live_server, page, field_photos,
 ):
     _open_browse_export(page, live_server, field_photos["ids"][:1])
@@ -109,14 +116,8 @@ def test_browse_export_reports_an_unreachable_original_folder(
     folder.rename(folder.parent / "unplugged")
     page.locator("#exportSubmitBtn").click()
 
-    details = _expect_toast(
-        page, "error", "Nothing was exported. 1 photo failed. No metadata selected.",
-    )
-    expect(details).to_have_text(
-        "Nothing was exported. 1 photo failed: "
-        f"kestrel-a.jpg: original folder is offline ({folder})"
-        ". Metadata: none selected (metadata-free export)"
-    )
+    # Library catches the change at preflight, before an export job can start.
+    expect(page.locator("#dialogError")).to_contain_text("storage changed")
     label = page.evaluate("window.VIREO_REVEAL_LABEL")
     expect(page.locator("#notificationList, #toastContainer").get_by_role("button", name=label)).to_have_count(0)
     assert not folder.exists()

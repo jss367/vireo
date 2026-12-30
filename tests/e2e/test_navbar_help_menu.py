@@ -39,7 +39,7 @@ def _open_menu(page):
 
 
 def test_menu_labels_every_control_and_escape_closes_it(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     toggle = page.get_by_role("button", name="Help and options", exact=True)
     expect(toggle).to_have_attribute("aria-expanded", "false")
     menu = _open_menu(page)
@@ -63,7 +63,7 @@ def test_menu_labels_every_control_and_escape_closes_it(live_server, page):
 
 
 def test_keys_in_the_open_menu_do_not_reach_page_shortcuts(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     # Stand-ins for page bindings such as rapid review's arrow-key burst
     # navigation and its p/x decisions, which Keymap dispatches in capture.
     page.evaluate("""() => {
@@ -95,7 +95,7 @@ def test_keys_in_the_open_menu_do_not_reach_page_shortcuts(live_server, page):
     ("Report an issue", "#reportModal.active"),
 ])
 def test_item_opens_its_surface_and_closes_the_menu(live_server, page, item, opened):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     menu = _open_menu(page)
     menu.get_by_role("menuitem", name=item, exact=True).click()
     expect(page.locator(opened)).to_be_visible()
@@ -103,7 +103,7 @@ def test_item_opens_its_surface_and_closes_the_menu(live_server, page, item, ope
 
 
 def test_f1_opens_help_without_the_menu(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     page.keyboard.press("F1")
     expect(page.locator("#helpModal.active")).to_be_visible()
     expect(page.get_by_role("menu", name="Help and options", exact=True)).to_be_hidden()
@@ -131,7 +131,7 @@ def test_website_shares_the_sidebar_but_opens_help_at_the_top(live_server, page)
 
 
 def test_advanced_mode_shows_its_state_and_keeps_the_menu_open(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     menu = _open_menu(page)
     item = menu.locator("#devModeToggle")
     expect(item).to_have_attribute("aria-checked", "false")
@@ -141,12 +141,12 @@ def test_advanced_mode_shows_its_state_and_keeps_the_menu_open(live_server, page
     expect(page.locator("html")).to_have_attribute("data-advanced-mode", "true")
     expect(menu).to_be_visible()
     # The state is read again when another page opens the menu.
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     expect(_open_menu(page).locator("#devModeToggle")).to_have_text("Advanced mode On")
 
 
 def test_theme_is_chosen_by_name(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     menu = _open_menu(page)
     menu.get_by_role("menuitemradio", name="Vireo Light", exact=True).click()
     expect(page.locator("html")).to_have_attribute("data-theme", "vireo-light")
@@ -159,7 +159,7 @@ def test_theme_is_chosen_by_name(live_server, page):
 
 
 def test_panel_toggles_say_what_they_open(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     arrow = page.locator("#bpArrow")
     icon = page.locator("#navPanelToggle")
     for control in (arrow, icon):
@@ -173,7 +173,7 @@ def test_panel_toggles_say_what_they_open(live_server, page):
         expect(control).to_have_accessible_name("Hide jobs, history and logs")
         expect(control).to_have_attribute("aria-expanded", "true")
     # The open state is restored, with its labels, on the next page.
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     expect(page.locator("#bpArrow")).to_have_attribute("aria-expanded", "true")
     page.locator("#navPanelToggle").click()
     expect(page.locator("#bpArrow")).to_have_accessible_name("Show jobs, history and logs")
@@ -183,7 +183,7 @@ def test_panel_toggles_say_what_they_open(live_server, page):
 def test_icons_and_status_text_are_readable_in_every_theme(live_server, page, theme):
     # Keep the idle text stable even when a folder check starts during page load.
     page.route("**/api/jobs", lambda route: route.fulfill(json={"active": []}))
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     # The icons fade between colors; read the color the theme settles on.
     page.add_style_tag(content="* { transition: none !important; }")
     page.evaluate("theme => window.setTheme(theme)", theme)
@@ -195,7 +195,7 @@ def test_icons_and_status_text_are_readable_in_every_theme(live_server, page, th
 
 
 def test_jobs_are_named_in_plain_words(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     names = page.evaluate(
         "['new_images_walk', 'duplicate-scan', 'download-bioclip-2', 'retired_nas_job'].map(formatJobType)")
     assert names == [
@@ -229,7 +229,7 @@ WATCH_KEYS = """() => {
 
 
 def test_open_menu_owns_the_keyboard_on_any_page(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     page.evaluate(WATCH_KEYS)
     menu = _open_menu(page)
     for key in ("ArrowDown", "a", "Home", "End"):
@@ -258,7 +258,7 @@ def test_open_menu_owns_the_keyboard_on_any_page(live_server, page):
 
 
 def test_tab_and_command_keys_close_the_menu(live_server, page, browser_name):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     menu = _open_menu(page)
     page.keyboard.press("Tab")
     expect(menu).to_be_hidden()
@@ -275,7 +275,7 @@ def test_tab_and_command_keys_close_the_menu(live_server, page, browser_name):
 
 
 def test_focus_moving_elsewhere_closes_the_menu(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     menu = _open_menu(page)
     page.evaluate("document.activeElement.blur()")
     page.evaluate("document.getElementById('notificationsToggle').focus()")
@@ -283,7 +283,7 @@ def test_focus_moving_elsewhere_closes_the_menu(live_server, page):
 
 
 def test_shortcuts_sheet_from_the_menu_holds_focus_and_returns_it(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     menu = _open_menu(page)
     menu.get_by_role("menuitem", name="Keyboard shortcuts ?", exact=True).click()
     sheet = page.locator("#shortcutsCheatSheet")
@@ -302,7 +302,7 @@ def test_shortcuts_sheet_from_the_menu_holds_focus_and_returns_it(live_server, p
 
 
 def test_shortcuts_sheet_from_its_key_returns_focus_to_where_it_was(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     opener = page.locator("#navPanelToggle")
     opener.focus()
     page.keyboard.press("?")

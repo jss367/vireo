@@ -8,15 +8,15 @@ from e2e.module_pages import import_page_modules
 def test_navbar_links_navigate_to_pipeline(live_server, page):
     """Clicking Pipeline in navbar navigates to the pipeline page."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.click("[data-testid='nav-pipeline']")
-    expect(page).to_have_url(f"{url}/pipeline")
+    expect(page).to_have_url(f"{url}/library?tool=process")
 
 
 def test_navbar_links_navigate_to_import(live_server, page):
     """Clicking Import in navbar navigates to the import page."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.click("[data-testid='nav-import']")
     expect(page).to_have_url(f"{url}/import")
 
@@ -24,7 +24,7 @@ def test_navbar_links_navigate_to_import(live_server, page):
 def test_navbar_links_navigate_to_jobs(live_server, page):
     """Clicking Jobs in navbar navigates to the jobs page."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.click("[data-testid='nav-jobs']")
     expect(page).to_have_url(f"{url}/jobs")
 
@@ -144,7 +144,7 @@ def test_navbar_renders_default_tabs_dynamically(live_server, page):
     """The default tabs render as <a class='nav-tab'> dynamically — no
     static linger-page anchors, no '+ Tools' button."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.wait_for_selector(".nav-tab[data-nav-id='browse']")
     nav_ids = page.eval_on_selector_all(
         ".navbar .nav-tab",
@@ -164,7 +164,7 @@ def test_navbar_renders_default_tabs_dynamically(live_server, page):
 
 def test_pinning_a_tab_via_api_makes_it_appear_in_strip(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     # Initially no `logs` tab
     assert page.query_selector(".nav-tab[data-nav-id='logs']") is None
     page.evaluate("""async () => {
@@ -190,7 +190,7 @@ def test_unpinning_active_tab_navigates_to_adjacent(live_server, page):
 def test_bare_navigation_hotkey_underlines_are_not_rendered(live_server, page):
     """Pinned tabs do not advertise bare-key navigation hints by default."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.wait_for_selector(".nav-tab[data-nav-id='browse']")
     page.wait_for_load_state("networkidle")
     assert page.query_selector(".nav-tab[data-nav-id='browse'] .hk") is None
@@ -205,7 +205,7 @@ def test_tab_close_button_does_not_change_tab_width_on_hover(live_server, page):
     """
     url = live_server["url"]
     page.set_viewport_size({"width": 1366, "height": 800})
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     # Pin a known tab so it's in the strip
     page.evaluate("""async () => {
         await fetch('/api/catalog/tabs/pin',
@@ -229,7 +229,7 @@ def test_tab_close_button_does_not_change_tab_width_on_hover(live_server, page):
 
 def test_cmdk_opens_palette(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     # Modal initially hidden
     palette = page.query_selector("#commandPalette")
     assert palette is not None
@@ -250,7 +250,7 @@ def test_cmdk_opens_palette(live_server, page):
 
 def test_palette_filters_by_query(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.keyboard.press("ControlOrMeta+K")
     page.wait_for_selector("#commandPalette:not([hidden])")
     page.fill("#cmdPaletteInput", "dup")
@@ -260,7 +260,7 @@ def test_palette_filters_by_query(live_server, page):
 
 def test_palette_enter_navigates(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.keyboard.press("ControlOrMeta+K")
     page.fill("#cmdPaletteInput", "dup")
     page.wait_for_selector(".cmd-palette-result[data-nav-id='duplicates'].selected")
@@ -270,7 +270,7 @@ def test_palette_enter_navigates(live_server, page):
 
 def test_palette_arrow_keys_change_selection(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.keyboard.press("ControlOrMeta+K")
     # openCommandPalette refreshes tab state asynchronously before rendering,
     # so wait for the first selected row instead of querying immediately.
@@ -508,7 +508,7 @@ def test_only_the_tab_strip_gives_way_in_a_narrow_window(live_server, page):
     with tabs scrolled out of view shows whole labels; a mouse wheel
     over the strip scrolls the tabs, not the page."""
     page.set_viewport_size({"width": 900, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     strip = page.locator("#navTabStrip")
     strip.locator(".nav-tab").first.wait_for(state="visible", timeout=3000)
 
@@ -604,7 +604,7 @@ def test_only_the_tab_strip_gives_way_in_a_narrow_window(live_server, page):
 
 def test_settings_label_at_the_pages_boundary(live_server, page):
     page.set_viewport_size({"width": 1440, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     settings = page.get_by_test_id("nav-settings")
     settings.wait_for()
     # Workspace names and font metrics vary. Place the strip edge halfway
@@ -664,7 +664,7 @@ def test_pages_menu_order_and_indicators(live_server, page):
 
 def test_pages_menu_search_and_keyboard(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     toggle = page.locator("#navOverflowBtn")
     toggle.click()
     search = page.get_by_role("searchbox", name="Search pages")
@@ -688,12 +688,12 @@ def test_pages_menu_search_and_keyboard(live_server, page):
     expect(menu.get_by_role("button", name="Browse")).to_be_focused()
     page.keyboard.press("ArrowUp")
     page.keyboard.press("Enter")
-    expect(page).to_have_url(f"{url}/audit")
+    expect(page).to_have_url(f"{url}/audit?library_scope=all")
 
 
 def test_pages_menu_enter_opens_first_search_result(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.locator("#navOverflowBtn").click()
     search = page.get_by_role("searchbox", name="Search pages")
     search.fill("dup")
@@ -708,7 +708,7 @@ def test_palette_seeded_from_fallback_when_tabs_api_fails(live_server, page):
     # Block the tabs endpoint before navigation so the palette IIFE's seed-time
     # fetch is rejected.
     page.route("**/api/catalog/tabs", lambda route: route.abort())
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.keyboard.press("ControlOrMeta+K")
     page.wait_for_selector("#commandPalette:not([hidden])", timeout=2000)
     # Empty query should render the fallback page list, not an empty palette.
@@ -721,7 +721,7 @@ def test_palette_seeded_from_fallback_when_tabs_api_fails(live_server, page):
 
 def test_drag_reorder_persists_via_reorder_endpoint(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.wait_for_selector(".nav-tab[data-nav-id='browse']")
     # Move 'browse' to after 'review' via the public reorder endpoint shape.
     # (We test the JS hook, not raw mouse drag — drag in headless is flaky.)
@@ -744,7 +744,7 @@ def test_drag_reorder_persists_via_reorder_endpoint(live_server, page):
 def test_mouse_drag_reorder_commits_when_released_in_tab_strip(live_server, page):
     url = live_server["url"]
     page.set_viewport_size({"width": 1366, "height": 800})
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.wait_for_selector(".nav-tab[data-nav-id='browse']")
     page.wait_for_selector(".nav-tab[data-nav-id='review']")
 
@@ -765,7 +765,7 @@ def test_mouse_drag_reorder_commits_when_released_in_tab_strip(live_server, page
 
 
 def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     page.keyboard.press("ControlOrMeta+K")
     selected = page.locator(".cmd-palette-result.selected")
     for query, result in {
@@ -796,9 +796,9 @@ def _choose_task(page, query):
 
 
 def test_palette_shows_bottom_panels_in_place(live_server, page):
-    url = live_server["url"] + "/browse"
+    url = live_server["url"] + "/library"
     page.goto(url)
-    page.locator(".grid-card").first.click()
+    page.locator(".lv-card").first.click()
     selection = page.evaluate("Vireo.pageHook('getActiveSelection')()")
     expect(page.locator("#bpArrow")).to_have_attribute("aria-expanded", "false")
     with page.expect_response("**/api/edit-history?*"):
@@ -815,10 +815,10 @@ def test_palette_shows_bottom_panels_in_place(live_server, page):
 
 
 def test_palette_reveals_history_from_the_lightbox(live_server, page):
-    url = live_server["url"] + "/browse"
+    url = live_server["url"] + "/library"
+    page.add_init_script("localStorage.setItem('vireo.library.inspectOnOpen','true')")
     page.goto(url)
-    page.locator(".grid-card").first.click()
-    page.keyboard.press("Enter")
+    page.locator(".lv-card").first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_be_visible()
     _choose_task(page, "recent actions")
     expect(page.locator("#lightboxOverlay")).to_be_hidden()
@@ -827,15 +827,16 @@ def test_palette_reveals_history_from_the_lightbox(live_server, page):
 
 
 def test_palette_uses_current_photo_selection(live_server, page):
-    page.goto(live_server["url"] + "/browse")
-    cards = page.locator(".grid-card")
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
     cards.nth(0).click()
     cards.nth(1).click(modifiers=["Shift"])
     _choose_task(page, "compare")
     expect(page.locator("#browseCompareCount")).to_have_text("1-2 of 2")
     page.keyboard.press("Escape")
     _choose_task(page, "export")
-    expect(page.locator("#exportSubmitBtn")).to_have_text("Export 2 photos")
+    expect(page.locator("#dialogBody")).to_contain_text("2 photos")
+    expect(page.locator("#exportSubmitBtn")).to_have_text("Check export")
 
 
 def test_palette_opens_specific_tools_without_starting_a_job(live_server, page):
@@ -862,8 +863,8 @@ def test_best_batch_direct_visit_explains_how_to_start(live_server, page):
 
 def test_ranking_and_burst_tasks_keep_the_selected_frames(live_server, page):
     for query in ("Best Batch", "review burst"):
-        page.goto(live_server["url"] + "/browse")
-        cards = page.locator(".grid-card")
+        page.goto(live_server["url"] + "/library")
+        cards = page.locator(".lv-card")
         cards.nth(1).click()
         cards.nth(2).click(modifiers=["Shift"])
         ids = page.evaluate("Vireo.pageHook('getActiveSelection')()")
@@ -881,13 +882,13 @@ def test_ranking_and_burst_tasks_keep_the_selected_frames(live_server, page):
 
 
 def test_ranking_task_describes_one_seed_and_larger_selections(live_server, page):
-    page.goto(live_server["url"] + "/browse")
-    cards = page.locator(".grid-card")
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
     cards.first.click()
     for count, action in [(1, "Rank this burst"), (3, "Rank these photos")]:
         if count > 1:
             cards.nth(count - 1).click(modifiers=["Shift"])
-            expect(page.locator("#compareBtn")).to_have_attribute("title", "Step through 3 selected photos in pairs")
+            expect(page.locator("#selectionStrip").get_by_role("button", name="Compare")).to_be_enabled()
         page.keyboard.press("ControlOrMeta+K")
         page.fill("#cmdPaletteInput", "Best Batch")
         expect(page.locator('[data-nav-id="rank"].cmd-palette-result')).to_contain_text(action)

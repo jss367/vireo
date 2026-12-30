@@ -274,7 +274,7 @@ def test_create_virtual_copy_in_library_and_reopen_it(live_server, page):
     expect(page.get_by_role("button", name="Edit copy")).to_be_enabled()
 
 
-@pytest.mark.parametrize("tool", ["Calendar heatmap", "Detection boxes", "Detailed grid"])
+@pytest.mark.parametrize("tool", ["Calendar heatmap", "Detection boxes"])
 def test_detailed_tools_use_the_filtered_view_and_return_to_the_batch(live_server, page, tool):
     ids = _check(_home(live_server, page))
     page.locator("#libraryMaintenance summary").click()
@@ -290,9 +290,6 @@ def test_detailed_tools_use_the_filtered_view_and_return_to_the_batch(live_serve
         expect(boxes.first).to_be_visible()
         page.locator("#detectionGrid").click()
         expect(boxes).to_have_count(0)
-    else:
-        expect(page.locator(".grid-card")).to_have_count(3)
-        _back(page)
     _assert_targets(page, ids)
 
 
@@ -704,8 +701,7 @@ def test_visual_collection_keeps_search_on_update(live_server, page, surface, vi
         group.get_by_role("button", name="Edit rules…").click()
     else:
         page.goto(live_server["url"] + "/browse?panel=collections#collectionList")
-        page.locator("#collectionList .tree-item", has_text="Hawk flight").click(button="right")
-        page.get_by_role("menuitem", name="Edit rules", exact=True).click()
+        page.get_by_role("region", name="Hawk flight").get_by_role("button", name="Edit rules…").click()
     expect(page.locator("#collectionPrompt")).to_have_value(visual["prompt"])
     expect(page.locator("#collectionStrength")).to_have_value(visual["strength"])
     expect(page.locator("#rulePreview")).to_contain_text("Before visual search")
@@ -716,7 +712,7 @@ def test_visual_collection_keeps_search_on_update(live_server, page, surface, vi
     row = db.collections.get(cid)
     assert json.loads(row["visual_json"]) == visual
     assert json.loads(row["rules"]) == rules
-    assert urlsplit(page.url).path == "/" + surface
+    assert urlsplit(page.url).path == "/library"
 
 
 def _change_history(page, operation):

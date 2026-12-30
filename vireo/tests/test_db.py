@@ -26630,6 +26630,21 @@ def test_get_filter_field_values_counts_respect_rules(tmp_path):
         db.collections.get_filter_field_values("rating")
 
 
+def test_get_filter_field_values_keeps_requested_clip_species_beyond_limit(tmp_path):
+    db, folder = _filter_db(tmp_path)
+    with db.transaction():
+        photo = photo_ingest.add_photo(db, folder_id=folder, filename="birds.jpg", extension=".jpg",
+                                       file_size=100, file_mtime=1.0)
+        for name in ("Avocet", "Heron", "Osprey"):
+            keyword_tagging.tag_photo(db, photo, db.keywords.add(name, is_species=True))
+
+    values = db.library.source().filter_choices
+    first = {"value": "Avocet", "count": 1}
+    assert values("species", limit=1) == [first]
+    assert values("species", limit=1, include_species=["osprey"]) == [first, {"value": "Osprey", "count": 1}]
+    assert values("species", limit=1, include_species=["Osprey"], q="avo") == [first]
+
+
 def test_get_filter_field_values_counts_wrap_or_rules(tmp_path):
     """Facet counts under a top-level ``any`` (OR) rule group must not leak
     rows that satisfy the first OR branch but fail the facet's own predicate.

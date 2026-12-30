@@ -22,7 +22,7 @@ def test_cancel_save_and_remove_offline_photo(live_server, page, tmp_path, picke
     cache_photo_original(db, db.photos.get(pid), str(tmp_path), {fid: str(folder)})
     cached = tmp_path / db.caches.offline_original_get(pid)["original_path"]
     folder.rename(tmp_path / "disconnected")
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     dialog = page.locator("#vireoConfirmDialog")
 
     def ask():

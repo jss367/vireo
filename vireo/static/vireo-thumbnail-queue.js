@@ -1,4 +1,4 @@
-/* Library, Classic Browse and Duplicate Files share connections with interactive APIs.
+/* Library and Duplicate Files share connections with interactive APIs.
  * Keep only two downloads in flight, and discard work outside a small runway.
  * Aborting a fetch frees the client connection; it cannot undo generation that
  * the server has already started. Normal HTTP caching still applies to fetch.

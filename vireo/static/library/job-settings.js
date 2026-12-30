@@ -226,7 +226,8 @@ export async function jobSettings(action,data,previous,targets,comparison,review
         if (submit.disabled || signal.aborted || !review.isConnected) return;
         submit.disabled = back.disabled = true;
         try {
-          await request('jobs/' + (process ? 'pipeline' : 'export'),body);
+          const job = await request('jobs/' + (process ? 'pipeline' : 'export'),body);
+          if (!process && job.job_id) window.VireoExportJob.watch(job.job_id);
           if (signal.aborted || !dialog.open) return;
           submitted('Job submitted');
           if (ebird) ebirdNext(ebird);

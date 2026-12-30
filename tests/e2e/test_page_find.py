@@ -95,11 +95,12 @@ def test_find_ignores_hidden_text_and_clears_old_matches(live_server, page):
     expect(page.locator("#pageFindPanel")).to_be_hidden()
 
 
-@pytest.mark.parametrize("path", ["/browse", "/settings"])
+@pytest.mark.parametrize("path", ["/library", "/settings"])
 def test_native_find_uses_existing_page_search(live_server, page, path):
     _open_desktop_page(page, f"{live_server['url']}{path}")
-    selector = ".vf-search input" if path == "/browse" else "#settingsFindInput"
-    if path == "/browse":
+    selector = "#findPhotos" if path == "/library" else "#settingsFindInput"
+    if path == "/library":
+        expect(page.locator(".lv-card")).to_have_count(5)
         expect(page.locator(selector)).to_be_visible()
     page.evaluate("handleNativeMenuCommand('find')")
     expect(page.locator(selector)).to_be_focused()

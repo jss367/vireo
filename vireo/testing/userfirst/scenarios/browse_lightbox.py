@@ -1,29 +1,24 @@
-"""Regression scenario for #598: lightbox arrows work when opened from /browse.
-
-Before the fix, ``openLightbox()`` was called without the ``photoList``
-argument from browse.html, so ``_lightboxPhotoList`` stayed empty and the
-on-screen Next/Prev arrows silently no-op'd. Double-clicking a grid card,
-then clicking Next, should advance to a different photo.
-"""
+"""Inspect follows the current photo order when navigating with the arrows."""
 
 
 def run(session):
-    session.goto("/browse")
+    session.page.add_init_script("localStorage.setItem('vireo.library.inspectOnOpen','true')")
+    session.goto("/library")
+    session.page.wait_for_selector(".lv-card[data-photo]")
 
-    session.page.wait_for_selector(".grid-card[data-id]", state="visible", timeout=5000)
     session.screenshot("browse-loaded")
 
     first = session.eval(
         """(() => {
-            const card = document.querySelector('.grid-card[data-id]');
-            return card ? {id: card.dataset.id, filename: card.dataset.filename || ''} : null;
+            const card = document.querySelector('.lv-card[data-photo]');
+            return card ? {id: card.dataset.photo, filename: card.dataset.filename || ''} : null;
         })()"""
     )
     session.assert_that(first is not None, "expected at least one grid card")
     if first is None:
         return
 
-    session.page.dblclick(f'.grid-card[data-id="{first["id"]}"]')
+    session.page.dblclick(f'.lv-card[data-photo="{first["id"]}"]')
     session.page.wait_for_selector("#lightboxOverlay.active", timeout=5000)
     session.screenshot("lightbox-open")
 

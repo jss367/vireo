@@ -5,6 +5,14 @@ from contextlib import contextmanager
 from playwright.sync_api import expect
 
 
+def inspect_on_open(page):
+    """Use the shared inspector with a deterministic date order in Library."""
+    page.add_init_script("""
+        localStorage.setItem('vireo.library.viewSort', 'date');
+        localStorage.setItem('vireo.library.inspectOnOpen', 'true');
+    """)
+
+
 def targets(page):
     return page.evaluate("Vireo.pageHook('getActiveSelection')()")
 

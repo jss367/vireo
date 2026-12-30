@@ -161,8 +161,7 @@ def test_library_full_resolution_setting_and_cached_offline_photo(live_server, p
 def test_library_view_across_tools(live_server, page):
     url = live_server["url"]
     page.set_default_timeout(4000)
-    page.goto(url + "/browse")
-    page.get_by_role("link", name="Entire library").click()
+    page.goto(url + "/library")
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(5)
     page.locator("#viewAxes summary", has_text="Dates").click()
@@ -261,12 +260,12 @@ def test_highlights_tab_opens_the_highlights_page_on_the_tabs_photo_view(live_se
 
 def test_save_current_browse_filters(live_server, page):
     page.set_default_timeout(4000)
-    page.goto(live_server["url"] + "/browse")
-    page.locator("#datesNavigation summary").click()
-    page.locator("#datesList").click()
-    page.locator("#datesRows .species-target").last.click()
-    expect(page.locator("#grid .grid-card")).to_have_count(3)
-    page.locator("#saveLibraryView").click()
+    page.goto(live_server["url"] + "/library")
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.get_by_label("Dates display").select_option("list")
+    page.locator('#viewAxes [data-row="2024-03-10"]').click()
+    expect(page.locator(".lv-card")).to_have_count(3)
+    page.locator("#saveView").click()
     expect(page.locator("#dialogBody")).to_contain_text("3 photos")
     page.get_by_label("View name").fill("Current trip")
     page.get_by_text("Save snapshot").click()
@@ -275,8 +274,8 @@ def test_save_current_browse_filters(live_server, page):
     page.locator("#dialogBody").get_by_text("Pin", exact=True).click()
     expect(page.locator("#savedViews")).to_contain_text("★ Current trip")
     expect(page.get_by_role("button", name="Current trip, show all photos")).to_be_visible()
-    page.goto(live_server["url"] + "/browse?classic=1")
-    expect(page.locator("#grid .grid-card")).to_have_count(3)
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(3)
 
 
 def test_trip_tree_refinements(live_server, page):

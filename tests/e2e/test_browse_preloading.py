@@ -8,6 +8,8 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.library_requests import inspect_on_open
+
 
 @lru_cache(maxsize=8)
 def _jpeg(width=1920, height=1280, color="#227744"):
@@ -28,8 +30,9 @@ def _open_window(page, live_server, count=30):
             "edit_recipe": None, "flag": "none",
         }),
     )
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     page.evaluate(
         """count => {
           // Isolate navigation from the separate idle-time 1:1 warmup.
@@ -354,8 +357,9 @@ def test_small_photo_does_not_lower_workspace_preview_limit(live_server, page, p
     page.route("**/photos/*/full*", serve)
     page.route("**/photos/*/original*", serve)
     page.route("**/photos/*/preview?*", serve)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.dblclick()
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.dblclick()
     page.wait_for_function("_lbFullLongEdge === 800 && _lbPhotoW === 800")
     page.evaluate(
         """needed => {
@@ -392,8 +396,9 @@ def test_navigation_uses_workspace_limit_before_metadata(live_server, page, prev
     page.route("**/photos/*/original*", serve)
     page.route("**/photos/*/preview?*", serve)
     page.set_viewport_size({"width": needed, "height": needed})
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     page.evaluate(
         """id => {
           vireoLightboxSession = Object.freeze({...vireoLightboxSession, scheduleAdjacent() {}});
@@ -653,8 +658,9 @@ def test_detail_status_reports_the_very_first_open(live_server, page):
         }),
     )
     page.route("**/photos/*/full*", lambda r: held.append(r))
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     page.evaluate(
         """() => {
           vireoLightboxSession = Object.freeze({...vireoLightboxSession, scheduleOriginal() {}});
@@ -701,8 +707,9 @@ def test_detail_status_clears_when_an_edit_reload_takes_over_the_initial_load(li
         }),
     )
     page.route("**/photos/*/full*", serve)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     page.evaluate(
         """() => {
           vireoLightboxSession = Object.freeze({...vireoLightboxSession, scheduleOriginal() {}});
@@ -878,8 +885,9 @@ def test_initial_load_does_not_settle_while_a_sharper_tier_is_still_pending(live
     )
     page.route("**/photos/*/full*", hold_full)
     page.route("**/photos/*/original*", hold_original)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     page.evaluate(
         """() => {
           vireoLightboxSession = Object.freeze({...vireoLightboxSession, scheduleOriginal() {}});

@@ -79,23 +79,34 @@ export function bindComposites() {
   }, {capture:true});
 }
 
-// The detailed grid resolves this tab's view again, including snapshot
-// membership and offline originals. Never put a photo list in a shared URL.
-/** @param {Data} scope @param {string} action @param {number[]} [ids] */
-export function detailedGrid(scope,action,ids) {
-  if (ids && !ids.length) return;
-  const key = crypto.getRandomValues(new Uint32Array(4)).join('-');
+// Keep a separate tab-local snapshot for each visit to location review.
+/** @param {number[]} ids @param {number} owner @param {boolean} time */
+export function reviewLocations(ids,owner,time) {
+  if (!ids.length || !owner) return;
+  const token = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  const prefix = 'vireoLocationReview:';
+  const key = prefix + owner + ':' + token;
   try {
-    sessionStorage.setItem('vireo.browse.transfer',JSON.stringify({
-      key,scope,ids,action,sort:input('viewSort').value,group:input('viewGroup').value,
-      stacks:!ids && input('viewStacks').checked,
-    }));
-    location.assign('/browse?library_selection=' + key);
-  } catch { failure('Could not open the detailed grid. Try a smaller selection or allow tab storage.'); }
+    // Each history entry owns its selection. Retire older snapshots rather
+    // than let an expired address resolve to the most recent photo IDs.
+    /** @type {string[]} */
+    const snapshots = JSON.parse(sessionStorage.getItem(prefix + 'recent') || '[]');
+    const limit = 12;
+    const recent = [...snapshots, key];
+    sessionStorage.setItem(key, JSON.stringify({photo_ids: ids, returnUrl: window.location.href}));
+    sessionStorage.setItem(prefix + 'recent', JSON.stringify(recent.slice(-limit)));
+    for (const expired of recent.slice(0, -limit)) {
+      if (expired.startsWith(prefix)) sessionStorage.removeItem(expired);
+    }
+  } catch {
+    try { sessionStorage.removeItem(key); } catch { /* The message below covers both failures. */ }
+    failure('Could not store this selection for location review. Save it as a collection, then choose it in Review Photo Locations under Photos.');
+    return;
+  }
+  window.location.href = '/locations/review?source=selection&selection=' + token + (time ? '&mode=time' : '');
 }
 
-// Review forms are shared with the detailed grid. Recheck membership after
-// every save, since amending a species can remove this photo from the view.
+// Recheck membership after every save. A species change can remove this photo from the view.
 /** @param {Data} scope @param {number} id */
 export async function evidence(scope,id) {
   panel('Species evidence and predictions');

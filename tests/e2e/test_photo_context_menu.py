@@ -254,15 +254,16 @@ def test_duplicate_outside_library_only_allows_scoped_reveal(live_server, page, 
 
 def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_server, page):
     _serve_photos(page)
-    page.goto(f"{live_server['url']}/browse")
-    cards = page.locator(".grid-card")
+    page.goto(f"{live_server['url']}/library")
+    cards = page.locator(".lv-card")
     _assert_shared(_menu(page, cards.first), here="Open in Browse")
     page.keyboard.press("Escape")
     cards.nth(1).click(modifiers=["Meta"])
     selection = page.evaluate("Vireo.pageHook('getActiveSelection')()")
     assert len(selection) == 2
-    page.locator("#compareBtn").click()
+    page.locator("#selectionStrip").get_by_role("button", name="Compare").click()
     right = page.locator("#browseCompareImgB")
+    expect(right).to_have_attribute("data-photo-id", re.compile(r"\d+"))
     pid = int(right.get_attribute("data-photo-id"))
     menu = _menu(page, right)
     _assert_shared(menu)
@@ -273,8 +274,8 @@ def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_
     assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == selection
     _menu(page, right).get_by_text("Add keyword…", exact=True).click()
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
-    expect(page.locator("#batchKeywordModal")).to_be_visible()
-    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [pid]
+    expect(page.locator("#viewDialog")).to_be_visible()
+    expect(page.locator("#dialogBody")).to_contain_text("1 photo")
 
 
 def test_cull_inspection_menu_is_clickable_above_the_modal(live_server, page):

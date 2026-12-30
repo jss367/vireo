@@ -32,7 +32,9 @@ common=(
   tests/e2e/test_library_scroll.py::test_inspector_returns_to_unrendered_photo_after_deletion
   tests/e2e/test_library_scroll.py::test_library_photo_link_locates_a_later_page_without_loading_intermediate_pages
   tests/e2e/test_dialog_accessibility.py
-  tests/e2e/test_browse_panel_retry.py
+  tests/e2e/test_library_browse.py
+  tests/e2e/test_mixed_browse.py
+  tests/e2e/test_location_section.py
   tests/e2e/test_jobs_polling.py
   tests/e2e/test_review_photo_actions.py
   tests/e2e/test_desktop_controls.py
@@ -48,7 +50,6 @@ case "$1" in
       tests/e2e/test_navigation.py::test_navbar_links_navigate_to_import
       tests/e2e/test_pipeline.py::test_pipeline_page_loads_with_stages
       tests/e2e/test_review.py::test_review_page_loads_with_predictions
-      tests/e2e/test_browse_single_select.py::test_single_click_reveals_batch_bar
       tests/e2e/test_browse_lightbox.py::test_browse_lightbox_arrows_navigate
       tests/e2e/test_settings.py::test_settings_system_info_renders
       tests/e2e/test_browser_security.py::test_browser_transport_authenticates_internal_mutations

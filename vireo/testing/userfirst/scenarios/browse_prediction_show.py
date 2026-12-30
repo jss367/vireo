@@ -22,15 +22,15 @@ TARGET_FILENAMES = [
 
 
 def run(session):
-    session.goto("/browse")
-    session.page.wait_for_selector(".grid-card[data-id]", state="visible", timeout=5000)
+    session.goto("/library")
+    session.page.wait_for_selector(".lv-card[data-photo]")
 
     ids = session.eval(
         """(() => {
             const wanted = %s;
-            return Array.from(document.querySelectorAll('.grid-card[data-id]'))
+            return Array.from(document.querySelectorAll('.lv-card[data-photo]'))
               .filter(c => wanted.includes(c.dataset.filename))
-              .map(c => parseInt(c.dataset.id, 10));
+              .map(c => parseInt(c.dataset.photo, 10));
         })()""" % TARGET_FILENAMES
     )
     session.assert_that(
@@ -41,18 +41,18 @@ def run(session):
         return
 
     # Meta rather than Control: macOS turns Ctrl+click into a right-click.
-    session.page.click(f'.grid-card[data-id="{ids[0]}"]')
+    session.page.click(f'.lv-card[data-photo="{ids[0]}"]')
     for photo_id in ids[1:]:
-        session.page.click(f'.grid-card[data-id="{photo_id}"]', modifiers=["Meta"])
+        session.page.click(f'.lv-card[data-photo="{photo_id}"]', modifiers=["Meta"])
 
     session.page.wait_for_selector(
-        "#selectionPredictions .prediction-row", state="visible", timeout=5000
+        "#inspectorBody .prediction-row", state="visible", timeout=5000
     )
     session.screenshot("selection-predictions")
 
     rows = session.eval(
         """(() => Array.from(
-            document.querySelectorAll('#selectionPredictions .prediction-row')
+            document.querySelectorAll('#inspectorBody .prediction-row')
         ).map(row => ({
             species: row.querySelector('.prediction-species').textContent,
             meta: row.querySelector('.prediction-meta').textContent,
@@ -79,10 +79,16 @@ def run(session):
     )
 
     session.page.click(
-        "#selectionPredictions .prediction-row:has(.prediction-species:text-is("
+        "#inspectorBody .prediction-row:has(.prediction-species:text-is("
         "'Blue-breasted Quail')) .prediction-show"
     )
     session.page.wait_for_selector("#lightboxOverlay.active", state="visible", timeout=5000)
+    session.page.wait_for_function("""() => {
+        const image = document.getElementById('lightboxImg');
+        return vireoLightboxSession.displayedPhotoId() !== null &&
+            image.complete && image.naturalWidth > 0 &&
+            !vireoLightboxSession.preloadStatus().activeCount;
+    }""", timeout=5000)
     session.screenshot("lightbox-from-show-button")
 
     opened = session.eval(
@@ -99,7 +105,7 @@ def run(session):
 
     # The whole point of not narrowing the selection: the Accept buttons for
     # all five photos are still there when the user closes the lightbox.
-    still_selected = session.eval("(async () => (await import('/static/browse/selection-state.js')).selection.batchIds.size)()")
+    still_selected = session.eval("Vireo.pageHook('getActiveSelection')().length")
     session.assert_that(
         still_selected == len(ids),
         f"looking must not change the selection; got size={still_selected}",
@@ -108,7 +114,7 @@ def run(session):
     session.page.keyboard.press("Escape")
     session.page.wait_for_selector("#lightboxOverlay.active", state="hidden", timeout=5000)
     count_text = session.eval(
-        "document.getElementById('selectionCount').textContent"
+        "document.getElementById('inspectorTitle').textContent"
     )
     session.assert_that(
         count_text.startswith(str(len(ids))),

@@ -27,7 +27,7 @@ def _scene(server, folder):
     return photo
 
 
-def _open(page, server, photo, route='/browse', read_only=False):
+def _open(page, server, photo, route='/library', read_only=False):
     page.goto(server['url'] + route)
     page.evaluate("""([id, other, readOnly]) => openLightbox(id, null, [{id}, {id: other}],
                      {readOnly, readOnlyMessage: 'Outside this review'})""",

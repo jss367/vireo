@@ -37,7 +37,7 @@ def _seed_hawks(db, data):
 
 
 def _goto_highlights(page, base_url):
-    page.goto(f"{base_url}/highlights", timeout=NAVIGATION_TIMEOUT_MS)
+    page.goto(f"{base_url}/highlights?classic=1", timeout=NAVIGATION_TIMEOUT_MS)
     expose_page_modules(page, "highlights", "highlightsState")
 
 
@@ -299,8 +299,13 @@ def test_browse_favorite_only_beats_its_year(live_server, page):
         db.conn.execute("UPDATE photos SET timestamp = '2025-01-01T00:00:00' WHERE id = ?", (later,))
         choose_best(db, "Red-tailed Hawk", second, over=[])
         choose_best(db, "Red-tailed Hawk", later, over=[])
-    page.goto(live_server["url"] + "/browse")
-    page.locator(f'.grid-card[data-id="{first}"]').click(button="right")
+    page.goto(live_server["url"] + "/library")
+    page.locator("#inspectOnOpen").evaluate("el => el.click()")
+    page.locator(f'.lv-card[data-photo="{first}"]').dblclick()
+    page.wait_for_function("id => window._lbPhotoDataByPhoto?.[id]?.life_list?.length", arg=first)
+    from e2e.test_lightbox_context_menu import _fire_contextmenu_on_lightbox
+
+    _fire_contextmenu_on_lightbox(page)
     action = page.locator(".vireo-ctx-item", has_text="Make best of 2024 — Red-tailed Hawk")
     with page.expect_response(lambda r: "/api/photo-preferences" in r.url) as saved:
         action.click()

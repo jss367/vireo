@@ -10,7 +10,7 @@ def test_pending_review_only_locks_its_own_clip(page, live_server):
     page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
     pending = []
     page.route("**/api/videos/*/review?*", lambda route: pending.append(route))
-    page.goto(live_server["url"] + "/browse?panel=videos")
+    page.goto(live_server["url"] + "/library?panel=videos")
     page.locator("#videoGrid button").first.click()
     form = page.locator("#videoReview")
     page.locator("#videoRating").select_option("4")

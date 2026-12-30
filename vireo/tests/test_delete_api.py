@@ -223,7 +223,7 @@ def test_api_job_batch_delete_vireo_mode(app_and_db):
 def test_delete_modal_has_persistent_stage_progress(app_and_db):
     """Disk deletes show stable bars instead of reusing one resetting bar."""
     app, _ = app_and_db
-    html = page_with_scripts(app.test_client(), "/browse")
+    html = page_with_scripts(app.test_client(), "/library")
 
     stage_ids = [
         "deleteProgressFilesStage",
@@ -256,7 +256,7 @@ def test_delete_modal_marks_files_stage_partial_on_trash_failure(app_and_db):
     """
     app, _ = app_and_db
     client = app.test_client()
-    html = page_with_scripts(client, "/browse")
+    html = page_with_scripts(client, "/library")
     css = client.get("/static/vireo-navbar.css").data.decode()
 
     # A partial CSS state (styled distinctly from complete) must exist so
@@ -445,7 +445,7 @@ def test_delete_modal_marks_catalog_stage_partial_from_finishing_map(
     'complete')`` on every stage and quietly turn a retained catalog into
     a green ✓ complete row."""
     app, _ = app_and_db
-    html = page_with_scripts(app.test_client(), "/browse")
+    html = page_with_scripts(app.test_client(), "/library")
 
     # The Finishing branch must read the per-stage map and route each stage
     # with recorded failures through markDeleteStageFailed instead of

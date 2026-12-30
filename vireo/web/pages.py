@@ -38,7 +38,6 @@ _STATIC_DIR = os.path.join(
 
 
 _TEMPLATES = {
-    "/browse": "browse.html",
     "/library": "library.html",
     "/best-batch": "best_batch.html",
     "/review": "review.html",
@@ -126,6 +125,14 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
     @blueprint.get("/map")
     def map_page() -> ResponseReturnValue:
         return render_template("map.html", active_page="map")
+
+    @blueprint.get("/browse")
+    def previous_browse() -> ResponseReturnValue:
+        # Keep repeated parameters and encoded filter expressions intact.
+        target = "/library"
+        if request.query_string:
+            target += "?" + request.query_string.decode("latin-1")
+        return redirect(target)
 
     @blueprint.get("/workspace")
     def previous_tools() -> ResponseReturnValue:

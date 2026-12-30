@@ -13,51 +13,33 @@ def test_date_order_reverses_each_level_without_changing_the_view(live_server, p
     days = ["2024-03-10", "2024-03-12", "2024-06-15", "2025-12-20", None]
     db.conn.executemany("UPDATE photos SET timestamp=? WHERE id=?", zip(days, ids, strict=True))
     db.commit()
-    page.goto(live_server["url"] + "/browse")
-    page.locator("#datesNavigation summary").click()
-    page.get_by_role("button", name="Expand 2024", exact=True).click()
-    rows = page.locator("#datesRows .species-target")
-    expect(rows).to_have_count(7)
-    assert rows.evaluate_all("els => els.map(el => el.dataset.identity)") == [
-        "2025-12-20", "2024", "2024-06-15", "2024-03", "2024-03-12", "2024-03-10", "none",
-    ]
-    page.locator('#datesRows [data-identity="2024"]').click()
-    grid = page.locator("#grid .grid-card")
-    expect(grid).to_have_count(3)
-    before = grid.evaluate_all("els => els.map(el => el.dataset.id)")
-    order = page.locator("#datesOrder")
-    expect(order).to_have_accessible_name("Newest first")
-    order.press("Space")
-    expect(order).to_have_accessible_name("Oldest first")
-    expect(order).to_be_focused()
-    assert rows.evaluate_all("els => els.map(el => el.dataset.identity)") == [
-        "2024", "2024-03", "2024-03-10", "2024-03-12", "2024-06-15", "2025-12-20", "none",
-    ]
-    expect(rows.first).to_have_attribute("aria-pressed", "true")
-    assert grid.evaluate_all("els => els.map(el => el.dataset.id)") == before
-    page.locator("#datesList").click()
-    expect(rows.first).to_have_attribute("data-identity", "2024-03-10")
-    expect(rows.last).to_contain_text("Unknown date")
-    page.locator("#datesFind").fill("March 1")
+    page.goto(live_server["url"] + "/library")
+    dates = _library_section(page, "Dates")
+    dates.get_by_label("Dates display").select_option("list")
+    rows = dates.locator(".lv-grow[data-row]")
+    expect(rows.first).to_have_attribute("data-row", "2025-12-20")
+    dates.locator('[data-row="2024-03-12"]').first.click()
+    grid = page.locator(".lv-card")
+    expect(grid).to_have_count(1)
+    expect(grid).to_have_attribute("data-photo", str(ids[1]))
+    dates.get_by_role("button", name="Newest first", exact=True).click()
+    expect(rows.first).to_have_attribute("data-row", "2024-03-10")
+    expect(grid).to_have_count(1)
+    expect(grid).to_have_attribute("data-photo", str(ids[1]))
+    dates.get_by_role("searchbox").fill("March 1")
     expect(rows).to_have_count(2)
-    order.click()
-    expect(rows.first).to_have_attribute("data-identity", "2024-03-12")
-    expect(page.locator("#datesFind")).to_have_value("March 1")
+    dates.get_by_role("button", name="Oldest first", exact=True).click()
+    expect(rows.first).to_have_attribute("data-row", "2024-03-12")
 
 
-def test_date_order_follows_browse_highlights_and_library(live_server, page):
+def test_date_order_follows_browse_across_reload(live_server, page):
     url = live_server["url"]
-    page.goto(url + "/browse")
-    page.locator("#datesNavigation summary").click()
-    page.locator("#datesList").click()
-    page.get_by_role("button", name="Newest first", exact=True).click()
-    page.goto(url + "/highlights")
-    page.locator("#datesNavigation summary").click()
-    expect(page.locator("#datesOrder")).to_have_accessible_name("Oldest first")
-    expect(page.locator("#datesRows .species-target").first).to_contain_text("March 10, 2024")
-
-    page.goto(url + "/library?source=library")
+    page.goto(url + "/library")
     page.locator("#viewAxes summary", has_text="Dates").click()
+    page.get_by_label("Dates display").select_option("list")
+    page.get_by_role("button", name="Newest first", exact=True).click()
+    page.reload()
+    _library_section(page, "Dates")
     days = page.locator('#viewAxes .lv-grow[data-row^="2024-"]')
     expect(days.first).to_have_attribute("data-row", "2024-03-10")
     expect(page.locator("#viewSort")).to_have_value("date_desc")
@@ -66,11 +48,8 @@ def test_date_order_follows_browse_highlights_and_library(live_server, page):
     expect(days.first).to_have_attribute("data-row", "2024-06-15")
     expect(page.locator(".lv-card input").first).to_be_checked()
     page.reload()
-    expect(page.locator("#datesOrder")).to_have_accessible_name("Newest first")
+    _library_section(page, "Dates")
     expect(days.first).to_have_attribute("data-row", "2024-06-15")
-    page.goto(url + "/browse?classic=1")
-    page.locator("#datesNavigation summary").click()
-    expect(page.locator("#datesRows .species-target").first).to_contain_text("June 15, 2024")
 
 
 def test_dates_places_and_highlights(live_server, page):
@@ -87,138 +66,54 @@ def test_dates_places_and_highlights(live_server, page):
         [(ids[0], 502), (ids[1], 501), (ids[3], 502)],
     )
     db.commit()
-    page.goto(url + "/browse")
-    grid = page.locator("#grid .grid-card")
+    page.goto(url + "/library")
+    grid = page.locator(".lv-card")
     expect(grid).to_have_count(5)
-    page.locator("#datesNavigation summary").click()
-    page.locator("#datesList").click()
-    days = page.locator("#datesRows .species-target")
-    expect(days.first).to_contain_text("June 15, 2024")
-    days.last.click()
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.get_by_label("Dates display").select_option("list")
+    page.locator('#viewAxes [data-row="2024-03-10"]').first.click()
     expect(grid).to_have_count(3)
-    page.locator("#placesNavigation summary").click()
-    page.get_by_role("button", name="Expand Brazil").click()
-    page.locator('#placesRows [data-identity="place:br:only"]').click()
-    expect(grid).to_have_attribute("data-id", str(ids[1]))
-    page.locator('#placesRows [data-identity="place:camp"]').click()
-    expect(grid).to_have_attribute("data-id", str(ids[0]))
-    grid.click()
-    expect(page.locator("#detailPath")).to_have_text("/photos/park/hawk1.jpg")
-    expect(page.locator("#locationFilled")).to_contain_text("Camp")
-    page.locator("#calToggle").click()
-    expect(page.locator("#calGrid .selected")).to_have_attribute("data-date", "2024-03-10")
-    page.locator('#calGrid [data-date="2024-06-15"]').click()
-    expect(grid).to_have_attribute("data-id", str(ids[3]))
-    page.goto(url + "/highlights")
-    expect(page.locator(".bucket-title").first).to_contain_text("American Robin")
+    places = _library_section(page, "Places")
+    places.get_by_label("Places display").select_option("list")
+    places.locator(".lv-grow", has_text="Camp").first.click()
+    expect(grid).to_have_count(1)
+    expect(grid).to_have_attribute("data-photo", str(ids[0]))
+    page.get_by_test_id("nav-highlights").click()
     expect(page.locator(".highlights-card")).to_have_count(1)
-    expect(page.locator("#navigationChoices")).to_contain_text("Camp")
-    page.get_by_role("button", name="Clear dates").click()
-    expect(page.locator(".highlights-card")).to_have_count(2)
-    page.goto(url + "/browse")
-    expect(grid).to_have_count(2)
-    page.get_by_role("button", name="Clear places").click()
-    expect(grid).to_have_count(5)
-    park = live_server["data"]["folders"][0]
-    page.locator(f'#folderTree [data-folder-id="{park}"]').click()
-    expect(grid).to_have_count(3)
-    page.locator(f'#grid .grid-card[data-id="{ids[0]}"]').click()
-    expect(page.locator("#detailPath")).to_have_text("/photos/park/hawk1.jpg")
-    expect(page.locator("#locationFilled")).to_contain_text("Camp")
-    page.locator("#clearFolder").click()
-    expect(grid).to_have_count(5)
 
 
 def test_group_by_keeps_every_card_once(live_server, page):
-    page.goto(live_server["url"] + "/browse")
-    grid = page.locator("#grid .grid-card")
+    page.goto(live_server["url"] + "/library")
+    grid = page.locator(".lv-card")
     expect(grid).to_have_count(5)
-    groups = page.locator("#grid .browse-group")
+    groups = page.locator("#viewResults > h3")
     for group, headings in [("day", ["2024-03-10", "2024-06-15"]),
                             ("folder", ["/photos/park", "/photos/yard"]),
                             ("place", ["No place tag"]), ("", [])]:
-        page.select_option("#groupBy", group)
+        page.select_option("#viewGroup", group)
         expect(groups).to_have_text(headings)
         expect(grid).to_have_count(5)
-        assert sorted(grid.evaluate_all("els => els.map(e => +e.dataset.id)")) == live_server["data"]["photos"]
+        assert sorted(grid.evaluate_all("els => els.map(e => +e.dataset.photo)")) == live_server["data"]["photos"]
 
 
 def test_continued_group_has_one_heading(live_server, page):
     db = live_server["db"]
-    for i in range(55):
+    for i in range(85):
         photo_ingest.add_photo(
             db, folder_id=live_server["data"]["folders"][0],
             filename=f"bird{i}.jpg", extension=".jpg", file_size=1000 + i,
             file_mtime=1.0, timestamp="2024-03-10T11:00:00",
         )
     db.commit()
-    page.goto(live_server["url"] + "/browse")
-    grid = page.locator("#grid .grid-card")
+    page.goto(live_server["url"] + "/library")
+    grid = page.locator(".lv-card")
     expect(grid.first).to_be_visible()
-    page.select_option("#groupBy", "day")
-    expect(page.locator("#grid .browse-group").first).to_have_text("2024-03-10")
+    page.select_option("#viewSort", "date")
+    page.select_option("#viewGroup", "day")
+    expect(page.locator("#viewResults > h3").first).to_have_text("2024-03-10")
     grid.last.scroll_into_view_if_needed()
-    expect(grid).to_have_count(60)
-    expect(page.locator("#grid .browse-group")).to_have_text(["2024-03-10", "2024-06-15"])
-    grid.nth(25).evaluate("card => card.scrollIntoView({block: 'center'})")
-    anchor = page.evaluate("pageModules.anchors.captureBrowseViewportAnchor()")
-    page.select_option("#groupBy", "folder")
-    expect(page.locator("#grid .browse-group").first).to_have_text("/photos/park")
-    page.wait_for_function("""anchor => {
-      const card = pageModules.grid.getGridCard(anchor.photoId);
-      const box = document.querySelector('#gridContainer').getBoundingClientRect();
-      return card && Math.abs(card.getBoundingClientRect().top - box.top - anchor.topOffset) < 4;
-    }""", arg=anchor)
-
-
-def test_folder_paths_and_direct_membership(live_server, page):
-    db = live_server["db"]
-    root = live_server["data"]["folders"][0]
-    mid = workspace_folders.add_folder(db, "/photos/park/trips", parent_id=root, workspace_root=False)
-    leaf = workspace_folders.add_folder(db, "/photos/park/trips/birds", parent_id=mid, workspace_root=False)
-    bird = live_server["data"]["photos"][0]
-    db.conn.execute("UPDATE photos SET folder_id = ? WHERE id = ?", (leaf, bird))
-    db.commit()
-    page.goto(live_server["url"] + "/browse")
-    grid = page.locator("#grid .grid-card")
-    expect(grid).to_have_count(5)
-    park = page.locator(f'#folderTree [data-folder-id="{root}"]')
-    trips = page.locator(f'#folderTree [data-folder-id="{mid}"]')
-    birds = page.locator(f'#folderTree [data-folder-id="{leaf}"]')
-    park.locator(".tree-toggle").click()
-    expect(trips).to_have_count(0)
-    expect(birds).to_contain_text("/photos/park/trips/birds")
-    page.select_option("#folderMode", "full")
-    expect(trips).to_be_visible()
-    park.locator(".folder-name").click()
-    expect(grid).to_have_count(3)
-    page.locator("#folderSubtree").uncheck()
-    expect(grid).to_have_count(2)
-    expect(park.locator(".count")).to_have_text("2")
-    page.select_option("#folderMode", "list")
-    expect(trips).to_have_count(0)
-    expect(grid).to_have_count(2)
-    birds.locator(".folder-name").click()
-    expect(grid).to_have_attribute("data-id", str(bird))
-    page.reload()
-    expect(grid).to_have_attribute("data-id", str(bird))
-    expect(page.locator("#folderSubtree")).not_to_be_checked()
-    expect(page.locator("#folderMode")).to_have_value("list")
-
-
-def test_folder_count_retry_keeps_the_filtered_view(live_server, page):
-    page.route("**/api/browse/navigation/folders", lambda route: route.abort(), times=1)
-    page.goto(live_server["url"] + "/browse")
-    page.locator("#datesNavigation summary").click()
-    page.locator("#datesList").click()
-    page.locator('#datesRows [data-identity="2024-03-10"]').click()
-    expect(page.locator("#grid .grid-card")).to_have_count(3)
-    expect(page.locator("#folderCountNotice")).to_be_visible()
-    expect(page.locator("#folderTree .count").first).to_have_text("—")
-    page.locator("#retryFolderCounts").click()
-    expect(page.locator("#folderCountNotice")).to_be_hidden()
-    expect(page.locator("#folderTree .count")).to_have_text(["3", "0"])
-    expect(page.locator("#grid .grid-card")).to_have_count(3)
+    expect(grid).to_have_count(90)
+    expect(page.locator("#viewResults > h3")).to_have_text(["2024-03-10", "2024-06-15"])
 
 
 def test_dates_can_narrow_cull_while_the_first_grid_is_loading(live_server, page):
@@ -583,6 +478,26 @@ def test_library_dates_shift_click_a_run_and_command_click_single_days(live_serv
     expect(cards).to_have_count(5)
 
 
+def test_folder_count_retry_keeps_the_filtered_view(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    dates = _library_section(page, "Dates")
+    page.get_by_label("Dates display").select_option("list")
+    dates.locator('[data-row="2024-03-10"]').click()
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(3)
+    page.route("**/api/library/navigation", lambda route: route.fulfill(
+        status=500, json={"error": "Folders unavailable"}), times=1)
+    folders = _library_section(page, "Folders")
+    retry = folders.get_by_role("button", name="Retry")
+    expect(retry).to_be_visible()
+    expect(cards).to_have_count(3)
+    retry.click()
+    expect(retry).to_be_hidden()
+    expect(folders.locator(".lv-grow[data-row]").first).to_have_text("park")
+    expect(cards).to_have_count(3)
+    expect(dates.locator('[data-row="2024-03-10"]')).to_have_attribute("aria-pressed", "true")
+
+
 def test_library_folder_tree_names_the_parent_a_compact_row_replaces(live_server, page):
     db = live_server["db"]
     _park, yard = live_server["data"]["folders"]
@@ -698,7 +613,7 @@ def test_library_sidebar_says_what_each_empty_section_lacks(live_server, page):
     tools.locator("summary").click()
     expect(tools.locator("li")).to_have_text([
         "Reopen review…", "Manage smart collections…", "Open Inspect on double-click",
-        "Detailed grid", "Detection boxes", "Calendar heatmap", "Import photos", "Storage",
+        "Detection boxes", "Calendar heatmap", "Import photos", "Storage",
         "Folders and history", "Rescan folders…", "Manage videos…",
     ])
     expect(page.locator("#librarySidebar summary", has_text="About library views")).to_have_count(0)

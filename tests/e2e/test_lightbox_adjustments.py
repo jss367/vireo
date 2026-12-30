@@ -10,6 +10,8 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, subject_masks, workspace_folders
 
+from e2e.library_requests import inspect_on_open
+
 
 def _gradient():
     image = Image.new('RGB', (256, 64))
@@ -33,10 +35,11 @@ def adjustment_photo(live_server, tmp_path):
 
 
 def _open(page, live_server, photo_id):
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     # Opening through the card supplies the saved recipe and render key to
     # the very first image request, even if the detail response is slow.
-    page.locator(f'.grid-card[data-id="{photo_id}"]').dblclick()
+    page.locator(f'.lv-card[data-photo="{photo_id}"]').dblclick()
     page.wait_for_function("""id => {
       const img = document.getElementById('lightboxImg');
       return _lbPhotoDataByPhoto[id] && img.complete && img.naturalWidth > 0;
@@ -113,7 +116,8 @@ def test_switching_sources_preserves_saved_edits_without_writing(
     writes = []
     page.on('request', lambda req: writes.append(req.url)
             if req.method == 'PUT' and req.url.endswith('/edit-recipe') else None)
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate("id => openLightbox(id, 'gradient.nef')", photo_id)
     source = page.locator('#lightboxSourceControl')
     image = page.locator('#lightboxImg')
@@ -134,7 +138,8 @@ def test_failed_jpeg_switch_reloads_raw_edit_saved_during_switch(
     live_server, page, paired_adjustment_photo,
 ):
     photo_id = paired_adjustment_photo
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate("id => openLightbox(id, 'gradient.nef')", photo_id)
     source = page.locator('#lightboxSourceControl')
     expect(source).to_have_text('Viewing JPEG · Show RAW')
@@ -229,7 +234,8 @@ def test_stale_detail_response_keeps_sections_the_lightbox_does_not_edit(
     live_server, page, adjustment_photo, tmp_path,
 ):
     """An older detail response cannot replace a newer complete recipe."""
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     detail_url = f"{live_server['url']}/api/photos/{adjustment_photo}"
     stale = page.request.get(detail_url)
     assert stale.ok and not stale.json()['edit_recipe']

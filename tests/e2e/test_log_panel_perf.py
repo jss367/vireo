@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 
 def _drive_log_burst(page, live_server, n):
     """Load /browse, wrap lpApplyFilter to count, fire N live log lines."""
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     # Navbar IIFE defines window.addLpLine / window.lpApplyFilter at load.
     page.wait_for_function("typeof window.addLpLine === 'function'")
     page.wait_for_function("typeof window.lpApplyFilter === 'function'")
@@ -99,7 +99,7 @@ def test_backgrounded_tab_burst_stays_bounded(live_server, page):
     resume correctly (DOM capped, newest kept, oldest dropped) when the
     tab becomes visible again.
     """
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.wait_for_function("typeof window.addLpLine === 'function'")
 
     result = page.evaluate(

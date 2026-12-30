@@ -267,7 +267,7 @@ function lightboxHookHarness() {
 
 test('open lightbox menu uses replacement hooks and the displayed photo', () => {
   const h = lightboxHookHarness();
-  const names = ['setRatingFor', 'setColorLabelFor', 'openPhotoExportModal', 'copyPhotoPaths'];
+  const names = ['setRatingFor', 'openPhotoExportModal', 'copyPhotoPaths'];
   h.register(Object.fromEntries(names.map(name => [name, h.spy('old:' + name)])));
   const saved = h.actions(h.build());
   h.register(Object.fromEntries(names.map(name => [name, h.spy('new:' + name)])));
@@ -276,7 +276,7 @@ test('open lightbox menu uses replacement hooks and the displayed photo', () => 
   saved.rating(); saved.color(); saved.export(); saved.copy();
   assert.deepEqual(h.calls, [
     {name: 'new:setRatingFor', args: [22, 3]},
-    {name: 'new:setColorLabelFor', args: [22, 'red']},
+    {name: 'fetch', args: ['/api/batch/color_label', {photo_ids: [22], color: 'red'}]},
     {name: 'new:openPhotoExportModal', args: [[22]]},
     {name: 'new:copyPhotoPaths', args: [[22]]},
   ]);
@@ -312,13 +312,13 @@ test('color, export, and copy use late page hooks or shared actions', () => {
   const h = lightboxHookHarness();
   const saved = h.actions(h.build());
   saved.color(); saved.export();
-  h.register({setColorLabelFor: h.spy('color'), openPhotoExportModal: h.spy('export'),
+  h.register({openPhotoExportModal: h.spy('export'),
     copyPhotoPaths: h.spy('copy')});
   saved.color(); saved.export(); saved.copy();
   assert.deepEqual(h.calls, [
     {name: 'fetch', args: ['/api/batch/color_label', {photo_ids: [11], color: 'red'}]},
     {name: 'browse', args: [11, 'export']},
-    {name: 'color', args: [11, 'red']},
+    {name: 'fetch', args: ['/api/batch/color_label', {photo_ids: [11], color: 'red'}]},
     {name: 'export', args: [[11]]},
     {name: 'copy', args: [[11]]},
   ]);

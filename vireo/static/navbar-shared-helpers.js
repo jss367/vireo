@@ -6,7 +6,7 @@ import { _lbPhotoDataByPhoto, vireoLightboxSession } from './lightbox/state.js';
 import { _lbRenderLifeListPanel } from './lightbox/curation.js';
 import { applyLightboxRating, recordLightboxRating } from './lightbox/ratings.js';
 import { _lbApplyFlag, _lbRecordFlag } from './lightbox/flags.js';
-import { _lbRefreshEditRecipeCache, lightboxNav, openLightbox } from './lightbox/navigation.js';
+import { _lbRefreshEditRecipeCache, lightboxNav } from './lightbox/navigation.js';
 import { _lbRenderKeywords } from './lightbox/open-image.js';
 import { closeLightbox } from './lightbox/controls.js';
 import { lightboxDelete } from './lightbox/delete.js';
@@ -149,9 +149,6 @@ export function nativeMenuActivePhotoIds() {
     var ids = getActiveSelection();
     if (ids && ids.length) return ids;
   }
-  var getSelectedPhotoId = Vireo.pageHook('getSelectedPhotoId');
-  var selectedPhotoId = getSelectedPhotoId ? getSelectedPhotoId() : null;
-  if (selectedPhotoId != null) return [selectedPhotoId];
   return [];
 }
 
@@ -184,15 +181,6 @@ export function nativeMenuOpenLightbox() {
   if (openPipelineLightbox) {
     openPipelineLightbox(ids[0]);
     return;
-  }
-  var getPhotos = Vireo.pageHook('getPhotos');
-  if (typeof openLightbox === 'function' && getPhotos) {
-    var photos = /** @type {NavPhoto[]} */ (getPhotos());
-    var p = photos.find(function(x) { return x.id === ids[0]; });
-    if (p) {
-      openLightbox(p.id, p.filename, photos);
-      return;
-    }
   }
   nativeMenuError('Open in Lightbox is available from photo grids.');
 }

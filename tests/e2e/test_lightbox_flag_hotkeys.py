@@ -9,10 +9,13 @@ import time
 
 from playwright.sync_api import expect
 
+from e2e.library_requests import inspect_on_open
+
 
 def _open_lightbox_on_browse(page, url):
-    page.goto(f"{url}/browse")
-    first = page.locator(".grid-card").first
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
     first.dblclick()
     page.wait_for_function(
@@ -72,10 +75,11 @@ def test_lightbox_x_not_overwritten_by_slow_initial_metadata(live_server, page):
     the immediate flag feedback from a hotkey pressed while it is in flight."""
     url = live_server["url"]
     db = live_server["db"]
-    page.goto(f"{url}/browse")
-    first = page.locator(".grid-card").first
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
-    pid = int(first.get_attribute("data-id"))
+    pid = int(first.get_attribute("data-photo"))
 
     page.evaluate(
         """pid => {
@@ -109,11 +113,7 @@ def test_lightbox_x_not_overwritten_by_slow_initial_metadata(live_server, page):
         pid,
     )
 
-    page.evaluate(
-        "pid => { const p = browseState.photos.find(x => x.id === pid);"
-        " openLightbox(pid, p ? p.filename : '', browseState.photos); }",
-        pid,
-    )
+    page.locator(f'.lv-card[data-photo="{pid}"]').dblclick()
     page.wait_for_function(
         "document.getElementById('lightboxOverlay').classList.contains('active')",
         timeout=3000,
@@ -141,10 +141,11 @@ def test_lightbox_reopen_ignores_stale_metadata_from_previous_open(live_server, 
     """A delayed metadata response from an earlier open of the same photo
     should not apply after the lightbox is closed and reopened."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
-    first = page.locator(".grid-card").first
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
+    first = page.locator(".lv-card").first
     first.wait_for(state="visible")
-    pid = int(first.get_attribute("data-id"))
+    pid = int(first.get_attribute("data-photo"))
     base_photo = {
         "id": pid,
         "filename": first.get_attribute("data-filename") or "photo.jpg",
@@ -174,11 +175,7 @@ def test_lightbox_reopen_ignores_stale_metadata_from_previous_open(live_server, 
 
     page.route(f"**/api/photos/{pid}", hold_first_photo_fetch)
 
-    page.evaluate(
-        "pid => { const p = browseState.photos.find(x => x.id === pid);"
-        " openLightbox(pid, p ? p.filename : '', browseState.photos); }",
-        pid,
-    )
+    page.locator(f'.lv-card[data-photo="{pid}"]').dblclick()
     page.wait_for_function(
         "document.getElementById('lightboxOverlay').classList.contains('active')",
         timeout=3000,
@@ -189,11 +186,7 @@ def test_lightbox_reopen_ignores_stale_metadata_from_previous_open(live_server, 
     assert "route" in held, "expected first lightbox metadata fetch to be held"
 
     page.evaluate("closeLightbox()")
-    page.evaluate(
-        "pid => { const p = browseState.photos.find(x => x.id === pid);"
-        " openLightbox(pid, p ? p.filename : '', browseState.photos); }",
-        pid,
-    )
+    page.locator(f'.lv-card[data-photo="{pid}"]').dblclick()
     page.wait_for_function(
         "document.getElementById('lightboxFlagStatus').textContent.trim() === 'No flag'",
         timeout=3000,
@@ -212,7 +205,7 @@ def test_lightbox_x_reverts_feedback_when_flag_write_fails(live_server, page):
     pid = _current_lightbox_id(page)
 
     page.route(
-        "**/api/batch/flag",
+        "**/api/photos/*/flag",
         lambda route: route.fulfill(
             status=500,
             content_type="application/json",
@@ -249,7 +242,7 @@ def test_lightbox_newer_failed_write_falls_back_to_older_success(live_server, pa
             body='{"error":"forced failure"}',
         )
 
-    page.route("**/api/batch/flag", handle_flag_write)
+    page.route("**/api/photos/*/flag", handle_flag_write)
 
     page.keyboard.press("x")
     # The flag write is dispatched asynchronously after the keypress. Keep
@@ -326,19 +319,8 @@ def test_lightbox_honors_modifier_rebind(live_server, page):
     _open_lightbox_on_browse(page, url)
     pid = _current_lightbox_id(page)
 
-    # Rebind browse.flag to ctrl+p after the page loads its config. Browse
-    # caches the value in a local `_shortcuts` (filled at page load from
-    # window._vireoShortcuts.browse), so the test must update both — same
-    # thing a real settings rebind achieves via the reload that follows.
-    page.wait_for_function(
-        "window._vireoShortcuts && window._vireoShortcuts.browse"
-        " && typeof pageModules.config._shortcuts !== 'undefined' && pageModules.config._shortcuts !== null",
-        timeout=3000,
-    )
-    page.evaluate(
-        "window._vireoShortcuts.browse.flag = 'ctrl+p';"
-        "pageModules.config._shortcuts.flag = 'ctrl+p';"
-    )
+    page.wait_for_function("window._vireoShortcuts?.browse")
+    page.evaluate("window._vireoShortcuts.browse.flag = 'ctrl+p'")
 
     # Bare 'p' should now be a no-op (modifier mismatch).
     page.keyboard.press("p")

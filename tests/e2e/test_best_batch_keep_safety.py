@@ -154,7 +154,7 @@ def test_history_refreshes_decisions_on_the_inspected_frame(live_server, page):
 
 def test_rank_large_selection_sends_all_members(live_server, page):
     ids = list(range(1, 502))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.route("**/api/photos/best-batch", lambda route: route.fulfill(json={
         "photo_ids": ids, "count": len(ids), "cards": [],
     }))
