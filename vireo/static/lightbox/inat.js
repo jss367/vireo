@@ -569,9 +569,14 @@ function reopenInatSubmission() {
     if (status) { status.className = 'inat-card-status'; status.textContent = ''; }
   });
   /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
-  document.querySelectorAll('#inatBrowserExport button, #inatPrepareBatch, ' +
-    '#inatCopies input, #inatCopies select, #inatCopies button, #inatOpenAfter')
+  document.querySelectorAll('#inatCopies input, #inatCopies select, #inatCopies button, #inatOpenAfter')
     .forEach(control => control.removeAttribute('disabled'));
+  // An export started before the token was replaced keeps its controls locked.
+  const exportBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById('inatQuickExportBtn'));
+  if (exportBtn && exportBtn.ariaBusy !== 'true') {
+    exportBtn.disabled = false;
+    lockObservationList(false);
+  }
   btn.disabled = false;
   updateInatReview();
   btn.textContent = inatQueue.length === 1 ? 'Publish now'
@@ -705,12 +710,17 @@ function _inatApplyQuickChoicesToQueue() {
   return e instanceof Error ? e.message : String(e);
 }
 
+function releaseExport(/** @type {InatExportRun} */ run) {
+  lockObservationList(false);
+  run.button.disabled = false;
+  run.button.ariaBusy = null;
+  run.button.textContent = run.label;
+}
+
 function _inatExportFailed(/** @type {InatExportRun} */ run, /** @type {string} */ message) {
   run.status.className = 'inat-card-status error';
   run.status.textContent = '✗ ' + message;
-  lockObservationList(false);
-  run.button.disabled = false;
-  run.button.textContent = run.label;
+  releaseExport(run);
 }
 
 async function _inatPickExportFolder() {
@@ -746,9 +756,7 @@ function _inatReportExportResult(/** @type {InatExportRun} */ run, /** @type {In
       (result.manifest === null ? ' Batch incomplete. No checklist was created.' : '') +
       (result.revealed ? ' Revealed in the file manager.' : '');
   }
-  lockObservationList(false);
-  run.button.disabled = false;
-  run.button.textContent = run.label;
+  releaseExport(run);
 }
 
 // Follow the export job's progress in the modal that started it. A stream the
@@ -817,6 +825,7 @@ export async function exportInatQuickPhotos() {
 
   var destination;
   button.disabled = true;
+  button.ariaBusy = 'true';
   lockObservationList(true);
   button.textContent = 'Choosing folder…';
   try {
@@ -827,11 +836,7 @@ export async function exportInatQuickPhotos() {
     return;
   }
   if (!destination) {
-    if (run.generation === _inatModalGeneration && inatQueue === queue) {
-      button.disabled = false;
-      lockObservationList(false);
-      button.textContent = run.label;
-    }
+    if (run.generation === _inatModalGeneration && inatQueue === queue) releaseExport(run);
     return;
   }
   if (
