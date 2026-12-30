@@ -1,5 +1,6 @@
 """Clips stand among the photos of a Library view and play on a click."""
 
+import re
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -34,6 +35,11 @@ def _open(page, live_server, query=""):
     page.goto(live_server["url"] + "/library" + query)
     expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
     expect(page.locator(".lv-card").first).to_be_visible()
+
+
+def _hold_media(page):
+    """Leave a clip's file unread. The clips have none, and two errors about that would race for the status."""
+    page.route(re.compile(r"/api/videos/\d+/(stream|proxy|analysis)"), lambda route: None)
 
 
 def _names(page):
@@ -162,14 +168,13 @@ def test_a_clip_without_a_preview_keeps_its_shape(live_server, page, clips):
 def test_a_reviewed_clip_stays_in_sight_without_photos(live_server, page):
     _index(live_server["db"], *(
         (f"/photos/park/clip-{i:02}.mov", f"2025-06-01T00:{i:02}:00Z", {}) for i in range(60)))
+    _hold_media(page)
     page.route("**/review?*", lambda route: route.fulfill(json={"rating": 4, "flag": "none", "keywords": []}))
     page.goto(live_server["url"] + "/library?date_from=2025-06-01&date_to=2025-06-01")
     expect(page.locator(".lv-video")).to_have_count(60)
     clip = page.locator(".lv-video", has_text="clip-05.mov")
     clip.scroll_into_view_if_needed()
     clip.locator("button").click()
-    # The clip's file is missing. Save once the player has said so.
-    expect(page.locator("#videoStatus")).to_contain_text("Playback unavailable")
     page.locator("#videoReview button").click()
     expect(page.locator("#videoStatus")).to_contain_text("Saved to")
     with page.expect_response("**/api/library/resolve"):
@@ -200,6 +205,7 @@ def test_a_scan_that_outlasts_the_dialog_still_updates_the_grid(live_server, pag
 
 def test_a_late_list_error_leaves_the_next_clip_alone(live_server, page, clips):
     held = []
+    _hold_media(page)
     page.route("**/api/videos", lambda route: held.append(route))
     _open(page, live_server)
     page.locator(".lv-video button").nth(1).click()
@@ -208,12 +214,11 @@ def test_a_late_list_error_leaves_the_next_clip_alone(live_server, page, clips):
     page.locator("#videoClose").click()
     page.locator(".lv-video button").first.click()
     expect(page.locator("#videoHeading")).to_have_text("night.mov")
-    # The clip's file is missing, so the player reports that first.
-    expect(page.locator("#videoStatus")).to_contain_text("Playback unavailable")
+    expect(page.locator("#videoStatus")).to_have_text("Damaged")
     with page.expect_event("requestfailed", lambda request: request.url.endswith("/api/videos")):
         held[0].abort()
     page.evaluate("new Promise(done => setTimeout(done, 100))")
-    expect(page.locator("#videoStatus")).to_contain_text("Playback unavailable")
+    expect(page.locator("#videoStatus")).to_have_text("Damaged")
 
 
 def test_clips_wait_for_the_photos_around_them(live_server, page):
