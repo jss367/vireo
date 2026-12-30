@@ -75,8 +75,8 @@ function order(a, b, sort) {
   if (sort === 'name' || sort === 'name_desc') return sort === 'name' ? byName : -byName;
   if (sort === 'rating') return (b.rating || 0) - (a.rating || 0) || byName;
   if (!a.timestamp || !b.timestamp) return Number(!a.timestamp) - Number(!b.timestamp) || byName;
-  // Both are the camera's clock time. Clips record whole seconds.
-  const date = compare(a.timestamp.slice(0,19), b.timestamp.slice(0,19));
+  // Both are the camera's clock time, to the fraction of a second it recorded.
+  const date = compare(a.timestamp, b.timestamp);
   return (sort === 'date_desc' ? -date : date) || byName;
 }
 

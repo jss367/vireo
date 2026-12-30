@@ -68,6 +68,19 @@ def test_clips_stand_where_each_order_puts_them(live_server, page, clips):
     expect(page.locator("#coverage")).to_contain_text("3 videos after the last photo")
 
 
+def test_a_clip_keeps_its_place_within_a_burst(live_server, page):
+    db, folder = live_server["db"], live_server["data"]["folders"][0]
+    with db.transaction():
+        for name, fraction in (("b.jpg", ".100000"), ("a.jpg", ".500000")):
+            photo_ingest.add_photo(db, folder_id=folder, filename=name, extension=".jpg", file_size=1,
+                                   file_mtime=1, timestamp="2025-05-01T08:00:00" + fraction)
+    _index(db, ("/photos/park/z.mov", "2025-05-01T08:00:00Z", {}))
+    _open(page, live_server)
+    assert _names(page)[:3] == ["a.jpg", "b.jpg", "z.mov"]
+    _choose(page, "#viewSort", "date")
+    assert _names(page)[-3:] == ["z.mov", "b.jpg", "a.jpg"]
+
+
 def test_grouping_by_day_gives_a_clip_its_own_day(live_server, page, clips):
     _open(page, live_server)
     _choose(page, "#viewSort", "date")
