@@ -57,8 +57,8 @@ export function mapSelectionStatusHtml(data) {
   }
   if (sel.folder_unavailable) {
     parts.push(plural(sel.folder_unavailable,
-      'in a folder that is offline or missing',
-      'in folders that are offline or missing'));
+      'in a folder that is offline',
+      'in folders that are offline'));
   }
   if (sel.not_in_workspace) {
     parts.push(sel.not_in_workspace.toLocaleString() + ' no longer in this library');

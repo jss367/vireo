@@ -11,7 +11,7 @@ def test_the_headline_counts_one_missing_folder_in_the_singular(live_server, pag
     page.goto(f"{live_server['url']}/audit")
 
     expect(page.locator("#summaryTitle")).to_contain_text(
-        "1 folder missing — 3 photos unreachable and excluded from all checks"
+        "1 folder offline — 3 photos excluded from all checks"
     )
 
 
@@ -23,7 +23,7 @@ def test_the_headline_counts_several_missing_folders_in_the_plural(live_server, 
     page.goto(f"{live_server['url']}/audit")
 
     expect(page.locator("#summaryTitle")).to_contain_text(
-        "2 folders missing — 5 photos unreachable and excluded from all checks"
+        "2 folders offline — 5 photos excluded from all checks"
     )
 
 

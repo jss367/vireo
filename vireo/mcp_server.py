@@ -1513,7 +1513,7 @@ def _register_best_tools(server, client):
         by an unconfirmed prediction are left out and counted in
         ``meta.unconfirmed_species_omitted`` unless ``include_unconfirmed``.
 
-        Photos in a folder marked missing (an unmounted drive) are never
+        Photos in an offline folder (an unmounted drive) are never
         listed. ``meta.missing_folders`` says what that left out:
         ``photo_count``, the ``folders``, the confirmed ``species`` on those
         photos that are nowhere in the list, and a ``note`` to pass on to

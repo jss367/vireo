@@ -356,7 +356,7 @@ class _VolumeOutageWait:
         """
         share = self.share
         if share is None:
-            raise ScanVolumeOffline(f"{self.root_path} is unreachable") from cause
+            raise ScanVolumeOffline(f"{self.root_path} is offline") from cause
         if started is None:
             started = time.monotonic()
         deadline = started + self.max_wait_secs
@@ -406,7 +406,7 @@ class _VolumeOutageWait:
         self, share: NetworkShare, path: Path, waited: float, cause: BaseException | None,
     ) -> ScanVolumeOffline:
         error = ScanVolumeOffline(
-            f"{share.mount_point} stayed unreachable for {_duration(waited)}, "
+            f"{share.mount_point} stayed offline for {_duration(waited)}, "
             f"so the scan stopped at {path.name}. Reconnect the share and "
             f"scan the folder again; files already cataloged are kept."
         )

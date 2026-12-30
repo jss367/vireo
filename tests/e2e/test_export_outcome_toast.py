@@ -114,7 +114,7 @@ def test_browse_export_reports_an_unreachable_original_folder(
     )
     expect(details).to_have_text(
         "Nothing was exported. 1 photo failed: "
-        f"kestrel-a.jpg: original folder is not reachable ({folder})"
+        f"kestrel-a.jpg: original folder is offline ({folder})"
         ". Metadata: none selected (metadata-free export)"
     )
     label = page.evaluate("window.VIREO_REVEAL_LABEL")
@@ -135,4 +135,4 @@ def test_photo_editor_export_reports_its_outcome(live_server, page, field_photos
     details = _expect_toast(
         page, "error", "Nothing was exported. 1 photo failed. No metadata selected.",
     )
-    expect(details).to_contain_text("original folder is not reachable")
+    expect(details).to_contain_text("original folder is offline")

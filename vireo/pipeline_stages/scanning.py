@@ -793,7 +793,7 @@ class _ScanPass:
         summary = f"{total_broken} photos repaired"
         if unreachable:
             summary += (f", {unreachable} folder"
-                        f"{'s' if unreachable != 1 else ''} unreachable")
+                        f"{'s' if unreachable != 1 else ''} offline")
         # Mirror the standalone scan/import paths in app.py: append
         # the missing-exiftool warning so a repair scan that lost
         # metadata reads as degraded, not as a clean success.

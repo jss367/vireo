@@ -1,4 +1,4 @@
-"""Photo membership for Process requests: folder scopes, and photos in folders marked missing."""
+"""Photo membership for Process requests: folder scopes, and photos in offline folders."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def collection_missing_folder_photos(
 
 
 def missing_folder_note(folders: Mapping[str, list[int]], *, processed: int, finished: bool) -> str | None:
-    """One sentence on the photos a run leaves out because their folder is marked missing.
+    """One sentence on the photos a run leaves out because their folder is offline.
 
     ``processed`` is how many photos the run does take. ``finished`` chooses
     between a plan ("will be skipped") and a result ("were skipped").
@@ -85,12 +85,12 @@ def missing_folder_note(folders: Mapping[str, list[int]], *, processed: int, fin
             f"{count} more {'photo was' if count == 1 else 'photos were'} skipped" if processed
             else "The only photo was skipped" if count == 1 else f"All {count} photos were skipped"
         )
-        action = "Choose Review on the missing folders notice and Check Again, then run Process again"
+        action = "Choose Review on the offline folders notice and Check Again, then run Process again"
     else:
         subject = (
             f"{count} {photos} will be skipped" if processed
             else "The only photo cannot be processed" if count == 1
             else f"None of the {count} photos can be processed"
         )
-        action = "Choose Review on the missing folders notice and Check Again to include them"
-    return f"{subject}: {owner} marked missing ({where}). {action}"
+        action = "Choose Review on the offline folders notice and Check Again to include them"
+    return f"{subject}: {owner} offline ({where}). {action}"

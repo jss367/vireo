@@ -416,7 +416,7 @@ def test_export_beside_unreachable_original_folder_names_the_folder(export_env):
 
     assert result["exported"] == 0
     assert result["errors"] == [
-        f"bird1.jpg: original folder is not reachable ({env['src']})"
+        f"bird1.jpg: original folder is offline ({env['src']})"
     ]
     assert not env["src"].exists()
 

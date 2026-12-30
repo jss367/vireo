@@ -141,7 +141,7 @@ function afterMoveUnavailableReason(destination) {
     return 'no remote target has a local archive root configured. ';
   }
   const describe = (/** @type {ImportRemoteTarget} */ t) => t.name + ' (' + t.local_archive_root
-    + (t.local_archive_root_volume_offline ? ' — volume not reachable right now'
+    + (t.local_archive_root_volume_offline ? ' — volume offline right now'
       : t.local_archive_root_present === false ? ' — does not exist on this machine' : '')
     + ')';
   const offlineHere = configured.filter(

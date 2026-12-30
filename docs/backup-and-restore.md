@@ -298,7 +298,7 @@ To move by hand on either platform:
 5. Install the same Vireo version or a newer one. Reinstall external programs
    you use and update their paths in **Settings** if needed.
 6. Open Vireo and verify the catalog path in **Storage**. Check familiar
-   photos, ratings, and collections. If Vireo reports missing folders, click
+   photos, ratings, and collections. If Vireo reports offline folders, click
    **Review → Relocate** for each moved parent folder. Its subfolders follow.
    Subject masks also use absolute paths. If the user profile or data path
    changed, you may need to run Process again to rebuild them.

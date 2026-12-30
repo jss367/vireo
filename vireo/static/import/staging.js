@@ -139,7 +139,7 @@ function appendStagingDetail(row, result, heading) {
 function stagingProblemParts(result) {
   const parts = [];
   if (result.unaccounted) parts.push(result.unaccounted + ' without an identical archive copy');
-  if (result.unreachable) parts.push(result.unreachable + ' archive unreachable');
+  if (result.unreachable) parts.push(result.unreachable + ' with the archive offline');
   if (result.unchecked) parts.push(result.unchecked + ' could not be checked');
   if (result.delete_failed) parts.push(result.delete_failed + ' could not be deleted');
   return parts;

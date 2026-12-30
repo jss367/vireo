@@ -211,7 +211,7 @@ def test_wait_gives_up_after_the_limit_and_names_the_share_and_file(tmp_path, mo
     with pytest.raises(ScanVolumeOffline) as raised:
         waiter.wait_for_share(tmp_path / "DSC_7388.NEF", cause)
     assert str(raised.value) == (
-        "/Volumes/Photography stayed unreachable for 2 h, so the scan stopped at "
+        "/Volumes/Photography stayed offline for 2 h, so the scan stopped at "
         "DSC_7388.NEF. Reconnect the share and scan the folder again; files "
         "already cataloged are kept."
     )
