@@ -82,7 +82,7 @@ export async function promptWorkingCopyLimit(quotaMb, opts) {
   if (removalBytes != null && removalBytes > 0) {
     desc.textContent =
       'Lowering the limit to ' + newLimit + ' will remove approximately ' +
-      storageFormatBytes(removalBytes) + ' of the oldest generated working copies. ' +
+      storageFormatBytes(removalBytes) + ' of generated working copies, starting with lower-priority photos. ' +
       'Your original photos will not be deleted. Vireo will use the originals when a working copy is unavailable.';
     confirmBtn.textContent = 'Lower limit and remove copies';
   } else {
@@ -90,7 +90,7 @@ export async function promptWorkingCopyLimit(quotaMb, opts) {
       ? 'Current working-copy usage could not be measured. '
       : 'No working copies currently exceed the new limit. ';
     desc.textContent = usageNote + 'If usage is above ' + newLimit +
-      ' when the change is applied, Vireo will remove the oldest generated working copies. ' +
+      ' when the change is applied, Vireo will remove generated working copies, starting with lower-priority photos. ' +
       'Your original photos will not be deleted.';
     confirmBtn.textContent = 'Lower storage limit';
   }

@@ -277,7 +277,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
     <div class="section">
       <div class="section-title">Working Copies</div>
       <div class="setting-row" style="align-items:flex-start;">
-        <div class="setting-label">Storage limit<small>Maximum space for edit-quality JPEGs generated from RAW files. Oldest files are removed first.</small></div>
+        <div class="setting-label">Storage limit<small>Maximum space for edit-quality JPEGs generated from RAW files. Vireo favors picks, edits and recently viewed photos over rejects.</small></div>
         <div class="setting-control">
           <input type="number" id="cfgWorkingCopyCacheMaxGb" min="0" max="1024" step="1" value="20"
                  aria-label="Working-copy storage limit in GB"
@@ -286,9 +286,10 @@ dialog.modal-overlay::backdrop { background: transparent; }
           <button id="applyWorkingCopyLimitBtn" class="btn-secondary" disabled data-storage-on="click:applyWorkingCopyLimit">Apply</button>
         </div>
       </div>
+      <div id="sharedPhotoCacheStatus" class="storage-note"></div>
       <div id="workingCopyCacheStatus" style="font-size:12px;color:var(--text-dim);margin-top:10px;">Loading...</div>
       <div class="storage-note" style="margin-top:10px;">
-        Working copies are created when you import, scan, or open photos. Set the limit to 0 to keep no working copies; Vireo will use the original photo when needed.
+        Working copies, previews and temporary RAW copies share the photo cache limit in Settings. Vireo can remove cached files early to make room for imports, backups and the operating system. Set the working-copy limit to 0 to use originals instead.
       </div>
     </div>
 

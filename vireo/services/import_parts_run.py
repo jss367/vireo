@@ -368,6 +368,8 @@ class PartsRun:
     def _run_part(self, db: Database) -> None:
         # A resumed part keeps the files and the room it already has.
         resume, self.unfinished = (self.unfinished if self.resumed_units else None), None
+        if not resume:
+            self._prepare_part_space(db)
         count = self.resumed_units if resume else next_part(self.units, self._wait_for_space())
         if not count:
             raise _Stopped(self._no_space_message())
@@ -422,6 +424,14 @@ class PartsRun:
             self._checkpoint()
             raise _Stopped(f"Could not verify the NAS archive. Keep the card. {exc}") from exc
         self._checkpoint()
+
+    def _prepare_part_space(self, db: Database) -> None:
+        """Make room for a viable part without clearing the cache for a whole card."""
+        from local_processing import RESERVED_FREE_BYTES, estimate_required_bytes
+        from working_copy_cache import make_room
+
+        target = max(self.units[0].size, min(MIN_PART_BYTES, self._bytes_left()))
+        make_room(db, self.staging, self.staging, estimate_required_bytes(target), RESERVED_FREE_BYTES)
 
     def _wait_for_space(self) -> int:
         """How many source bytes fit now; waits for a finished part's space to come back."""

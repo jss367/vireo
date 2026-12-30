@@ -48,7 +48,8 @@ class Catalog:
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript("""
             CREATE TABLE catalog_settings(id INTEGER PRIMARY KEY);
-            CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT, folder_id INTEGER);
+            CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT, folder_id INTEGER,
+                working_copy_evicted_mtime REAL);
             CREATE TABLE workspace_folders(folder_id INTEGER, workspace_id INTEGER, is_root INTEGER);
             CREATE TABLE edit_history(id INTEGER PRIMARY KEY, workspace_id INTEGER,
                 action_type TEXT, description TEXT, new_value TEXT, source TEXT, reason TEXT,
@@ -59,7 +60,7 @@ class Catalog:
                 species_provenance TEXT);
             CREATE TABLE queued_flags(photo_id INTEGER, flag TEXT);
             INSERT INTO catalog_settings VALUES(1),(2);
-            INSERT INTO photos VALUES(7,'none','p7.jpg',1),(8,'none','p8.jpg',1);
+            INSERT INTO photos(id, flag, filename, folder_id) VALUES(7,'none','p7.jpg',1),(8,'none','p8.jpg',1);
             INSERT INTO workspace_folders VALUES(1,1,1);
         """)
         create_photo_visibility_schema(self.conn)

@@ -568,9 +568,12 @@ def create_backup(
         masks_root = media_dir or catalog_dir
         results_bytes = sum(_file_size(path) for path, _k, _w in result_files(catalog_dir))
         mask_bytes = _referenced_snapshot_bytes(masks_root, _mask_refs_from_db_file(db_path))
-        _require_free_space(
-            root, _file_size(db_path) + results_bytes + mask_bytes, "a catalog backup",
-        )
+        from working_copy_cache import prepare_job_space
+
+        needed = _file_size(db_path) + results_bytes + mask_bytes
+        _stop_if_cancelled(hooks)
+        prepare_job_space(db_path, masks_root, root, needed, FREE_SPACE_MARGIN)
+        _require_free_space(root, needed, "a catalog backup")
         when = now or _now()
         name = _unique_name(root, "catalog", when)
         partial = os.path.join(root, PARTIAL_PREFIX + name)

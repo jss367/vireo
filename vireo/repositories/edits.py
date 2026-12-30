@@ -117,6 +117,11 @@ class EditsRepository:
                    updated_at = excluded.updated_at""",
             (photo_id, recipe_json),
         )
+        # A new edit gives a previously evicted photo a fresh chance at backfill.
+        self.conn.execute(
+            "UPDATE photos SET working_copy_evicted_mtime=NULL WHERE id=? AND working_copy_evicted_mtime IS NOT NULL",
+            (photo_id,),
+        )
         return copy_recipe(recipe_json)
 
     def clear_photo_recipe(self, photo_id: int) -> bool:

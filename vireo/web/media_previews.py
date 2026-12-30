@@ -21,6 +21,7 @@ from flask import (
     make_response,
     request,
 )
+from media_budget import note_review
 from preview_cache import PREVIEW_TIER_SIZES, paired_preview_ready
 from preview_cache import (
     evict_if_over_quota as evict_preview_cache_if_over_quota,
@@ -495,6 +496,8 @@ class _PreviewServer:
             return photo
 
         vireo_dir = media_root(self._config["THUMB_CACHE_DIR"])
+        if _prepare_source is None and request.args.get("prefetch") != "1":
+            note_review(db, photo_id)
         preview_dir = os.path.join(vireo_dir, "previews")
         cache_path = os.path.join(preview_dir, f"{photo_id}_{size}.jpg")
         recipe = db.get_photo_edit_recipe(photo_id)

@@ -19,6 +19,7 @@ import math
 import os
 from typing import TYPE_CHECKING, cast
 
+from raw_cache import cache_raw_reads
 from render_source import (
     companion_image_can_replace_raw_result as _companion_image_can_replace_raw_result,
 )
@@ -146,6 +147,9 @@ class EditSource:
         in the exists/open window. Once load_image returns, the decoded PIL
         image no longer depends on the path.
         """
+        if not self.analysis:
+            from media_budget import note_review
+            note_review(self.db, self.photo_id)
         source_guard = contextlib.nullcontext()
         if self.photo["working_copy_path"] and not os.path.exists(self.original_abs):
             source_guard = working_copy_publication_guard()
@@ -257,9 +261,10 @@ class EditSource:
                 # from there is safe.
                 with working_copy_publication_guard():
                     touch_working_copy_access(canonical)
-            img = load_image(
-                canonical, max_size=self.load_max_size, **load_kwargs,
-            )
+            with cache_raw_reads(self.vireo_dir):
+                img = load_image(
+                    canonical, max_size=self.load_max_size, **load_kwargs,
+                )
         return img
 
     def _source_load_max_size(self) -> int | None:
@@ -354,11 +359,12 @@ class EditSource:
                 {"raw_decode": fallback_raw_decode}
                 if fallback_raw_decode else {}
             )
-            img = load_image(
-                original_abs,
-                max_size=self.load_max_size,
-                **fallback_kwargs,
-            )
+            with cache_raw_reads(self.vireo_dir):
+                img = load_image(
+                    original_abs,
+                    max_size=self.load_max_size,
+                    **fallback_kwargs,
+                )
             if img is not None:
                 self.canonical = original_abs
                 self.selected_ext = original_ext

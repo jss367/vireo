@@ -107,12 +107,7 @@ def working_copy_backfill_candidate_count(db: Database) -> int:
 
     user_cfg = cfg.load()
     wc_max_size = config_value(user_cfg, "working_copy_max_size")
-    try:
-        wc_cache_max_mb = int(
-            config_value(user_cfg, "working_copy_cache_max_mb")
-        )
-    except (TypeError, ValueError):
-        wc_cache_max_mb = 20480
+    wc_cache_max_mb = _working_copy_quota_mb(lambda: user_cfg)
     if wc_cache_max_mb <= 0:
         return 0
     where, params = _working_copy_candidate_predicate(wc_max_size)
@@ -294,7 +289,7 @@ def _working_copy_candidate_rows(
     db: Database, wc_max_size: int | None, scope: Iterable[WorkingCopyScopeEntry] | None,
     source_paths: SourcePaths | None = None,
 ) -> list[sqlite3.Row]:
-    """Snapshot the rows this pass should extract, newest import first."""
+    """Snapshot eligible photos in the order they should get cache space."""
     # Candidate criteria (NULL working_copy_path + RAW or oversized JPEG +
     # not blocked by a stale failure marker) is shared with summary counts
     # via ``_working_copy_candidate_predicate`` so the two stay in sync.
@@ -305,8 +300,7 @@ def _working_copy_candidate_rows(
     if scope is not None:
         scope_clause = _working_copy_scope_clause(db, scope)
 
-    # Newest import first (``WorkingCopyRepository.candidate_rows`` says
-    # why).
+    # Picks and edits first, then ordinary photos, then rejects.
     rows = db.working_copies.candidate_rows(candidate_where, scope_clause, params)
 
     # Revalidate cataloged paths at execution time. A user-selected source can

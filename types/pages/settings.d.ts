@@ -13,7 +13,7 @@ interface SettingsMount {mount_point:string;host:string;user?:string;display_nam
 interface SettingsNasWizard {step:string;mounts:SettingsMount[];mount:SettingsMount|null;host:string;user:string;port:number;keyAuthOk:boolean;pubKeyLine:string;remotePath:string;archiveRoot:string;browsePath:string;remoteBrowsePath:string;keyPath?:string;sshKey?:string;sshInfo?:unknown;name?:string}
 interface SettingsJobProgress {job_eta?: {seconds:number} | null;phase?:string;percent?:number;current?:number;total?:number;current_file?:string;message?:string}
 interface SettingsJobComplete {status:string;result?:SettingsJobResult;failure?:{message?:string};errors?:string[]}
-interface SettingsQuotaError {requested_working_copy_quota_mb?:number;current_working_copy_usage_bytes?:number}
+interface SettingsQuotaError {requested_media_cache_max_mb?:number;requested_working_copy_quota_mb?:number;current_working_copy_usage_bytes?:number}
 // A stored-value snapshot of one curated form, keyed by setting.
 type SettingsSnapshot = Record<string,unknown>;
 // The state the page's modules share (vireo/static/settings/state.js).

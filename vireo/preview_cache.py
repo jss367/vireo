@@ -14,6 +14,14 @@ import sqlite3
 
 from app_paths import media_root
 from config import config_value
+from preview_eviction import (
+    _current_preview_entry,
+    _delete_preview_entries,
+    _entry_path,
+    _preview_entries,
+    _same_preview_entry,
+    trim_previews,
+)
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +30,9 @@ log = logging.getLogger(__name__)
 # surfaces besides the lightbox (pipeline review's resolution slider,
 # browse's preview-size picker) can request these explicitly.
 PREVIEW_TIER_SIZES = (1920, 2560, 3840)
+
+# Recheck capacity during long jobs without sorting the cache per photo.
+PREVIEW_QUOTA_BATCH = 256
 
 # The tiers the lightbox actually steps through at fit. ``_lbPickSourceKey``
 # in ``static/lightbox/source-loading.js`` only has explicit 2560 and 3840
@@ -733,43 +744,6 @@ def paired_preview_ready(db, path):
         return False
 
 
-def _preview_entries(db):
-    """Both preview families compete in one least-recently-used disk quota."""
-    entries = [
-        {**dict(row), "filename": f"{row['photo_id']}_{row['size']}.jpg",
-         "paired": False}
-        for row in db.caches.preview_oldest_first()
-    ]
-    entries.extend({**dict(row), "paired": True}
-                   for row in db.caches.paired_preview_oldest_first())
-    return sorted(entries, key=lambda row: row["last_access_at"])
-
-
-def _entry_path(preview_dir, row):
-    return os.path.join(preview_dir, "paired" if row["paired"] else "",
-                        row["filename"])
-
-
-def _delete_preview_entries(db, rows):
-    with db.transaction():
-        db.caches.preview_delete_entries(
-            [(r["photo_id"], r["size"]) for r in rows if not r["paired"]],
-            [r["filename"] for r in rows if r["paired"]],
-        )
-
-
-def _current_preview_entry(db, row):
-    if row["paired"]:
-        return db.caches.paired_preview_get(row["filename"])
-    return db.caches.preview_get(row["photo_id"], row["size"])
-
-
-def _same_preview_entry(current, snapshot):
-    return current is not None and all(
-        current[key] == snapshot[key] for key in ("bytes", "last_access_at")
-    )
-
-
 def evict_if_over_quota(db, vireo_dir, *, checkpoint=None):
     """Evict ordinary and paired previews under their shared disk quota.
 
@@ -778,44 +752,18 @@ def evict_if_over_quota(db, vireo_dir, *, checkpoint=None):
     Failed unlinks keep their rows so a later eviction can retry.
     """
     import config as cfg
+    from media_budget import MIB, jpeg_limit, shortage
+    from working_copy_cache import enforce_shared_limit
 
-    max_bytes = int(config_value(cfg.load(), "preview_cache_max_mb")) * 1024 * 1024
+    settings = cfg.load()
+    max_bytes = int(config_value(settings, "preview_cache_max_mb")) * MIB
     total = db.caches.preview_total_bytes()
-    if total <= max_bytes:
-        return 0
-    preview_dir = os.path.join(vireo_dir, "previews")
     removed = 0
-    freed_bytes = 0
-    for row in _preview_entries(db):
-        if checkpoint:
-            checkpoint()
-        if total <= max_bytes:
-            break
-        path = _entry_path(preview_dir, row)
-        with db.transaction(immediate=True):
-            current = _current_preview_entry(db, row)
-            if current is None:
-                # Another evictor already accounted for this candidate.
-                total -= row["bytes"]
-                continue
-            if not _same_preview_entry(current, row):
-                continue
-            try:
-                os.remove(path)
-            except FileNotFoundError:
-                os.stat(preview_dir)
-            except OSError as e:
-                log.warning("Failed to remove preview cache file %s: %s", path, e)
-                if checkpoint is not None:
-                    raise  # Background jobs must report failed quota enforcement.
-                continue
-            _delete_preview_entries(db, [row])
-            total -= row["bytes"]
-            freed_bytes += row["bytes"]
-            removed += 1
-    if removed:
-        log.info("Preview cache eviction: removed %d entries, freed %.1f MB",
-                 removed, freed_bytes / 1024 / 1024)
+    if total > max_bytes:
+        removed = trim_previews(db, vireo_dir, total, max_bytes, _preview_entries(db), checkpoint)
+        total = db.caches.preview_total_bytes()
+    if total + int(config_value(settings, "working_copy_cache_max_mb")) * MIB > jpeg_limit(settings) or shortage(vireo_dir):
+        removed += enforce_shared_limit(db, vireo_dir, total, settings, checkpoint)
     return removed
 
 
