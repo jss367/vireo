@@ -14,10 +14,10 @@ def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, 
     page.select_option('select[aria-label="Dates display"]', "list")
     page.locator('#viewAxes [data-row="2024-03-10"]').click()
     expect(chips.get_by_role("button", name="Date: Mar 10, 2024 ×")).to_be_visible()
-    page.locator("#browseSections").get_by_text("Species", exact=True).click()
+    page.locator("#browseSections").get_by_text("Taxa", exact=True).click()
     page.locator("#viewAxes button.lv-grow", has_text="Red-tailed Hawk").click()
     species = chips.locator("button", has_text="Red-tailed Hawk")
-    expect(species).to_have_text("Species: Red-tailed Hawk ×")
+    expect(species).to_have_text("Taxon: Red-tailed Hawk ×")
     add_filter(page, "Picked")
     expect(page.locator("#libraryFilters .vf-chip", has_text="Picked")).to_be_visible()
     expect(chips).not_to_contain_text("species ·")
@@ -29,7 +29,7 @@ def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, 
     page.locator("#saveView").click()
     name = page.get_by_label("View name")
     expect(name).to_be_focused()
-    expect(page.locator("#dialogBody")).to_contain_text("Date: Mar 10, 2024 · Species: Red-tailed Hawk · ⚑ Picked")
+    expect(page.locator("#dialogBody")).to_contain_text("Date: Mar 10, 2024 · Taxon: Red-tailed Hawk · ⚑ Picked")
     error = page.locator("#dialogError")
     name.press("Enter")
     expect(error).to_have_text("Enter a name for this view")
@@ -149,6 +149,28 @@ def test_description_setup_waits_for_one_click_then_retries_the_same_search(live
     assert len(searches) >= 2 and set(searches) == {"owl at dusk"}
 
 
+def test_taxon_filter_names_a_class_in_browse_and_website(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute(
+            "INSERT INTO taxa (id, inat_id, name, common_name, rank) VALUES (800,800,'Aves','Birds','class')"
+        )
+        kid = db.keywords.add("Birds", is_species=True)
+        db.conn.execute("UPDATE keywords SET taxon_id = 800 WHERE id = ?", (kid,))
+        db.conn.execute("INSERT INTO photo_keywords (photo_id,keyword_id) VALUES (?,?)",
+                        (live_server["data"]["photos"][0], kid))
+
+    page.goto(live_server["url"] + "/library?source=library")
+    page.locator("#browseSections").get_by_text("Taxa", exact=True).click()
+    page.get_by_label("Find taxa").fill("Aves")
+    page.locator("#viewAxes button.lv-grow", has_text="Birds").click()
+    expect(page.locator("#filterChips").get_by_role("button", name="Taxon: Birds ×")).to_be_visible()
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator('#viewGroup option[value="species"]')).to_have_text("Taxon")
+    page.get_by_test_id("nav-website").press("Enter")
+    expect(page.locator("#refinements").get_by_role("button", name="Taxon: Birds ×")).to_be_visible()
+
+
 def test_species_chip_shows_the_name_and_keeps_the_taxonomy_in_its_tooltip(live_server, page):
     db, ids = live_server["db"], live_server["data"]["photos"]
     db.conn.executemany(
@@ -175,23 +197,23 @@ def test_species_chip_shows_the_name_and_keeps_the_taxonomy_in_its_tooltip(live_
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(5)
     sections = page.locator("#browseSections")
-    sections.get_by_text("Species", exact=True).click()
-    page.get_by_label("Species display").select_option("list")
+    sections.get_by_text("Taxa", exact=True).click()
+    page.get_by_label("Taxa display").select_option("list")
     rows = page.locator("#viewAxes")
-    chip = page.locator("#filterChips button", has_text="Species")
+    chip = page.locator("#filterChips button", has_text="Taxon")
 
     rows.locator("button.lv-grow", has_text="Belted Kingfisher").click()
     expect(cards).to_have_count(1)
     # The tooltip arrives with the refreshed list, which must leave the name alone.
     expect(chip).to_have_attribute("title", "Kingfishers › Belted Kingfisher")
-    expect(chip).to_have_text("Species: Belted Kingfisher ×")
+    expect(chip).to_have_text("Taxon: Belted Kingfisher ×")
     page.reload()
     expect(chip).to_have_attribute("title", "Kingfishers › Belted Kingfisher")
-    expect(chip).to_have_text("Species: Belted Kingfisher ×")
+    expect(chip).to_have_text("Taxon: Belted Kingfisher ×")
 
     rows.locator("button.lv-grow", has_text="Identified to family only").click()
     expect(chip).to_have_attribute("title", "Kingfishers › Identified to family only")
-    expect(chip).to_have_text("Species: Kingfishers · Identified to family only ×")
+    expect(chip).to_have_text("Taxon: Kingfishers · Identified to family only ×")
     chip.click()
     expect(cards).to_have_count(5)
 

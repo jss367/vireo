@@ -41,6 +41,9 @@ function bindListHeight(details,axis,title) {
   observer.observe(el('library'));
 }
 
+/** @param {string} axis */
+function sectionName(axis) { return axis === 'species' ? 'taxa' : axis; }
+
 /** @param {Sidebar} context @param {(details:HTMLDetailsElement)=>()=>Promise<void>} [predictions] */
 export function bindAxes(context, predictions) {
   const sections = new Map();
@@ -48,7 +51,8 @@ export function bindAxes(context, predictions) {
   const reload = [];
   for (const axis of axes) {
     if (axis === 'predictions' && !predictions) continue;
-    const title = axis === 'predictions' ? 'Predicted species' : axis.charAt(0).toUpperCase() + axis.slice(1);
+    const name = sectionName(axis);
+    const title = axis === 'predictions' ? 'Predicted species' : name.charAt(0).toUpperCase() + name.slice(1);
     const details = node('details');
     const status = node('small','','lv-source-status');
     status.setAttribute('role','status');
@@ -107,7 +111,7 @@ function emptyText(axis,view) {
   const narrowed = Object.keys(choices).some(key => key !== axis) ||
     !!(Array.isArray(rules) ? rules.length : rules) || !!visual || !!source.id;
   const [whole,scoped] = nothing.get(axis) || [];
-  return (narrowed ? scoped : whole) || 'No ' + axis + (narrowed ? ' in this view' : ' to show');
+  return (narrowed ? scoped : whole) || 'No ' + sectionName(axis) + (narrowed ? ' in this view' : ' to show');
 }
 
 /** @param {Choice} choice @param {Data[]} rows */
@@ -205,15 +209,15 @@ function indexRows(rows) {
 /** @type {Map<string,string>} */
 const speciesPaths = new Map();
 
-/** The taxonomy above a species choice, for the tooltip of a chip that shows only its name.
- * Empty until the Species section has loaded, and for a name with nothing above it.
+/** The taxonomy above a taxon choice, for the tooltip of a chip that shows only its name.
+ * Empty until the Taxa section has loaded, and for a name with nothing above it.
  * @param {string} axis @param {string|undefined} label */
 export function choicePath(axis,label) {
   return axis === 'species' && speciesPaths.get(label || '') || '';
 }
 
 /** Opens the branches above the choice and names it. A place or folder name can repeat, so it is
- * named by its path. The server already makes species names distinct, so a species keeps its own.
+ * named by its path. The server already makes taxon names distinct, so a taxon keeps its own.
  * @param {string} axis @param {Choice|undefined} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
 function nameCurrentBranch(axis,choice,byId,opened) {
   if (choice?.op === 'days') return nameDaySet(choice,byId,opened);
@@ -329,7 +333,7 @@ function sectionList(details,axis) {
     list.inert = busy;
     if (busy) list.setAttribute('aria-busy','true');
     else list.removeAttribute('aria-busy');
-    status.textContent = busy ? 'Loading ' + axis + '…' : caption;
+    status.textContent = busy ? 'Loading ' + sectionName(axis) + '…' : caption;
   }
   return {list,setBusy};
 }
@@ -337,7 +341,7 @@ function sectionList(details,axis) {
 /** @param {HTMLDetailsElement} details @param {string} axis @param {string} title */
 function sectionTools(details,axis,title) {
   const tools = node('div', '', 'lv-tools');
-  const find = entry('Find ' + axis);
+  const find = entry('Find ' + sectionName(axis));
   find.type = 'search';
   const mode = displayMode(axis, title);
   const direct = node('input');

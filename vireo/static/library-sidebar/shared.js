@@ -1,6 +1,12 @@
 export const createDateOrder = window.createDateOrder;
 export const browseForFolder = window.browseForFolder;
 
+/** @param {string} op @param {string} [label] */
+export function taxonChip(op,label) {
+  if (!label) return 'Taxon filter';
+  return op === 'unassigned' ? label : 'Taxon: ' + label;
+}
+
 /** @typedef {Record<string, any>} Data */
 /** @param {string} path @param {Data} [body] @param {AbortSignal} [signal] @param {Record<string,string>} [headers] */
 export async function request(path, body, signal, headers) {

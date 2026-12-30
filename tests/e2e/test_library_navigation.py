@@ -359,7 +359,7 @@ def test_browse_section_order_preserves_filters_and_selection(live_server, page)
     page.goto(live_server["url"] + "/library?source=library")
     sections = page.locator("#viewAxes details:not(.lv-range) > summary")
     groups = page.locator("#viewAxes h3")
-    defaults = ["Dates", "Folders", "Species", "Places", "Trips", "Predicted species", "Imports", "Cameras", "Lenses"]
+    defaults = ["Dates", "Folders", "Taxa", "Places", "Trips", "Predicted species", "Imports", "Cameras", "Lenses"]
     expect(sections).to_have_text(defaults)
     expect(groups).to_have_count(0)
     sections.first.click()
@@ -374,12 +374,12 @@ def test_browse_section_order_preserves_filters_and_selection(live_server, page)
     toggle.click()
     rows = page.locator("#sectionRows span")
     rows.nth(2).drag_to(rows.first)
-    expect(rows.first).to_have_text("Species")
+    expect(rows.first).to_have_text("Taxa")
     up = page.get_by_role("button", name="Move Cameras up")
     up.press("Enter")
     expect(up).to_be_focused()
     toggle.click()
-    custom = ["Species", "Dates", "Folders", "Places", "Trips", "Predicted species", "Cameras", "Imports", "Lenses"]
+    custom = ["Taxa", "Dates", "Folders", "Places", "Trips", "Predicted species", "Cameras", "Imports", "Lenses"]
     expect(sections).to_have_text(custom)
     expect(groups).to_have_count(0)
     expect(page.get_by_label("Find dates")).to_be_visible()
@@ -409,14 +409,14 @@ def test_website_keeps_browse_only_section_when_reordering(live_server, page):
     page.get_by_role("button", name="Move Predicted species up").click()
     page.get_by_test_id("nav-website").press("Enter")
     sections = page.locator("#viewAxes details:not(.lv-range) > summary")
-    expect(sections).to_have_text(["Dates", "Folders", "Species", "Places", "Trips", "Imports", "Cameras", "Lenses"])
+    expect(sections).to_have_text(["Dates", "Folders", "Taxa", "Places", "Trips", "Imports", "Cameras", "Lenses"])
     page.locator("#reorderSections").click()
     page.get_by_role("button", name="Move Dates down").press("Space")
     page.locator("#reorderSections").click()
     expect(sections.first).to_have_text("Folders")
     page.goto(url + "/library")
     expect(sections).to_have_text([
-        "Folders", "Dates", "Species", "Places", "Predicted species", "Trips", "Imports", "Cameras", "Lenses",
+        "Folders", "Dates", "Taxa", "Places", "Predicted species", "Trips", "Imports", "Cameras", "Lenses",
     ])
 
 
@@ -441,7 +441,7 @@ def test_library_species_tree_aligns_siblings_and_indents_children(live_server, 
     ]
     page.route("**/api/library/navigation", lambda route: route.fulfill(json={"nodes": nodes}))
     page.goto(live_server["url"] + "/library?source=library")
-    section = _library_section(page, "Species")
+    section = _library_section(page, "Taxa")
     section.get_by_role("button", name="Expand Birds").click()
     section.get_by_role("button", name="Expand Ducks").click()
 
@@ -449,10 +449,10 @@ def test_library_species_tree_aligns_siblings_and_indents_children(live_server, 
         return section.locator(f'[data-row="{key}"]').bounding_box()["x"]
 
     assert left("birds") < left("cormorant") == left("ducks") < left("mallard")
-    section.get_by_label("Species display").select_option("list")
+    section.get_by_label("Taxa display").select_option("list")
     assert left("mallard") == left("cormorant")
     expect(section.locator("[aria-expanded]")).to_have_count(0)
-    section.get_by_label("Species display").select_option("tree")
+    section.get_by_label("Taxa display").select_option("tree")
     section.get_by_role("searchbox").fill("Ducks")
     assert left("ducks") == section.locator(".lv-list").bounding_box()["x"]
 
@@ -462,10 +462,10 @@ def test_library_list_dividers_resize_independently_and_reset(live_server, page)
     page.route("**/api/library/navigation", lambda route: route.fulfill(json={"nodes": nodes}))
     page.set_viewport_size({"width": 1200, "height": 800})
     page.goto(live_server["url"] + "/library?source=library")
-    section = _library_section(page, "Species")
+    section = _library_section(page, "Taxa")
     rows = section.locator(".lv-list")
     expect(rows.locator(".lv-grow")).to_have_count(30)
-    divider = section.get_by_role("separator", name="Species list height")
+    divider = section.get_by_role("separator", name="Taxa list height")
     expect(divider).to_have_attribute("aria-orientation", "horizontal")
     initial = rows.bounding_box()["height"]
     divider.evaluate("el => el.scrollIntoView({block:'center'})")
@@ -477,7 +477,7 @@ def test_library_list_dividers_resize_independently_and_reset(live_server, page)
     taller = rows.bounding_box()["height"]
     assert taller > initial + 70
     page.reload()
-    _library_section(page, "Species")
+    _library_section(page, "Taxa")
     expect(rows.locator(".lv-grow")).to_have_count(30)
     expect(divider).to_have_attribute("aria-valuenow", str(int(taller)))
     assert rows.bounding_box()["height"] == taller
@@ -687,7 +687,7 @@ def test_customize_sidebar_keeps_active_filters_and_remembers_sections(live_serv
     expect(cards).to_have_count(3)
     dates.locator("summary").first.click()
     expect(dates.locator("summary").first).to_have_attribute("aria-description", "Filter applied")
-    species = _library_section(page, "Species")
+    species = _library_section(page, "Taxa")
     cards.first.locator("input").check()
     customize = page.locator("#reorderSections")
     customize.click()
@@ -700,14 +700,14 @@ def test_customize_sidebar_keeps_active_filters_and_remembers_sections(live_serv
     page.reload()
     expect(cards).to_have_count(3)
     expect(dates).to_be_hidden()
-    expect(species.get_by_label("Find species")).to_be_visible()
+    expect(species.get_by_label("Find taxa")).to_be_visible()
     page.locator("#filterChips button", has_text="Mar 10").click()
     expect(cards).to_have_count(5)
 
     customize.click()
     page.get_by_role("button", name="Collapse all", exact=True).click()
     customize.click()
-    expect(species.get_by_label("Find species")).to_be_hidden()
+    expect(species.get_by_label("Find taxa")).to_be_hidden()
     customize.click()
     page.get_by_role("button", name="Restore defaults").click()
     customize.click()

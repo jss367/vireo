@@ -82,7 +82,7 @@ def test_delayed_filter_controls_keep_latest_sidebar_choice(live_server, page, c
     if choice in ("folder", "keyword"):
         _folder(live_server, page).click()
     if choice == "species":
-        _library_section(page, "Species").get_by_role("button", name="Red-tailed Hawk").first.click()
+        _library_section(page, "Taxa").get_by_role("button", name="Red-tailed Hawk").first.click()
     remaining = {"none": 2, "folder": 1, "species": 1, "keyword": 3}[choice]
     idle(page)
     expect(cards).to_have_count(remaining)

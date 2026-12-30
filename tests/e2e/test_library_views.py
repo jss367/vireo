@@ -233,7 +233,7 @@ def test_highlights_tab_opens_the_highlights_page_on_the_tabs_photo_view(live_se
     # The Library narrows the view, and the tab opens the same page on it.
     page.get_by_role("link", name="Open these photos in the Library").click()
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#browseSections").get_by_text("Species", exact=True).click()
+    page.locator("#browseSections").get_by_text("Taxa", exact=True).click()
     page.locator("#viewAxes [data-row]", has_text="American Robin").first.press("Enter")
     expect(picker.locator("option:checked")).to_have_text("Filtered photos")
     page.wait_for_function("() => { const n = document.querySelectorAll('.lv-card').length; return n > 0 && n < 5; }")

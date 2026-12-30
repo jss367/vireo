@@ -1413,7 +1413,7 @@ function render(position) {
     const empty = node('div','','lv-empty');
     const link = node('a','Add photos');
     link.href = '/import';
-    empty.append(node('h2','Your library is empty'),node('p','Import photos to browse by date, place and species.'),link);
+    empty.append(node('h2','Your library is empty'),node('p','Import photos to browse by date, place and taxon.'),link);
     results.append(empty);
   }
   if (!results.childElementCount) {

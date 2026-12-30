@@ -107,7 +107,7 @@ def test_old_species_response_cannot_replace_filtered_choices(live_server, page)
     pending = []
     page.route("**/api/browse/species", lambda route: pending.append(route))
     page.goto(live_server["url"] + "/browse")
-    expect(page.locator("#speciesStatus")).to_have_text("Loading species…")
+    expect(page.locator("#speciesStatus")).to_have_text("Loading taxa…")
     page.evaluate("VireoFilter.addRule('rating', 'equals', 4)")
     expect(page.locator("#grid .grid-card")).to_have_count(1)
     assert len(pending) == 2

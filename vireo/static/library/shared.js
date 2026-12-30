@@ -13,7 +13,7 @@ export const VireoLoadingStatus = window.VireoLoadingStatus;
 export const exportPresets = window.VireoExportPresets;
 export {showComparison} from '../inat-comparison/queue.js';
 export {auditLegend,bindAxes,choicePath,dateLabel,dateRange,drawSavedViews,markAudit} from '../library-sidebar/sidebar.js';
-export {request} from '../library-sidebar/shared.js';
+export {request,taxonChip} from '../library-sidebar/shared.js';
 export {libraryFolders,openFolderDraft} from '../library-sidebar/sources.js';
 export * from '../library-sidebar/controls.js';
 
