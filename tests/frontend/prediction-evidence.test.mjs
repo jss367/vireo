@@ -32,6 +32,18 @@ test('relative score preserves the reported plover value instead of displaying 1
   assert.equal(ctx.reviewRelativeScore(NaN), 'unknown');
 });
 
+test('a score measured on the full picture is labeled as a whole-frame guess', () => {
+  const ctx = harness();
+  ctx.escapeHtml = String;
+  assert.equal(ctx.reviewScoreBasis({detector_model: 'full-image'}), ' relative · whole-frame guess');
+  assert.equal(ctx.reviewScoreBasis({detector_model: 'megadetector-v6'}), ' relative');
+  assert.equal(ctx.reviewScoreBasis({}), ' relative');
+  const wren = {species: 'Canyon Wren', confidence: .9774};
+  assert.equal(ctx.reviewCardScoreHtml(wren), '97.74% relative score for Canyon Wren');
+  assert.equal(ctx.reviewCardScoreHtml({...wren, detector_model: 'full-image'}),
+    '97.74% relative score for Canyon Wren · whole-frame guess, no located animal');
+});
+
 test('questionable queue keeps separate animals, merges models on one region, and retains burst members', () => {
   const ctx = harness();
   ctx.state.predictions = [prediction(1, 10), prediction(2, 10), prediction(3, 11)];

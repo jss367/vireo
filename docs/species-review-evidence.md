@@ -95,6 +95,10 @@ The response contains:
   Current Review rows reuse Review's score explanations, raw match assessment,
   subject assessment and disagreement between models on the **same detection**.
   Separate animals are not evidence of disagreement between classifiers.
+  A `full-image` prediction scores the whole picture, with no located animal
+  behind it, and can score as high on scenery as on an animal. Its reasons
+  start with "Whole-frame guess", and Review, the Library's prediction panel
+  and the suggestions for several selected photos say the same beside the score.
 - `evidence.model_candidates`: each model's top candidate for the detection,
   in a fixed order that no evidence changes. Each has its own `geography`
   (`state`; `observation_count` and `matched_by` when recorded; `reason` when
