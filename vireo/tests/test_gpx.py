@@ -150,6 +150,66 @@ def test_track_candidates_respect_visibility_and_original_or_reviewed_gps(app_an
     assert not client.post(url + "preview", json=body).json["matches"]
 
 
+def test_track_can_replace_camera_gps_and_restore_it(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    url = "/api/location-review/gpx/"
+    photo, distant, reviewed = [r[0] for r in db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 3")]
+    db.conn.execute("UPDATE photos SET timestamp='2024-01-15T10:00:00', latitude=12, longitude=34")
+    db.conn.execute("UPDATE photos SET timestamp='2024-01-20T10:00:00' WHERE id=?", (distant,))
+    db.audit.apply_gps_review([reviewed], "pin:kept", 5, 6)
+    db.commit()
+    body = dict(track=TRACK, scope="all", fallback_offset="-08:00")
+    assert not client.post(url + "preview", json=body).json["matches"]
+    assert client.post(url + "preview", json={**body, "include_camera_gps": 1}).status_code == 400
+    body["include_camera_gps"] = True
+    preview = client.post(url + "preview", json=body).json
+    match, = preview["matches"]
+    assert match["id"] == photo and match["camera_point"] == {"latitude": 12, "longitude": 34}
+    # A photo with camera GPS from another day isn't part of this track's review.
+    assert preview["skipped"] == {}
+    assert db.locations.get_effective([photo])[photo]["source"] == "exif"
+
+    body.update(token=preview["token"], selected=[photo])
+    db.conn.execute("UPDATE photos SET latitude=13 WHERE id=?", (photo,))
+    db.commit()
+    assert client.post(url + "apply", json=body).status_code == 409
+    body["token"] = client.post(url + "preview", json=body).json["token"]
+    assert client.post(url + "apply", json=body).json == {"applied": 1}
+    point = db.locations.get_effective([photo])[photo]
+    assert (point["source"], point["latitude"], point["longitude"]) == ("reviewed_gps", 2, -180)
+    detail = client.get(f"/api/photos/{photo}").json
+    assert detail["gpx_position"] == {"latitude": 2, "longitude": -180}
+    assert (detail["latitude"], detail["longitude"]) == (13, 34)
+
+    finding = next(f for f in client.get("/api/audit/gps-jumps").json if f.get("key", "").startswith("gpx:"))
+    restore = dict(action="restore", key=finding["key"], folder_id=finding["folder_id"])
+    assert client.post("/api/audit/gps-jumps", json=restore).status_code == 200
+    point = db.locations.get_effective([photo])[photo]
+    assert (point["source"], point["latitude"], point["longitude"]) == ("exif", 13, 34)
+    assert db.locations.reviewed_position(reviewed)["evidence"] == "pin:kept"
+
+
+@pytest.mark.parametrize(("stamp", "offset", "shift"), [
+    ("2024-01-16T08:00:01", "+14:00", 0), ("2024-01-15T05:59:59", "-12:00", 0),
+    ("2024-01-10T18:00:00Z", None, 5 * 86400), ("2024-01-20T18:00:00Z", None, -5 * 86400),
+])
+def test_camera_gps_bounds_allow_every_zone_and_clock_correction(app_and_db, stamp, offset, shift):
+    app, db = app_and_db
+    pid = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()[0]
+    db.conn.execute("UPDATE photos SET timestamp=?, latitude=1, longitude=2 WHERE id=?", (stamp, pid))
+    db.commit()
+    result = app.test_client().post("/api/location-review/gpx/preview", json=dict(
+        track=TRACK, photo_ids=[pid], fallback_offset=offset, clock_shift_seconds=shift,
+        include_camera_gps=True)).json
+    assert [m["id"] for m in result["matches"]] == [pid]
+
+
+def test_track_near_the_first_representable_date_does_not_overflow():
+    track = gpx.Track(TRACK.replace("2024-01-15", "0001-01-01"))
+    assert track.capture_window(0) == ("", "~")
+
+
 def test_adjusted_times_across_midnight_preserve_capture_and_camera_identity(app_and_db):
     app, db = app_and_db
     client = app.test_client()

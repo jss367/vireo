@@ -2155,6 +2155,37 @@ def test_gpx_place_comparison_requires_selection_and_keeps_place(live_server, pa
     expect(page.locator("#locationFilled")).to_contain_text("Canyon Reserve")
 
 
+def test_gpx_track_replaces_camera_gps_only_when_checked(live_server, page):
+    db = live_server["db"]
+    first, second = live_server["data"]["photos"][:2]
+    db.conn.execute("UPDATE photos SET timestamp='2024-05-01T09:00:00+00:00', latitude=NULL, longitude=NULL "
+                    "WHERE id IN (?,?)", (first, second))
+    db.conn.execute("UPDATE photos SET latitude=12.01, longitude=34 WHERE id=?", (first,))
+    db.commit()
+    vendor = Path(__file__).parent / "vendor"
+    page.route("**/leaflet.js", lambda route: route.fulfill(path=vendor / "leaflet-1.9.4.js"))
+    page.route("**/leaflet.css", lambda route: route.fulfill(path=vendor / "leaflet-1.9.4.css"))
+    page.route("https://*.tile.openstreetmap.org/**", lambda route: route.abort())
+    page.goto(f"{live_server['url']}/locations/review")
+    page.locator("#gpxOpen").click()
+    track = b'<gpx><trk><trkseg><trkpt lat="12" lon="34"><time>2024-05-01T09:00:00Z</time></trkpt></trkseg></trk></gpx>'
+    page.locator("#gpxFile").set_input_files(dict(name="walk.gpx", mimeType="application/gpx+xml", buffer=track))
+    page.locator("#gpxPreview").click()
+    expect(page.locator("#gpxSelection")).to_have_text("1 of 2 selected")
+    expect(page.locator("#gpxPlaceHint")).to_contain_text(
+        "1 photo has camera GPS, and the track is more than 328 ft away. Check photos to use the track position instead.")
+    row = page.locator(f'#gpxMatches .gpx-match[data-id="{first}"]')
+    expect(row).to_contain_text("Camera GPS · 0.7 mi away")
+    expect(row.locator("input")).not_to_be_checked()
+    row.get_by_role("button").click()
+    expect(page.locator("#gpxMapInfo")).to_contain_text("Red point from camera GPS")
+    page.locator("#gpxSelectAll").click()
+    page.locator("#gpxApply").click()
+    expect(page.locator("#gpxStatus")).to_contain_text("Saved coordinates for 2 photos.")
+    assert db.locations.get_effective([first])[first]["latitude"] == 12
+    assert db.photos.get(first)["latitude"] == 12.01
+
+
 def test_gpx_selection_spans_pages_and_survives_map_failure(live_server, page):
     from services import photo_ingest
 

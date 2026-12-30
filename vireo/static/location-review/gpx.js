@@ -25,7 +25,7 @@ export function bindGpxDialog() {
   const status = /** @type {HTMLElement} */ (document.getElementById('gpxStatus'));
   const matches = bindGpxMatches(apply);
   const clock = bindGpxClock(reset);
-  /** @type {{track:string, fallback_offset:string, max_gap_seconds:number, include_assigned:boolean, clock_shift_seconds:number, token:string} & LocationSource | null} */
+  /** @type {{track:string, fallback_offset:string, max_gap_seconds:number, include_assigned:boolean, include_camera_gps:boolean, clock_shift_seconds:number, token:string} & LocationSource | null} */
   let reviewed = null;
 
   function reset() {
@@ -50,7 +50,7 @@ export function bindGpxDialog() {
     const scope = state.source?.photo_ids ? formatNumber(state.source.photo_ids.length) + ' selected photos'
       : state.source?.collection_id != null ? collection || 'Selected collection'
       : 'All available photos';
-    source.textContent = scope + ' · Skips photos with camera GPS or a reviewed position.';
+    source.textContent = scope + ' · Skips photos already placed by a track, a map pin or an Audit correction.';
     dialog.showModal();
   });
   controls.addEventListener('input', reset);
@@ -84,7 +84,7 @@ export function bindGpxDialog() {
         reset();
         status.textContent = 'Matching capture times…';
         const body = {...(state.source || {scope:'all'}), track:await trackFile.text(), clock_shift_seconds:shift,
-          fallback_offset:offset.value.trim(), max_gap_seconds:gap.valueAsNumber, include_assigned:true};
+          fallback_offset:offset.value.trim(), max_gap_seconds:gap.valueAsNumber, include_assigned:true, include_camera_gps:true};
         const result = /** @type {GpxPreview} */ (await post('preview', body));
         status.textContent = previewSummary(result);
         if (!result.matches.length) return;
