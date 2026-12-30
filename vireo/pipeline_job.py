@@ -2618,11 +2618,8 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
             resolution_error=resolution_error,
         ))
 
-        with contextlib.closing(run.verification), DiskSpaceWatch(
-            runner, job,
-            [effective_thumb_cache_dir, effective_vireo_dir, os.path.dirname(db_path)],
-            pauses=True,
-        ):
+        written = [effective_thumb_cache_dir, effective_vireo_dir, os.path.dirname(db_path)]
+        with contextlib.closing(run.verification), DiskSpaceWatch(runner, job, written, pauses=True):
             _run_phase_one(control, stage_fns)
             _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage)
         cancel_watcher_stop.set()

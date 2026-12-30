@@ -28,6 +28,7 @@ from video_import import VideoArchive
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from import_job import ImportParams
     from import_job.remote_view import RemoteDestination
     from jobs import JobRunner
     from services.imports import ImportService
@@ -1483,7 +1484,7 @@ class _ImportPhotosJob:
         self.active_ws = cast("int", request.active_ws)
 
     def work(self, job: JobDict) -> JsonDict:
-        from import_job import ImportParams, run_import_job
+        from import_job import ImportParams
 
         service = self.service
         runner = self.runner
@@ -1526,10 +1527,7 @@ class _ImportPhotosJob:
             recover_landed_files=parent_resume["landed_files"] if parent_resume else None,
         )
         try:
-            with DiskSpaceWatch(
-                runner, job, [self.vireo_dir, os.path.dirname(service.db_path)], pauses=False,
-            ):
-                result = run_import_job(job, runner, service.db_path, self.active_ws, params)
+            result = self._import_watching_disk(job, params)
             if self.include_videos and not result.get("cancelled"):
                 self._copy_videos(job, result, import_destination)
             if self.managed_staging:
@@ -1584,6 +1582,15 @@ class _ImportPhotosJob:
                     "Failed to invalidate missing-originals cache "
                     "after import-photos job",
                 )
+
+    def _import_watching_disk(self, job: JobDict, params: ImportParams) -> JsonDict:
+        """Run the import, warning on its job while a disk it writes to is nearly full."""
+        from import_job import run_import_job
+
+        db_path = self.service.db_path
+        written = [self.vireo_dir, os.path.dirname(db_path)]
+        with DiskSpaceWatch(self.runner, job, written, pauses=False):
+            return run_import_job(job, self.runner, db_path, self.active_ws, params)
 
     def _capture_archive(self, destination: str, mounts: dict[str, bool]) -> None:
         self.video_archive = VideoArchive(destination, mounts)
