@@ -75,6 +75,8 @@ var VireoExportCollisions = (function() {
     privacy.hidden = !counts;
     privacy.textContent = counts
       ? counts.gps_count + ' of ' + counts.photo_count + ' with GPS\n' +
+        (counts.approximate_count ? counts.approximate_count + ' of those use their place\u2019s map point' +
+          (counts.unknown_accuracy_count ? ' (' + counts.unknown_accuracy_count + ' with no accuracy radius set)' : '') + '\n' : '') +
         counts.place_count + ' of ' + counts.photo_count + ' with place names'
       : '';
   }

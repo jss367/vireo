@@ -694,10 +694,12 @@ def test_export_photos_location_metadata_is_opt_in(export_env):
     assert metadata["EXIF"]["GPSLatitude"] == pytest.approx(33.86)
     assert metadata["EXIF"]["GPSLongitude"] == pytest.approx(117.25)
     assert metadata["Composite"]["GPSPosition"] == "-33.86 -117.25"
+    assert "GPSProcessingMethod" not in metadata["EXIF"]
     assert result['metadata']['categories']['location']['written'] == 1
 
 
-def test_export_photos_uses_assigned_keyword_location(export_env):
+@pytest.mark.parametrize("radius", [None, 1500])
+def test_export_photos_uses_assigned_keyword_location(export_env, radius):
     from metadata import exiftool_available, extract_metadata
 
     if not exiftool_available():
@@ -707,8 +709,8 @@ def test_export_photos_uses_assigned_keyword_location(export_env):
     location_id = env["db"].keywords.add("Torrey Pines", kw_type="location")
     env['db'].commit()
     env["db"].conn.execute(
-        "UPDATE keywords SET latitude=?, longitude=? WHERE id=?",
-        (32.92, -117.25, location_id),
+        "UPDATE keywords SET latitude=?, longitude=?, accuracy_m=? WHERE id=?",
+        (32.92, -117.25, radius, location_id),
     )
     keyword_tagging.tag_photo(env["db"], env["p1"], location_id)
     env['db'].commit()
@@ -728,6 +730,9 @@ def test_export_photos_uses_assigned_keyword_location(export_env):
     assert metadata["EXIF"]["GPSLatitude"] == pytest.approx(32.92)
     assert metadata["EXIF"]["GPSLongitude"] == pytest.approx(117.25)
     assert metadata["Composite"]["GPSPosition"] == "32.92 -117.25"
+    for group in ("EXIF", "XMP"):
+        assert metadata[group]["GPSProcessingMethod"] == "MANUAL"
+        assert metadata[group].get("GPSHPositioningError") == radius
 
 
 def test_export_photos_uses_bulk_location_lookup(export_env, monkeypatch):

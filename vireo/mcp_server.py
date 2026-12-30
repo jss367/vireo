@@ -1795,6 +1795,8 @@ def _export_preview(body, data, token):
         "edited_count": sum(1 for f in files if f["edited"]),
         "with_coordinates": sum(1 for f in files if f["has_coordinates"]),
         "without_coordinates": [f["photo_id"] for f in files if not f["has_coordinates"]],
+        # An app from before this field was added says nothing about it.
+        "approximate_coordinates": [f["photo_id"] for f in files if f.get("approximate_coordinates")],
         "skipped": data["skipped"],
         "renamed": data["renames"],
         "files": [_pick(f, ("photo_id", "path", "edited")) for f in files],
@@ -1825,6 +1827,8 @@ def _register_export_tools(server, client):
         and overrides the preset's; ``subfolder`` adds one folder inside it.
         Location metadata is included unless ``include_location`` is false,
         and ``without_coordinates`` lists photos that have none to include.
+        ``approximate_coordinates`` lists photos whose position is their named
+        place's map point. The files mark those as manual positions.
         ``max_size`` limits the long edge in pixels. ``version_id`` exports a
         virtual copy and takes exactly one photo.
 
