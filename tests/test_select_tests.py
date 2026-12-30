@@ -1155,14 +1155,27 @@ def test_build_map_rejects_partial_coverage(repo, tmp_path):
     junit = _junit(tmp_path / "junit.xml", ran=10, skipped=2)
 
     with pytest.raises(SystemExit, match="looks partial"):
-        select_tests.build_map(coverage_file, tmp_path / "out", "sha", cwd=repo, junit_xml=junit)
+        select_tests.build_map(coverage_file, tmp_path / "out", "sha", cwd=repo, junit_xml=[junit])
+
+
+def test_build_map_counts_the_tests_of_every_shard(repo, tmp_path):
+    coverage_file = repo / select_tests.MAP_DIR / select_tests.MAP_DB
+    halves = [_junit(tmp_path / f"junit-{k}.xml", ran=ran) for k, ran in ((1, 2), (2, 1))]
+    argv = ["--repo", str(repo), "--map-dir", "out", "build-map", "--coverage-file", str(coverage_file), "--junit-xml"]
+
+    assert select_tests.main([*argv, *map(str, halves)]) == 0
+    assert json.loads((repo / "out" / select_tests.MAP_META).read_text())["executed_tests"] == 3
+
+    extra = _junit(tmp_path / "junit-3.xml", ran=3)
+    with pytest.raises(SystemExit, match="looks partial"):
+        select_tests.main([*argv, *map(str, [*halves, extra])])
 
 
 def test_build_map_accepts_complete_coverage(repo, tmp_path):
     coverage_file = repo / select_tests.MAP_DIR / select_tests.MAP_DB
     junit = _junit(tmp_path / "junit.xml", ran=3, skipped=5)
 
-    meta = select_tests.build_map(coverage_file, tmp_path / "out", "sha123", cwd=repo, junit_xml=junit)
+    meta = select_tests.build_map(coverage_file, tmp_path / "out", "sha123", cwd=repo, junit_xml=[junit])
 
     assert meta["sha"] == "sha123"
     assert meta["contexts"] == 3
