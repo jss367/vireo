@@ -1242,7 +1242,7 @@ function processCount() {
   count?.parentElement?.querySelector('.lv-target-samples')?.replaceWith(targetSamples());
   if (count) count.textContent = viewSummary() + ' · ' + (selected.size
     ? photoCount(selected.size) + ' selected of ' + result.total.toLocaleString()
-    : photoCount(result.available) + ' available' + (result.offline ? ' · ' + result.offline + ' offline' : ''));
+    : photoCount(result.available) + ' available' + (result.offline ? ' · ' + result.offline.toLocaleString() + ' offline' : ''));
 }
 
 function actionLabel() {

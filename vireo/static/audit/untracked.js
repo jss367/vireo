@@ -17,7 +17,7 @@ export function showUntrackedReport(report) {
   state.untrackedData = report;
   byId('untrackedBadge').textContent = String(state.untrackedData.length);
   renderUntracked();
-  showCheckResult(status, state.untrackedData.length, 'untracked file(s) found', 'No untracked files');
+  showCheckResult(status, state.untrackedData.length, 'untracked file', 'No untracked files');
   byId('sendToPipelineBtn').style.display =
     state.untrackedData.length > 0 ? '' : 'none';
 }

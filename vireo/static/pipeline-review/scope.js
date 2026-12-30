@@ -301,8 +301,8 @@ export function updateReviewScopeStatusFromResults(data) {
     var reviewed = countReviewedPhotosInScope(scopeIds);
     var total = state.reviewScopeTotal || 0;
     setReviewScopeStatus(reviewed === total
-      ? reviewed + ' photo' + (reviewed === 1 ? '' : 's')
-      : reviewed + ' of ' + total + ' in saved results');
+      ? reviewed.toLocaleString() + ' photo' + (reviewed === 1 ? '' : 's')
+      : reviewed.toLocaleString() + ' of ' + total.toLocaleString() + ' in saved results');
     return;
   }
   var n = data && data.summary ? data.summary.total_photos : null;
@@ -310,7 +310,7 @@ export function updateReviewScopeStatusFromResults(data) {
     setReviewScopeStatus('');
     return;
   }
-  setReviewScopeStatus(n + ' photo' + (n === 1 ? '' : 's')
+  setReviewScopeStatus(n.toLocaleString() + ' photo' + (n === 1 ? '' : 's')
     + (state.reviewScopeRegrouped ? ', regrouped' : ''));
 }
 

@@ -290,7 +290,7 @@ function earlierResults(data, size, signal) {
   function earlierNotice(first) {
     if (first <= 1 || !data.photos) return notice.remove();
     const unit = data.card_total == null ? 'photos' : 'cards';
-    notice.textContent = 'Scroll up for ' + ((first - 1) * size).toLocaleString() + ' earlier ' + unit;
+    notice.textContent = 'Scroll up for ' + ((first - 1) * size).toLocaleString() + ' more ' + unit;
     toolbar.querySelector('.lv-view-controls')?.append(notice);
   }
   return earlierNotice;

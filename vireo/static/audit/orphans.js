@@ -13,7 +13,7 @@ export function showOrphanReport(report) {
   state.orphanData = report;
   byId('orphanBadge').textContent = String(state.orphanData.length);
   renderOrphans();
-  showCheckResult(status, state.orphanData.length, 'orphan(s) found', 'No orphans — all entries have files');
+  showCheckResult(status, state.orphanData.length, 'orphan', 'No orphans — all entries have files');
 }
 
 function renderOrphans() {

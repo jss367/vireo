@@ -48,7 +48,7 @@ Vireo shows the thumbnail while it loads a preview sized for your window and dis
 
 Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **G** to return to the grid with the last photo you viewed in focus. If you started by double-clicking an unchecked photo or stack and moved to another photo, grid shortcuts follow you to that photo. Opening a photo you already checked keeps your selection.
 
-When changing the sort order takes you to a later page, the toolbar shows how many earlier photos you can load by scrolling up. With **Stacks** on, the count is in cards because one card can contain several frames.
+When changing the sort order takes you to a later page, the toolbar shows how many more photos you can load by scrolling up. With **Stacks** on, the count is in cards because one card can contain several frames.
 
 Press **F** from the grid, viewer or Inspect, or choose **Fullscreen** in the viewer, to see just the photograph. Move the pointer to a screen edge to show the controls temporarily. Press **H** to show or hide them. The pointer disappears after two seconds of inactivity over the photo. You can still browse, zoom, rate and flag photos. Press **F** or **Escape** to return to the view you started from.
 
@@ -357,7 +357,7 @@ The saved link opens the named definition. Extra filters stay in the current tab
 | Tool filters and selection | A section search finds branches without changing membership. Sort, grouping, stacks and selections do not change a saved rule. Changing the view clears your selection. |
 | Job preview | A fixed list of eligible photos with settings and content checks. Importing more matches cannot expand a queued run. |
 
-Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show each folder’s name. Point at a row to read its path, or choose **Full paths** to print the path under every name. A folder choice covers the subtree or, with **In this folder only**, the direct members. Use Library tools for relocation, scanning and local work.
+Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show each folder’s name. **Tree** leaves out a folder that only holds one subfolder and names it on that subfolder’s row, as in `Brazil/2026`. Point at a row to read its path, or choose **Full paths** to print the path under every name. A folder choice covers the subtree or, with **In this folder only**, the direct members. Use Library tools for relocation, scanning and local work.
 
 Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off, written like “Nov 2–3, 2025”. Suggestions only use the current view. A section with nothing to list says so: “No imports recorded” when the library has none, “No imports in this view” when other filters leave none, and “No matches” when a section search finds nothing. A selected span keeps its dates. Saving it gives it a name.
 

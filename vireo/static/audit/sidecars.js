@@ -17,7 +17,7 @@ export function showSidecarReport(report) {
   state.sidecarData = report;
   byId('sidecarBadge').textContent = String(state.sidecarData.length);
   renderSidecars();
-  showCheckResult(status, state.sidecarData.length, 'stray sidecar(s) found', 'No stray sidecars');
+  showCheckResult(status, state.sidecarData.length, 'stray sidecar', 'No stray sidecars');
 }
 
 function renderSidecars() {

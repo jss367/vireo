@@ -26,7 +26,7 @@ export function showDriftReport(report) {
   byId('driftBadge').textContent = String(state.driftData.length);
   renderDrift();
   reviewedToken = report.review_token;
-  showCheckResult(status, state.driftData.length, 'drift(s) found', 'No drift — everything in sync');
+  showCheckResult(status, state.driftData.length, 'difference', 'No drift — everything in sync');
   setBulkControls();
 }
 

@@ -123,11 +123,11 @@ export function renderResults() {
       counts.SPECIES_CONFLICT = (counts.SPECIES_CONFLICT || 0) + 1;
     }
   });
-  var ce = /** @type {HTMLElement} */ (document.getElementById('countAll')); if (ce) ce.textContent = ' (' + counts.all + ')';
-  ce = /** @type {HTMLElement} */ (document.getElementById('countKeep')); if (ce) ce.textContent = ' (' + (counts.KEEP||0) + ')';
-  ce = /** @type {HTMLElement} */ (document.getElementById('countReview')); if (ce) ce.textContent = ' (' + (counts.REVIEW||0) + ')';
-  ce = /** @type {HTMLElement} */ (document.getElementById('countReject')); if (ce) ce.textContent = ' (' + (counts.REJECT||0) + ')';
-  ce = /** @type {HTMLElement} */ (document.getElementById('countSpeciesConflict')); if (ce) ce.textContent = ' (' + counts.SPECIES_CONFLICT + ')';
+  var ce = /** @type {HTMLElement} */ (document.getElementById('countAll')); if (ce) ce.textContent = ' (' + (counts.all||0).toLocaleString() + ')';
+  ce = /** @type {HTMLElement} */ (document.getElementById('countKeep')); if (ce) ce.textContent = ' (' + (counts.KEEP||0).toLocaleString() + ')';
+  ce = /** @type {HTMLElement} */ (document.getElementById('countReview')); if (ce) ce.textContent = ' (' + (counts.REVIEW||0).toLocaleString() + ')';
+  ce = /** @type {HTMLElement} */ (document.getElementById('countReject')); if (ce) ce.textContent = ' (' + (counts.REJECT||0).toLocaleString() + ')';
+  ce = /** @type {HTMLElement} */ (document.getElementById('countSpeciesConflict')); if (ce) ce.textContent = ' (' + (counts.SPECIES_CONFLICT||0).toLocaleString() + ')';
 
   /** @type {{html: string; index: number}[]} */ var cards = [];
   // Track which encounter indices actually produced a card so focus

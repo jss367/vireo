@@ -43,7 +43,8 @@ export async function loadOrigins(offset = 0) {
     if (!page.origins.length) return;
     byId('importedHistory').hidden = false;
     byId('originCounts').textContent = page.origins.map(origin =>
-      origin.name + ' (' + origin.photos + ' photos, ' + origin.reviews + ' import reviews)').join(' · ');
+      origin.name + ' (' + origin.photos.toLocaleString() + (origin.photos === 1 ? ' photo, ' : ' photos, ') +
+      origin.reviews.toLocaleString() + (origin.reviews === 1 ? ' import review)' : ' import reviews)')).join(' · ');
     if (page.entries.length) byId('previousEdits').hidden = false;
     for (const entry of page.entries) {
       const row = document.createElement('tr');

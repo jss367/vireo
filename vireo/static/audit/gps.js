@@ -85,5 +85,6 @@ export function showGpsReport(findings, jobId) {
   const count = findings.filter(f => !f.reviewed).length;
   byId('gpsBadge').textContent = String(count);
   byId('gpsContent').replaceChildren(...findings.map((f, index) => findingRow(f, index, jobId)));
-  showCheckResult(byId('gpsStatus'), count, count === 1 ? 'sequence to review' : 'sequences to review', 'No unresolved GPS excursions found');
+  showCheckResult(byId('gpsStatus'), count, 'sequence to review', 'No unresolved GPS excursions found',
+    'sequences to review');
 }

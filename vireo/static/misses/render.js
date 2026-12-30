@@ -87,7 +87,7 @@ export function render() {
         '<span class="caret">&#9662;</span>' +
         '<span class="misses-category-badge cat-' + cat + '"></span>' +
         '<span class="misses-section-title">' + escapeHtml(label) + '</span>' +
-        '<span class="misses-section-count" data-testid="miss-count-' + cat + '">(' + count + ')</span>' +
+        '<span class="misses-section-count" data-testid="miss-count-' + cat + '">(' + count.toLocaleString() + ')</span>' +
         '<div class="misses-section-actions">' +
           '<button class="misses-reject-btn" ' +
             'data-testid="miss-reject-' + cat + '" ' +

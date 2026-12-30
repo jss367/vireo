@@ -94,7 +94,7 @@ export async function loadPreviewCacheStatus() {
     var usedMb = (d.total_size / 1024 / 1024).toFixed(1);
     var quotaMb = Math.round(d.quota_bytes / 1024 / 1024);
     var fileWord = d.count === 1 ? 'file' : 'files';
-    statusEl.textContent = String('Current: ' + usedMb + ' / ' + quotaMb + ' MB (' + d.count + ' ' + fileWord + ')');
+    statusEl.textContent = String('Current: ' + usedMb + ' / ' + quotaMb.toLocaleString() + ' MB (' + Number(d.count).toLocaleString() + ' ' + fileWord + ')');
     if (warnEl) {
       var rec = d.recommended_mb || 0;
       // Quota=0 means "disabled" — that's a deliberate user choice, not a warning case.

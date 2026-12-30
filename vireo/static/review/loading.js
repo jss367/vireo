@@ -184,8 +184,8 @@ export async function loadPredictions() {
     state.mode = state.allPredictions.length > 0 ? 'review' : 'browse';
 
     /** @type {HTMLElement} */ (document.getElementById('title')).textContent =
-      'Identify species (' + pending + ' pending cards)';
-    document.title = 'Vireo - Identify (' + pending + ' pending cards)';
+      'Identify species (' + pending.toLocaleString() + ' pending cards)';
+    document.title = 'Vireo - Identify (' + pending.toLocaleString() + ' pending cards)';
 
     state.predictionsReloading = false;
     reviewLoadStatus().done();
