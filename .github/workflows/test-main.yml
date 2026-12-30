@@ -6,7 +6,7 @@ name: Full tests
 #
 # Why post-merge: the suite takes 40-65 minutes of test time per platform.
 # Running it here keeps the platform coverage without making every push to a
-# PR wait for it. Linux and Windows each split it across two runners.
+# PR wait for it. Linux splits it across two runners and Windows across three.
 #
 # The weekly schedule keeps the impact-map cache warm through quiet weeks
 # (Actions evicts caches untouched for 7 days) so PRs never silently fall
@@ -181,12 +181,14 @@ jobs:
   # macOS and Windows verify platform-specific code paths. They skip coverage
   # because POSIX-only tests don't run on Windows, which would push it below
   # the threshold for reasons unrelated to the change.
+  # Windows gets three shards because its runners vary most: one half of the
+  # suite has taken from 27 to 42 minutes.
   full-suite-windows:
     name: full-suite (windows-latest, ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     runs-on: windows-latest
     timeout-minutes: 45
 
@@ -207,10 +209,10 @@ jobs:
       # A test that fails twice in a row still fails the job; a test that
       # passed only on its rerun is surfaced by the step below. Linux keeps
       # no reruns because its run records the per-test coverage map.
-      - name: Run half of the tests
+      - name: Run a third of the tests
         shell: bash
         run: >-
-          python -m pytest tests/ vireo/tests/ --shard ${{ matrix.shard }}/2
+          python -m pytest tests/ vireo/tests/ --shard ${{ matrix.shard }}/3
           -n 2 -v --tb=short --timeout=120 --timeout-method=thread
           --reruns 1 --reruns-delay 2 --record-test-times windows-test-times.json
           2>&1 | tee pytest-output.txt
@@ -241,7 +243,7 @@ jobs:
           done
 
   # Timings only influence scheduling. Publish a new immutable snapshot
-  # after both Windows halves pass, never from a PR or a release tag.
+  # after every Windows shard passes, never from a PR or a release tag.
   windows-test-times:
     needs: full-suite-windows
     if: github.ref == 'refs/heads/main' && !inputs.skip_impact_map
@@ -253,7 +255,7 @@ jobs:
         with:
           pattern: full-suite-windows-times-*
           path: windows-results
-      - name: Merge both halves
+      - name: Merge the shards
         run: jq -cS -s add windows-results/*/windows-test-times.json > windows-test-times.json
       - name: Save Windows test times
         uses: actions/cache/save@v5
