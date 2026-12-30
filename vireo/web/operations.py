@@ -172,7 +172,9 @@ def create_operations_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: s
             return json_error("Report unavailable", 404)
         if bundle:
             return send_file(path, as_attachment=True, download_name="vireo-results.vireo-cache")
-        result = send_file(path, mimetype="application/json", conditional=False)
+        # WebKit leaves the gzip bytes encoded when the suggested filename ends
+        # in .gz. Name the decoded report so folder review can read it as JSON.
+        result = send_file(path, mimetype="application/json", download_name=f"{name}.json", conditional=False)
         result.headers["Content-Encoding"] = "gzip"
         result.headers["Cache-Control"] = "no-store"
         return result

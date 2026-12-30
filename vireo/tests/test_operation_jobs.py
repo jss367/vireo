@@ -5,6 +5,7 @@ import threading
 from pathlib import Path
 
 from wait import wait_for_job_via_client
+from werkzeug.http import parse_options_header
 
 
 def launch(client, path, body, status=202):
@@ -16,6 +17,8 @@ def launch(client, path, body, status=202):
 def report(client, job, name="response"):
     response = client.get(f"/api/jobs/{job['id']}/reports/{name}")
     assert response.status_code == 200
+    assert response.headers["Content-Encoding"] == "gzip"
+    assert parse_options_header(response.headers["Content-Disposition"])[1]["filename"] == f"{name}.json"
     return json.loads(gzip.decompress(response.data))
 
 
