@@ -569,11 +569,19 @@ def create_predictions_blueprint(
             page=request.args.get("page", 1, type=int) or 1,
             per_page=per_page,
         )
+        # The comparison covers photos in reachable folders. The page names
+        # the rest, so an offline collection does not read as an empty one.
+        offline_photos = max(
+            0,
+            db.collections.count_photos(collection_id, include_offline_folders=True)
+            - db.collections.count_photos(collection_id),
+        )
         return jsonify({
             "token": snapshot.token,
             "models": snapshot.all_models,
             "visible_models": snapshot.models,
             "taxonomy_available": snapshot.taxonomy_available,
+            "offline_photos": offline_photos,
             "photos": _attach_comparison_render_keys(db, id_conflicts.page_rows(
                 db, collection_id, selection.photo_ids,
                 snapshot.models, snapshot.min_confidence,

@@ -62,6 +62,38 @@ def test_compare_keyword_conflict_filter_includes_non_top_predictions(live_serve
     expect(row.locator(".signal-pill.hot")).to_contain_text("vs keyword")
 
 
+def test_compare_names_offline_photos_instead_of_an_empty_collection(live_server, page):
+    """A collection whose photos are offline is not an empty collection, and a
+    partly offline one says how many photos the comparison leaves out."""
+    db = live_server["db"]
+    _park, yard = live_server["data"]["folders"]
+    in_yard = db.conn.execute("SELECT COUNT(*) FROM photos WHERE folder_id = ?", (yard,)).fetchone()[0]
+    total = db.conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+    assert 1 < in_yard < total
+    note = page.locator("#offlineNote")
+
+    page.goto(f"{live_server['url']}/id-conflicts")
+    expect(page.locator("#summaryGrid .summary-value").first).to_have_text(str(total))
+    expect(note).to_be_hidden()
+
+    db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (yard,))
+    db.conn.commit()
+    page.reload()
+    expect(note).to_have_text(
+        f"{in_yard} offline photos are not compared. Reconnect their storage to include them."
+    )
+    expect(page.locator("#summaryGrid .summary-value").first).to_have_text(str(total - in_yard))
+
+    db.conn.execute("UPDATE folders SET status = 'missing'")
+    db.conn.commit()
+    page.reload()
+    expect(page.locator(".compare-empty")).to_have_text(
+        f"All {total} photos in this collection are offline. "
+        "Reconnect their storage to compare identifications."
+    )
+    expect(note).to_be_hidden()
+
+
 def test_compare_page_shows_keyword_workflow(live_server, page):
     page.goto(f"{live_server['url']}/id-conflicts")
 

@@ -219,13 +219,13 @@ body { padding-bottom: 36px; }
   margin-right: 4px;
 }
 
-.taxonomy-note {
+.taxonomy-note, .offline-note {
   display: none;
   margin-bottom: 12px;
   color: var(--warning);
   font-size: 12px;
 }
-.taxonomy-note.visible { display: block; }
+.taxonomy-note.visible, .offline-note.visible { display: block; }
 
 .compare-empty {
   text-align: center;
@@ -423,7 +423,7 @@ body { padding-bottom: 36px; }
 }
 </style>
 </head>
-<body>
+<body data-photo-fallback>
 
 {% include '_navbar.html' %}
 {% include '_identify_navigation.html' %}
@@ -478,6 +478,7 @@ body { padding-bottom: 36px; }
 
   <div id="summaryGrid" class="summary-grid" style="display:none;"></div>
   <div id="taxonomyNote" class="taxonomy-note">Taxonomy data is unavailable. This page can confirm exact keyword matches, but broader/refinement/conflict labels are limited.</div>
+  <div id="offlineNote" class="offline-note"></div>
   <div id="sortRow" class="sort-row" style="display:none;"></div>
   <div id="excludeRow" class="exclude-row" style="display:none;"></div>
 

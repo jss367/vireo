@@ -650,6 +650,47 @@ var VireoTextInputs = (function() {
   };
 })();
 
+/*
+ * A photo's thumbnail or preview can fail to load: an offline photo has
+ * neither when none was cached. A page that puts `data-photo-fallback` on a
+ * container gets words in place of the browser's broken-image icon for every
+ * photo image inside it; `vireo-base.css` draws them. The image keeps its
+ * failed state, so page code that reads `complete` and `naturalWidth` still
+ * sees that nothing loaded, and the words go when a later source loads. A
+ * nested `data-photo-fallback="off"` leaves its images to their own page code.
+ */
+(function() {
+  var THUMBNAIL = /^\/(?:thumbnails\/|api\/library\/media\/[^/]+\/\d+\/thumbnail$)/;
+  var PREVIEW = /^\/(?:photos\/\d+\/(?:crop|focus-crop|full|preview|original)|api\/library\/media\/[^/]+\/\d+\/preview)$/;
+
+  /** @param {Event} event */
+  function onError(event) {
+    var image = event.target;
+    if (!(image instanceof HTMLImageElement)) return;
+    var scope = image.closest('[data-photo-fallback]');
+    if (!scope || scope.getAttribute('data-photo-fallback') === 'off') return;
+    var path = new URL(image.currentSrc || image.src, window.location.href).pathname;
+    var kind = THUMBNAIL.test(path) ? 'thumbnail' : PREVIEW.test(path) ? 'preview' : '';
+    if (!kind) return;
+    image.dataset.photoUnavailable = kind;
+    // Chromium lays out an inline image with replaced content at 300 by 150
+    // and ignores its width and height. An inline-block one keeps its box.
+    if (getComputedStyle(image).display === 'inline') image.dataset.photoUnavailableInline = '';
+  }
+
+  /** @param {Event} event */
+  function onLoad(event) {
+    var image = event.target;
+    if (!(image instanceof HTMLImageElement) || image.dataset.photoUnavailable === undefined) return;
+    delete image.dataset.photoUnavailable;
+    delete image.dataset.photoUnavailableInline;
+  }
+
+  // Image events do not bubble, so the document catches them in the capture phase.
+  document.addEventListener('error', onError, true);
+  document.addEventListener('load', onLoad, true);
+})();
+
 var VireoTextSearch = (function() {
   /** @param {string} ch */
   function isWordChar(ch) {

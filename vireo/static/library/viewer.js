@@ -238,6 +238,8 @@ function photoStage(filename) {
   const image = node('img','','lv-large');
   image.alt = filename;
   const stage = node('div','','lv-stage');
+  // A photo with nothing cached shows words, not the browser's broken-image icon.
+  stage.dataset.photoFallback = '';
   stage.tabIndex = -1;
   stage.append(image);
   return {title, stage, image};

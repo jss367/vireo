@@ -21,7 +21,7 @@ asks for one page of rows plus the counts and renders what it is told.
 | `loading.js` | `jsonFetch` (keeps whether the server answered on the error), collections, the models shown, building and fetching a page of rows, `loadComparison` and `reloadRows` |
 | `controls.js` | The search box, paging, page size, and the model and sort selects |
 | `threshold.js` | The conflict-threshold slider: its label, saving it, and reloading with it |
-| `render.js` | The summary, the taxonomy note, sort, exclude and filter chips, and the pager |
+| `render.js` | The summary, the taxonomy note, the note counting offline photos the comparison leaves out, sort, exclude and filter chips, and the pager |
 | `table.js` | The comparison table's cells and opening a photo in the lightbox |
 | `decisions.js` | Selection and the batch bar; accepting, replacing, rejecting or marking predictions reviewed, one or in bulk, and refreshing only the rows a decision touched |
 | `events.js` | The delegated document listeners for rendered markup (below) |

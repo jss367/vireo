@@ -196,6 +196,28 @@ def _materialize_requested_preview(
         return None
 
 
+def _unreadable_source_response(
+    photo_id: int, photo: Row, folder_row: Row, *, library: bool, reads_folder: bool,
+) -> tuple[str, int] | Response | None:
+    """The response for a render whose source cannot be read, or None when it can.
+
+    A Library request never renders from a folder the catalog marks missing.
+    A render that reads the folder stops on a stalled volume. It also stops
+    when the folder is not there and no working copy stands in for the
+    original, as for a photo on a disconnected drive: decoding would fail on
+    every candidate file and log a decoder traceback for a photo that is
+    only offline."""
+    if library and folder_row["status"] == "missing":
+        return "Preview unavailable offline", 404
+    if not reads_folder:
+        return None
+    if (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
+        return stalled
+    if not photo["working_copy_path"] and not os.path.isdir(folder_row["path"] or ""):
+        return "Preview unavailable offline", 404
+    return None
+
+
 def _current_preview_photo(
     db: Database, photo_id: int, prepare_source: Row | None, *, library: bool,
 ) -> Row | tuple[str, int]:
@@ -538,14 +560,14 @@ class _PreviewServer:
         )
         if cached is not None:
             return cached
-        if self._library and folder_row["status"] == "missing":
-            return "Preview unavailable offline", 404
-        # Rendering reads the photo's folder from here on, except for a paired
-        # JPEG: its resolved file (on a stalled volume, the local offline
-        # copy) is all it decodes.
-        reads_folder = not (pair_source == "jpeg" and pair_source_path)
-        if reads_folder and (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
-            return stalled
+        # A paired JPEG decodes only its resolved file (on a stalled volume,
+        # the local offline copy). Every other render reads the photo's folder.
+        unreadable = _unreadable_source_response(
+            photo_id, photo, folder_row, library=self._library,
+            reads_folder=not (pair_source == "jpeg" and pair_source_path),
+        )
+        if unreadable is not None:
+            return unreadable
 
         # Cache miss: coordinate every durable preview producer in this
         # process before decoding.  The recursive producer re-runs all cache

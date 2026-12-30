@@ -54,6 +54,13 @@
   transform-origin: 0 0;
   /* Inline style.width / style.height set per-card in JS to natural size. */
 }
+/* A frame that failed to load has no natural size for the loupe to scale,
+ * so its placeholder takes the whole tile. */
+.grm-card-img-box img[data-photo-unavailable] {
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
+}
 .grm-card-info {
   padding: 6px 8px;
   font-size: 11px;
