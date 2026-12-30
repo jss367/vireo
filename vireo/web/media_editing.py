@@ -524,7 +524,17 @@ class EditingRoutes:
         if img is None:
             return self._json_error("Could not load image", 500)
         box = None
-        mask = _load_active_mask(db, photo_id)
+        # A saved or corrected mask can differ from the active detection.
+        # Meter the same pixels that will receive the local lift.
+        if style == "subject" and recipe.get("local"):
+            import local_masks
+
+            mask = local_masks.load_snapshot(media_root(self._config["THUMB_CACHE_DIR"]), photo_id, recipe)
+            if mask is None:
+                img.close()
+                return self._json_error("Could not load the saved subject mask")
+        else:
+            mask = _load_active_mask(db, photo_id)
         detections = [
             detection for detection in detection_store.get_detections(db, photo_id)
             if detection["category"] == "animal" and detection["detector_model"] != "full-image"

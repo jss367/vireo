@@ -325,14 +325,6 @@ def test_fit_loaded_image_reads_raw_in_linear_light():
     assert float(linear_to_srgb(0.02)) > 0.1
 
 
-def _bird_on_sky():
-    """A dark bird (rows 55-65) against a bright, slightly textured sky."""
-    levels = np.full((H, W), 0.8, dtype=np.float32)
-    levels += np.random.default_rng(5).uniform(-0.03, 0.03, (H, W)).astype(np.float32)
-    levels[55:65, 80:110] = 0.05
-    return _grey(levels), _box(55, 80, 10, 30)
-
-
 def test_unknown_style_is_rejected():
     with pytest.raises(ValueError):
         auto_tone.fit(_ramp(0.1, 0.6), style='dramatic')
@@ -343,17 +335,41 @@ def test_every_result_names_its_style():
         assert auto_tone.fit(_ramp(0.1, 0.6), style=style)['style'] == style
 
 
-def test_subject_style_exposes_for_the_subject_and_lets_the_sky_go():
-    rgb, subject = _bird_on_sky()
+def _subject_style(sky, bird=0.05):
+    """The Subject fit of a dark bird on a flat sky, with its rendered luma."""
+    levels = np.full((H, W), sky, dtype=np.float32)
+    levels += np.random.default_rng(5).uniform(-0.02, 0.02, (H, W)).astype(np.float32)
+    levels[55:65, 80:110] = bird
+    rgb = _grey(levels)
+    adj = auto_tone.fit(rgb, subject=_box(55, 80, 10, 30), style='subject')['adjustments']
+    return adj, _luma(rgb), _luma(_render(rgb, adj))
+
+
+def test_subject_style_exposes_for_the_subject_where_the_background_has_room():
+    levels = np.full((H, W), 0.3, dtype=np.float32)
+    levels[55:65, 80:110] = 0.05
+    rgb, subject = _grey(levels), _box(55, 80, 10, 30)
     balanced = auto_tone.fit(rgb, subject=subject)
     exposed = auto_tone.fit(rgb, subject=subject, style='subject')
     assert exposed['metering'] == 'subject'
     assert exposed['adjustments']['exposure'] > balanced['adjustments']['exposure'] + 1.0
-    rendered = _luma(_render(rgb, exposed['adjustments']))
-    bird = rendered[55:65, 80:110]
-    assert np.median(bird) > np.median(_luma(_render(rgb, balanced['adjustments']))[55:65, 80:110])
-    # The sky may go to white; the bird itself stays below the guard.
+    bird = _luma(_render(rgb, exposed['adjustments']))[55:65, 80:110]
     assert np.quantile(bird, auto_tone.SUBJECT_STYLE_GUARD_QUANTILE) <= auto_tone.HIGHLIGHT_GUARD
+
+
+def test_subject_style_lifts_a_dark_bird_without_whitening_the_sky():
+    adj, before, after = _subject_style(sky=0.8)
+    pale = auto_tone.SKY_PALE_LEVELS[0]
+    assert np.mean(after >= pale) <= np.mean(before >= pale) + auto_tone.SKY_PALE_ALLOWANCE
+    # The bird is still opened up, by Shadows where exposure had to stop.
+    assert np.median(after[55:65, 80:110]) > 1.5 * np.median(before[55:65, 80:110])
+    assert 0 < adj['shadows'] <= auto_tone.SUBJECT_STYLE_SHADOWS_LIMIT
+
+
+def test_subject_style_keeps_the_last_gradation_of_an_already_pale_sky():
+    _, before, after = _subject_style(sky=0.96, bird=0.2)
+    blown = auto_tone.SKY_PALE_LEVELS[1]
+    assert np.mean(after >= blown) <= np.mean(before >= blown) + auto_tone.SKY_PALE_ALLOWANCE
 
 
 def test_subject_style_keeps_a_white_bird_out_of_the_shoulder():
@@ -392,3 +408,51 @@ def test_gentle_style_moves_every_control_half_as_far():
         assert half == 0 or np.sign(half) == np.sign(value)
     assert gentle['adjustments']['exposure'] == round(gentle['adjustments']['exposure'], 1)
     assert gentle['notes'] == auto_tone._describe(gentle['adjustments'])
+
+
+def _shaded_face():
+    bird = Image.new('RGB', (256, 128), (224,) * 3)
+    bird.paste((62,) * 3, (0, 0, 128, 128))
+    bird.paste((18,) * 3, (0, 0, 128, 28))
+    bird.paste((235,) * 3, (90, 9, 114, 18))
+    mask = Image.new('L', bird.size)
+    mask.paste(255, (0, 0, 128, 128))
+    return bird, mask
+
+
+def test_subject_lift_opens_a_shaded_face_and_spares_bill_and_background():
+    from image_edits import apply_recipe
+
+    bird, mask = _shaded_face()
+    fit = auto_tone.fit_loaded_image(bird, {}, mask=mask, style='subject')
+    recipe = {'adjustments': fit['adjustments']}
+    global_only = apply_recipe(bird, recipe)
+    recipe['local'] = {'mask': {'ref': 'a' * 12, 'source_digest': 'test'}, 'ranges': fit['subject_ranges']}
+    lifted = apply_recipe(bird, recipe, local_mask=mask)
+    assert lifted.getpixel((40, 15))[0] >= global_only.getpixel((40, 15))[0] + 5
+    for point in [(100, 12), (188, 80)]:
+        assert lifted.getpixel(point) == global_only.getpixel(point)
+    # A box is good enough for metering, never for painting a local edit.
+    box = dict(x=0, y=0, w=.5, h=1)
+    assert 'subject_ranges' not in auto_tone.fit_loaded_image(bird, {}, box=box, style='subject')
+    bird.paste((62,) * 3, (0, 0, 128, 28))
+    assert 'subject_ranges' not in auto_tone.fit_loaded_image(bird, {}, mask=mask, style='subject')
+
+
+def test_changing_styles_only_removes_an_untouched_automatic_range():
+    bird, mask = _shaded_face()
+    local = {'mask': {'ref': 'a' * 12, 'source_digest': 'test'}}
+    recipe = {'local': local}
+
+    def fit(style):
+        return auto_tone.fit_loaded_image(bird, recipe, mask=mask, style=style)
+
+    local['regions'] = [{'region': 'subject', 'adjustments': {'exposure': .3}}]
+    assert 'subject_ranges' not in fit('subject')
+    local['regions'][0]['adjustments'] = {'noise_reduction': 15}
+    local['ranges'] = fit('subject')['subject_ranges']
+    assert 'subject_ranges' not in fit('subject')
+    assert fit('balanced')['subject_ranges'] == []
+    local['ranges'][0]['adjustments']['exposure'] = .75
+    for style in auto_tone.STYLES:
+        assert 'subject_ranges' not in fit(style)

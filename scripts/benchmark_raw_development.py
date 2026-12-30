@@ -14,6 +14,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vireo"))
 
+import auto_tone  # noqa: E402
 from camera_denoise import resolve_profile  # noqa: E402
 from image_edits import EDIT_MATH_VERSION, apply_recipe_to_loaded_image  # noqa: E402
 from image_loader import RAW_DECODE_ALIGNED, RAW_DECODE_LINEAR, load_image  # noqa: E402
@@ -83,6 +84,49 @@ def _render(case, src, mask, metadata, amount):
     )
 
 
+def _subject_tone(case, src, mask, path, profile, prefix, failures):
+    """Refit Subject from RAW. Hold only framing, mask and denoising fixed."""
+    target = case["subject_tone"]
+    reference = case["approved"]
+    details = {k: v for k, v in reference["adjustments"].items() if k in ("noise_reduction", "denoise_mode")}
+    local = reference.get("local", {"mask": case["snapshot"]})
+    if local.get("ranges") or any(set(r["adjustments"]) - {"noise_reduction"} for r in local.get("regions", [])):
+        raise ValueError("Subject tone requires a reference without local tone edits")
+    recipe = {"crop": reference.get("crop"), "adjustments": details, "local": local}
+    preview = load_image(path, max_size=auto_tone.SOURCE_LONG_EDGE, raw_decode=RAW_DECODE_LINEAR)
+    _check_source(preview, False)
+    with preview:
+        fit = auto_tone.fit_loaded_image(
+            preview, recipe, native_size=src.size, mask=mask, style="subject", camera_metadata=profile,
+        )
+    if fit["subject_source"] != "mask":
+        raise ValueError("Subject tone lost the reference mask")
+    recipe["adjustments"] = {**details, **fit["adjustments"]}
+    if fit.get("subject_ranges"):
+        recipe["local"] = {**local, "ranges": fit["subject_ranges"]}
+    with apply_recipe_to_loaded_image(
+        src, recipe, local_mask=mask, camera_metadata=profile, native_size=src.size,
+    ) as rendered:
+        if list(rendered.size) != case["size"]:
+            raise ValueError("Subject tone framing changed")
+        Image.fromarray(_patch(rendered, case["detail"], 384)).save(f"{prefix}-subject.png")
+        rgb = np.asarray(rendered.convert("RGB"), dtype=np.float32)
+    luma = rgb @ np.array([.2126, .7152, .0722], dtype=np.float32)
+    values = {}
+    for name, patch in target["patches"].items():
+        x, y, width, height = patch["box"]
+        if x < 0 or y < 0 or width <= 0 or height <= 0 or x + width > luma.shape[1] or y + height > luma.shape[0]:
+            raise ValueError(f"Invalid subject tone patch: {name}")
+        value = float(luma[y:y + height, x:x + width].mean())
+        values[name] = value
+        if not patch["min"] <= value <= patch["max"]:
+            failures.append(f"Subject tone brightness changed in {name}")
+    pale = float(np.mean(luma >= 0.98 * 255))
+    if pale > target["max_near_white"]:
+        failures.append("Subject tone washed out the background")
+    return {"recipe": recipe, "brightness": values, "near_white": pale}
+
+
 def _publication(case, root, out, index, path, profile, result):
     """Replay the actual automatic detail decision, keeping framing and tone fixed."""
     if case.get("sha256", result["sha256"]) != result["sha256"]:
@@ -127,6 +171,8 @@ def _publication(case, root, out, index, path, profile, result):
                 base = result["before"]["chroma_rms"]
                 if not base or row["chroma_rms"] > case["max_chroma_ratio"] * base:
                     failures.append(f"{label} left excess color noise")
+        if "subject_tone" in case:
+            result["subject_tone"] = _subject_tone(case, src, mask, path, profile, out / f"{index:02}", failures)
     result["failures"] = failures
     return result
 
@@ -189,7 +235,7 @@ def main():
     (args.output / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     if any(row.get("failures") for row in report["results"]):
-        raise SystemExit("RAW detail regression. Inspect results.json and the native crops.")
+        raise SystemExit("RAW rendering regression. Inspect results.json and the native crops.")
 
 
 if __name__ == "__main__":

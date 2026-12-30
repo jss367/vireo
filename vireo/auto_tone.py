@@ -28,9 +28,11 @@ Three styles share that fit:
 
   balanced  the fit above.
   subject   exposes for the subject the way a photographer does for a bird
-            against a bright sky: meters the subject alone, guards only the
-            subject's own highlights, and lets the background go bright or
-            clip. Without a subject it is the same as balanced.
+            against a bright sky: meters the subject alone and lets the
+            background go bright, but stops before a toned sky turns white
+            and lifts a still-dark subject with Shadows. A mask lets the
+            editor open up dark plumage separately when Shadows runs out.
+            Without a subject it is the same as balanced.
   gentle    balanced at half strength, for a photo whose mood is already
             right: every fitted control moves half as far.
 
@@ -160,12 +162,29 @@ NEUTRAL_CHROMA = 0.05
 MIN_COLOURED_SHARE = 0.15
 
 # Subject style: the subject is metered all the way to mid-grey, up to this
-# many stops, and brightening stops before the subject's 80th percentile
-# passes HIGHLIGHT_GUARD. Not a higher percentile: a refined detection box
+# many stops, and brightening stops before the background turns white
+# (``_sky_guard``) or the subject's 80th percentile passes HIGHLIGHT_GUARD. A refined detection box
 # still holds a fringe of bright backdrop, which would stop a dark bird
 # against the sky after a stop or so.
 SUBJECT_STYLE_EXPOSURE_LIMIT = 4.0
 SUBJECT_STYLE_GUARD_QUANTILE = 0.8
+# Brightening the subject may turn at most this share of the frame from a
+# toned background to near-white. Past it a sky loses its gradation and the
+# bird on it looks washed out, so Shadows, which brightens dark areas without
+# the bright ones around them, does the rest of the lift. The second level
+# keeps what gradation is left in a sky that starts out pale.
+SKY_PALE_LEVELS = (0.95, 0.98)
+SKY_PALE_ALLOWANCE = 0.05
+# How far that Shadows lift goes: until the subject's median reaches this
+# level, and never past the limit, where a dark bird turns grey and noisy.
+SUBJECT_STYLE_LIFT_TARGET = 0.32
+SUBJECT_STYLE_SHADOWS_LIMIT = 60.0
+
+# The breast can dominate the median while a shaded face disappears. Look
+# at the lower tenth after blacks and contrast. Avoid outlining tiny birds.
+SUBJECT_DARK_DETAIL = 0.22
+MIN_LIFT_COVERAGE = 0.005
+
 
 STYLES = ("balanced", "subject", "gentle")
 
@@ -429,15 +448,22 @@ def _fit_exposure(fitter, rgb, weights, *, input_linear, white_balance, expose_f
         ))
     ev = _round_toward(ev, 0.1)
     if ev > 0:
-        if expose_for_subject:
-            def guarded(amount):
-                r = fitter.render({"exposure": amount})
-                return r.subject(SUBJECT_STYLE_GUARD_QUANTILE) <= HIGHLIGHT_GUARD
-        else:
-            def guarded(amount):
-                return fitter.render({"exposure": amount}).frame(0.99) <= HIGHLIGHT_GUARD
+        sky_kept = _sky_guard(base) if expose_for_subject else None
+
+        def guarded(amount):
+            r = fitter.render({"exposure": amount})
+            if sky_kept is None:
+                return r.frame(0.99) <= HIGHLIGHT_GUARD
+            return r.subject(SUBJECT_STYLE_GUARD_QUANTILE) <= HIGHLIGHT_GUARD and sky_kept(r)
+
         ev = _largest(ev, guarded, step=0.1)
     return ev, low_key
+
+
+def _sky_guard(before):
+    """A check that a render has not washed out the background of ``before``."""
+    limits = [(level, before.share_above(level) + SKY_PALE_ALLOWANCE) for level in SKY_PALE_LEVELS]
+    return lambda r: all(r.share_above(level) <= limit for level, limit in limits)
 
 
 def _white_kept_limit(fitter, adj, clipped):
@@ -469,7 +495,8 @@ def _fit_highlights(fitter, adj, recoverable, *, has_subject, subject_mask, expo
 
     def highlights_ok(amount):
         r = fitter.render({**adj, "highlights": amount})
-        # The subject style lets the background go bright on purpose.
+        # The subject style lets the background go bright on purpose, and
+        # ``_sky_guard`` has already kept it from going white.
         if not expose_for_subject and r.share_above(
             HIGHLIGHT_CEILING, among=recoverable,
         ) > 0.03:
@@ -493,8 +520,13 @@ def _shadow_frame_floor(has_subject, low_key, expose_for_subject):
     return frame_floor
 
 
-def _fit_shadows(fitter, adj, frame_floor, *, has_subject):
+def _fit_shadows(fitter, adj, frame_floor, *, has_subject, expose_for_subject=False):
     """Open up a dark subject or a crushed frame down to ``frame_floor``."""
+    if expose_for_subject:
+        return _bisect(SUBJECT_STYLE_SHADOWS_LIMIT, lambda amount: fitter.render(
+            {**adj, "shadows": amount},
+        ).subject(0.5) >= SUBJECT_STYLE_LIFT_TARGET)
+
     def shadows_ok(amount):
         r = fitter.render({**adj, "shadows": amount})
         if r.frame(0.10) < frame_floor:
@@ -522,7 +554,7 @@ def _shadow_floor_guard(toned, frame_floor, *, has_subject):
     return shadows_kept
 
 
-def _fit_contrast(fitter, adj, toned, shadows_kept):
+def _fit_contrast(fitter, adj, toned, shadows_kept, sky_kept):
     """Add punch to a flat frame, never clip to get it."""
     clipped0 = toned.share_above(CLIPPED)
     crushed0 = toned.share_below(CRUSHED)
@@ -537,6 +569,7 @@ def _fit_contrast(fitter, adj, toned, shadows_kept):
             r.share_above(CLIPPED) - clipped0 <= CONTRAST_CLIP_ALLOWANCE
             and r.share_below(CRUSHED) - crushed0 <= CONTRAST_CLIP_ALLOWANCE
             and shadows_kept(r)
+            and sky_kept(r)
         )
 
     return min(
@@ -545,7 +578,7 @@ def _fit_contrast(fitter, adj, toned, shadows_kept):
     )
 
 
-def _fit_endpoints(fitter, adj, shadows_kept):
+def _fit_endpoints(fitter, adj, shadows_kept, sky_kept):
     """Anchor the endpoints without clipping: sets ``whites`` then ``blacks``."""
     toned = fitter.render(adj)
     clipped0 = toned.share_above(CLIPPED)
@@ -555,7 +588,7 @@ def _fit_endpoints(fitter, adj, shadows_kept):
 
     def whites_safe(amount):
         r = fitter.render({**adj, "whites": amount})
-        return r.share_above(CLIPPED) - clipped0 <= NEW_CLIP_ALLOWANCE
+        return r.share_above(CLIPPED) - clipped0 <= NEW_CLIP_ALLOWANCE and sky_kept(r)
 
     adj["whites"] = min(
         _bisect(WHITES_LIMIT, whites_reach),
@@ -609,7 +642,7 @@ def _fit_colour(fitter, adj):
 
 def fit(
     rgb, *, input_linear=False, range_sigma=0.0, subject=None,
-    white_balance=None, presence=None, presence_scale=1.0, style="balanced",
+    white_balance=None, presence=None, presence_scale=1.0, style="balanced", allow_local=False,
 ):
     """Fit Auto Tone to a pre-tone RGB buffer.
 
@@ -622,13 +655,15 @@ def fit(
         white_balance, presence: the photo's current white balance and
             texture/clarity/dehaze, rendered during the fit but not changed.
         presence_scale: output pixels per native pixel, for presence radii.
+        allow_local: the caller has a real subject mask for a local lift.
         style: one of ``STYLES`` (see the module docstring).
 
     Returns:
         ``{"adjustments": {...}, "metering": "subject"|"frame",
         "style": style, "notes": [...]}`` where ``adjustments`` holds the
         eight fitted controls (zeros included) and ``notes`` lists, in plain
-        words, what the fit changed and why.
+        words, what the fit changed and why. With a mask, optional
+        ``subject_ranges`` supplies the local lift for a shaded subject.
     """
     if style not in STYLES:
         raise ValueError(f"unknown Auto Tone style: {style!r}")
@@ -671,42 +706,64 @@ def fit(
 
     # --- shadows: open up a dark subject or a crushed frame ---
     frame_floor = _shadow_frame_floor(has_subject, low_key, expose_for_subject)
-    adj["shadows"] = _fit_shadows(fitter, adj, frame_floor, has_subject=has_subject)
+    adj["shadows"] = _fit_shadows(
+        fitter, adj, frame_floor, has_subject=has_subject, expose_for_subject=expose_for_subject,
+    )
 
     # Contrast and blacks deepen dark tones. They may not push the shadows
     # back under the floors the Shadows fit worked to reach.
     toned = fitter.render(adj)
     shadows_kept = _shadow_floor_guard(toned, frame_floor, has_subject=has_subject)
 
-    # --- contrast: add punch to a flat frame, never clip to get it ---
-    if has_range:
-        adj["contrast"] = _fit_contrast(fitter, adj, toned, shadows_kept)
-    else:
-        adj["contrast"] = 0.0
+    # Contrast and whites brighten the background again, so the subject style
+    # holds them to the sky the exposure left.
+    sky_kept = _sky_guard(fitter.render({})) if expose_for_subject else (lambda r: True)
 
-    # --- whites / blacks: anchor the endpoints without clipping ---
-    adj["whites"] = 0.0
-    adj["blacks"] = 0.0
+    # --- contrast, then whites / blacks: punch and endpoints ---
+    adj.update(contrast=0.0, whites=0.0, blacks=0.0)
     if has_range:
-        _fit_endpoints(fitter, adj, shadows_kept)
+        adj["contrast"] = _fit_contrast(fitter, adj, toned, shadows_kept, sky_kept)
+        _fit_endpoints(fitter, adj, shadows_kept, sky_kept)
 
     # --- vibrance, then saturation: enliven muted colour only ---
     adj["vibrance"] = 0.0
     adj["saturation"] = 0.0
     _fit_colour(fitter, adj)
 
+    return _fit_result(fitter, adj, style, allow_local)
+
+
+def _subject_lift():
+    # Match the publication lift's fade on bright bills and gaps in the mask.
+    return {
+        "name": "Auto: Subject shadows", "region": "subject", "mode": "intersect",
+        "low": 0, "high": 40, "softness": 18, "adjustments": {"exposure": 0.55},
+    }
+
+
+def _fit_result(fitter, adj, style, allow_local):
+    weights = fitter.subject
+    has_subject = weights is not None
     adjustments = {k: (float(v) + 0.0) for k, v in adj.items()}
     if style == "gentle":
         adjustments = gentle_adjustments(adjustments)
     notes = _describe(adjustments)
     if style == "subject" and not has_subject:
         notes.insert(0, "no subject found, so metered the whole frame as Balanced does")
-    return {
+    result = {
         "adjustments": adjustments,
         "metering": "subject" if has_subject else "frame",
         "style": style,
         "notes": notes,
     }
+    if (
+        allow_local and style == "subject" and weights is not None
+        and adjustments["shadows"] == SUBJECT_STYLE_SHADOWS_LIMIT
+        and weights.mean() >= MIN_LIFT_COVERAGE
+        and fitter.render(adjustments).subject(0.10) < SUBJECT_DARK_DETAIL
+    ):
+        result["subject_ranges"] = [_subject_lift()]
+    return result
 
 
 def _subject_image(size, mask=None, box=None):
@@ -778,7 +835,9 @@ def fit_loaded_image(
     active SAM mask, 'L') or ``box`` (primary detection, normalized) marks
     the subject in source space; ``style`` is passed to :func:`fit`. The
     result of :func:`fit` gains
-    ``subject_source``: "mask", "detection", or None.
+    ``subject_source``: "mask", "detection", or None. When present,
+    ``subject_ranges`` replaces only the local ranges, retaining the snapshot,
+    regions and denoising. An empty list clears a previous automatic lift.
     """
     from PIL import Image
 
@@ -845,7 +904,22 @@ def fit_loaded_image(
         white_balance=adjustments.get("white_balance"),
         presence={k: adjustments.get(k) for k in _PRESENCE_KEYS},
         presence_scale=scale,
-        style=style,
+        style=style, allow_local=subject_source == "mask",
     )
     result["subject_source"] = subject_source if result["metering"] == "subject" else None
+    _preserve_local_edits(result, normalized.get("local", {}))
     return result
+
+
+def _preserve_local_edits(result, local):
+    # A range the photographer adjusted belongs to them. Never stack a
+    # second lift, change their ranges or replace a manual subject tone.
+    ranges = local.get("ranges", [])
+    if "subject_ranges" not in result:
+        if _subject_lift() in ranges:
+            result["subject_ranges"] = [r for r in ranges if r != _subject_lift()]
+    elif ranges or any(
+        r["region"] == "subject" and {"exposure", "highlights", "shadows", "contrast"} & r["adjustments"].keys()
+        for r in local.get("regions", [])
+    ):
+        del result["subject_ranges"]

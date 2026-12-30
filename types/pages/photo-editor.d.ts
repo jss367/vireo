@@ -37,7 +37,7 @@ interface EditorCropRatio {enabled:boolean;aspect:number|null;revision?:number}
 interface EditorPendingCropRatio extends EditorCropRatio {revision:number}
 interface EditorBrushOptics {distortion:number;warp:number[]|null}
 interface EditorMaskStroke {pointerId:number;mode:string;rect:DOMRect;recipe:EditorRecipe;applyCrop:boolean;native:{width:number;height:number};radius:number;screenSize:number;points:[number,number][];softness:number;strength:number;sourceKind?:string;optics:EditorBrushOptics|null;lastScreen?:[number,number]}
-interface EditorAutoTone {style?:string;notes?:string[];metering?:string;subject_source?:string;adjustments?:Partial<Record<EditorNumericKey,number>>}
+interface EditorAutoTone {subject_ranges?:EditorRangeMask[];style?:string;notes?:string[];metering?:string;subject_source?:string;adjustments?:Partial<Record<EditorNumericKey,number>>}
 interface EditorExportRequest {preset_name?:string|null;version_id?:string;version_revision?:string;photo_ids:number[];destination:string;export_to_subfolder:boolean;subfolder_name:string;naming_template:string;max_size:number|null;format:string;quality?:number;metadata_fields?:string[];reveal_after_export?:boolean}
 interface EditorExportPreflight {error?:string}
 interface EditorMenuItem {label?:string;separator?:boolean;disabled?:boolean;disabledHint?:string;onClick?:()=>unknown}

@@ -40,7 +40,7 @@ const controls = [
   ['softness', 'Softness', 0, 50, 1, '%'],
   ['hue', 'Hue', 0, 359, 1, '°'],
   ['width', 'Hue range', 1, 180, 1, '°'],
-  ['exposure', 'Exposure', -5, 5, 0.1, ''],
+  ['exposure', 'Exposure', -5, 5, 0.05, ''],
   ['shadows', 'Shadows', -100, 100, 1, ''],
   ['highlights', 'Highlights', -100, 100, 1, ''],
   ['contrast', 'Contrast', -100, 100, 1, ''],
@@ -69,7 +69,7 @@ function syncSliders(range) {
     const value = (isSelection(key) ? range[key] : range.adjustments[key]) ?? 0;
     input(id).value = String(value);
     /** @type {HTMLElement} */ (document.getElementById(id + 'Value')).textContent =
-      value.toFixed(step === 1 ? 0 : 1) + unit;
+      value.toFixed(step === 1 ? 0 : 2) + unit;
   }
 }
 

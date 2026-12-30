@@ -101,3 +101,30 @@ def test_publication_replays_local_reference_and_reports_failed_gate(tmp_path, m
     (tmp_path / "mask.png").write_bytes(b"changed")
     with pytest.raises(ValueError, match="Mask changed"):
         bench.benchmark(case, tmp_path, tmp_path, 1)
+
+
+def test_subject_benchmark_refits_from_raw_and_flags_lost_face_and_water(tmp_path, monkeypatch):
+    from float_image import FloatImage
+
+    pixels = np.full((420, 420, 3), .8)
+    pixels[80:340, 80:340] = .01
+    mask = Image.new("L", (420, 420))
+    mask.paste(255, (80, 80, 340, 340))
+    monkeypatch.setattr(bench, "load_image", lambda *a, **kw: FloatImage(pixels.copy()))
+    case = {
+        "snapshot": {"ref": "a" * 12, "source_digest": "test"},
+        "size": [420, 420], "detail": [.5, .5],
+        "approved": {"adjustments": {"exposure": -3}},
+        "subject_tone": {
+            "patches": {"face": {"box": [150, 150, 20, 20], "min": 200, "max": 255}},
+            "max_near_white": 0.01,
+        },
+    }
+    pixels[:50] = 2
+    failures = []
+    result = bench._subject_tone(case, FloatImage(pixels), mask, tmp_path / "sample.nef", {},
+                                 tmp_path / "sample", failures)
+    assert result["recipe"]["adjustments"]["exposure"] != -3
+    assert result["recipe"]["local"]["ranges"]
+    assert failures == ["Subject tone brightness changed in face", "Subject tone washed out the background"]
+    assert (tmp_path / "sample-subject.png").exists()

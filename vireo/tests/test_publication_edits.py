@@ -715,3 +715,19 @@ def test_backlit_noise_comparison_rechecks_small_subject_at_final_crop(monkeypat
     monkeypatch.setattr(run, "_measure", render)
     result = run._compare_edits({}, {}, BOX, appearance, source, [camera, standard], crop, None, None)
     assert result == {**standard, "crop": crop}
+
+
+def test_publication_can_try_subject_lift_without_stacking_other_local_edits(backlit):
+    _, db, pid, directory, _ = backlit
+    owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        original = replace(measure_edit(image, BOX, mask), middle=60)
+    ranges = [dict(name='Shadows', region='subject', mode='intersect', low=0, high=40, softness=18,
+                   adjustments={'exposure': .55})]
+    plan = PublicationPlan({'adjustments': {'sharpen': 10}}, {'exposure': .2}, True, subject_ranges=ranges)
+    options = tone_options(plan, original, db.photos.get(pid), directory, owner)
+    subject = next(o for o in options if o.get('local', {}).get('ranges') == ranges)
+    assert subject['adjustments'] == {'exposure': .2, 'sharpen': 10}
+    assert not subject['local'].get('regions')
+    assert any(o.get('adjustments') == subject['adjustments'] and 'local' not in o for o in options)

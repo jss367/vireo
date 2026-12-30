@@ -313,3 +313,25 @@ def test_local_section_keeps_snapshot_and_ranges_while_off(live_server, page, ma
     eye.click()
     assert page.evaluate('pageModules.recipe.previewRecipe().local') == local
     expect(page.locator('#local_background_shadowsRange')).to_have_value('15')
+
+
+def test_auto_subject_freezes_one_lift_and_switching_styles_removes_it(live_server, page, masked_photo, tmp_path):
+    image = Image.new('RGB', (256, 128), (224,) * 3)
+    image.paste((62,) * 3, (0, 0, 128, 128))
+    image.paste((18,) * 3, (0, 0, 128, 28))
+    image.save(tmp_path / 'masked-photos' / 'heron.png')
+    page.goto(f"{live_server['url']}/edit/{masked_photo}")
+    page.wait_for_function('!editorState.loading && editorState.localAvailable')
+    button = page.locator('#autoToneSubjectBtn')
+    status = page.locator('#autoToneStatus')
+    button.click()
+    expect(status).to_contain_text('Lifted subject shadows')
+    expect(page.locator('#rangeExposure')).to_have_value('0.55')
+    local = page.evaluate('editorState.recipe.local')
+    assert local['mask']['ref'] and len(local['ranges']) == 1
+    button.click()
+    expect(status).to_contain_text('No change')
+    assert page.evaluate('editorState.recipe.local') == local
+    page.locator('#autoToneGentleBtn').click()
+    expect(status).to_contain_text('Gentle')
+    assert not page.evaluate('editorState.recipe.local')
