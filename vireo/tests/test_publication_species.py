@@ -464,6 +464,52 @@ def test_a_crop_that_removes_the_named_animal_is_not_published(db, frame, monkey
                            "(the crop excludes the identified subject)"]
 
 
+_DISPUTED = "multiple models disagree with the label on the main subject"
+_MALLARD_CROP = {"x": .3, "y": .3, "w": .4, "h": .4}
+
+
+def _disputed_goose(db, frame):
+    photo, [det] = frame("goose.jpg", "Canada Goose")
+    db.predictions.add(det, "Mallard", .96, "one")
+    db.predictions.add(det, "Mallard", .91, "two")
+    return photo
+
+
+@pytest.mark.parametrize("highlighted", [False, True])
+def test_a_crop_to_an_animal_the_models_name_differently_is_not_published(db, frame, monkeypatch, highlighted):
+    photo = {**_disputed_goose(db, frame), "is_highlighted": highlighted}
+    entries = [{"species": "Canada Goose", "photos": [photo]}]
+    run, _, problems = _prepare_chosen(db, monkeypatch, entries, {photo["id"]: _MALLARD_CROP})
+    assert problems == [] and not run.overrides([photo["id"]])
+    assert run.changed == [f"Canada Goose — goose.jpg: published without its automatic edit ({_DISPUTED})"]
+    assert run.review == ([] if highlighted else [f"Canada Goose — goose.jpg: {_DISPUTED}"])
+
+
+@pytest.mark.parametrize("recipe, from_copy", [
+    ({"adjustments": {"exposure": .5}}, False),
+    ({"crop": _MALLARD_CROP}, True),
+])
+def test_a_disputed_label_keeps_tone_edits_and_the_crop_of_a_virtual_copy(db, frame, monkeypatch, recipe, from_copy):
+    photo = _disputed_goose(db, frame)
+    run = Publication(db, "/cache", db.effective_config())
+    version = Version(Appearance(.8, 500, 0, 1), recipe, True, from_copy=from_copy)
+    monkeypatch.setattr(run, "_version", lambda c: run.versions.setdefault(c.pid, version))
+    _prepare_species_selection(run, [_goose_row(photo)], None)
+    assert run.overrides([photo["id"]]) == {photo["id"]: recipe} and not run.changed
+    assert run.review == [f"Canada Goose — goose.jpg: {_DISPUTED}"]
+
+
+def test_a_dropped_crop_is_dropped_for_every_species_that_shares_the_photo(db, frame, monkeypatch):
+    photo, entries = _goose_beside_a_mallard(db, frame)
+    keyword_tagging.tag_photo(db, photo["id"], db.keywords.add("Osprey", is_species=True))
+    entries.append({"species": "Osprey", "photos": [photo]})
+    crop = {"x": .6, "y": .6, "w": .4, "h": .4}
+    run, _, problems = _prepare_chosen(db, monkeypatch, entries, {photo["id"]: crop})
+    assert problems == [] and not run.overrides([photo["id"]])
+    assert len(run.changed) == 1 and run.changed[0].startswith("Osprey — pond.jpg: ")
+    assert not run._site_checks
+
+
 def test_unusable_photos_stop_a_site_together_before_others_are_prepared(db, frame, monkeypatch):
     photos = [frame(f"{name}.jpg", "Canada Goose")[0] for name in ("good", "rejected", "gone")]
     with db.transaction():

@@ -1167,29 +1167,42 @@ class ReviewNeeded(ValueError):
         self.problems = problems
 
 
-def _check_prepared(run, subjects, entry, photos, cover, noted):
-    """Check the photos as they will be published, and list what is wrong with them.
+def _drop_disputed_edits(run, subjects, entry, photos):
+    """Drop automatic edits that may leave the named animal out of the photo.
 
-    The selection was settled against the saved edits, so a new problem comes
-    from the automatic edit: publish that photo without it. Any other dispute
-    had no better photo to give way to and is left for the photographer.
+    An edit that causes a label problem by itself is dropped. When the saved
+    photo has the problem too, the models may be describing another animal
+    than the one the label names, for example because the detector missed it.
+    An automatic crop frames the animal the models saw, so it is dropped as
+    well. A virtual copy's crop is the photographer's, and stays. Photos chosen
+    by hand are included, because their automatic crops can go wrong the same way.
+    """
+    ids = [p["id"] for p in entry["photos"]]
+    for pid, check in subjects.check(entry, ids, run.overrides(ids)):
+        recipe, from_copy = run._override(pid)
+        if not check.conflict or recipe is None:
+            continue
+        _, saved = next(subjects.check(entry, [pid], {}))
+        if not saved.conflict or (recipe.get("crop") and not from_copy):
+            run.drop_edit(pid)
+            run.changed.append(f"{entry['species']} — {photos[pid]['filename']}: "
+                               f"published without its automatic edit ({check.conflict})")
+
+
+def _check_prepared(run, subjects, entry, photos, cover, noted):
+    """List the photos whose label is still disputed as they will be published.
+
+    None of them had a better photo to give way to, so they are left for the
+    photographer.
     """
     ids = [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover]
     agreed = []
     for pid, check in subjects.check(entry, ids, run.overrides(ids)):
-        problem = check.conflict
-        if problem and run.overrides([pid]):
-            _, saved = next(subjects.check(entry, [pid], {}))
-            if not saved.conflict:
-                run.drop_edit(pid)
-                run.changed.append(f"{entry['species']} — {photos[pid]['filename']}: "
-                                   f"published without its automatic edit ({problem})")
-                problem = ""
-        if not problem:
+        if not check.conflict:
             agreed.append(pid)
         elif pid not in noted:
             noted.add(pid)
-            run.review.append(f"{entry['species']} — {photos[pid]['filename']}: {problem}")
+            run.review.append(f"{entry['species']} — {photos[pid]['filename']}: {check.conflict}")
     if agreed:
         run._site_checks.append((entry, agreed, False))
 
@@ -1237,9 +1250,12 @@ def _prepare_species_selection(run, groups, cover):
             raise ReviewNeeded(problems)
     subjects = WebsiteSubjects(run.db, run.checkpoint)
     noted = set()
-    for entry in groups:
-        if entry.get("species"):
-            _check_prepared(run, subjects, entry, photos, cover, noted)
+    named = [entry for entry in groups if entry.get("species")]
+    # Two species can share a photo. Settle its edit for both before checking either.
+    for entry in named:
+        _drop_disputed_edits(run, subjects, entry, photos)
+    for entry in named:
+        _check_prepared(run, subjects, entry, photos, cover, noted)
     run._report("")
 
 
