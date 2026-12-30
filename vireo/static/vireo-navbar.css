@@ -1760,7 +1760,9 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 }
 #inatSingleOptions:not([hidden]) + #inatActions { border-top: 0; }
 #inatReviewHint { margin: 0 0 8px; }
-#inatSingleOptions label { display: flex; align-items: center; gap: 6px; }
+/* The checkboxes share a line, which leaves short windows room for the photo. */
+#inatBrowserExport { display: inline; }
+#inatSingleOptions label { display: inline-flex; align-items: center; gap: 6px; margin-right: 18px; vertical-align: top; }
 #inatSingleOptions a { color: var(--accent); }
 #inatReviewBtn { order: 2; }
 #inatReviewBtn + #inatSubmitBtn { background: var(--bg-tertiary); color: var(--text-primary); }

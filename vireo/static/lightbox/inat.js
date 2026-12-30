@@ -569,7 +569,8 @@ function reopenInatSubmission() {
     if (status) { status.className = 'inat-card-status'; status.textContent = ''; }
   });
   /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
-  document.querySelectorAll('#inatCopies input, #inatCopies select, #inatCopies button, #inatOpenAfter')
+  document.querySelectorAll('#inatBrowserExport button, #inatPrepareBatch, ' +
+    '#inatCopies input, #inatCopies select, #inatCopies button, #inatOpenAfter')
     .forEach(control => control.removeAttribute('disabled'));
   btn.disabled = false;
   updateInatReview();
@@ -1115,9 +1116,9 @@ function addDeliveryActions() {
     '<div id="inatBrowserExport" hidden><button type="button" class="inat-link" data-manual="true" id="inatQuickExportBtn">' +
     'Export JPEGs…</button> without GPS for <a href="https://www.inaturalist.org/observations/upload" ' +
     'target="_blank" rel="noopener" data-external-link>browser upload</a>. Group views of one individual together.' +
-    '<label><input type="checkbox" id="inatPrepareBatch"> Prepare a batch with scientific filenames and a local checklist</label>' +
-    '<div id="inatQuickExportStatus" role="status"></div></div>' +
-    '<label><input type="checkbox" id="inatOpenAfter"> Open after publishing</label>';
+    '<label><input type="checkbox" id="inatPrepareBatch"> Prepare a batch with scientific filenames and a local checklist</label></div>' +
+    '<label><input type="checkbox" id="inatOpenAfter"> Open after publishing</label>' +
+    '<div id="inatQuickExportStatus" role="status"></div>';
   options.querySelector('button')?.addEventListener('click', exportInatQuickPhotos);
   bindExternalLinks(options);
   submit.parentElement?.before(options);

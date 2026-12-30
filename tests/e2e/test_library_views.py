@@ -567,7 +567,7 @@ def test_slow_open_keeps_the_new_view_when_switching_tools(live_server, page):
     expect(page.locator("#navPhotoView option:checked")).to_have_text("Opening view…")
     _open_page(page, "Dashboard")
     expect(page.locator("#viewResults tbody tr td").nth(1)).to_have_text("1")
-    expect(page.locator("#coverage")).to_contain_text("1 photo ·")
+    expect(page.locator("#coverage")).to_contain_text("1 available ·")
     expect(page.locator("#navPhotoView option:checked")).to_have_text("One photo")
     held[0].abort()
 

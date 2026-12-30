@@ -995,6 +995,8 @@ def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(li
     assert tokens == [{"token": "new-token"}]
     expect(page.locator("#inatDesc0")).to_have_value("Perched on a wire")
     expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    expect(page.locator("#inatQuickExportBtn")).to_be_enabled()
+    expect(page.locator("#inatPrepareBatch")).to_be_enabled()
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
     assert len(submissions) == 2
