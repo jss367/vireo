@@ -1228,7 +1228,8 @@ written by comparison analysis.
 
 Single and batch flag edits remain available during a NAS transfer. They update
 the catalog immediately. When flag sync is enabled, edits made during the copy
-stay queued for a later XMP sync.
+stay queued for a later XMP sync. Best-photo choices
+(`POST /api/v1/species-best/choose`) are saved during a transfer too.
 
 During a NAS transfer, explicit-selection evidence reads remain available when
 `analyze` is omitted or `false`, as do per-photo GET evidence requests. Requests

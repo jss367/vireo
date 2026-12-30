@@ -352,7 +352,7 @@ def create_library_blueprint(
         body = _body()
         if g.get("nas_transfer_active") and body.get("action") not in ("rating", "flag"):
             raise WorkspaceBusyError(
-                "Only ratings and flags can be changed during a NAS transfer. "
+                "Only ratings, flags and highlights can be changed during a NAS transfer. "
                 "Wait for the transfer to finish, then try again."
             )
         return jsonify(library_actions.preview(get_db(), body, visual))

@@ -91,5 +91,5 @@ def test_rate_and_flag_from_browse_while_the_import_is_sending(live_server, page
     # Another edit could race the file copy. It names the transfer and saves nothing.
     card.locator("button").focus()
     page.keyboard.press("6")
-    expect(page.get_by_text("Only ratings and flags can be changed during a NAS transfer", exact=False).first).to_be_visible()
+    expect(page.get_by_text("Only ratings, flags and highlights can be changed during a NAS transfer", exact=False).first).to_be_visible()
     assert not db.photo_labels.get(pid)

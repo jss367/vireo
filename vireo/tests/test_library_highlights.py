@@ -2,6 +2,7 @@
 
 import pytest
 from services import species_choices
+from test_edits_api import _active_transfer
 
 
 @pytest.fixture
@@ -33,6 +34,15 @@ def change(client, scope, pid, action, target="library"):
     result = client.post("/api/library/species-highlights", json=body)
     assert result.status_code == 200, result.json
     return result.json[target]["ids"]
+
+
+def test_library_highlights_change_during_a_transfer(library):
+    client, db, scope = library
+    with _active_transfer(client.application, db):
+        assert change(client, scope, 2, "add") == [2]
+        assert change(client, scope, 1, "best") == [1, 2]
+        assert client.post("/api/undo").status_code == 200
+    assert resolve(client, scope, photo_id=2)["highlights"][0]["library"]["ids"] == [2]
 
 
 def test_library_order_covers_and_undo(library):

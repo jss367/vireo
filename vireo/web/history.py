@@ -36,9 +36,9 @@ log = logging.getLogger(__name__)
 
 
 def _check_transfer_action(action: str) -> None:
-    if g.get("nas_transfer_active") and action not in {"flag", "rating"}:
+    if g.get("nas_transfer_active") and action not in {"flag", "rating", decision_history.HIGHLIGHT}:
         raise WorkspaceBusyError(
-            "Only flags and ratings can be undone or redone during a NAS transfer. "
+            "Only flags, ratings and highlights can be undone or redone during a NAS transfer. "
             "Wait for the transfer to finish, then try again."
         )
 
