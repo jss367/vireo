@@ -501,6 +501,7 @@ export function lightboxDelete() {
         if (opened && Object.prototype.hasOwnProperty.call(opened, 'readOnly')) {
           navOptions.readOnly = opened.readOnly;
           navOptions.readOnlyMessage = opened.readOnlyMessage;
+          navOptions.marksEditable = opened.marksEditable;
         }
       }
       openLightbox(next.id, next.filename, lbState.photoList, navOptions);

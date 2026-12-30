@@ -652,6 +652,36 @@ def test_offline_inspector_rates_and_flags_a_photo_and_keeps_its_other_fields_re
     assert (photo["rating"], photo["flag"]) == (5, "flagged")
 
 
+@pytest.mark.parametrize("arrive", ["arrow", "delete"])
+def test_inspector_keeps_marks_editable_after_moving_to_an_offline_photo(live_server, page, arrive):
+    _pictures(page)
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][0],))
+    cards = _home(live_server, page)
+    pid = int(cards.nth(2).get_attribute("data-photo"))
+    cards.nth(1).locator("button").press("i")
+    expect(page.locator("#lightboxFilename")).to_have_text("robin1.jpg")
+    expect(page.locator("#lightboxEditPhoto")).to_be_enabled()
+    if arrive == "arrow":
+        page.keyboard.press("ArrowRight")
+    else:
+        expect(page.locator("#lightboxImg")).to_be_visible()
+        page.evaluate("window.handleNativeMenuCommand('photo_delete')")
+        expect(page.locator("#deleteModal")).to_be_visible()
+        page.locator("#deleteConfirmBtn").click()
+    expect(page.locator("#lightboxFilename")).to_have_text("hawk3.jpg")
+    expect(page.locator("#lightboxRating button").last).to_be_enabled()
+    expect(page.locator("#lightboxFlagBtn")).to_be_enabled()
+    expect(page.locator("#lightboxKeyword")).to_be_disabled()
+    expect(page.locator("#lightboxEditPhoto")).to_be_disabled()
+    expect(page.locator("#lightboxEditPhoto")).to_have_attribute("title", "Original offline")
+    with page.expect_response("**/api/batch/rating") as rated:
+        page.keyboard.press("3")
+    assert rated.value.ok
+    assert db.photos.get(pid)["rating"] == 3
+
+
 def test_grid_inspector_marks_an_offline_photo_and_keeps_its_other_fields_read_only(live_server, page):
     db = live_server["db"]
     with db.transaction():
