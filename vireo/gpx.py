@@ -84,12 +84,16 @@ class Track:
         longitude_delta = (lon1 - lon0 + 180) % 360 - 180
         return (lat0 + fraction * (lat1 - lat0), (lon0 + fraction * longitude_delta + 180) % 360 - 180), "interpolated"
 
-    def capture_window(self, shift):
+    def capture_windows(self, shift):
         """Bound the stored capture times that can match this track.
 
-        Stored times are usually in the camera's own zone, which is within a
-        day of UTC.
+        A clock correction adds a second window: photos that match only
+        without it count as lost. Stored times are usually in the camera's
+        own zone, which is within a day of UTC.
         """
+        return [self._capture_window(seconds) for seconds in dict.fromkeys((shift, 0))]
+
+    def _capture_window(self, shift):
         start, end = (datetime.fromisoformat(t).replace(tzinfo=None) for t in self.time_range)
         try:
             low, high = start - timedelta(days=1, seconds=shift), end + timedelta(days=1, seconds=-shift)

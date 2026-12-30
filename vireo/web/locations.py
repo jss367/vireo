@@ -402,7 +402,7 @@ def create_locations_blueprint(
                 ids = ids or []
             rows = db.photos.gpx_capture_rows(
                 ids, include_assigned=include_assigned,
-                camera_gps_between=track.capture_window(shift) if include_camera_gps else None)
+                camera_gps_between=track.capture_windows(shift) if include_camera_gps else None)
             result = gpx.preview(rows, track, gap, fallback, db.catalog_key, shift=shift,
                                  get_places=db.locations.get_photo_leaves, get_cameras=db.photos.gpx_camera_rows)
             if action == "preview":

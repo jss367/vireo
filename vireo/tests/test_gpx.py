@@ -205,9 +205,19 @@ def test_camera_gps_bounds_allow_every_zone_and_clock_correction(app_and_db, sta
     assert [m["id"] for m in result["matches"]] == [pid]
 
 
+def test_clock_correction_counts_camera_gps_photos_it_moves_off_the_track(app_and_db):
+    app, db = app_and_db
+    pid = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()[0]
+    db.conn.execute("UPDATE photos SET timestamp='2024-01-15T18:00:00Z', latitude=1, longitude=2 WHERE id=?", (pid,))
+    db.commit()
+    result = app.test_client().post("/api/location-review/gpx/preview", json=dict(
+        track=TRACK, photo_ids=[pid], clock_shift_seconds=5 * 86400, include_camera_gps=True)).json
+    assert (result["matches"], result["lost"]) == ([], 1)
+
+
 def test_track_near_the_first_representable_date_does_not_overflow():
     track = gpx.Track(TRACK.replace("2024-01-15", "0001-01-01"))
-    assert track.capture_window(0) == ("", "~")
+    assert track.capture_windows(0) == [("", "~")]
 
 
 def test_adjusted_times_across_midnight_preserve_capture_and_camera_identity(app_and_db):

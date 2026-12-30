@@ -258,8 +258,8 @@ class PhotoRepository:
         """Stream candidates without scanning unrelated photos for a selection.
 
         ``camera_gps_between`` adds photos with camera GPS whose stored capture
-        time falls between the two ISO times. The bounds keep an all-photos
-        request from reading the metadata of every photo with GPS.
+        time falls in any of these pairs of ISO times. The bounds keep an
+        all-photos request from reading the metadata of every photo with GPS.
 
         Only an explicit all-photos request passes None. An empty collection
         must stay empty. A named place can supply a fallback point even when
@@ -268,11 +268,10 @@ class PhotoRepository:
         no_camera_gps = "p.latitude IS NULL OR p.longitude IS NULL"
         conditions = ["wf.workspace_id = ?", f"NOT {REVIEWED_GPS_EXISTS}"]
         params = [self.workspace_id]
-        if camera_gps_between is None:
-            conditions.append(f"({no_camera_gps})")
-        else:
-            conditions.append(f"({no_camera_gps} OR p.timestamp BETWEEN ? AND ?)")
-            params.extend(camera_gps_between)
+        windows = camera_gps_between or ()
+        conditions.append(f"({no_camera_gps}{' OR p.timestamp BETWEEN ? AND ?' * len(windows)})")
+        for window in windows:
+            params.extend(window)
         if not include_assigned:
             conditions.append(f"NOT {location_keyword_exists_sql(with_coordinates=True)}")
         where = " AND ".join(conditions)
