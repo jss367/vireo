@@ -1334,6 +1334,7 @@ MIGRATIONS = (
     Migration(90, "photo_audit_coverage", _add_photo_audit_coverage),
     Migration(91, "versioned_audits", _version_audits),
     Migration(92, "keyword_type_chosen", _add_keyword_type_chosen),
+    Migration(93, "highlight_common_names", partial(create_highlight_ranking_triggers, replace=True)),
 )
 
 

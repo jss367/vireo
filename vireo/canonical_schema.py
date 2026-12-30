@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 92
+SCHEMA_VERSION = 93
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -1021,6 +1021,7 @@ HIGHLIGHT_RANKING_INPUTS = (
     ("species_choice_losers", None, "comparison", (_CHOICE_SPECIES, ("{row}.photo_id", _CHOICE_PHOTO))),
     ("keywords", ("name", "is_species", "type", "taxon_id", "parent_id"), "all", None),
     ("taxa", ("rank", "parent_id"), "all", None),
+    ("taxa_common_names", None, "all", None),
     ("folders", ("name", "path", "status", "parent_id"), "all", None),
     ("workspace_folders", None, "all", None),
     ("catalog_settings", ("config_overrides",), "all", None),

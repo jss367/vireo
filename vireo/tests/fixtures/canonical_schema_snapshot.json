@@ -2390,6 +2390,24 @@
   ],
   [
    "trigger",
+   "trg_highlight_ranking_taxa_common_names_insert",
+   "taxa_common_names",
+   "CREATE TRIGGER trg_highlight_ranking_taxa_common_names_insert\n                AFTER INSERT ON taxa_common_names\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_taxa_common_names_update",
+   "taxa_common_names",
+   "CREATE TRIGGER trg_highlight_ranking_taxa_common_names_update\n                AFTER UPDATE ON taxa_common_names\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_taxa_common_names_delete",
+   "taxa_common_names",
+   "CREATE TRIGGER trg_highlight_ranking_taxa_common_names_delete\n                AFTER DELETE ON taxa_common_names\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+  ],
+  [
+   "trigger",
    "trg_highlight_ranking_folders_insert",
    "folders",
    "CREATE TRIGGER trg_highlight_ranking_folders_insert\n                AFTER INSERT ON folders\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
