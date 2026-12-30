@@ -7,7 +7,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import ExitStack
 from statistics import median
 from typing import TYPE_CHECKING
@@ -30,6 +30,9 @@ if TYPE_CHECKING:
     from services.service_types import JobDict, JsonDict, JsonError
     from web.background_jobs import JobLaunch
     from web.web_types import AppConfig, GetDb, GetRunner, ResolveVisual
+
+#: A photo edited during each of these is reported instead of published again.
+_PUBLISH_ATTEMPTS = 3
 
 
 def _site_output_cost(db: Database, options: JsonDict) -> float | None:
@@ -57,21 +60,27 @@ def _site_output_cost(db: Database, options: JsonDict) -> float | None:
 
 def _prepare_publication(
     ctx: JobLaunch, job: JobDict, db: Database, media_dir: str, options: JsonDict,
-    life_list: JsonDict, highlights: JsonDict, cache_dir: str, checked: SelectionReview,
+    life_list: JsonDict, highlights: JsonDict, cache_dir: str, checked: SelectionReview, updating: str = "",
 ) -> Publication:
     from publication import Publication, prepare_site
     from site_selections import SiteSelections
+    from website_renders import WebsiteRenders
 
     cost = _site_output_cost(db, options)
+    kept = 0
+    if options.get("species_preset"):
+        groups = [*life_list["species"], *highlights["buckets"], highlights["unidentified"]]
+        kept = len(WebsiteRenders(media_dir).known_ids() & {p["id"] for g in groups for p in g["photos"]})
 
     def comparing(checked: int, skipped: int, total: int, filename: str) -> None:
         ctx.runner.push_event(job["id"], "progress", {
-            "phase": "Preparing selected photos" if options.get("species_preset") else "Comparing publication candidates",
+            "phase": updating + (
+                "Preparing selected photos" if options.get("species_preset") else "Comparing publication candidates"),
             "current_file": filename,
             "phase_label": "Candidates checked or skipped",
             "phase_current": checked + skipped, "phase_total": total,
             "checked": checked, "skipped": skipped, "reused": run.reused,
-            "later_seconds": cost * run.placements if cost else None,
+            "later_seconds": cost * max(run.placements - kept, 0) if cost else None,
         })
 
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
@@ -82,16 +91,55 @@ def _prepare_publication(
     return run
 
 
-def _publish_or_list_problems(
-    publish: Callable[[JobDict, Database], JsonDict], job: JobDict, db: Database,
-) -> JsonDict:
-    """Run ``publish``; when chosen photos need review first, the result lists every one."""
-    from publication import ReviewNeeded
+def _report_preparation(result: JsonDict, run: Publication, photo_ids: set[int], seconds: float) -> None:
+    """Keep the choices of a site published in full, and describe them in ``result``."""
+    if result["data_files"] and not result["errors"]:
+        run.save_preparation()
+    result["preparation"] = run.summary(photo_ids)
+    # Only a run that rendered every photo says how long rendering takes.
+    if not result.get("reused_images"):
+        result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": seconds}
 
-    try:
-        return publish(job, db)
-    except ReviewNeeded as exc:
-        return {"ok": False, "errors": exc.problems}
+
+def _changed_while_publishing(names: Iterable[str]) -> str:
+    return f"Photos changed while publishing ({', '.join(names)})."
+
+
+def _publish_or_list_problems(
+    publish: Callable[[JobDict, Database, str], JsonDict], job: JobDict, db: Database,
+) -> JsonDict:
+    """Run ``publish``, again when chosen photos changed before the site was written.
+
+    Finished edits and renders are kept, so another attempt works only on the
+    photos that changed. When chosen photos need review first, the result
+    lists every one.
+    """
+    from publication import PhotosChanged, ReviewNeeded
+
+    updated: dict[str, None] = {}
+    for attempt in range(1, _PUBLISH_ATTEMPTS + 1):
+        count = len(updated)
+        updating = f"Updating {count:,} changed photo{'' if count == 1 else 's'} · " if count else ""
+        try:
+            result = publish(job, db, updating)
+        except PhotosChanged as exc:
+            if attempt == _PUBLISH_ATTEMPTS:
+                raise
+            updated.update(dict.fromkeys(exc.names))
+            continue
+        except ReviewNeeded as exc:
+            result = {"ok": False, "errors": exc.problems}
+        except ValueError as exc:
+            if not updated:
+                raise
+            raise ValueError(f"{_changed_while_publishing(updated)} {exc}") from exc
+        if updated:
+            result["updated_photos"] = list(updated)
+            if not result.get("ok") and result.get("errors"):
+                first, *others = result["errors"]
+                result["errors"] = [f"{_changed_while_publishing(updated)} {first}", *others]
+        return result
+    raise AssertionError("the last attempt returns or raises")
 
 
 def _composite_progress(kind: str, count: int, current: int, total: int, phase: str) -> JsonDict:
@@ -1044,7 +1092,7 @@ def create_export_blueprint(
                 site_source.bind(thread_db, members, launch=body)
                 return _publish_or_list_problems(publish, job, thread_db)
 
-        def publish(job: JobDict, thread_db: Database) -> JsonDict:
+        def publish(job: JobDict, thread_db: Database, updating: str) -> JsonDict:
             from site_publish import publish_site
 
             checked = SelectionReview(thread_db, lambda: ctx.checkpoint(job))
@@ -1052,7 +1100,7 @@ def create_export_blueprint(
             run = None
             if options["auto_prepare"]:
                 run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
-                                           config["THUMB_CACHE_DIR"], checked)
+                                           config["THUMB_CACHE_DIR"], checked, updating)
             photo_ids = _publish_site_photo_ids(life_list, highlights)
             if members is not None:
                 site_source.validate_publication(thread_db, body["library_source"], options,
@@ -1074,7 +1122,7 @@ def create_export_blueprint(
             def progress_cb(current: int, total: int, filename: str) -> None:
                 ctx.runner.push_event(job["id"], "progress", {
                     "current": current, "total": total, "current_file": filename,
-                    "rate": round(current / max(active_seconds(), .01), 1), "phase": "Publishing website",
+                    "rate": round(current / max(active_seconds(), .01), 1), "phase": updating + "Publishing website",
                     "later_seconds": None, "phase_current": None, "phase_total": None, "phase_label": None,
                 })
 
@@ -1083,7 +1131,7 @@ def create_export_blueprint(
             def commit() -> bool:
                 site_source.protect_destination(thread_db, destination, body.get("library_source"))
                 if run:
-                    run.validate(photo_ids)
+                    run.validate_or_keep(photo_ids)
                 return ctx.runner.begin_uncancellable(job["id"])
 
             result = publish_site(
@@ -1102,10 +1150,7 @@ def create_export_blueprint(
             )
             # A committed site can have skipped photos. Their errors do not fail it.
             if run:
-                if result["data_files"] and not result["errors"]:
-                    run.save_preparation()
-                result["preparation"] = run.summary(photo_ids)
-                result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
+                _report_preparation(result, run, photo_ids, active_seconds())
             elif options.get("species_preset"):
                 result["label_checks"] = {"changed": checked.changed, "kept": checked.kept}
             result["ok"] = bool(result["data_files"])

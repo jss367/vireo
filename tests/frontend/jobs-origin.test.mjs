@@ -313,6 +313,17 @@ test('audit cards open the recorded check and its fixed Library review', () => {
   assert.ok(whole.includes('href="/audit?job=job"'));
 });
 
+test('publishing says how many photos it rendered and how many were unchanged', () => {
+  const {context} = harness();
+  vm.runInContext(functionSource('vireo/static/website/publish.js', 'pluralizePublishCount'), context);
+  vm.runInContext(functionSource('vireo/static/website/publish.js', 'publishOutcome'), context);
+  const result = {data_files: ['data/site.json'], exported_images: 490, photo_count: 490, destination: '/site'};
+  assert.doesNotMatch(context.publishOutcome({status: 'completed', result: {...result, reused_images: 0}}).message, /unchanged/);
+  const outcome = context.publishOutcome({status: 'completed', result: {...result, reused_images: 487}});
+  assert.equal(outcome.message, 'Published 490 photos to /site. 3 newly rendered, 487 unchanged.');
+  assert.equal(outcome.kind, 'success');
+});
+
 test('publishing warns when an edit was applied to the camera JPEG', () => {
   const {context} = harness();
   vm.runInContext(functionSource('vireo/static/website/publish.js', 'pluralizePublishCount'), context);

@@ -837,7 +837,7 @@ def _export_location_map(db, photo_ids):
 #: The photo columns a render reads: its frame, its fallback companion, and the
 #: camera and lens identity behind camera denoising and lens correction. The
 #: photo's EXIF is the other input, and is digested whole.
-_RENDER_COLUMNS = (
+RENDER_COLUMNS = (
     "filename", "extension", "width", "height", "companion_path", "camera_make", "camera_model",
     "iso", "lens", "focal_length", "aperture",
 )
@@ -870,7 +870,7 @@ def _export_content_key(photo, folder_path, source_path, recipe, exif_data, meta
     """A digest of everything that decides one output's pixels and metadata."""
     state = [
         _source_identities(photo, folder_path, source_path),
-        [_photo_value(photo, column) for column in _RENDER_COLUMNS],
+        [_photo_value(photo, column) for column in RENDER_COLUMNS],
         exif_data, recipe_to_json(recipe), metadata_args,
     ]
     return hashlib.sha256(json.dumps(state, default=str).encode()).hexdigest()[:16]

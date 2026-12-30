@@ -95,6 +95,7 @@ class _DeletedPhotoCacheDirs:
         self.mask_dirs = _mask_directories(vireo_dir, masks_dir)
         self.external_edits_dir = os.path.join(vireo_dir, "external-edits")
         self.inat_uploads_dir = os.path.join(vireo_dir, "inat-uploads")
+        self.website_renders_dir = os.path.join(vireo_dir, "website-renders")
         # Offline-cache layout: offline/{originals,xmp,companions}/{pid}{ext}.
         # The FK cascade drops the offline_originals row when the photo is
         # deleted, so we lose the exact stored paths — glob by photo id to
@@ -134,6 +135,10 @@ def _remove_cached_files_for_photo(pid, dirs):
         + _glob.glob(os.path.join(dirs.preview_dir, "paired", f"{pid}_*.jpg"))
     ):
         _remove_deleted_photo_file(variant, "preview variant")
+    # Website renders are named by a digest that includes the original, so a
+    # recycled id never matches one. They go because the photo is gone.
+    for render in _glob.glob(os.path.join(dirs.website_renders_dir, f"{pid}_*.render")):
+        _remove_deleted_photo_file(render, "website render")
     for d in dirs.offline_dirs:
         for orphan in _glob.glob(os.path.join(d, f"{pid}.*")):
             _remove_deleted_photo_file(orphan, "offline cache file")

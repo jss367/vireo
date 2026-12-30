@@ -38,12 +38,16 @@ FAMILIES = {
     "external-editor": ("External editor renders", "external-edits", r"[0-9]+\.(?:jpg|json)"),
     "external-dng": ("External editor conversions", "external-dng", r".+\.dng"),
     "inat-uploads": ("iNaturalist upload renders", "inat-uploads", r"[0-9]+\.(?:jpg|json)"),
+    "website": ("Website photo renders", "website-renders", r"[0-9]+_[0-9a-f]{64}\.render"),
     "computation": ("Saved computation results", None, r"[0-9a-f]{64}\.json"),
 }
 WRITE_GRACE_SECONDS = 3600
 # External applications can save unique changes into either handoff. A
 # readable original cannot prove those changes are recoverable.
 PRESERVED_FAMILIES = frozenset({"external-editor", "external-dng"})
+# Resized copies and results whose loss costs only time. Cleanup removes them
+# without reading each original in full first.
+RECOMPUTED_FAMILIES = frozenset({"website", "computation"})
 _READ_GUARDS = {family: threading.RLock() for family in FAMILIES}
 
 
@@ -329,7 +333,7 @@ def cleanup(config: _Config, source_folders: Iterable[str], *, family: str | Non
                              (expired or total_bytes > max_bytes))
         if not eligible:
             continue
-        if not clear and key != "computation" and (source_is_readable is None or not source_is_readable(path)):
+        if not clear and key not in RECOMPUTED_FAMILIES and (source_is_readable is None or not source_is_readable(path)):
             kept_unverified += 1
             continue
         try:
@@ -346,7 +350,7 @@ def cleanup(config: _Config, source_folders: Iterable[str], *, family: str | Non
                 if not _within(os.path.normcase(os.path.realpath(path)), approved_root):
                     kept_unsafe += 1
                     continue
-                if not clear and key != "computation":
+                if not clear and key not in RECOMPUTED_FAMILIES:
                     # Uploads can hold this guard while consuming a file.
                     # Availability or identity may have changed since the
                     # full source read, so probe again after any lock wait.

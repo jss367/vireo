@@ -472,6 +472,8 @@ function followPublishJob(job) {
       if (done.status !== 'cancelled') showRemainingPublishErrors(done.result?.errors || []);
       if (done.status !== 'cancelled' && done.result?.preparation) showPreparation(done.result.preparation);
       if (done.status !== 'cancelled') {
+        listItems(/** @type {HTMLElement} */ (document.getElementById('publishStatus')),
+          'Changed while publishing', done.result?.updated_photos || []);
         showLabelChecks(/** @type {HTMLElement} */ (document.getElementById('publishStatus')), done.result?.label_checks);
       }
       showToast(outcome.message, outcome.kind);
@@ -516,6 +518,10 @@ export function publishOutcome(done) {
   var message = 'Published ' + photos
     + (pageCount ? ' and ' + pluralizePublishCount(pageCount, 'page', 'pages') : '')
     + (target ? ' to ' + target : '') + '.';
+  const reused = result.reused_images || 0;
+  if (reused) {
+    message += ' ' + (exported - reused).toLocaleString() + ' newly rendered, ' + reused.toLocaleString() + ' unchanged.';
+  }
   if (errors.length) {
     message += ' ' + pluralizePublishCount(errors.length, 'photo', 'photos') + ' could not be published: ' + errors[0];
   }
