@@ -109,11 +109,12 @@ def create_folders_blueprint(
                 version = archive_changes.version(db)
                 archive_changes.annotate_destinations(
                     db, folders, request.args.get("archive_since", type=int), version)
+                offline_photo_count = sum(f["photo_count"] for f in db.folders.missing())
             finally:
                 db.rollback()
             return jsonify(
                 {"folders": folders, "active_workspace_id": active_workspace_id,
-                 "archive_version": version}
+                 "archive_version": version, "offline_photo_count": offline_photo_count}
             )
         folders = db.folders.tree()
         return jsonify([dict(f) for f in folders])

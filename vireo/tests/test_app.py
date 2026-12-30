@@ -308,6 +308,29 @@ def test_api_folders_with_workspace_returns_paired_snapshot(app_and_db):
     assert '/photos/2024' in paths
 
 
+def test_browse_payloads_count_the_photos_in_offline_folders(app_and_db):
+    """Browse leaves offline photos out of its grid and folder tree. Both
+    payloads that carry the tree count them, so an empty grid can say where
+    the library's photos are."""
+    app, db = app_and_db
+    client = app.test_client()
+    for url in ('/api/folders?with_workspace=1', '/api/browse/init'):
+        assert client.get(url).get_json()['offline_photo_count'] == 0
+
+    folder_id = db.conn.execute(
+        "SELECT folder_id FROM photos GROUP BY folder_id ORDER BY COUNT(*) DESC LIMIT 1"
+    ).fetchone()[0]
+    expected = db.conn.execute(
+        "SELECT COUNT(*) FROM photos WHERE folder_id = ?", (folder_id,)
+    ).fetchone()[0]
+    assert expected > 0
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (folder_id,))
+
+    for url in ('/api/folders?with_workspace=1', '/api/browse/init'):
+        assert client.get(url).get_json()['offline_photo_count'] == expected
+
+
 def test_api_photos_extensions_returns_distinct_lowercased(app_and_db):
     """GET /api/photos/extensions returns sorted, lowercased, workspace-scoped extensions."""
     app, db = app_and_db

@@ -23,7 +23,7 @@ is involved.
 | `config.js` | The `/api/config` read (`_cfgPromise`), shortcut defaults, `applyBrowseConfig` |
 | `loading.js` | The loaded window, paging, `loadPhotos`, `resetAndLoad`, filter changes. A reload and an in-place refresh each carry their working state in one record (`BrowseReload`, `BrowseWindowRefresh`) passed to the steps that run them |
 | `window-requests.js` | Private grid-request ownership; claims invalidate previous callbacks, observations follow the current dataset |
-| `grid.js` | Grid rendering, appending and prepending pages, card refreshes |
+| `grid.js` | Grid rendering, appending and prepending pages, card refreshes, and the message an empty grid shows: no match for the filters, every photo offline, or an empty library |
 | `cards.js` | Card markup: fields, badges, colour labels, detection boxes |
 | `stacks.js` | Burst stacks: membership, badges, trays, cover reconciliation |
 | `anchors.js` | Keeping the selected photo or viewport in place across reloads |

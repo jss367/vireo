@@ -5,6 +5,7 @@ import {
   VireoFilter, VireoViewPreferences, speciesNavigation, escapeAttr, escapeHtml, localFolderData, pendingArchives, safeFetch,
 } from './shared.js';
 import { loadCalendarData } from './calendar.js';
+import { refreshEmptyGridState } from './grid.js';
 import { loadSummary } from './detail.js';
 import { selection } from './selection-state.js';
 import { clearOfflineCollectionState, syncSidebarHighlights } from './sidebar-collections.js';
@@ -83,6 +84,7 @@ function applyFolderSnapshot(/** @type {BrowseLoadState<BrowseFolder[]>} */ snap
   // Keep Remove pinned to the library that supplied the rendered rows.
   if (snapshot.workspaceId != null) state.browseWorkspaceId = snapshot.workspaceId;
   state.archiveVersion = snapshot.archiveVersion || 0;
+  state.offlinePhotoCount = snapshot.offlinePhotoCount || 0;
   if (sameWorkspace) {
     document.querySelectorAll('#folderTree .tree-children.open').forEach(branch => {
       const id = Number(branch.previousElementSibling?.getAttribute('data-folder-id'));
@@ -93,6 +95,7 @@ function applyFolderSnapshot(/** @type {BrowseLoadState<BrowseFolder[]>} */ snap
   countRequest = '';
   countGeneration++;
   renderFolderTree(rows, expanded);
+  refreshEmptyGridState();
   speciesNavigation.refresh(true);
   if (reload) {
     reloadBrowseResults({
@@ -143,6 +146,7 @@ export async function loadFolders(/** @type {{shouldRender?: () => boolean, work
       return null;
     }
     loadState.archiveVersion = payload.archive_version;
+    loadState.offlinePhotoCount = Number(payload.offline_photo_count) || 0;
     loadState.status = 'success';
     loadState.data = data;
     loadState.workspaceId = (payload && payload.active_workspace_id != null)
