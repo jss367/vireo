@@ -16850,7 +16850,8 @@ def test_build_explorer_payload_always_includes_default_aves_class(db):
 
 def _seed_prediction_photo(db, filename, species, confidence,
                            model="bioclip", status="pending",
-                           labels_fingerprint="fp1", folder_id=None):
+                           labels_fingerprint="fp1", folder_id=None,
+                           detector_model="MDV6"):
     """Add a photo with one detection carrying one prediction."""
     if folder_id is None:
         folder_id = db.folders.tree()[0]["id"]
@@ -16862,7 +16863,7 @@ def _seed_prediction_photo(db, filename, species, confidence,
         photo_id,
         [{"box": {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5},
           "confidence": 0.9, "category": "animal"}],
-        detector_model="MDV6",
+        detector_model=detector_model,
     )[0]
     db.predictions.add(
         detection_id, species, confidence, model,
@@ -17005,6 +17006,30 @@ def test_selection_prediction_suggestions_aggregates_by_species(app_and_db):
     assert osprey["keyworded_count"] == 0
     assert osprey["missing_photo_ids"] == [photo_c]
     assert osprey["acceptable_keyworded_count"] == 0
+
+
+def test_selection_prediction_suggestions_count_whole_frame_guesses(app_and_db):
+    """A photo counts only while no located animal carries the name."""
+    app, db = app_and_db
+    guess, _ = _seed_prediction_photo(
+        db, "canyon-guess.jpg", "Canyon Wren", 0.97, detector_model="full-image",
+    )
+    both, _ = _seed_prediction_photo(
+        db, "canyon-both.jpg", "Canyon Wren", 0.96, detector_model="full-image",
+    )
+    located = db.detections.save(
+        both, [{"box": {"x": 0.4, "y": 0.4, "w": 0.1, "h": 0.1}, "confidence": 0.8, "category": "animal"}],
+        detector_model="MDV6",
+    )[0]
+    db.predictions.add(located, "Canyon Wren", 0.9, "bioclip", labels_fingerprint="fp1")
+    db.commit()
+
+    resp = app.test_client().post(
+        "/api/selection/prediction-suggestions", json={"photo_ids": [guess, both]},
+    )
+    [wren] = resp.get_json()["predictions"]
+    assert wren["predicted_count"] == 2
+    assert wren["whole_frame_photo_count"] == 1
 
 
 def test_selection_prediction_suggestions_marks_ambiguous(app_and_db):

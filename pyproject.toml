@@ -98,6 +98,10 @@ vireo = [
 testpaths = ["tests", "vireo/tests"]
 markers = ["e2e: end-to-end browser tests (require Playwright)"]
 addopts = "--ignore=tests/e2e"
+# Delete a test's ``tmp_path`` once it passes. Most tests create a catalog of
+# about 1 MB, and a full run has over 21,000 tests: keeping them all until the
+# end fills the disk of a hosted Windows runner.
+tmp_path_retention_policy = "failed"
 
 [tool.coverage.run]
 # Store repo-relative paths in coverage data so the test-impact map built on

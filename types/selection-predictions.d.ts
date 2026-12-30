@@ -7,6 +7,7 @@ interface SelectionPredictionSuggestion {
   acceptable_prediction_ids?: number[];
   predicted_photo_ids?: number[];
   ambiguous_photo_ids?: number[];
+  whole_frame_photo_count?: number;
   ambiguous_prediction_ids?: number[];
   min_confidence?: number;
   max_confidence?: number;

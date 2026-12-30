@@ -21,6 +21,8 @@
 #library :is(button.lv-primary,button[aria-pressed=true]):not(:where(.vf-bar *)) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
 #library :is(.lv-title,.lv-view-controls,form,#refinements,.lv-loading,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 #library .lv-search { display:flex; gap:6px; align-items:flex-start; margin-inline:-12px; }
+#library .lv-pinned { display:contents; }
+#library .lv-pinned.lv-scrolled .vf-search-suggest { display:none; }
 #library .lv-view-controls { min-width:0; }
 #library .lv-title { margin-bottom:12px; }
 #library .lv-home { position:sticky; top:-18px; z-index:1; padding-block:8px; margin-top:-8px; background:var(--bg-secondary); font-weight:600; }
@@ -184,8 +186,17 @@
 #library .lv-loading { justify-content:center; color:var(--text-secondary); }
 #library .lv-loading:not(:empty) { padding-block:10px; }
 @media(min-height:500px) {
-  #library main:has(.lv-grid) .lv-search { position:sticky; top:-16px; z-index:1; background:var(--bg-primary); padding-block:6px; }
+  #library.lv-browsing main:has(.lv-grid) .lv-search { position:sticky; top:-16px; z-index:1; background:var(--bg-primary); }
   #library :is(.lv-card,.lv-video) { scroll-margin-top:100px; }
+}
+/* Search and filters stay in reach while the photos scroll. A shorter window
+   keeps only the row above. The filter panel opens over the selection strip. */
+@media(min-height:640px) {
+  #library.lv-browsing main:has(.lv-grid) .lv-pinned {
+    display:block; position:sticky; top:-16px; z-index:3; background:var(--bg-primary); margin-inline:-12px; padding:6px 12px 0;
+  }
+  #library.lv-browsing main:has(.lv-grid) .lv-search { position:static; }
+  #library.lv-browsing :is(.lv-card,.lv-video) { scroll-margin-top:180px; }
 }
 #library dialog { color:inherit; margin:auto; width:min(520px,94vw); max-height:89dvh; overflow:auto; background:var(--bg-secondary);
   border-radius:12px; border:1px solid var(--border-secondary); padding:22px; box-shadow:0 20px 80px #0006; }
@@ -224,7 +235,8 @@
   #library { display:block; overflow:auto; }
   #library main:has(.lv-grid) { overflow:visible; }
   #library .lv-search { margin-inline:-4px; }
-  #library main:has(.lv-grid) .lv-search { top:0; }
+  #library.lv-browsing main:has(.lv-grid) :is(.lv-pinned,.lv-search) { top:0; }
+  #library.lv-browsing main:has(.lv-grid) .lv-pinned { margin-inline:-4px; padding-inline:4px; }
   #library :is(.lv-card,.lv-video) { scroll-margin-top:130px; }
   #library aside { max-height:35vh; padding-bottom:6px; }
   #library :is(aside,main) { padding-inline:10px; }

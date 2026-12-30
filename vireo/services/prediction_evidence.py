@@ -18,6 +18,7 @@ from services import location_picks, species_consensus
 from services.service_types import JsonDict
 from services.species_locations import NearbySpecies
 from species_identity import SpeciesResolver
+from species_memberships import subject_is_whole_frame
 
 if TYPE_CHECKING:
     from db import Database
@@ -31,6 +32,12 @@ _POSITION_SOURCES = {
     'exif': 'Catalog GPS (camera metadata or manual assignment)',
     'keyword': 'Location keyword',
 }
+
+
+#: Why a guess for the full picture waits for a look, however high its score.
+WHOLE_FRAME_REASON = (
+    'Whole-frame guess, with no located animal behind it. The name may come from the scenery'
+)
 
 
 def geographic_context(
@@ -88,7 +95,7 @@ def _quoted_name(name: str) -> str:
 
 
 def _subject_context(prediction: JsonDict, context: JsonDict) -> JsonDict:
-    full_image = prediction.get('detector_model') == 'full-image'
+    full_image = subject_is_whole_frame(prediction)
     return {
         'decision': context.get('decision', 'unreviewed'),
         'revision': context.get('revision', 0),
@@ -123,7 +130,9 @@ def _review_reasons(prediction: JsonDict, evidence: JsonDict) -> list[str]:
     if decision != 'subject_valid':
         score = prediction.get('detector_confidence')
         category = evidence['subject']['category']
-        if prediction.get('detector_model') == 'full-image' or score is None or score < 0.5:
+        if subject_is_whole_frame(prediction):
+            reasons.append(WHOLE_FRAME_REASON)
+        elif score is None or score < 0.5:
             reasons.append('Subject region needs inspection')
         elif category and str(category).lower() not in ('animal', 'bird', '1'):
             reasons.append('Detector did not label this region as an animal')

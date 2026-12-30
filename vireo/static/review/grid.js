@@ -8,7 +8,7 @@ import {
 import { getSpeciesColor, reviewDetectionBoxesVisible } from './detection-boxes.js';
 import {
   reviewEvidenceBlocksAccept, reviewEvidenceDeferred, reviewEvidenceHtml, reviewModelEvidenceHtml,
-  reviewRelativeScore,
+  reviewCardScoreHtml, reviewRelativeScore, reviewScoreBasis,
 } from './evidence.js';
 import { openGroupReview } from './group-session.js';
 import {
@@ -410,7 +410,7 @@ export function bindReviewGridClicks() {
       '<div class="detection-box" data-photo-id="' + pred.photo_id + '" style="' + ((reviewDetectionBoxesVisible && !hideDetectionOverlay) ? '' : 'display:none;') + 'left:' + bLeft + ';top:' + bTop +
       ';width:' + bWidth + ';height:' + bHeight + ';border-color:' + color + ';">' +
       '<span class="detection-label" style="background:' + color +
-      ';color:#0A1F2E;">' + escapeHtml(pred.species) + ' · ' + confPct + '% relative</span>' +
+      ';color:#0A1F2E;">' + escapeHtml(pred.species) + ' · ' + confPct + '%' + reviewScoreBasis(pred) + '</span>' +
       '</div></div>';
   } else {
     imgHtml = '<div class="card-img-wrap">' + imgTag + representativeBadge + '</div>';
@@ -424,7 +424,7 @@ export function bindReviewGridClicks() {
       '<div class="card-prediction">' + escapeHtml(displaySpecies) + '</div>' +
       voteHtml +
       '<div class="confidence-bar"><div class="confidence-fill" style="width:' + confPct + '%;background:' + confColor + '"></div></div>' +
-      '<div class="card-confidence">' + confPct + '% relative score for ' + escapeHtml(pred.species) + '</div>' +
+      '<div class="card-confidence">' + reviewCardScoreHtml(pred) + '</div>' +
       reviewEvidenceHtml(pred) +
       otherModelsHtml +
       alternativesHtml +

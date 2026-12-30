@@ -31,7 +31,6 @@
   #library.lv-compact #coverage { grid-area:3/1/4/-1; }
 }
 
-#library.lv-compact main:has(.lv-grid) .lv-search { position:static; padding-block:0; }
 #library.lv-compact #libraryToolbar { position:relative; }
 #library #gridOptions { border:0; padding:0; }
 #library #gridOptions summary {

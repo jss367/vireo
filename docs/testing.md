@@ -30,7 +30,7 @@ Four-shard runs share a fixed number of slots per shard: two on Linux and three 
 
 The hosted unit, browser, type checking, native filter and performance jobs use `uv pip install` with the Python selected by `actions/setup-python`. The full suite on pushes to `main` saves a dependency cache per platform, Python version and `pyproject.toml`. PRs restore that cache and fetch any missing dependencies. The initial test tools installed before the model download bypass the cache and project configuration.
 
-The map comes from Linux, so Windows-only branches can escape selection. Every push to `main` runs the full suite on Linux, macOS and Windows, enforces the coverage threshold and publishes a fresh map. Use the `ci-full-suite` label to force the hosted full suite on a pull request.
+The map comes from Linux, so Windows-only branches can escape selection. Every push to `main` runs the full suite on Linux, macOS and Windows. Linux splits it across two runners and Windows across three with `--shard K/N`, and macOS uses one. When both Linux halves pass, the `coverage` job combines their data, enforces the coverage threshold and publishes a fresh map. Use the `ci-full-suite` label to force the hosted full suite on a pull request.
 
 The Windows legs of both workflows run with `--reruns 1`: a test that fails once and passes on retry keeps the job green and is listed as a "Passed only on rerun" warning annotation on the run, so a flake is visible without opening a `main-red` incident. A test that fails twice still fails the job. The rerun is a backstop, not a fix: a test that shows up in those annotations has a timing or path-identity assumption to remove (sync on an observable event or `synchronization_timeout`, never a fixed `time.sleep`; read a file that another process may replace inside a `FileNotFoundError` guard).
 
@@ -40,9 +40,13 @@ For templates registered in `vireo/web/pages.py`, the selector looks up tests th
 
 ### Windows test timing
 
-A passing Windows full run on `main` records setup, test and teardown time for each pytest node ID. Each PR chooses one snapshot before the matrix starts. The Windows shards verify its key and digest, then assign the longest selected tests first to the shard with the least estimated work. New test IDs get a stable shard. Timing data only assigns tests to jobs.
+A passing Windows full run on `main` records setup, test and teardown time for each pytest node ID. The `windows-test-times` job merges the shards into one snapshot. Each PR chooses one snapshot before the matrix starts. The Windows shards verify its key and digest, then assign the longest selected tests first to the shard with the least estimated work. New test IDs get a stable shard. Timing data only assigns tests to jobs.
 
 Without a snapshot, all jobs use positional sharding. If a chosen snapshot becomes unavailable or corrupt, the affected job fails so two different splits cannot leave gaps. To reproduce the split, pass the same `--shard-times windows-test-times.json` to every `--shard K/N` invocation.
+
+## Temporary files
+
+`tmp_path_retention_policy = "failed"` in `pyproject.toml` deletes a test's `tmp_path` as soon as it passes and keeps it when it fails. To inspect the files of a passing test, add `-o tmp_path_retention_policy=all`.
 
 ## Waits and timeouts
 

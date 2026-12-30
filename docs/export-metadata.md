@@ -113,6 +113,13 @@ location keyword supplies the pair. The axes are never mixed. Cached place-cente
 coordinates and source GPS never replace this effective pair. EXIF and XMP GPS
 receive the same coordinates.
 
+A pair that comes from a location keyword is the place's map point, so the file
+says it was assigned: EXIF and XMP `GPSProcessingMethod` are `MANUAL`. When the
+place has an accuracy radius (set it on the Keywords page), EXIF and XMP
+`GPSHPositioningError` carry it in meters. Without a radius, the file carries no
+error value and `location_accuracy` reports `unavailable:place_has_no_radius`.
+The export preview counts these positions and how many have no radius.
+
 Names use the catalog location leaf and its location-only ancestors, using the
 same selection as sidecar synchronization. A hierarchy needs no coordinates.
 The current leaf is written as XMP IPTC Core `Location`, IPTC `Sub-location`, and
