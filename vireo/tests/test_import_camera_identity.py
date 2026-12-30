@@ -51,14 +51,24 @@ def test_exifread_retains_supported_camera_serials(tmp_path, monkeypatch, tag, g
     path = tmp_path / "DSC_0001.NEF"
     path.write_bytes(b"synthetic raw header")
 
+    details = []
+
     def parsed(_file, **options):
-        assert options["details"] is True
+        details.append(options["details"])
         assert options["extract_thumbnail"] is False
-        return {"EXIF DateTimeOriginal": "2026:05:30 12:00:00", "EXIF OffsetTimeOriginal": "-07:00",
-                "Image Model": "Synthetic Camera", f"{group} {tag}": "body-A"}
+        tags = {"EXIF DateTimeOriginal": "2026:05:30 12:00:00", "EXIF OffsetTimeOriginal": "-07:00",
+                "Image Model": "Synthetic Camera", "Image CameraSerialNumber": "body-B"}
+        if options["details"] or group != "MakerNote":
+            tags[f"{group} {tag}"] = "body-A"
+        if group == "Image":
+            del tags["Image CameraSerialNumber"]
+            tags[f"Image {tag}"] = "body-A"
+        return tags
 
     monkeypatch.setattr(exifread, "process_file", parsed)
     clock = grouping.read_exif_clock(path)
+    # Only an EXIF serial ranks ahead of the one in the MakerNotes, which are slow to decode.
+    assert details == ([False] if group == "EXIF" else [False, True])
     assert clock.captured == datetime(2026, 5, 30, 12)
     assert clock.offset == "-07:00"
     assert clock.camera == "Synthetic Camera #body-A"
