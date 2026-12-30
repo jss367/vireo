@@ -15,6 +15,8 @@ import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging, photo_ingest
 
+from e2e.library_requests import idle
+
 
 def _total(page):
     return int(page.inner_text(".vf-total strong").replace(",", ""))
@@ -432,6 +434,7 @@ def test_extension_picker_saved_case_keeps_keyboard_focus(live_server, page):
     page.keyboard.press("Space")
     expect(jpg).not_to_be_checked()
     expect(jpg).to_have_attribute("data-value", ".jpg")
+    idle(page)  # The grid must not take focus when its new results arrive.
     expect(jpg).to_be_focused()
     page.keyboard.press("Space")
     expect(jpg).to_be_checked()

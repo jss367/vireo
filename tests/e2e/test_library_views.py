@@ -222,6 +222,7 @@ def test_highlights_tab_opens_the_highlights_page_on_the_tabs_photo_view(live_se
     expect(picker).to_be_hidden()
     expect(rows.first).to_be_visible()
     everything = rows.count()
+    page.get_by_role("link", name="Entire library").click()
     expect(page).to_have_url(url + "/highlights")
     expect(picker.locator("option:checked")).to_have_text("All photos")
     expect(page.locator("#libraryViewName")).to_have_text("All photos")

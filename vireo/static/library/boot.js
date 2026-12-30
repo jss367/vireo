@@ -1495,7 +1495,8 @@ function restoreCard(photos, anchor, expand, focus) {
   const target = photos.find(p => p.id === anchor || p.members.includes(anchor));
   const card = target && results.querySelector('[data-photo="' + target.id + '"]');
   if (!card) return;
-  if (focus) focusCard(card);
+  // Removing a filter anchors the grid while the user keeps editing the rule.
+  if (focus && !el('vireoFilterBar').contains(document.activeElement)) focusCard(card);
   const stack = card.querySelector('.lv-stack');
   if ((expand || target.id !== anchor) && stack instanceof HTMLDetailsElement) {
     stack.dataset.restoreFrame = String(anchor);

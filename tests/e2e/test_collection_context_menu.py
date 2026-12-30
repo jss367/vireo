@@ -23,13 +23,14 @@ def test_collection_actions(live_server, page, action, method):
     with page.expect_response(api) as response:
         group.get_by_role("button", name=action).click()
         if method == "PUT":
-            page.get_by_label("Collection name", exact=True).fill("Keepers")
+            page.get_by_role("textbox", name="Collection name", exact=True).fill("Keepers")
             page.get_by_role("button", name="Rename", exact=True).click()
         elif method == "DELETE":
             page.get_by_role("button", name="Delete collection").click()
     assert response.value.ok and response.value.request.method == method
     if method == "POST":
-        expect(page.locator("#dialogBody section")).to_have_count(2)
+        expect(group).to_be_visible()
+        expect(page.get_by_role("region", name="Picks (copy)", exact=True)).to_be_visible()
     else:
         expect(group).to_have_count(0)
     if method == "PUT":
