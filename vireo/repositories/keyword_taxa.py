@@ -272,16 +272,19 @@ class KeywordTaxonRepository:
         A species has several common names, and models and field guides pick
         different ones: a "Eurasian Kestrel" is the "Common kestrel" the
         catalog already has. None when a species keyword holds ``name``
-        itself, when the taxonomy lists ``name`` for no species or for more
-        than one, and when the catalog has only a more specific label of the
+        itself, when highlights or comparisons are saved under ``name`` (they
+        are found by name, so it has to stay), when the taxonomy lists
+        ``name`` for no species or for more than one, and when the catalog has only a more specific label of the
         species (Audubon's Warbler for Yellow-rumped Warbler), which the
         taxonomy does not list as one of its names. Of several names in use,
         the species' preferred common name comes first, then a root keyword.
         """
         if self.conn.execute(
             "SELECT 1 FROM keywords WHERE name = ? COLLATE NOCASE "
-            "AND (is_species = 1 OR type = 'taxonomy') LIMIT 1",
-            (name,),
+            "AND (is_species = 1 OR type = 'taxonomy') "
+            "UNION ALL SELECT 1 FROM species_representatives WHERE species = ? COLLATE NOCASE "
+            "UNION ALL SELECT 1 FROM species_choices WHERE species = ? COLLATE NOCASE LIMIT 1",
+            (name, name, name),
         ).fetchone():
             return None
         taxa: set[int] = set()

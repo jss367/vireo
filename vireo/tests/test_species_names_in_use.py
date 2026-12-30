@@ -75,3 +75,23 @@ def test_an_unconfirmed_photo_under_another_name_can_be_a_highlight(kestrel, tmp
     with db.transaction():
         species_choices.choose_best(db, "Eurasian Kestrel", guessed, over=[tagged])
     assert db.species_curation.get_highlights(eligible_only=True) == {"Common kestrel": [guessed]}
+
+
+def test_a_highlight_saved_before_the_name_was_in_use_stays_reachable(kestrel, tmp_path):
+    db = kestrel
+    folder = workspace_folders.add_folder(db, str(tmp_path), name="Falcons")
+    photo = photo_ingest.add_photo(db, folder, "a.jpg", ".jpg", 1, 1.0)
+    [detection] = db.detections.save(photo, [
+        {"box": {"x": .3, "y": .3, "w": .3, "h": .3}, "confidence": .9, "category": "animal"},
+    ], "megadetector-v6")
+    db.predictions.add(detection, "Eurasian Kestrel", .95, "one")
+    db.commit()
+    with db.transaction():
+        species_choices.choose_best(db, "Eurasian Kestrel", photo)
+    db.keywords.add("Common kestrel", is_species=True)
+    db.commit()
+    assert db.keyword_taxa.resolve_species_display("Eurasian Kestrel") == "Eurasian Kestrel"
+    assert db.species_curation.get_highlights(species="Eurasian Kestrel") == {"Eurasian Kestrel": [photo]}
+    # Confirming the name keeps it too, so the highlight and the tag agree.
+    kid = db.keywords.add("Eurasian Kestrel", is_species=True)
+    assert db.keywords.name_of(kid) == "Eurasian Kestrel"
