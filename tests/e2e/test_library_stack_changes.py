@@ -399,7 +399,10 @@ def test_moved_stack_follows_surviving_checks_in_bounded_reads(live_server, page
     page.on("request", lambda r: reads.append(r.post_data_json) if r.url.endswith("/library/resolve") else None)
     page.evaluate("document.dispatchEvent(new Event('photo:metadatachanged'))")
     idle(page)
-    assert set(reads[0]["retain"]) == set(ids)
+    # Checking the stack also asks whether its photos can be edited, and that
+    # request can still be on its way out here. Only grid reads have a page.
+    grid = [r for r in reads if "page" in r]
+    assert set(grid[0]["retain"]) == set(ids)
     assert set(targets(page)) == set(keep)
     if keep:
         expect(stack).to_be_in_viewport()
@@ -408,7 +411,7 @@ def test_moved_stack_follows_surviving_checks_in_bounded_reads(live_server, page
     else:
         expect(stack).to_have_count(0)
         expect(page.locator("#selectedCount")).to_be_hidden()
-    assert len([r for r in reads if "page" in r]) <= 2
+    assert len(grid) <= 2
 
 
 def test_oversize_stack_revalidates_past_thousand_without_sending_oversize_retain(live_server, page):
