@@ -727,6 +727,19 @@ def test_a_rival_below_the_floor_decides_nothing(db):
     assert leads(.2) == unread
 
 
+def test_a_rival_from_a_detector_the_reader_leaves_out_decides_nothing(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'other.NEF')",
+                          (_folder(db),)).lastrowid
+    trunk, unread, bird = _regions(
+        db, pid, ((.45, .54, .55, .46), .81), ((.05, .05, .2, .2), .75), ((.31, .34, .17, .15), .7))
+    _names(db, trunk, *LOG)
+    _names(db, bird, *HAWK)
+    assert db.detections.get(pid, .2, "megadetector-v6")[0]["id"] == unread
+    db.conn.execute("UPDATE detections SET detector_model = 'another-detector' WHERE id = ?", (bird,))
+    db.commit()
+    assert db.detections.get(pid, .2, "megadetector-v6")[0]["id"] == trunk
+
+
 def test_every_catalog_reader_passes_its_floor_to_the_ordering():
     import ast
     from pathlib import Path

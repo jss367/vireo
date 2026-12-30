@@ -121,8 +121,9 @@ def _outnamed_sql(alias: str, focused: str, floor: str | None) -> str:
     has read has not failed to be named, so it never counts. A compact region
     at the AF point keeps its place too: the photographer may have focused on
     an animal the models do not know, with a familiar one beside it. The
-    animal must clear ``floor`` itself: a proposal the reader leaves out
-    cannot decide which of the others leads.
+    animal must clear ``floor`` itself and come from the same detector, so
+    a reader that keeps the region keeps the animal too: a proposal it leaves
+    out cannot decide which of the others leads.
     """
     retained = "named.subject_verdict IS NULL" if floor is None else retained_region_sql("named", floor=floor)
     area = f"({alias}.box_w * {alias}.box_h)"
@@ -135,7 +136,7 @@ def _outnamed_sql(alias: str, focused: str, floor: str | None) -> str:
         THEN EXISTS (
             SELECT 1 FROM detections named
             WHERE named.photo_id = {alias}.photo_id AND named.id != {alias}.id
-              AND named.category = 'animal' AND named.detector_model != 'full-image'
+              AND named.category = 'animal' AND named.detector_model = {alias}.detector_model
               AND {retained}
               AND NOT {covers_whole_frame_sql("named")}
               AND ({area} < {_BROAD_REGION}
