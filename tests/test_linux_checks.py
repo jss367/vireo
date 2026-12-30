@@ -162,6 +162,7 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     assert not journeys.get("continue-on-error")
 
 
+@pytest.mark.skipif(not os.environ.get("CI") and not shutil.which("node"), reason="GitHub Script requires Node.js")
 @pytest.mark.parametrize("case", ["success", "missing", "duplicate", "failure", "cancelled", "skipped-step"])
 def test_windows_browser_result_requires_both_shards(case):
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
