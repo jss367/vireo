@@ -135,3 +135,15 @@ def test_actions_scroll_to_last_command_and_return_focus(live_server, page):
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
     assert targets(page) == [card_id(cards.last)]
+
+
+def test_actions_open_inside_the_window_when_their_button_has_scrolled_away(live_server, page):
+    page.set_viewport_size({"width": 1150, "height": 390})
+    cards = _home(live_server, page)
+    cards.last.scroll_into_view_if_needed()
+    trigger = page.locator("#actionMenu")
+    expect(trigger).not_to_be_in_viewport()
+    trigger.evaluate("el=>el.click()")
+    menu = page.locator("#actionItems")
+    expect(menu).to_be_in_viewport(ratio=1)
+    expect(menu.get_by_role("menuitem").first).to_be_in_viewport(ratio=1)
