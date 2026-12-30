@@ -23,6 +23,13 @@ def test_a_pick_that_passes_a_better_unflagged_photo_is_reported(finches):
     assert listed["species"][0]["photos"][0]["id"] == ordinary, "the report must agree with the species list"
 
 
+def test_a_rejected_photo_turned_into_a_pick_is_reported(finches):
+    client, _db, add = finches
+    better, restored = add("2025-04-01T08:00:00", 0.9), add("2026-12-27T08:00:00", 0.3, flag="rejected")
+    change, = _pick(client, restored)["leader_changes"]
+    assert (change["before"]["id"], change["now"]["id"]) == (better, restored)
+
+
 @pytest.mark.parametrize("best_is", ["highlight", "pick", "same photo"])
 def test_a_pick_that_changes_no_leader_reports_none(finches, best_is):
     client, db, add = finches

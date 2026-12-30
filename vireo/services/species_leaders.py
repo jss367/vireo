@@ -22,11 +22,15 @@ if TYPE_CHECKING:
 
 
 def species_on(db: Database, photo_ids: Iterable[int]) -> list[str]:
-    """The confirmed species on the photos, each once, by name."""
+    """The confirmed species on the photos, each once, by name.
+
+    A rejected photo counts: turning it into a pick can make it the leader.
+    """
     curation = db.species_curation
     return sorted({
         db.keyword_taxa.resolve_species_display(name)
-        for photo_id in photo_ids for name in curation.get_photo_life_list_species(photo_id)
+        for photo_id in photo_ids
+        for name in curation.get_photo_life_list_species(photo_id, include_rejected=True)
     })
 
 

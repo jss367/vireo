@@ -1271,7 +1271,7 @@ class SpeciesCurationRepository:
         ).fetchone()
         return dict(row) if row else None
 
-    def get_photo_life_list_species(self, photo_id):
+    def get_photo_life_list_species(self, photo_id, *, include_rejected=False):
         """Return this photo's lifelist-eligible identification names in the
         library, ordered by name.
 
@@ -1286,6 +1286,9 @@ class SpeciesCurationRepository:
         higher-rank identification exposes the shared representative row and
         can complete ``POST /api/photo-preferences`` for the entry it
         actually appears under on the Life List.
+
+        ``include_rejected`` names a rejected photo's identifications too,
+        for a caller that is about to change the flag.
 
         Ancestor suppression mirrors :meth:`get_life_list_candidates`: a
         linked higher-rank taxonomy keyword on the photo is hidden when
@@ -1327,7 +1330,7 @@ class SpeciesCurationRepository:
                JOIN keywords k ON k.id = pk.keyword_id
                 AND (k.is_species = 1 OR k.type = 'taxonomy')
                JOIN photos p ON p.id = pk.photo_id
-                AND COALESCE(p.flag, 'none') != 'rejected'
+                AND (? OR COALESCE(p.flag, 'none') != 'rejected')
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                 AND wf.workspace_id = ?
                JOIN folders f ON f.id = p.folder_id
@@ -1336,7 +1339,7 @@ class SpeciesCurationRepository:
                  {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
                ORDER BY CASE WHEN k.parent_id IS NULL THEN 1 ELSE 0 END,
                         k.id""",
-            (ws, photo_id),
+            (include_rejected, ws, photo_id),
         ).fetchall()
         if not rows:
             return []
