@@ -16,7 +16,8 @@ from settings_source import config_value
 RULES = {
     "drift": ("Compare catalog keywords with XMP sidecars.",),
     "orphans": ("Look for missing originals in reachable folders.",),
-    "subjects": ("Check retained subjects, predictions, masks and measurements.",),
+    "subjects": ("Check retained subjects, predictions, masks and measurements.",
+                 "Check the animal the species models agree on instead of scenery they cannot name."),
     "clocks": ("Compare camera times, time zones and location evidence across shoots.",),
     "gps": ("Look for implausible changes in position between shots.",
             "Compare each position in an outing on foot with the walk as a whole."),
