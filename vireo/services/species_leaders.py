@@ -24,12 +24,12 @@ if TYPE_CHECKING:
 class Leader(NamedTuple):
     """The photo that leads a species, None without one."""
 
-    species: str
+    names: tuple[str, ...]
     photo: JsonDict | None
 
 
-def species_on(db: Database, photo_ids: Iterable[int]) -> dict[Any, str]:
-    """The confirmed species on the photos, as ``{identity: name}``.
+def species_on(db: Database, photo_ids: Iterable[int]) -> dict[Any, tuple[str, ...]]:
+    """The confirmed species on the photos, as ``{identity: names}``, the name to show first.
 
     Read with the ranking's own query, so both agree on what a keyword
     stands for. A rejected photo counts: turning it into a pick can make it
@@ -39,8 +39,8 @@ def species_on(db: Database, photo_ids: Iterable[int]) -> dict[Any, str]:
         db, db.species_curation.get_life_list_candidates(photo_ids=photo_ids, include_rejected=True))
 
 
-def _leading_photo(db: Database, identity: Any, name: str) -> JsonDict | None:
-    rows = db.species_curation.get_life_list_candidates(name)
+def _leading_photo(db: Database, identity: Any, names: tuple[str, ...]) -> JsonDict | None:
+    rows = [row for name in names for row in db.species_curation.get_life_list_candidates(name)]
     # Photos can carry other species too, and two species can share a name.
     buckets: dict[Any, dict[str, Any]] = ranked_confirmed_species(db, rows)
     photos = buckets.get(identity, {}).get("photos")
@@ -53,9 +53,9 @@ def _leading_photo(db: Database, identity: Any, name: str) -> JsonDict | None:
     }
 
 
-def leaders_of(db: Database, species: Mapping[Any, str]) -> dict[Any, Leader]:
+def leaders_of(db: Database, species: Mapping[Any, tuple[str, ...]]) -> dict[Any, Leader]:
     """The photo that leads each species in the whole library."""
-    return {identity: Leader(name, _leading_photo(db, identity, name)) for identity, name in species.items()}
+    return {identity: Leader(names, _leading_photo(db, identity, names)) for identity, names in species.items()}
 
 
 def leader_changes(db: Database, before: Mapping[Any, Leader]) -> list[JsonDict]:
@@ -65,10 +65,10 @@ def leader_changes(db: Database, before: Mapping[Any, Leader]) -> list[JsonDict]
     species a highlight led is not read again.
     """
     changes: list[JsonDict] = []
-    for identity, (name, leader) in sorted(before.items(), key=lambda item: item[1].species):
+    for identity, (names, leader) in sorted(before.items(), key=lambda item: item[1].names):
         if leader is None or leader["is_highlighted"]:
             continue
-        now = _leading_photo(db, identity, name)
+        now = _leading_photo(db, identity, names)
         if now is not None and now["id"] != leader["id"]:
-            changes.append({"species": name, "before": leader, "now": now})
+            changes.append({"species": names[0], "before": leader, "now": now})
     return changes

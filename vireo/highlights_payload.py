@@ -2258,9 +2258,24 @@ def ranked_confirmed_species(
 
 
 def confirmed_species_names(db, rows):
-    """``{identity: name}`` of the species ``ranked_confirmed_species`` files ``rows`` under."""
+    """The species ``ranked_confirmed_species`` files ``rows`` under, as
+    ``{identity: names}``.
+
+    The first name is the one to show. Reading ``get_life_list_candidates``
+    for each finds every photo of the species: a linked name brings its taxon's
+    other names along, and an unlinked one matches only its own spelling.
+    """
     identities = _LifeListIdentities(db)
-    return {(key := identities.key(row)): identities.names.get(key, row["species"]) for row in rows}
+    result = {}
+    for row in rows:
+        key = identities.key(row)
+        if key in result:
+            continue
+        name = identities.names.get(key, row["species"])
+        aliases = () if row["taxon_id"] is not None else sorted(
+            alias for alias, keys in identities.aliases.items() if key in keys and alias != name)
+        result[key] = (name, *aliases)
+    return result
 
 
 def confirmed_species_choices(db, buckets):

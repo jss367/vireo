@@ -53,6 +53,21 @@ def test_a_source_linked_keyword_counts_for_the_species_it_ranks_under(finches):
     assert (change["species"], change["before"]["id"], change["now"]["id"]) == ("Purple Finch", better, ordinary)
 
 
+@pytest.mark.parametrize("picked", ["leaf", "root"])
+def test_an_unlinked_spelling_of_the_species_counts(finches, picked):
+    client, db, add = finches
+    leaf = db.conn.execute(
+        "INSERT INTO keywords (name, parent_id, is_species, type) VALUES ('house finch', ?, 1, 'taxonomy')",
+        (db.keywords.add("Finches"),)).lastrowid
+    better, ordinary = add("2025-04-01T08:00:00", 0.9), add("2026-12-27T08:00:00", 0.3)
+    moved = ordinary if picked == "leaf" else better
+    db.conn.execute("DELETE FROM photo_keywords WHERE photo_id = ?", (moved,))
+    keyword_tagging.tag_photo(db, moved, leaf)
+    db.commit()
+    change, = _pick(client, ordinary)["leader_changes"]
+    assert (change["species"], change["before"]["id"], change["now"]["id"]) == ("House Finch", better, ordinary)
+
+
 @pytest.mark.parametrize("best_is", ["highlight", "pick", "same photo"])
 def test_a_pick_that_changes_no_leader_reports_none(finches, best_is):
     client, db, add = finches
