@@ -508,7 +508,8 @@ def create_export_blueprint(
 
         ``first_output_path`` is the first planned file after numbering conflicts.
         ``list_files`` adds every output path with its location and edit state,
-        and the photos that would not be written.
+        and the photos that would not be written. Set preview_only to compute
+        a live summary without recording approval to start a Library job.
         """
         body = request.get_json(silent=True) or {}
         if "library_manifest" in body:
@@ -599,7 +600,9 @@ def create_export_blueprint(
             )
         except ExportPreflightError as exc:
             return json_error(str(exc), status=409)
-        if "library_manifest" in body:
+        # Canceling a browser request cannot stop a preflight already running
+        # here. Only the explicit review may replace the approved settings.
+        if "library_manifest" in body and body.get("preview_only") is not True:
             files = _preflight_listing(db, preview, hidden, metadata["requested_fields"], version_options)["files"]
             try:
                 library_actions.approve_export(db, body, files)
@@ -788,7 +791,28 @@ def create_export_blueprint(
             return False, f"{key} must be a boolean"
         return raw, None
 
-    def _parse_publish_site_options(body: object, require_destination: bool = False) -> tuple[JsonDict, str | None]:
+    def _publish_site_image_options(body: JsonDict) -> tuple[JsonDict, str | None]:
+        """``({"max_size", "quality"}, None)``, or ``({}, message)``."""
+        max_size = body.get("max_size", 2400)
+        if max_size in ("", None):
+            max_size = None
+        elif isinstance(max_size, bool):
+            return {}, "max_size must be a number"
+        else:
+            try:
+                max_size = int(max_size)
+            except (TypeError, ValueError):
+                return {}, "max_size must be a number"
+        quality = body.get("quality", 88)
+        if isinstance(quality, bool):
+            return {}, "quality must be a number"
+        try:
+            quality = int(quality)
+        except (TypeError, ValueError):
+            return {}, "quality must be a number"
+        return {"max_size": max_size, "quality": max(1, min(quality, 100))}, None
+
+    def _parse_publish_site_options(body: object,require_destination: bool = False) -> tuple[JsonDict, str | None]:
         """``(options, None)``, or ``({}, message)`` for a bad body."""
         if not isinstance(body, dict):
             return {}, "request body must be a JSON object"
@@ -813,7 +837,11 @@ def create_export_blueprint(
         if preset and not 0 <= photos_per_species <= 100:
             return {}, "Choose a photo count from 1 to 100 or All."
         photos_per_species = max(0 if preset else 1, min(photos_per_species, 100))
-        limit_per_bucket = max(1, min(limit_per_bucket, 100))
+        if preset and "limit_per_bucket" not in body:
+            limit_per_bucket = photos_per_species
+        if preset and not 0 <= limit_per_bucket <= 100:
+            return {}, "Choose a gallery count from 1 to 100 or All."
+        limit_per_bucket = max(0 if preset else 1, min(limit_per_bucket, 100))
 
         auto_prepare, error = _publish_site_bool(body, "auto_prepare", False)
         if error:
@@ -848,24 +876,9 @@ def create_export_blueprint(
         if len(site_title) > 120:
             return {}, "site_title must be at most 120 characters"
 
-        max_size = body.get("max_size", 2400)
-        if max_size in ("", None):
-            max_size = None
-        elif isinstance(max_size, bool):
-            return {}, "max_size must be a number"
-        else:
-            try:
-                max_size = int(max_size)
-            except (TypeError, ValueError):
-                return {}, "max_size must be a number"
-        quality = body.get("quality", 88)
-        if isinstance(quality, bool):
-            return {}, "quality must be a number"
-        try:
-            quality = int(quality)
-        except (TypeError, ValueError):
-            return {}, "quality must be a number"
-        quality = max(1, min(quality, 100))
+        image_options, error = _publish_site_image_options(body)
+        if error:
+            return {}, error
 
         return {
             "destination": destination,
@@ -873,7 +886,7 @@ def create_export_blueprint(
             "include_life_list": include_life_list,
             "photos_per_species": photos_per_species,
             "include_highlights": include_highlights,
-            "limit_per_bucket": photos_per_species if preset else limit_per_bucket,
+            "limit_per_bucket": limit_per_bucket,
             **({"species_preset": preset} if preset else {}),
             "include_locations": include_locations,
             "include_pages": include_pages,
@@ -881,8 +894,7 @@ def create_export_blueprint(
             "include_map": include_map and include_pages,
             "cover_id": cover_id,
             "front_page_collection": body.get("front_page_collection"),
-            "max_size": max_size,
-            "quality": quality,
+            **image_options,
         }, None
 
     def _empty_published_life_list(photos_per_species: int) -> JsonDict:
@@ -1070,6 +1082,9 @@ def create_export_blueprint(
                 "species_count", 0,
             ),
             "highlight_buckets": len(highlights.get("buckets", [])),
+            "checklist_photos": sum(len(e["photos"]) for e in life_list.get("species", [])),
+            "gallery_photos": sum(len(b["photos"]) for b in highlights.get("buckets", []))
+            + len((highlights.get("unidentified") or {}).get("photos") or []),
             "unidentified_photos": len(
                 (highlights.get("unidentified") or {}).get("photos") or []
             ),

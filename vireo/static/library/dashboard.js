@@ -102,7 +102,7 @@ function breakdown(data,total,scope,signal,browse) {
   ]);
   /** @type {Record<string,Data[]>} */
   const series = {
-    months:data.photos_by_month.reverse(), hours:data.photos_by_hour, ratings:data.rating_distribution.reverse(),
+    months:[...data.photos_by_month].reverse(), hours:data.photos_by_hour, ratings:data.rating_distribution.reverse(),
     flags:data.flag_distribution, quality:data.quality_distribution, keywords:data.top_keywords,
   };
   const head = node('div','','lv-insight-head');
@@ -155,20 +155,79 @@ function analysis(folders,total) {
   return panel;
 }
 
-/** @param {HTMLElement} charts @param {number} inventory @param {HTMLElement} region @param {Data} scope @param {AbortSignal} signal @param {Browse} browse */
-async function coverage(charts,inventory,region,scope,signal,browse) {
+/** @param {Data} gaps @param {number} unclassified @param {Browse} browse @param {()=>void} process */
+function attention(gaps,unclassified,browse,process) {
+  const panel = node('section','','lv-attention');
+  panel.append(node('h3','Needs attention'));
+  const items = node('div');
+  /** @param {number} count @param {string} label @param {()=>void} run @param {string} hint */
+  function item(count,label,run,hint) {
+    const card = count ? button('',run) : node('div');
+    card.title = hint;
+    card.append(node('strong',count ? count.toLocaleString() : '✓'),node('span',label),node('small',hint));
+    items.append(card);
+  }
+  item(unclassified,'Classification',process,'Open Process for this view');
+  const missing = ['has_reviewed_gps','has_gps','has_coord_location_keyword'].map(field=>({field,op:'is',value:0}));
+  item(gaps.missing_location,'No coordinates',()=>browse({mode:'all',rules:missing}),'Browse matching photos');
+  if (gaps.preview_size) item(gaps.missing_previews,'Missing previews',process,gaps.preview_size + ' px · Open Process');
+  item(gaps.pending_sync,'Pending sync',()=>location.assign('/dashboard#pendingCard'),'Whole library');
+  item(gaps.duplicate_groups,'Duplicate groups',()=>location.assign('/duplicates'),'Whole library');
+  panel.append(items);
+  return panel;
+}
+
+/** @param {Data[]} months @param {Browse} browse */
+function trend(months,browse) {
+  const valid = months.filter(r=>/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month));
+  const strip = node('section','','lv-capture');
+  if (!valid.length) return strip;
+  const peak = valid.reduce((a,b)=>a.count >= b.count ? a : b);
+  const head = node('div','','lv-insight-head');
+  head.append(node('h3','Capture trend'),node('small','Busiest month · ' + peak.month + ' · ' + peak.count.toLocaleString()));
+  const bars = node('div','','lv-trend-bars');
+  const maximum = peak.count;
+  const first = valid[0]?.month;
+  const last = valid.at(-1)?.month;
+  const counts = new Map(valid.map(r=>[r.month,r.count]));
+  // Leave visible gaps for quiet months. Avoid thousands of empty cells
+  // for scans with implausible camera dates.
+  const monthsApart = (Number(last.slice(0,4))-Number(first.slice(0,4)))*12 + Number(last.slice(5))-Number(first.slice(5));
+  const ticks = monthsApart > 600 ? [...counts.keys()] : Array.from({length:monthsApart+1},(_,i)=>{
+    const index = Number(first.slice(5))-1+i;
+    return String(Number(first.slice(0,4))+Math.floor(index/12)).padStart(4,'0')+'-'+String(index%12+1).padStart(2,'0');
+  });
+  for (const month of ticks) {
+    const n = counts.get(month) || 0;
+    const tick = n ? button('',()=>browse({field:'capture_period',op:'under',value:month,workspace_id:null})) : node('span');
+    tick.title = month + ' · ' + n.toLocaleString() + (n===1 ? ' photo' : ' photos');
+    if (n) tick.setAttribute('aria-label','Browse ' + tick.title);
+    const fill = node('i');
+    fill.style.height = n ? Math.max(3,100*n/maximum)+'%' : '0';
+    tick.append(fill);
+    bars.append(tick);
+  }
+  const range = node('div','','lv-insight-head');
+  range.append(node('small',first),node('small',last === first ? '' : last));
+  strip.append(head,bars,range);
+  return strip;
+}
+
+/** @param {()=>void} process @param {HTMLElement} charts @param {number} inventory @param {HTMLElement} region @param {Data} scope @param {AbortSignal} signal @param {Browse} browse */
+async function coverage(charts,inventory,region,scope,signal,browse,process) {
   charts.textContent = 'Checking analysis coverage…';
   try {
     const data = await request('library/resolve',{...scope,dashboard_coverage:true},signal);
     if (signal.aborted) return;
     const folders = /** @type {Data[]} */ (data.folders);
     const total = count(folders,'total');
-    charts.replaceChildren(breakdown(data.charts,inventory,scope,signal,browse),analysis(folders,total));
+    charts.replaceChildren(attention(data.attention,total-count(folders,'classified'),browse,process),
+      trend(data.charts.photos_by_month,browse),breakdown(data.charts,inventory,scope,signal,browse),analysis(folders,total));
     if (total) region.replaceChildren(folderBreakdown(folders,browse));
   } catch (error) {
     if (signal.aborted) return;
     charts.replaceChildren(node('p',error instanceof Error ? error.message : 'Could not load coverage.'),
-      button('Retry coverage', () => coverage(charts,inventory,region,scope,signal,browse)));
+      button('Retry coverage', () => coverage(charts,inventory,region,scope,signal,browse,process)));
   }
 }
 
@@ -264,8 +323,9 @@ function filmstrip(samples,media,detail) {
 }
 
 /** @param {Data} data @param {Data} scope @param {AbortSignal} signal @param {Browse} browse
- * @param {(id:number)=>string} media @param {(id:number)=>Promise<void>} detail @param {()=>void} all */
-export function showDashboard(data,scope,signal,browse,media,detail,all) {
+ * @param {(id:number)=>string} media @param {(id:number)=>Promise<void>} detail @param {()=>void} all
+ * @param {()=>void} process */
+export function showDashboard(data,scope,signal,browse,media,detail,all,process) {
   results.className = 'lv-dashboard';
   const photos = overview(data,browse,all);
   photos.prepend(filmstrip(data.samples,media,detail));
@@ -275,9 +335,13 @@ export function showDashboard(data,scope,signal,browse,media,detail,all) {
   results.append(photos);
   if (data.total) {
     results.append(charts,yearsTable(data.years,browse),folders);
-    void coverage(charts,data.total,folders,scope,signal,browse);
+    void coverage(charts,data.total,folders,scope,signal,browse,process);
   } else {
     results.append(node('p','No photos in this view. Try changing the search or filters.'));
   }
-  results.append(inventory);
+  const links = node('div','','lv-tools');
+  links.append(inventory,button('Folders and history',()=>location.assign('/library-tools'),'lv-inventory'),
+    button('Storage',()=>location.assign('/storage'),'lv-inventory'),
+    button('Audit · whole library',()=>location.assign('/audit?library_scope=all'),'lv-inventory'));
+  results.append(links);
 }

@@ -2434,7 +2434,17 @@ def _burst_moments(photos):
     return moments
 
 
-def selected_species_photos(db, query, count, *, settle=None, always=()):
+def _limit_moments(photos, limit):
+    return [p for p in photos if not p.get("burst_mate")][:limit] if limit else photos
+
+
+def _with_always(photos, row_photos, always):
+    """``photos`` followed by the ``always`` photos of the row they leave out."""
+    picked = {p["id"] for p in photos}
+    return [*photos, *(p for p in row_photos if p["id"] in always and p["id"] not in picked)]
+
+
+def selected_species_photos(db, query, count, *, settle=None, other_limit=None, always=()):
     """One ordered selection for Highlights export and both website sections.
 
     Take the first N distinct moments per row, as in the collapsed photo
@@ -2446,13 +2456,10 @@ def selected_species_photos(db, query, count, *, settle=None, always=()):
     """
     ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
 
-    def selected(row, photos=None):
+    def selected(row, photos=None, *, limit=count):
         if photos is None:
-            photos = row["photos"]
-            if count:
-                photos = [p for p in photos if not p.get("burst_mate")][:count]
-        picked = {p["id"] for p in photos}
-        photos = [*photos, *(p for p in row["photos"] if p["id"] in always and p["id"] not in picked)]
+            photos = _limit_moments(row["photos"], limit)
+        photos = _with_always(photos, row["photos"], always)
         return {**row, "photos": photos, "loaded_count": len(photos), "has_more": False}
 
     if settle:
@@ -2461,7 +2468,10 @@ def selected_species_photos(db, query, count, *, settle=None, always=()):
         buckets = [selected(b, photos) for (b, _), photos in zip(rows, settle(rows, count), strict=True)]
     else:
         buckets = [selected(b) for b in ranked["buckets"]]
-    other = [p for row in [*ranked["undecided"], ranked["unidentified"]] for p in selected(row)["photos"]]
+    # These rows appear only in the gallery. Apply its limit per row before
+    # combining the photos, even when the checklist requests more.
+    other = [p for row in [*ranked["undecided"], ranked["unidentified"]]
+             for p in selected(row, limit=other_limit or count)["photos"]]
     return buckets, other
 
 
@@ -2568,13 +2578,36 @@ def species_site_payloads(db, options, *, settle=None, rules=None, front_page=()
         confirmation_filter={"life": "confirmed", "unknown": "unconfirmed"}.get(preset, "all"),
         group_rules=rules,
     )
-    count = options["photos_per_species"] or None
+    checklist_limit = options["photos_per_species"] or None
+    gallery_limit = options.get("limit_per_bucket", options["photos_per_species"]) or None
+    # Rank once, so the two sections share the same first choice and review
+    # decisions. A disabled section must not increase the selection size.
+    count = checklist_limit if options["include_life_list"] else gallery_limit
+    if options["include_life_list"] and options["include_highlights"]:
+        count = max(count, gallery_limit) if count and gallery_limit else None
     if settle and not options["include_highlights"] and preset != "life":
         settle = _checklist_only(db, settle)
-    buckets, other = selected_species_photos(db, query, count, settle=settle, always=set(front_page))
-    checklist = _selected_checklist(db, buckets if options["include_life_list"] else [], count, query)
+    always = set(front_page)
+    buckets, other = selected_species_photos(db, query, count, settle=settle, other_limit=gallery_limit,
+                                             always=always)
+
+    def limited(limit):
+        if limit == count:
+            return buckets
+        # "All" includes alternate frames. A smaller section still counts
+        # distinct moments. A settled finite selection already did that.
+        # Front page photos stay in every section after its own selection.
+        def cut(photos):
+            kept = photos[:limit] if count else _limit_moments(photos, limit)
+            return _with_always(kept, photos, always)
+        return [{**b, "photos": cut(b["photos"])} for b in buckets]
+
+    entries = limited(checklist_limit) if options["include_life_list"] else []
+    checklist = _selected_checklist(db, entries, checklist_limit, query)
     if not options["include_highlights"]:
         buckets, other = [], []
+    elif gallery_limit != count:
+        buckets = limited(gallery_limit)
     # Publish only the public card fields. Notes, alternate IDs, detector
     # evidence and the local paths behind a photo belong to the catalog.
     gallery = {
@@ -2586,6 +2619,6 @@ def species_site_payloads(db, options, *, settle=None, rules=None, front_page=()
         } for b, tid in zip(buckets, _bucket_taxon_ids(db, buckets), strict=True)],
         "unidentified": {"photo_count": len(other), "photos": [_compact_life_list_photo(p) for p in other],
                          "loaded_count": len(other), "has_more": False},
-        "meta": {"limit_per_bucket": count, "selection": preset},
+        "meta": {"limit_per_bucket": gallery_limit, "selection": preset},
     }
     return checklist, gallery

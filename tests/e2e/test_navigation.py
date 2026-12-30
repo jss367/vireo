@@ -686,6 +686,7 @@ def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, pag
         "export": "export", "video": "videos", "backup": "backups", "sync": "sync",
         "geotag": "location_review", "folders": "library_tools", "classify": "pipeline",
         "Identify": "review", "Review": "pipeline_review", "Review queues": "pipeline_rapid_review",
+        "Review by encounter": "pipeline_review", "Life List": "confirmed_life",
         "Cull": "cull", "By species": "cull", "Review by species": "cull",
         "Best Batch": "rank", "Website": "website", "ID Conflicts": "id_conflicts",
         "Jobs": "jobs", "Logs": "logs",
@@ -787,6 +788,7 @@ def test_ranking_and_burst_tasks_keep_the_selected_frames(live_server, page):
         else:
             _choose_task(page, query)
             page.wait_for_url("**/pipeline/review?browse_burst=1")
+            expect(page.locator("#analysisSource")).to_have_text("Browse selection")
             expect(page.locator("#grmTitle")).to_have_text("Review Selected Photos")
             expect(page.locator("#grmCount")).to_contain_text("2")
 

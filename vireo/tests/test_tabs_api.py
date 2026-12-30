@@ -204,7 +204,7 @@ def test_highlights_combines_both_pins_and_keeps_classic_links(app_and_db):
     assert client.get("/life-list?classic=1").status_code == 200
     page = client.get(highlights["href"]).text
     assert "<title>Vireo - Highlights</title>" in page
-    assert "<h1>Highlights</h1>" in page
+    assert '<h1 id="speciesHeading">Highlights</h1>' in page
     for view in ("Photos", "Checklist", "Explorer"):
         assert f">{view}</button>" in page
     for preset in ("Life List", "Highlights", "Portfolio", "Needs identification"):

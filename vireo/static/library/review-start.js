@@ -47,7 +47,7 @@ function choices(buttons, text) {
  * `existing` is the review set already made from this view. It is offered in every
  * state, because it keeps its photos after the view stops matching them.
  * @param {{tool:string, total:number, picked:number, whole:boolean, existing?:ReviewSet|null,
- *   open:() => unknown, start:() => unknown, resume:() => unknown}} options
+ *   open:() => unknown, start:(all?:boolean) => unknown, resume:() => unknown}} options
  * @returns {HTMLElement[]}
  */
 export function reviewChoices({tool, total, picked, whole, existing, open, start, resume}) {
@@ -64,16 +64,18 @@ export function reviewChoices({tool, total, picked, whole, existing, open, start
     return choices(again('lv-primary'), made + ' This view has no photos now, so a new review cannot start from it.');
   }
   if (picked) {
-    return choices([button('Review the ' + photos(picked).replace(' ', ' selected ') + ' in ' + tool, start, 'lv-primary'), ...again()],
-      fixed + ' Clear the selection to review ' + (whole ? 'your whole library.' : 'every photo in this view.') +
-      (made && ' ' + made));
+    const selected = 'Review the ' + photos(picked).replace(' ', ' selected ') + ' in ' + tool;
+    const commands = [button(selected, () => start(), 'lv-primary')];
+    if (picked < total) commands.push(button('Review all ' + photos(total) + ' in view',()=>start(true)));
+    return [node('strong',picked.toLocaleString()+' selected · '+total.toLocaleString()+' in view'),
+      ...choices([...commands,...again()],fixed + (made && ' ' + made))];
   }
   if (whole) {
     return choices([button('Open ' + tool, open, 'lv-primary'), ...again()],
       tool + ' opens on your whole library. Check photos here first to review only those.' + (made && ' ' + made));
   }
   const these = total === 1 ? 'this photo' : 'these ' + photos(total);
-  if (!existing) return choices([button('Review ' + these + ' in ' + tool, start, 'lv-primary')], fixed);
-  return choices([...again('lv-primary'), button('Start a new review of ' + these, start)],
+  if (!existing) return choices([button('Review ' + these + ' in ' + tool, () => start(), 'lv-primary')], fixed);
+  return choices([...again('lv-primary'), button('Start a new review of ' + these, () => start())],
     made + ' This view has ' + photos(total) + ' now.');
 }

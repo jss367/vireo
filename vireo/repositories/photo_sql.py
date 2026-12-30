@@ -13,6 +13,11 @@ empty-subject-mask test (``EMPTY_ACTIVE_MASK_SQL``).
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 
+# Capture days use the camera's local calendar, even with a UTC offset.
+# Validate the date portion separately so SQLite cannot shift it across midnight.
+CAPTURE_DAY_SQL = """CASE WHEN date(substr(p.timestamp, 1, 10), '+0 days') = substr(p.timestamp, 1, 10)
+                AND substr(p.timestamp, 1, 4) != '0000' THEN substr(p.timestamp, 1, 10) END"""
+
 # Prefer a classifier's subject vector. A separate whole-frame search vector
 # must never become a cached classification or score the same photo twice.
 VISUAL_VECTOR = """e.variant IN ('', 'visual') AND (e.variant = '' OR NOT EXISTS (

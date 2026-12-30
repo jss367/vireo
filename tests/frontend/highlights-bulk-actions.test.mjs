@@ -475,6 +475,7 @@ test('Highlights presets set eligibility independently of the Library scope and 
     });
     return fields.get(id);
   }
+  element('speciesPreset').selectedOptions = [{text:'Life List'}];
   const scope = {saved_id:87};
   const context = vm.createContext({
     URLSearchParams, location:{search:'?preset=life'}, document:{getElementById:element},
@@ -598,11 +599,17 @@ test('Changed leaders, limits, or catalogs cancel export and an empty handoff ca
   assert.deepEqual(reviews,[]);
 });
 
-test('Website starts with one shared count and keeps separate limits only for an earlier site', () => {
+test('Website defaults to shared counts and restores independent limits for old and new sites', () => {
   const fields = {};
   const field = id => fields[id] ??= {dataset:{}, checked:true, value:'', type:'checkbox'};
-  for (const id of ['publishSpeciesPreset','publishSpeciesCount']) field(id).type = 'select-one';
-  const context = vm.createContext({document:{getElementById:field}});
+  field('publishSpeciesPreset').type = 'select-one';
+  for (const id of ['publishSpeciesCount','publishGalleryCount']) {
+    Object.assign(field(id), {type:'select-one', options:['1','3','5','12','0'].map(value=>({value})),
+      add(option) { this.options.push(option); }});
+  }
+  const context = vm.createContext({document:{getElementById:field}, Option:class {
+    constructor(text,value) { this.text = text; this.value = value; }
+  }});
   for (const file of ['source.js','publish.js']) {
     const url = new URL('../../vireo/static/website/' + file, import.meta.url);
     vm.runInContext(moduleAsScript(readFileSync(url,'utf8')),context);
@@ -622,6 +629,21 @@ test('Website starts with one shared count and keeps separate limits only for an
   assert.equal(site.limit_per_bucket,3);
   assert.equal(field('publishCountRow').hidden,false);
   assert.equal(field('publishLocations').disabled,true);
+  context.restoreOptions({species_preset:'life',photos_per_species:1,limit_per_bucket:3,include_life_list:true,include_highlights:true});
+  context.updateSpeciesControls();
+  assert.equal(field('publishSeparate').checked,true);
+  assert.equal(field('publishGalleryRow').hidden,false);
+  assert.equal(context.publishRequestOptions().limit_per_bucket,3);
+  field('publishSeparate').checked = false;
+  context.updateSpeciesControls();
+  assert.equal(context.publishRequestOptions().limit_per_bucket,1);
+  context.restoreOptions({species_preset:'highlights',photos_per_species:1,limit_per_bucket:7,
+    include_life_list:false,include_highlights:true});
+  context.updateSpeciesControls();
+  assert.equal(field('publishCountRow').hidden,true);
+  assert.equal(field('publishGalleryRow').hidden,false);
+  assert.equal(field('publishGalleryCount').options.at(-1).value,'7');
+  assert.equal(context.publishRequestOptions().limit_per_bucket,7);
   context.restoreOptions({species_preset:'unknown',photos_per_species:0});
   context.updateSpeciesControls();
   assert.equal(context.publishRequestOptions().photos_per_species,0);

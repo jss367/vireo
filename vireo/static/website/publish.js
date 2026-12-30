@@ -25,6 +25,9 @@ function speciesCount() {
   const frontPage = /** @type {HTMLSelectElement} */ (document.getElementById('publishFrontPage'));
   const preset = speciesPreset();
   const legacy = preset.value === 'legacy';
+  const separate = !legacy && !document.getElementById('publishGalleryRow')?.hidden &&
+    /** @type {HTMLInputElement} */ (document.getElementById('publishSeparate')).checked;
+  const galleryCount = Number(/** @type {HTMLSelectElement} */ (document.getElementById('publishGalleryCount')).value);
   const count = Number(speciesCount().value);
   return {
     ...(legacy ? {} : {species_preset:preset.value}),
@@ -35,7 +38,7 @@ function speciesCount() {
     include_life_list: /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked,
     photos_per_species: legacy ? Number(preset.dataset.checklist) : count,
     include_highlights: /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked,
-    limit_per_bucket: legacy ? Number(preset.dataset.gallery) : count,
+    limit_per_bucket: legacy ? Number(preset.dataset.gallery) : separate ? galleryCount : count,
     include_locations: !locations.disabled && locations.checked,
     include_pages: pages,
     site_title: /** @type {HTMLInputElement} */ (document.getElementById('publishTitle')).value.trim(),
@@ -112,6 +115,10 @@ function renderPublishPrivacy() {
         data.unidentified_photos, 'unidentified photo', 'unidentified photos'
       ));
     }
+  }
+  if (options.include_life_list && options.include_highlights && data.checklist_photos != null && data.gallery_photos != null) {
+    parts.push(pluralizePublishCount(data.checklist_photos,'checklist photo','checklist photos'),
+      pluralizePublishCount(data.gallery_photos,'gallery photo','gallery photos'));
   }
   parts.push(pluralizePublishCount(data.image_count, 'unique photo', 'unique photos'));
   if (options.include_map) parts.push(data.mapped_photos
@@ -221,18 +228,25 @@ function updateSpeciesControls() {
   }
   gallery.disabled = checklist.disabled;
   /** @type {HTMLInputElement} */ (document.getElementById('publishLocations')).disabled = !checklist.checked;
-  /** @type {HTMLElement} */ (document.getElementById('publishCountRow')).hidden = legacy;
+  const both = !legacy && checklist.checked && gallery.checked;
+  const separate = !legacy && gallery.checked && /** @type {HTMLInputElement} */ (document.getElementById('publishSeparate')).checked;
+  // A saved gallery-only site can have its own limit even with the checklist off.
+  /** @type {HTMLElement} */ (document.getElementById('publishCountRow')).hidden = legacy || (separate && !checklist.checked);
+  /** @type {HTMLElement} */ (document.getElementById('publishSeparateRow')).hidden = !both;
+  /** @type {HTMLElement} */ (document.getElementById('publishGalleryRow')).hidden = !separate;
+  /** @type {HTMLElement} */ (document.getElementById('publishCountLabel')).textContent =
+    separate ? 'Checklist photos per species' : 'Photos per species';
   /** @type {HTMLElement} */ (document.getElementById('publishFrontPageRow')).hidden = legacy;
   /** @type {HTMLElement} */ (document.getElementById('publishPrepareLabel')).textContent = legacy
     ? 'Automatically choose and edit photos' : 'Automatically edit photos without saved edits';
   /** @type {Record<string,string>} */
   const hints = {
-    life:'Confirmed species only, even those with no quality score. A photo gallery would repeat the checklist’s photos.',
+    life:separate ? 'Confirmed species only. Both sections use the same ranking.' : 'Confirmed species only, even those with no quality score. A photo gallery would repeat the checklist’s photos.',
     highlights:'The gallery includes predictions and unidentified photos. Only confirmed species appear on the checklist.',
     portfolio:'Only photos you chose as highlights. Only confirmed species appear on the checklist.',
     unknown:'The gallery shows predictions and unidentified photos. These do not count as confirmed sightings.',
     legacy:'This site keeps its previous limits of ' + preset.dataset.checklist + ' per checklist species and '
-      + preset.dataset.gallery + ' per gallery group. Choose a preset to use one selection for both.',
+      + preset.dataset.gallery + ' per gallery group. Choose a preset to change the limits.',
   };
   /** @type {HTMLElement} */ (document.getElementById('publishSelectionHint')).textContent = hints[preset.value] || '';
 }

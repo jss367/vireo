@@ -605,12 +605,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    # Windows runs the same ~430 journeys at roughly 2.5 s each on two
-    # workers, about 22 minutes plus setup, so it needs a longer budget.
-    # Linux WebKit runs all ~420 journeys at roughly 3.3 s each on two
-    # workers, about 23 minutes plus setup, so it needs a longer budget too.
-    # The per-test --timeout limits below are unchanged.
-    timeout-minutes: ${{ (matrix.os == 'windows-latest' || matrix.browser == 'webkit') && 35 || 20 }}
+    # The ~430 journeys and setup take 13 to 20 minutes on Linux Chromium.
+    # Linux WebKit runs them at roughly 3.3 s each on two workers, about 23
+    # minutes plus setup. Each Windows shard runs about half the journeys at
+    # roughly 2.5 s each on two workers. WebKit and Windows keep 35 minutes
+    # and Linux Chromium gets 30. Each test also has its own --timeout below,
+    # so a hung test still fails early.
+    timeout-minutes: ${{ (matrix.os == 'windows-latest' || matrix.browser == 'webkit') && 35 || 30 }}
 
     steps:
       - uses: actions/checkout@v5

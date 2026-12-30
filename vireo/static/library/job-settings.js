@@ -1,7 +1,7 @@
 // Both jobs are bound to the Library preview's manifest. Keep the same form
 // and selection when going back, and launch only the last reviewed request.
 import {button, dialog, el, failure, input, modal, node, panel, panelSignal} from './controls.js';
-import {configureExport, exportBody, prepareExport, renderExportPlan} from './export-settings.js';
+import {configureExport, exportBody, liveExportSummary, prepareExport, renderExportPlan} from './export-settings.js';
 import {configureProcess, processBody, renderProcessPlan} from './process-settings.js';
 import {bindGoogleUpload, exportPresets, request} from './shared.js';
 
@@ -102,27 +102,81 @@ function bindAlbum(count,manifest,loading,signal,comparison) {
   }, () => submitted('Google Photos upload submitted'),signal);
 }
 
-/** @param {string} action @param {Data} data @param {Data|undefined} previous @param {Data} targets @param {Data} [comparison] */
-export async function jobSettings(action,data,previous,targets,comparison) {
-  const signal = panelSignal();
-  const process = action === 'process';
-  const editor = el(process ? 'libraryProcessEditor' : 'libraryExportEditor');
-  const check = input(process ? 'libraryReviewPlan' : 'exportSubmitBtn');
-  const heading = modal.querySelector('h2');
+// Process has one form. The grid owns it until a preview borrows it for
+// a fixed target set. Closing the preview restores all unsaved stage choices.
+/** @param {HTMLElement} host @param {AbortSignal} signal
+ * @param {HTMLButtonElement} previewButton @param {()=>Promise<unknown>} preview */
+export function processWorkspace(host,signal,previewButton,preview) {
+  const editor = el('libraryProcessEditor');
+  editor.hidden = false;
+  editor.inert = true;
+  host.append(editor);
+  const check = el('libraryReviewPlan');
+  check.addEventListener('click',()=>{
+    if (host.contains(editor) && !editor.inert) void preview().catch(failure);
+  },{signal});
+  signal.addEventListener('abort',()=>{
+    if (host.contains(editor)) el('libraryJobForms').append(editor);
+    editor.inert = false;
+  },{once:true});
+  async function load() {
+    try {
+      await configureProcess(signal);
+      if (signal.aborted) return;
+      editor.inert = false;
+      previewButton.disabled = false;
+    } catch (error) {
+      if (signal.aborted) return;
+      const reason = error instanceof Error ? error.message : String(error);
+      const message = node('p','Could not load process settings. ' + reason + ' ');
+      message.setAttribute('role','alert');
+      message.append(button('Retry',()=>{
+        message.remove();
+        void load();
+      }));
+      host.insertBefore(message,editor);
+    }
+  }
+  void load();
+}
+
+/**
+ * @param {HTMLElement} editor @param {false|Element|null} workspace @param {AbortSignal} signal
+ * @param {string} action @param {Data|undefined} previous @param {Data|undefined} comparison
+ */
+function mountEditor(editor,workspace,signal,action,previous,comparison) {
   const ebird = comparison?.ebird;
-  if (heading) heading.textContent = ebird ? 'Review eBird JPEGs' : comparison ? 'Review photos for Google Photos' : 'Review targets · ' + (process ? 'Process' : 'Export');
+  const heading = modal.querySelector('h2');
+  if (heading) heading.textContent = ebird ? 'Review eBird JPEGs' : comparison ? 'Review photos for Google Photos' : 'Review targets · ' + (action === 'process' ? 'Process' : 'Export');
   if (previous) modal.append(node('p','Re-export ' + (previous.version?.name || 'the original') + ' with its latest saved edit.'));
   const loading = node('p','Loading settings…');
   loading.setAttribute('role','status');
   modal.append(loading);
   editor.hidden = false;
   signal.addEventListener('abort',() => {
-    el('libraryJobForms').append(editor);
+    (workspace && workspace.isConnected ? workspace : el('libraryJobForms')).append(editor);
     editor.inert = false;
+    editor.hidden = false;
   },{once:true});
+  return loading;
+}
+
+/** @param {string} action @param {Data} data @param {Data|undefined} previous @param {Data} targets @param {Data} [comparison] */
+export async function jobSettings(action,data,previous,targets,comparison,reviewNow=false) {
+  const signal = panelSignal();
+  const process = action === 'process';
+  const editor = el(process ? 'libraryProcessEditor' : 'libraryExportEditor');
+  const workspace = process && editor.closest('#processWorkspace');
+  if (workspace && editor.inert) {
+    modal.append(node('p','Wait for process settings to finish loading, then try again.'));
+    return;
+  }
+  const check = input(process ? 'libraryReviewPlan' : 'exportSubmitBtn');
+  const ebird = comparison?.ebird;
+  const loading = mountEditor(editor,workspace,signal,action,previous,comparison);
   try {
-    if (process) await configureProcess(signal);
-    else await configureExport(signal,previous);
+    if (!process) await configureExport(signal,previous);
+    else if (!workspace) await configureProcess(signal);
   } catch (error) {
     if (!signal.aborted) failure(error);
     return;
@@ -134,9 +188,11 @@ export async function jobSettings(action,data,previous,targets,comparison) {
   else if (comparison) configureAlbumReview(editor,check,signal);
   modal.append(editor);
   const manifest = targetManifest(editor,data,targets,signal);
+  const live = !process && !comparison && !previous ? liveExportSummary(editor,signal,data.count,manifest) : null;
   if (!process && !ebird) bindAlbum(data.count,manifest,loading,signal,comparison);
-  check.addEventListener('click',async () => {
+  async function reviewSettings() {
     if (editor.inert || editor.hidden || signal.aborted) return;
+    live?.cancel();
     el('dialogError').replaceChildren();
     editor.inert = true;
     loading.textContent = process ? 'Checking process…' : 'Checking export…';
@@ -162,6 +218,7 @@ export async function jobSettings(action,data,previous,targets,comparison) {
         el('dialogError').replaceChildren();
         review.remove();
         editor.hidden = false;
+        live?.update();
         check.focus({preventScroll:true});
         dialog.scrollTop = 0;
       });
@@ -190,9 +247,12 @@ export async function jobSettings(action,data,previous,targets,comparison) {
       if (!signal.aborted) failure(error);
     } finally {
       if (!signal.aborted) editor.inert = false;
+      if (!editor.hidden) live?.update();
       loading.remove();
     }
-  },{signal});
+  }
+  check.addEventListener('click',reviewSettings,{signal});
+  if (reviewNow) await reviewSettings();
   // History already supplied an explicit configuration. Keep its one-click
   // review, with a way back to edit the restored options if desired.
   if (previous && !process) check.click();

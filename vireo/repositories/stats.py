@@ -22,7 +22,12 @@ import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 
 from repositories.keyword_identity_sql import identity_sql
-from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, EMPTY_ACTIVE_MASK_SQL
+from repositories.photo_sql import (
+    CAPTURE_DAY_SQL,
+    CURRENT_SEGMENTATION_MISS_SQL,
+    EMPTY_ACTIVE_MASK_SQL,
+    LIBRARY_VISIBLE,
+)
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 
@@ -91,6 +96,14 @@ class StatsRepository:
             (self.workspace_id_fn(), folder_id),
         ).fetchone()
         return bool(linked)
+
+    def cull_coverage(self, rel):
+        """Analysis recorded for the current view, regardless of the last run's scope."""
+        row = self.conn.execute(
+            f"""SELECT count(p.mask_path) AS masks, count(p.quality_score) AS scored
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id""", rel.params,
+        ).fetchone()
+        return dict(row)
 
     def library_coverage(self, rel, min_conf):
         """Per-folder processing coverage using the Library's exact photo relation."""
@@ -1244,6 +1257,23 @@ class StatsRepository:
         overview["pending_changes"] = pending_changes
         return overview
 
+    def library_attention(self, rel, preview_size, pending_sync):
+        """Photo gaps follow the view. Sync and duplicate review operate catalog-wide."""
+        from repositories.photos import append_location_status_filter
+
+        missing = []
+        append_location_status_filter(missing, "none")
+        gaps = self.conn.execute(
+            f"""SELECT count(*) FILTER (WHERE {' AND '.join(missing)}) AS missing_location,
+                       count(*) FILTER (WHERE ? AND f.status IN ('ok','partial') AND NOT EXISTS (
+                           SELECT 1 FROM preview_cache pc WHERE pc.photo_id=p.id AND pc.size=?
+                       )) AS missing_previews
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id""",
+            [bool(preview_size), preview_size, *rel.params],
+        ).fetchone()
+        return {**dict(gaps), "preview_size": preview_size, "pending_sync": pending_sync,
+                "duplicate_groups": self._duplicate_groups("", f" AND {LIBRARY_VISIBLE}", ())}
+
     def library_charts(self, rel):
         """Library membership can span multiple grants. Its relation returns unique photo ids."""
         return self._dashboard_charts(f"JOIN ({rel.sql}) visible ON visible.id=p.id", rel.params)
@@ -1298,7 +1328,7 @@ class StatsRepository:
             f"""SELECT substr(p.timestamp, 1, 7) as month, COUNT(*) as count
             FROM photos p
             {visibility_join}
-            WHERE p.timestamp IS NOT NULL
+            WHERE ({CAPTURE_DAY_SQL}) IS NOT NULL
             GROUP BY month
             ORDER BY month""",
             params,
@@ -1448,12 +1478,21 @@ class StatsRepository:
         else:
             missing_previews = 0
 
-        duplicate_groups = self.conn.execute(
+        duplicate_groups = self._duplicate_groups(
+            "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ?",
+            scope_sql, (ws, *scope_params),
+        )
+        return (
+            detected_count, missing_location,
+            missing_previews, duplicate_groups,
+        )
+
+    def _duplicate_groups(self, visibility_join, scope_sql, params):
+        return self.conn.execute(
             f"""SELECT COUNT(*) FROM (
                   SELECT p.file_hash
                   FROM photos p
-                  JOIN photo_workspace_visibility wf
-                    ON wf.photo_id = p.id AND wf.workspace_id = ?
+                  {visibility_join}
                   JOIN folders f
                     ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                   WHERE p.file_hash IS NOT NULL
@@ -1461,12 +1500,8 @@ class StatsRepository:
                   GROUP BY p.file_hash
                   HAVING COUNT(*) > 1
                 )""",
-            (ws, *scope_params),
+            params,
         ).fetchone()[0]
-        return (
-            detected_count, missing_location,
-            missing_previews, duplicate_groups,
-        )
 
     def get_dashboard(
         self, min_conf, preview_size, scope_sql, scope_params,

@@ -140,6 +140,13 @@ export function renderResult(res, status) {
 
 /** The lines under the result that both import modes share. @param {ImportResult} res */
 function renderResultNotes(res) {
+  const batch = /** @type {HTMLAnchorElement} */ (document.getElementById('openImportBatch'));
+  const warning = /** @type {HTMLElement} */ (document.getElementById('importCollectionError'));
+  warning.hidden = res.collection_error == null;
+  warning.textContent = warning.hidden ? '' : 'Could not create the import collection. ' +
+    res.collection_error + ' Open Browse and filter by destination folder to find the photos.';
+  batch.hidden = !res.collection_id;
+  if (res.collection_id) batch.href = '/library?collection_id=' + res.collection_id;
   renderChainInfo(res);
   renderTaggingInfo(res);
   renderTiming(res);
