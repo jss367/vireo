@@ -412,3 +412,23 @@ def test_custom_shortcuts_follow_the_view_in_and_out_of_browse(live_server, page
     expect(page.locator("#sizeLabel")).to_be_visible()
     page.locator(".vf-shortcuts").get_by_role("button", name="No ID yet").click()
     expect(cards).to_have_count(5)
+
+
+def test_configured_unrated_in_process_keeps_other_rating_rules(live_server, page):
+    response = page.request.post(live_server["url"] + "/api/config", data={"filter_shortcuts": [
+        {"id": "unrated", "label": "No stars", "rules": {"field": "rating", "op": "is", "value": 0}},
+        {"id": "lower", "label": "Under four", "rules": {"field": "rating", "op": "<=", "value": 3}},
+    ]})
+    assert response.ok, response.text()
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    for label in ("No stars", "Under four"):
+        page.locator(".vf-shortcuts").get_by_role("button", name=label).click()
+    page.get_by_test_id("nav-pipeline").click()
+    page.locator(".vf-filters-btn").click()
+    unrated = page.locator("#vireoFilterPopover").get_by_role("button", name="No stars", exact=True)
+    expect(unrated).to_have_attribute("aria-pressed", "true")
+    unrated.click()
+    expect(unrated).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".vf-chips")).to_contain_text("Under four")
+    expect(page.locator(".vf-chips")).not_to_contain_text("No stars")

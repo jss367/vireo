@@ -771,3 +771,25 @@ def test_specialist_tools_keep_shortcuts_inside_filters(live_server, page, tool)
         expect(page.locator("#viewSort")).to_be_visible(visible=tool != "keywords")
     else:
         expect(page.locator("#gridOptions")).to_be_hidden()
+
+
+def test_grid_escape_then_cancel_pending_select_all(live_server, page):
+    cards = _open(live_server, page, "/library?tool=export")
+    expect(cards).to_have_count(5)
+    cards.first.locator("input").check()
+    summary = page.locator("#gridOptions summary")
+    summary.click()
+    summary.press("Escape")
+    expect(page.locator("#gridSettings")).to_be_hidden()
+    expect(page.locator(".lv-card input:checked")).to_have_count(1)
+    clear = page.locator("#clearSelection")
+    clear.click()
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator("#selectedCount")).to_have_text("Selecting…")
+    expect(clear).to_be_visible()
+    clear.click()
+    expect(page.locator("#selectedCount")).to_be_hidden()
+    held.pop().continue_()

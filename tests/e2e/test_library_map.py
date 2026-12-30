@@ -278,3 +278,20 @@ def test_map_species_picker_browses_beyond_the_first_page_and_searches_aliases(l
     expect(panel.get_by_role("button")).to_have_text("Bird 64")
     page.keyboard.press("Escape")
     expect(panel.get_by_text("Species", exact=True)).to_be_focused()
+
+
+def test_map_round_trip_preserves_temporarily_hidden_panels(live_server, page):
+    page.set_viewport_size({"width": 1360, "height": 850})
+    _open(live_server, page, "browse")
+    expect(page.locator("#libraryInspector")).to_be_visible()
+    page.locator(".lv-card").first.locator("img").click()
+    page.keyboard.press("Tab")
+    expect(page.locator("#librarySidebar")).to_be_hidden()
+    page.locator("#navOverflowBtn").click()
+    page.locator("#navPageSearch").fill("Map")
+    page.locator("#navPageSearch").press("Enter")
+    expect(page.locator(".lv-map")).to_be_visible()
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page.locator("#librarySidebar")).to_be_hidden()
+    expect(page.locator("#libraryInspector")).to_be_hidden()

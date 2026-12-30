@@ -1166,7 +1166,7 @@ function actionLabel() {
   }
   updateInspector();
   showSelection(selected.size);
-  el('clearSelection').hidden = !selected.size && tool !== 'browse';
+  el('clearSelection').hidden = !selected.size && !gridActions?.pending() && tool !== 'browse';
   if (ready && reviewTools.has(tool)) reviewSummary();
 }
 function reviewSummary() {

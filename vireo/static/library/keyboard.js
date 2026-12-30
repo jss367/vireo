@@ -70,6 +70,8 @@ export function bindKeys(signal, viewing, handle) {
     if (!viewing && event.target instanceof Element && event.target !== document.body &&
         !event.target.closest('#library main')) return;
     if (!viewing && event.target instanceof Element && event.target.closest('#libraryFilters')) return;
+    // The open disclosure owns Escape before the grid clears any checks.
+    if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('#gridOptions[open]')) return;
     if (matches(event,'undo') || matches(event,'redo')) {
       const change = matches(event,'undo') ? undo : redo;
       // History stays busy through its status refresh. Queue rapid undo,

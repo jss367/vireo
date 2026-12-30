@@ -1636,6 +1636,14 @@
         `<button type="button" data-preset="${escapeHtml(label)}" aria-pressed="false">${escapeHtml(label)}</button>`).join('')}</div></div>`).join('');
   }
 
+  // A configured shortcut toggles its exact clause. The ordinary rating
+  // picker replaces the first rating rule, which may be a different one.
+  function panelUnrated() {
+    if (!$('.vf-quick .vf-shortcuts')) return null;
+    const shortcut = presetShortcut('Unrated', UNRATED);
+    return shortcut.id ? shortcut : null;
+  }
+
   function renderPresets() {
     const inPanel = !!$('.vf-quick .vf-shortcuts');
     /** @type {HTMLElement[]} */ ($$('.vf-preset-groups [data-preset]')).forEach((btn) => {
@@ -1655,9 +1663,10 @@
       group.hidden = !group.querySelector('[data-preset]:not([hidden])');
     });
     const unrated = /** @type {HTMLElement} */ ($('.vf-unrated'));
-    const label = inPanel ? presetShortcut('Unrated', UNRATED).label : 'Unrated';
+    const shortcut = panelUnrated();
+    const label = shortcut?.label ?? 'Unrated';
     if (unrated.textContent !== label) unrated.textContent = label;
-    const active = presetFor(quickRatingRule())?.[1] === UNRATED;
+    const active = shortcut ? shortcutActive(shortcut) : presetFor(quickRatingRule())?.[1] === UNRATED;
     unrated.classList.toggle('active', active);
     unrated.setAttribute('aria-pressed', String(active));
   }
@@ -2629,7 +2638,11 @@
       const preset = btn ? PRESETS.find(([label]) => label === btn.dataset.preset) : null;
       if (preset) togglePreset(preset);
     });
-    /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', () => toggleQuickRating(UNRATED));
+    /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', () => {
+      const shortcut = panelUnrated();
+      if (shortcut) toggleShortcut(shortcut);
+      else toggleQuickRating(UNRATED);
+    });
   }
 
   function installRuleBuilderEvents() {
