@@ -145,7 +145,8 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     smoke = jobs["e2e-smoke"]
     windows = [row for row in smoke["strategy"]["matrix"]["include"] if row["os"] == "windows-latest"]
-    assert [row["browser"] for row in windows] == ["chromium"]
+    assert [(row["browser"], row["shard"]) for row in windows] == [("chromium", 1), ("chromium", 2)]
+    assert not any("shard" in row for row in smoke["strategy"]["matrix"]["include"] if row not in windows)
     journeys = next(step for step in smoke["steps"] if step.get("id") == "journeys")
     photos = next(step for step in smoke["steps"] if step.get("id") == "photos")
     ports = next(step for step in smoke["steps"] if "netsh" in step.get("run", ""))
@@ -153,7 +154,10 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     assert "netsh interface ipv4 set dynamicportrange tcp 16384 49152" in ports["run"]
     assert smoke["steps"].index(photos) < smoke["steps"].index(ports) < smoke["steps"].index(journeys)
     assert "PYTEST_ADDOPTS" not in photos.get("env", {})
-    assert journeys["env"]["PYTEST_ADDOPTS"] == "-n 2"
+    shard = "${{ matrix.shard && format('--shard {0}/2', matrix.shard) || '' }}"
+    assert journeys["env"]["PYTEST_ADDOPTS"] == f"-n 2 {shard}"
+    evidence = next(step for step in smoke["steps"] if step.get("name") == "Save browser failure evidence")
+    assert "matrix.shard" in evidence["with"]["name"]
     assert journeys["run"] == "bash scripts/browser_smoke.sh ${{ matrix.browser }}"
     assert not journeys.get("continue-on-error")
 
