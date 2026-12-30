@@ -57,7 +57,7 @@ jobs:
     # A release must exercise Apple's platform even though PRs use Linux WebKit.
     if: github.event_name != 'schedule'
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:

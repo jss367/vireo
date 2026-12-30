@@ -958,6 +958,38 @@ def test_review_with_a_rejected_token_asks_for_a_new_one_in_the_dialog(live_serv
     assert reviews[1]["description"] == "Keep these notes"
 
 
+def test_replacing_a_token_keeps_a_running_export_locked(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    page.evaluate("window.open = () => null")
+    page.route("**/api/inat/review", lambda route: route.fulfill(status=401, json={
+        "error": "Paste a new iNaturalist token.", "code": "inat_token_needed",
+    }))
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
+    exports = []
+    page.route("**/api/inat/export", lambda route: exports.append(route))
+    page.locator("#inatReviewBtn").click()
+    setup = page.locator("#inatTokenSetup")
+    expect(setup).to_be_visible()
+
+    export = page.locator("#inatQuickExportBtn")
+    export.click()
+    page.get_by_label("Export folder path").fill("/exports")
+    with page.expect_request("**/api/inat/export"):
+        page.get_by_role("button", name="Export", exact=True).click()
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(setup).to_have_count(0)
+    expect(export).to_have_text("Exporting…")
+    expect(export).to_be_disabled()
+    expect(page.locator("#inatPrepareBatch")).to_be_disabled()
+
+    exports[0].fulfill(status=500, json={"error": "Drive unavailable"})
+    expect(page.locator("#inatQuickExportStatus")).to_contain_text("Drive unavailable")
+    expect(export).to_be_enabled()
+    expect(page.locator("#inatPrepareBatch")).to_be_enabled()
+    expect(page.locator("#inatAdd")).to_be_enabled()
+
+
 def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(live_server, page):
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
     submissions = []
@@ -995,6 +1027,8 @@ def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(li
     assert tokens == [{"token": "new-token"}]
     expect(page.locator("#inatDesc0")).to_have_value("Perched on a wire")
     expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    expect(page.locator("#inatQuickExportBtn")).to_be_enabled()
+    expect(page.locator("#inatPrepareBatch")).to_be_enabled()
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
     assert len(submissions) == 2

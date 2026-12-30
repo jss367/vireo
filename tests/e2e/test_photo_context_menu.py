@@ -280,7 +280,10 @@ def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_
 def test_cull_inspection_menu_is_clickable_above_the_modal(live_server, page):
     _serve_photos(page)
     _open_cull(page, live_server, _results())
-    page.locator('.cull-card[data-photo-id="2"] [data-cull-action="inspect"]').click()
+    card = page.locator('.cull-card[data-photo-id="2"]')
+    # The card shows its tools while the pointer is over it.
+    card.hover()
+    card.locator('[data-cull-action="inspect"]').click()
     dialog = page.locator("#cullInspection")
     expect(dialog).to_be_visible()
     image = dialog.locator('.inspect-frame img[src*="/photos/2/"]')
