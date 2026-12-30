@@ -1,6 +1,6 @@
 // Website edits a copy of the source. Picking a published site must leave
 // the tab's Browse view and the site's saved definition intact.
-import {bindAxes,button,choicePath,drawSavedViews,el,failure,request} from './shared.js';
+import {bindAxes,button,choicePath,drawSavedViews,el,failure,request,taxonChip} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @param {Data} catalog @param {(id:number)=>void} select @param {(scope:Data)=>void} refine */
@@ -25,9 +25,12 @@ export function bindSourceSidebar(catalog,select,refine) {
     bar.replaceChildren();
     if (!scope) return;
     for (const [axis,choice] of Object.entries(/** @type {Data} */ (scope.view.choices))) {
-      const title = labels.get(axis) || String(choice.id);
-      const chip = button(axis + ' · ' + title + ' ×', () => choose(axis,null));
-      chip.title = choicePath(axis,labels.get(axis));
+      const label = labels.get(axis);
+      const title = axis === 'species'
+        ? taxonChip(choice.op,label)
+        : axis + ' · ' + (label || String(choice.id));
+      const chip = button(title + ' ×', () => choose(axis,null));
+      chip.title = choicePath(axis,label);
       bar.append(chip);
     }
     if (scope.saved_id || bar.childElementCount || scope.view.rules || scope.view.visual || scope.view.source.id) {

@@ -2418,7 +2418,7 @@ def test_multiselect_groups_metadata_and_bulk_updates_wildlife_workflow(
         '.selection-keyword-group[data-keyword-type="location"]'
     )
     expect(taxonomy.locator(".selection-keyword-group-title")).to_have_text(
-        "Species"
+        "Taxa"
     )
     expect(taxonomy).to_contain_text("House Sparrow")
     expect(location.locator(".selection-keyword-group-title")).to_have_text(

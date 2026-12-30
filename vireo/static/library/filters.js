@@ -1,5 +1,5 @@
 import {sourceName} from './map-filters.js';
-import {dateLabel} from './shared.js';
+import {dateLabel,taxonChip} from './shared.js';
 
 /** @typedef {Record<string, any>} Rule */
 
@@ -94,7 +94,7 @@ export function describe(rule) {
 }
 
 /** @type {Record<string, string>} */
-const sections = {species:'Species', places:'Place', dates:'Date', folders:'Folder', trips:'Trip',
+const sections = {places:'Place', dates:'Date', folders:'Folder', trips:'Trip',
   imports:'Import', cameras:'Camera', lenses:'Lens'};
 
 /**
@@ -103,6 +103,7 @@ const sections = {species:'Species', places:'Place', dates:'Date', folders:'Fold
  * @param {string} section @param {{id:unknown, op:string}} choice @param {string} [label]
  */
 export function chipLabel(section, choice, label) {
+  if (section === 'species') return taxonChip(choice.op,label);
   const name = sections[section] || 'View';
   if (section === 'dates') {
     const text = dateLabel(/** @type {{id:string, op:string}} */ (choice));
@@ -111,7 +112,7 @@ export function chipLabel(section, choice, label) {
     return choice.id === 'none' ? text : 'Date: ' + text;
   }
   if (!label) return name + ' filter';
-  // "No place tag" and "No identification" already say what they filter.
+  // "No place tag" already says what it filters.
   if (choice.op === 'unassigned') return label;
   if (section === 'folders' && Array.isArray(choice.id) && choice.id.length > 1) return 'Folders: ' + label;
   return name + ': ' + label;

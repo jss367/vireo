@@ -1,6 +1,6 @@
 # Browse one library and save views
 
-Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**. On this page, choose **Help and options → Help** or press **F1** to open Help at **Library views**.
+Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Taxa, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**. On this page, choose **Help and options → Help** or press **F1** to open Help at **Library views**.
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 
@@ -18,7 +18,7 @@ The buttons at the ends of the Browse toolbar show or hide the **Library sidebar
 
 Drag either vertical divider to resize its panel, or focus the divider and use the arrow keys. Double-click the divider to hide the panel. Reopening it restores its width. To reset the width, focus the divider and press **Enter**.
 
-To see more rows in **Species** or any other **Browse by** section, drag the bar below the open list down. Double-click that bar to reset the list height. Vireo remembers each list’s height on this device across Browse and Website.
+To see more rows in **Taxa** or any other **Browse by** section, drag the bar below the open list down. Double-click that bar to reset the list height. Vireo remembers each list’s height on this device across Browse and Website.
 
 ## Find photos
 
@@ -34,9 +34,9 @@ If you need a model or search data, choosing a description opens **Set up visual
 
 Follow progress in **Jobs**. Stopping preserves completed work. To add new photos or include folders you have reconnected, click the visual search count in Browse and run setup again.
 
-**Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Species** continues to show confirmed tags.
+**Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Taxa** shows confirmed tags at every rank.
 
-To see one part of the tree of life, open **Browse by → Species** and choose a group such as **Birds** or **Kingfishers**. The count includes every species in the group. To combine groups, open **Filters → Add filter → Taxonomic group** and check each one, from kingdom to genus. Search by common or scientific name. Choose **is not one of** to leave groups out. Photos without an identification stay in that result, so add **Has species** if you want only identified photos.
+Open **Browse by → Taxa** to choose a species such as **Belted Kingfisher** or a broader group such as **Kingfishers** or **Birds**. Choosing **Birds** adds the filter **Taxon: Birds** and includes photos identified as birds at any rank. To combine groups, open **Filters → Add filter → Taxonomic group** and check each one, from kingdom to genus. Search by common or scientific name. Choose **is not one of** to leave groups out. Photos without an identification stay in that result, so add **Has species** if you want only identified photos.
 
 If a view from a previous release has an **Exact text** chip, choose **Search as separate words** to retry the phrase in the search box. The saved definition stays unchanged until you update it.
 
@@ -124,7 +124,7 @@ Check **Jobs** before retrying. Some files may already have changed. Vireo refus
 
 Choose the button at the right end of the Browse toolbar to open the **Inspector**. Vireo remembers your desktop layout. In a narrow window, the Inspector opens over the grid. Use the **×** in its header to close it.
 
-With no photos checked, the panel summarizes the current view, including its most common species and places. Check one photo for its filename, capture time and tags. Check several to see every assigned keyword and how many photos carry it. **Mixed** means the selected photos have different ratings, flags or color labels. Changing one of those controls sets that field for all checked photos.
+With no photos checked, the panel summarizes the current view, including its most common taxa and places. Check one photo for its filename, capture time and tags. Check several to see every assigned keyword and how many photos carry it. **Mixed** means the selected photos have different ratings, flags or color labels. Changing one of those controls sets that field for all checked photos.
 
 - To tag a whole outing, type a place under **Location** or choose a saved place. **Fill missing** keeps existing locations. **Set on all** asks before replacing any assigned locations. Species and other keywords stay in place. You can assign a location to the entire selection, including photos beyond the loaded grid. One **Undo** restores all previous locations.
 - To use a place you haven’t saved yet, type its name under **Location** and choose **Search Google Maps**. Pick a result, check the name and area shown below the field, then choose **Set**. Vireo saves the place with its position. Your text goes to Google only when you choose the search button. This needs a Google Maps API key in **Settings**.
@@ -184,7 +184,7 @@ Uncheck **Include coordinates** to withhold the location. **Obscured** and **Pri
 
 ## Publish a view
 
-Open **Website** from Browse. The photo view picker carries the current view and its temporary filters. Use the Library sidebar on Website to change the source for publishing or export. Your Browse view stays intact. For a site about one group, such as birds or kingfishers, choose the group under **Browse by → Species**. For several groups, or everything except one, set **Filters → Taxonomic group** in Browse before you open Website. A photo with two species tagged is published under each of them that belongs to the group, so a birds-only site leaves out the horse standing behind the bird. The Highlights page lists the same species. Checking thumbnails in Browse does not change the source. The first count shows the size of the source. The publication summary shows which photos qualify for the chosen content. **Export view photos and metadata** uses the entire selected view.
+Open **Website** from Browse. The photo view picker carries the current view and its temporary filters. Use the Library sidebar on Website to change the source for publishing or export. Your Browse view stays intact. For a site about one group, such as birds or kingfishers, choose the group under **Browse by → Taxa**. For several groups, or everything except one, set **Filters → Taxonomic group** in Browse before you open Website. A photo with two species tagged is published under each of them that belongs to the group, so a birds-only site leaves out the horse standing behind the bird. The Highlights page lists the same species. Checking thumbnails in Browse does not change the source. The first count shows the size of the source. The publication summary shows which photos qualify for the chosen content. **Export view photos and metadata** uses the entire selected view.
 
 To leave one species out, set **Filters → Species** to **is not** in Browse before you open Website. The site keeps that filter the next time you publish it.
 
@@ -210,7 +210,7 @@ Choose **Pages → Audit** to check a saved view, the filtered grid or just the 
 
 You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see progress, pause, resume or cancel. **Open audit results** returns to that run. Each completed check keeps its findings even if you cancel a later check. Results from a fixed review stay separate from the whole library summary. Vireo must stay open for the job to continue.
 
-**Highlights** opens on **Photos** and ranks the photos in your current view by species. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
+**Highlights** opens on **Photos** and ranks the photos in your current view by species. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, taxon or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
 
 While you are in a review tool or on the Highlights page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
 
@@ -319,7 +319,7 @@ If you have multiple whole-library local copies in progress, finish syncing them
 ## Try a trip view
 
 1. Choose **All photos**. In Places, choose Brazil. In Dates, choose 2026. If a parent is hidden because it has only one child, type its name in the section search.
-2. Open **Map**. It uses this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set. Open **Highlights** to see the best photos of each species in this set.
+2. Open **Map**. It uses this same set of photos. Choose a taxon in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set. Open **Highlights** to see the best photos of each species in this set.
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
 4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
@@ -329,7 +329,7 @@ Browse shows your video clips between the photos, where their capture time puts 
 
 Clips follow the filters that make sense for them: dates, trips, folders, rating, flag, file name, type and size, keywords, species you confirmed in the clip, and words in the search box. Any other filter, such as **Place** or **Camera**, applies only to photos. While one is on, the grid leaves clips out and says so, for example “3 videos hidden by the Place filter”. Imported views, snapshots and visual search also show photos only.
 
-Newest, Oldest, Filename and Rating mix clips with photos. Clips have no quality, sharpness or species score, so other orders put them after the last photo. Grouping by day gives each clip its day. Grouping by place, species or folder lists the clips first, under **Videos**.
+Newest, Oldest, Filename and Rating mix clips with photos. Clips have no quality, sharpness or species score, so other orders put them after the last photo. Grouping by day gives each clip its day. Grouping by place, taxon or folder lists the clips first, under **Videos**.
 
 Selecting, editing, processing and exporting apply to photos only. Photo counts leave clips out. Sidebar sections list and count photos, so a species you confirmed only in a clip has no row there.
 

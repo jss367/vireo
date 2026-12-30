@@ -60,12 +60,12 @@ async function viewTags(scope, signal) {
     const {tags} = await request('library/inspector',{...scope,summary:true},signal);
     if (signal.aborted) return;
     const limit = 5;
-    for (const [type,label] of [['taxonomy','species'],['location','locations']]) {
+    for (const [type,label] of [['taxonomy','taxa'],['location','locations']]) {
       const rows = tags.filter((/** @type {Data} */ tag) => tag.type === type);
       if (!rows.length) continue;
       const counts = node('dl');
       counts.id = 'inspector-' + type;
-      body.append(node('h3',type === 'taxonomy' ? 'Top species · confirmed tags' : 'Top ' + label),counts);
+      body.append(node('h3',type === 'taxonomy' ? 'Top taxa · confirmed tags' : 'Top ' + label),counts);
       let expanded = false;
       const more = button('Show all',() => {
         expanded = !expanded;

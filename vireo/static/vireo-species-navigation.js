@@ -145,7 +145,7 @@
     element('clearFolder').hidden = !active.base.folder_id;
     const filtersOnly = !active.choice && !active.dates && !active.places && !active.base.folder_id;
     element('clearSpecies').hidden = !active.choice && !filtersOnly;
-    element('clearSpecies').textContent = active.choice ? 'Clear species' : 'Clear Browse filters';
+    element('clearSpecies').textContent = active.choice ? 'Clear taxon' : 'Clear Browse filters';
     element('speciesPath').replaceChildren();
     element('navigationChoices').replaceChildren();
     element('revealSpecies').hidden = true;
@@ -202,18 +202,19 @@
     /** @param {NavigationAxis} axis */
     constructor(axis) {
       this.axis = axis;
+      this.label = axis === 'species' ? 'taxa' : axis;
       this.modeKey = 'vireo.' + axis + '.mode';
       this.tree = prefs.read(this.modeKey) !== 'list';
       this.details = /** @type {HTMLDetailsElement} */ (element(axis + 'Navigation'));
       const template = /** @type {HTMLTemplateElement} */ (element('navigationPanel'));
       this.details.append(template.content.cloneNode(true));
       this.details.querySelectorAll('[data-part]').forEach(el => { el.id = axis + el.getAttribute('data-part'); });
-      this.details.querySelector('.species-controls [role=group]')?.setAttribute('aria-label', axis + ' display');
+      this.details.querySelector('.species-controls [role=group]')?.setAttribute('aria-label', this.label + ' display');
       this.search = /** @type {HTMLInputElement} */ (element(axis + 'Find'));
-      this.search.placeholder = 'Find ' + axis + '…';
-      this.search.setAttribute('aria-label', 'Find ' + axis + (axis === 'species' ? ' or groups' : ''));
+      this.search.placeholder = 'Find ' + this.label + '…';
+      this.search.setAttribute('aria-label', 'Find ' + this.label);
       this.rows = element(axis + 'Rows');
-      this.rows.setAttribute('aria-label', 'Browse ' + axis);
+      this.rows.setAttribute('aria-label', 'Browse ' + this.label);
       this.status = element(axis + 'Status');
       if (axis === 'dates') {
         this.dateOrder = window.createDateOrder(() => {
@@ -463,7 +464,7 @@
       if (body === this.requestKey && !force) return this.render();
       this.requestKey = body;
       const seq = ++this.generation;
-      this.status.textContent = 'Loading ' + this.axis + '…';
+      this.status.textContent = 'Loading ' + this.label + '…';
       this.rows.replaceChildren();
       this.data = null;
       this.nodes.clear();
@@ -478,7 +479,7 @@
       }).catch(() => {
         if (this.generation !== seq) return;
         this.requestKey = '';
-        this.status.textContent = 'Could not load ' + this.axis + '. ';
+        this.status.textContent = 'Could not load ' + this.label + '. ';
         this.status.append(button('Retry', () => this.refresh(scope(), true)));
       });
     }

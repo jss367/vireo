@@ -260,7 +260,7 @@ export function renderSelectionKeywordSuggestions(/** @type {SelectionKeywordSug
   var html = '';
   selectionPanel.keywords.replace(keywords);
   var groupDefinitions = [
-    { type: 'taxonomy', label: 'Species' },
+    { type: 'taxonomy', label: 'Taxa' },
     { type: 'location', label: 'Locations' },
     { type: 'individual', label: 'Individuals' },
     { type: 'genre', label: 'Genres' },

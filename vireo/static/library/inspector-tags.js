@@ -8,7 +8,7 @@ import {placeEditor, request} from './shared.js';
 /** @typedef {(action:string, body:Record<string,unknown>, confirmation?:VireoConfirmOptions)=>Promise<void>} Save */
 
 const groups = new Map([
-  ['taxonomy','Species'], ['individual','Individuals'], ['genre','Genres'], ['general','Keywords'],
+  ['taxonomy','Taxa'], ['individual','Individuals'], ['genre','Genres'], ['general','Keywords'],
 ]);
 
 /** @param {Selection} data @param {Save} save @param {Tag} tag */
@@ -54,7 +54,7 @@ function tagRow(data, save, tag) {
 
 /** @param {Tag} tag */
 function describe(tag) {
-  const kind = tag.type === 'location' ? 'Location' : groups.get(tag.type);
+  const kind = tag.type === 'location' ? 'Location' : tag.type === 'taxonomy' ? 'Taxon' : groups.get(tag.type);
   return [tag.name, tag.parent, kind].filter(Boolean).join(' · ');
 }
 
