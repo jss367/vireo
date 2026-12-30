@@ -76,6 +76,8 @@ def _drag(page, divider, distance):
     page.mouse.move(x + distance, y, steps=5)
     page.mouse.up()
     settle(page)
+    expect(divider).to_be_focused()
+    assert page.evaluate("window.getSelection().isCollapsed")
 
 
 def test_dividers_keep_grid_usable_and_remember_inspector_width(live_server, page):
