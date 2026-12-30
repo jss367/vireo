@@ -115,8 +115,8 @@ def test_encounter_header_runs_the_clicked_action_before_its_own(live_server, pa
 
     # The species name stops its click, so the header's action does not run.
     page.evaluate("pipelineReviewState.focusedEncounterIdx = null")
-    page.locator('.species-widget .species-name[data-pr-pos="top"]').click()
-    dropdown = page.locator("#spDrop_0_enc_top")
+    page.locator(".encounter-header .species-name").click()
+    dropdown = page.locator("#spDrop_0_enc")
     expect(dropdown).to_have_class(IS_OPEN)
     assert page.evaluate("pipelineReviewState.focusedEncounterIdx") is None
 
