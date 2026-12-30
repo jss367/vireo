@@ -206,10 +206,13 @@ def test_relative_species_score_keeps_precision_across_views(page, live_server):
         "(SELECT id FROM detections WHERE photo_id = ?)", (pid,),
     )
     db.commit()
-    page.route("**/api/config", lambda route: route.fulfill(json={"browse_card_fields": ["prediction_confidence"]}))
-    page.goto(f"{url}/browse")
-    card = page.locator(f'.grid-card[data-id="{pid}"]')
-    expect(card.locator('[title^="Highest relative species score"]')).to_have_text("99.94%")
+    db.catalog_settings.update(db.catalog_key, config_overrides={
+        "browse_card_fields": ["filename", "prediction_confidence"],
+    })
+    db.commit()
+    page.goto(f"{url}/library")
+    card = page.locator(f'.lv-card[data-photo="{pid}"]')
+    expect(card).to_contain_text("Species score 99.94%")
     page.goto(f"{url}/review?photo_id={pid}")
     expect(page.locator(".card").first).to_contain_text("99.94% relative score")
     page.goto(f"{url}/id-conflicts")

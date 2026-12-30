@@ -38,9 +38,8 @@ def test_failed_page_load_shows_a_message(live_server, page, path, pattern):
 
 
 def test_failed_wildlife_change_shows_a_message(live_server, page):
-    _fail(page, "**/api/photos/*/wildlife_excluded")
-    page.goto(live_server["url"] + "/browse")
-    page.locator("#grid > .grid-card").first.click()
-    page.locator("#detailWildlifeExcluded").click()
-    expect(page.locator(".notification-toast")).to_contain_text(
-        "Could not update wildlife classification: Scratch disk is full")
+    _fail(page, "**/api/batch/wildlife-excluded")
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.click()
+    page.get_by_label("No wildlife", exact=True).click()
+    expect(page.locator("#libraryInspector")).to_contain_text("Scratch disk is full")

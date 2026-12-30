@@ -118,7 +118,7 @@ navigation. Edit-save and upload ownership checks similarly prevent stale
 completions from changing newer state.
 
 `navbar-lightbox-subjects.js` is a separate integration module of the navbar.
-Page-specific integrations, such as `browse/lightbox.js`, run after the navbar
+Page-specific integrations, such as `library/boot.js`, run after the navbar
 and reach the lightbox through `navbar-globals.js` (classic pages) or by
 importing it (module pages).
 

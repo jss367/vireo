@@ -3,8 +3,11 @@ from playwright.sync_api import expect
 
 def test_enter_commits_collection_keyword_and_refreshes_preview(live_server, page):
     """Enter commits a rule value without saving or closing the editor."""
-    page.goto(live_server["url"] + "/browse")
-    page.get_by_role("button", name="+ New Collection").click()
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.wait_for()
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#manageCollections").click()
+    page.get_by_role("button", name="New smart collection…").click()
 
     modal = page.locator("#collectionModal")
     value_input = modal.locator("#ruleRows input[type='text']")
@@ -20,8 +23,11 @@ def test_enter_commits_collection_keyword_and_refreshes_preview(live_server, pag
 
 def test_enter_during_ime_composition_does_not_commit_rule(live_server, page):
     """Enter fired while an IME composition is active must not blur the input."""
-    page.goto(live_server["url"] + "/browse")
-    page.get_by_role("button", name="+ New Collection").click()
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.wait_for()
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#manageCollections").click()
+    page.get_by_role("button", name="New smart collection…").click()
 
     modal = page.locator("#collectionModal")
     value_input = modal.locator("#ruleRows input[type='text']")
@@ -38,8 +44,11 @@ def test_enter_during_ime_composition_does_not_commit_rule(live_server, page):
 
 def test_enter_commits_timestamp_between_date_input(live_server, page):
     """Enter in a Date/between rule input blurs the field, leaving the editor open."""
-    page.goto(live_server["url"] + "/browse")
-    page.get_by_role("button", name="+ New Collection").click()
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.wait_for()
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#manageCollections").click()
+    page.get_by_role("button", name="New smart collection…").click()
 
     modal = page.locator("#collectionModal")
     field_select = modal.locator(
@@ -58,8 +67,11 @@ def test_enter_commits_timestamp_between_date_input(live_server, page):
 
 def test_enter_commits_timestamp_recent_days_input(live_server, page):
     """Enter in a Date/recent_days rule input blurs the field, leaving the editor open."""
-    page.goto(live_server["url"] + "/browse")
-    page.get_by_role("button", name="+ New Collection").click()
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card").first.wait_for()
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#manageCollections").click()
+    page.get_by_role("button", name="New smart collection…").click()
 
     modal = page.locator("#collectionModal")
     modal.locator(

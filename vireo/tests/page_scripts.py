@@ -17,7 +17,7 @@ from pathlib import Path
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MODULE_PAGES_PATH = STATIC_DIR.parents[1] / "frontend-module-pages.json"
-# Paths may include a subdirectory: Browse's scripts live in static/browse/.
+# Paths may include a subdirectory such as static/library/.
 # Classic page scripts after the navbar are deferred (see _navbar.html).
 _STATIC_SCRIPT_RE = re.compile(
     r'<script( type="module")?(?: defer)? src="/static/([\w./-]+\.js)"></script>'

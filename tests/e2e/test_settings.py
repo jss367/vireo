@@ -136,8 +136,9 @@ def test_time_format_saves_and_applies_to_photo_cards(live_server, page):
         expect(page.locator("#settingsSaveStatus")).to_contain_text("Saved")
         page.reload()
         expect(page.get_by_label("Time format", exact=True)).to_have_value(value)
-        page.goto(url + "/browse")
-        expect(page.locator(f'.grid-card[data-id="{photo_id}"] .grid-card-info')).to_contain_text(expected)
+        page.goto(url + "/library")
+        page.locator(f'.lv-card[data-photo="{photo_id}"] input').first.check()
+        expect(page.locator("#libraryInspector")).to_contain_text(expected)
 
     # Reset through the schema editor, then verify the curated control follows it.
     response = page.request.delete(url + "/api/settings/global/time_format")

@@ -139,10 +139,11 @@ def test_lightbox_reopen_rejects_old_metadata_and_image_callbacks(live_server, p
         body='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"></svg>',
         content_type="image/svg+xml",
     ))
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
     page.evaluate('''() => {
-        const photo = browseState.photos[0];
+        const card = document.querySelector('.lv-card');
+        const photo = {id:Number(card.dataset.photo),filename:card.dataset.filename};
         const realFetch = window.fetch;
         window.metadataRequests = [];
         window.fetch = (url, ...args) => {

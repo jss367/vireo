@@ -149,7 +149,7 @@ def test_enum_field_is_unavailable_when_page_excludes_every_value(
 
 
 def test_browse_picker_hides_review_only_fields(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     _wait_bar(page)
     page.click(".vf-filters-btn")
     page.click(".vf-add-filter")
@@ -256,7 +256,7 @@ def test_handoff_carries_expression_to_map(live_server, page):
             (photos["hawk1.jpg"],))
 
     page.route("https://unpkg.com/**", stub_leaflet)
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/review?classic=1")
     _wait_bar(page)
     search = page.locator(".vf-search input")
     search.fill("hawk")
@@ -283,7 +283,7 @@ def test_handoff_carries_expression_to_map(live_server, page):
     [("is", "rejected"), ("in", ["rejected"])],
 )
 def test_handoff_hides_misses_for_rejected_flag(live_server, page, op, value):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/review?classic=1")
     _wait_bar(page)
     page.evaluate(
         "([op, value]) => VireoFilter.addRule('flag', op, value)",
@@ -307,7 +307,7 @@ def test_handoff_hides_misses_for_rejected_flag(live_server, page, op, value):
 def test_handoff_keeps_misses_for_compatible_rejected_rules(
     live_server, page, op, value,
 ):
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/review?classic=1")
     _wait_bar(page)
     page.evaluate(
         "([op, value]) => VireoFilter.addRule('flag', op, value)",
@@ -318,80 +318,6 @@ def test_handoff_keeps_misses_for_compatible_rejected_rules(
     page.wait_for_selector(".vf-handoff-menu button", timeout=8000)
     assert page.locator(
         '.vf-handoff-menu [data-handoff-path="/misses"]'
-    ).count() == 1
-
-
-def test_handoff_hides_misses_when_source_has_folder_scope(live_server, page):
-    """A source page with an external scope (Browse sidebar folder,
-    dashboard collection) that lives outside ``state.root`` would lose
-    that scope when the handoff payload — ``{root, visual}`` only — lands
-    on Misses; bulk reject/recompute would then act workspace-wide on
-    photos beyond the source scope. Hide Misses when the source reports
-    such a scope (Codex review r3627693288)."""
-    url = live_server["url"]
-    folder_id = live_server["data"]["folders"][0]
-    page.goto(f"{url}/browse?folder_id={folder_id}")
-    _wait_bar(page)
-    # A rule is required to reveal the handoff button.
-    page.evaluate("VireoFilter.addRule('rating', '>=', 4)")
-
-    page.click(".vf-handoff")
-    page.wait_for_selector(".vf-handoff-menu button", timeout=8000)
-    assert page.locator(
-        '.vf-handoff-menu [data-handoff-path="/misses"]'
-    ).count() == 0
-    # Non-destructive targets remain — this is a Misses-specific guard.
-    assert page.locator(
-        '.vf-handoff-menu [data-handoff-path="/map"]'
-    ).count() == 1
-
-
-def test_handoff_hides_misses_when_source_has_species_refinement(live_server, page):
-    """The Browse species choice is a context rule outside ``state.root``,
-    so the handoff payload would drop it and widen Misses to every species."""
-    page.goto(live_server["url"] + "/browse")
-    _wait_bar(page)
-    page.locator("#speciesRows .species-target", has_text="Red-tailed Hawk").click()
-    expect(page.locator("#speciesView")).to_contain_text("Red-tailed Hawk")
-    page.evaluate("VireoFilter.addRule('rating', '>=', 0)")
-
-    page.click(".vf-handoff")
-    page.wait_for_selector(".vf-handoff-menu button", timeout=8000)
-    assert page.locator(
-        '.vf-handoff-menu [data-handoff-path="/misses"]'
-    ).count() == 0
-    assert page.locator(
-        '.vf-handoff-menu [data-handoff-path="/map"]'
-    ).count() == 1
-
-
-def test_handoff_hides_misses_when_source_has_dashboard_collection_scope(
-    live_server, page,
-):
-    """Companion to the folder-scope guard: a dashboard-composed collection
-    (?dashboard_scope=1&collection_id=...) also lives outside ``state.root``,
-    so the same handoff-payload leak would drop the collection restriction
-    on the way to Misses. Hide Misses when Browse reports that scope too
-    (CodeRabbit review r3627968187)."""
-    import json
-
-    db = live_server["db"]
-    rules = json.dumps([{"field": "extension", "op": "is", "value": ".jpg"}])
-    collection_id = db.collections.add("All JPGs", rules)
-    db.commit()
-
-    url = live_server["url"]
-    page.goto(f"{url}/browse?collection_id={collection_id}&dashboard_scope=1")
-    _wait_bar(page)
-    page.evaluate("VireoFilter.addRule('rating', '>=', 4)")
-
-    page.click(".vf-handoff")
-    page.wait_for_selector(".vf-handoff-menu button", timeout=8000)
-    assert page.locator(
-        '.vf-handoff-menu [data-handoff-path="/misses"]'
-    ).count() == 0
-    assert page.locator(
-        '.vf-handoff-menu [data-handoff-path="/map"]'
     ).count() == 1
 
 
@@ -450,7 +376,7 @@ def test_handoff_shows_misses_when_source_has_no_external_scope(
     """Sanity check the guard doesn't hide Misses when there is no
     external folder/collection scope to lose on handoff."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/review?classic=1")
     _wait_bar(page)
     page.evaluate("VireoFilter.addRule('rating', '>=', 4)")
 

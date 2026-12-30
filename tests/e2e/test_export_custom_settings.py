@@ -8,13 +8,14 @@ from playwright.sync_api import expect
 
 def open_export(page, live_server, view):
     if view == "browse":
-        page.goto(f"{live_server['url']}/browse")
-        page.locator(".grid-card").first.click()
+        page.goto(f"{live_server['url']}/library")
+        page.locator(".lv-card").first.click()
         page.get_by_role("button", name="Export", exact=True).click()
     else:
         photo_id = live_server["data"]["photos"][0]
         page.goto(f"{live_server['url']}/edit/{photo_id}")
         page.locator("#exportBtn").click()
+    expect(page.locator("#exportSubmitBtn")).to_be_visible()
     expect(page.locator("#exportSubmitBtn")).to_be_enabled()
 
 
@@ -81,7 +82,7 @@ def test_custom_export_settings_survive_navigation(live_server, page, source, tm
     page.locator("#exportMetadataCaptureDate").check()
     if source == "browse":
         page.locator("#exportMetadataCaptureTime").check()
-    page.locator("#exportOverlay [data-export-cancel]").click()
+    page.keyboard.press("Escape")
 
     for view in [source, "editor" if source == "browse" else "browse", source]:
         open_export(page, live_server, view)
@@ -101,12 +102,12 @@ def test_custom_export_settings_survive_navigation(live_server, page, source, tm
         expect(page.locator("#exportMetadataCaptureDate")).to_be_checked()
         expect(page.locator("#exportMetadataCaptureTime")).to_be_checked(checked=source == "browse")
         page.locator("#exportTemplate").fill("{original}_share")
-        page.locator("#exportOverlay [data-export-cancel]").click()
+        page.keyboard.press("Escape")
 
 
 @pytest.mark.parametrize("stored", [None, "broken json", "null", "[]"])
 def test_custom_export_without_valid_snapshot_still_opens(live_server, page, stored):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("""stored => {
         localStorage.setItem('vireo.export.lastPreset', 'custom');
         if (stored !== null) localStorage.setItem('vireo.export.customSettings', stored);
@@ -131,7 +132,7 @@ def test_custom_export_without_valid_snapshot_still_opens(live_server, page, sto
     }) for fields in ([42], ["invented"], ["location", "invented"])],
 ])
 def test_legacy_custom_preferences_migrate_across_pages(live_server, page, source, stored):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("""stored => {
         localStorage.setItem('vireo.export.lastPreset', 'custom');
         if (stored !== null) localStorage.setItem('vireo.export.customSettings', stored);
@@ -152,7 +153,7 @@ def test_legacy_custom_preferences_migrate_across_pages(live_server, page, sourc
             expect(page.locator("#exportMetadataCaptureTime")).not_to_be_checked()
         snapshot = page.evaluate("JSON.parse(localStorage.getItem('vireo.export.customSettings'))")
         assert snapshot["metadata_fields"] == ["capture_date", "location"]
-        page.locator("#exportOverlay [data-export-cancel]").click()
+        page.keyboard.press("Escape")
 
 
 @pytest.mark.parametrize("stale_snapshot,previous_preset", [
@@ -182,6 +183,7 @@ def test_snapshot_write_failure_does_not_change_last_preset(
     assert page.evaluate("localStorage.getItem('vireo.export.lastPreset')") == previous_preset
     assert page.evaluate("localStorage.getItem('vireo.export.customSettings')") == previous
     expect(page.get_by_text("Could not remember export settings. You can still export with these settings.", exact=True)).to_be_visible()
+    expect(page.locator("#exportSubmitBtn")).to_be_visible()
     expect(page.locator("#exportSubmitBtn")).to_be_enabled()
     page.evaluate("window.restoreExportStorage()")
     if previous_preset == "custom":
@@ -206,7 +208,7 @@ def test_snapshot_write_failure_does_not_change_last_preset(
 def test_editor_migrates_old_capture_keys_before_snapshot(
     live_server, page, legacy_date, legacy_time, combined, expected,
 ):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("""([date, time, combined]) => {
         localStorage.setItem('vireo.export.lastPreset', 'custom');
         localStorage.setItem('vireo.browse.export.metadata.captureDate', date);

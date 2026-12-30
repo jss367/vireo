@@ -6,6 +6,7 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import detection_store, photo_ingest, workspace_folders
 
+from e2e.library_requests import inspect_on_open
 from vireo.tests.reviewer_helpers import original_frame_detections
 
 
@@ -39,7 +40,8 @@ def test_choose_subject_preview_and_apply_suggestion(live_server, page, tmp_path
     db.commit()
     original_recipe = db.set_photo_edit_recipe(photo_id, {'adjustments': {'exposure': .4, 'contrast': 10}})
     db.commit()
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate("id => openLightbox(id, 'two-subjects.jpg')", photo_id)
     expect(page.locator('#lightboxSubjects')).to_be_visible()
     page.locator('#lightboxSubjectSummary').click()
@@ -83,7 +85,8 @@ def test_existing_photo_can_analyze_without_rerunning_models(live_server, page, 
     detection_store.write_detection_batch(db, photo_id, 'megadetector-v6', original_frame_detections(path, [
         {'box': {'x': .1, 'y': .1, 'w': .5, 'h': .5}, 'confidence': .9, 'category': 'animal'},
     ]))
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate("id => openLightbox(id, 'existing.jpg')", photo_id)
     expect(page.locator('#lightboxSubjects')).to_be_visible()
     page.locator('#lightboxSubjectSummary').click()
@@ -120,7 +123,8 @@ def test_rejecting_a_region_as_not_an_animal_promotes_the_other_subject_and_is_r
     db.predictions.add(stump, 'Mule Deer', .93, 'bioclip')
     db.predictions.add(bird, 'Hairy Woodpecker', .61, 'bioclip')
     db.commit()
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate("id => openLightbox(id, 'stump-and-bird.jpg')", photo_id)
     expect(page.locator('#lightboxSubjects')).to_be_visible()
     page.locator('#lightboxSubjectSummary').click()
@@ -182,7 +186,8 @@ def test_draw_missing_subject_and_retry_scoped_measurements(live_server, page, t
     # A saved crop must not change the coordinate system used for drawing.
     db.set_photo_edit_recipe(photo_id, {'crop': dict(x=.2, y=.2, w=.4, h=.4), 'rotation': 90})
     db.commit()
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate("id => openLightbox(id, 'missing-bird.jpg')", photo_id)
     page.locator('#lightboxSubjectSummary').click()
     expect(page.locator('#lightboxSubjectStatus')).to_contain_text('Full-image classification only')

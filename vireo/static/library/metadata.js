@@ -128,15 +128,26 @@ export function fileDetails(photo,scope,signal,expanded = false) {
   const result = node('div','','li-file');
   const stage = node('div');
   const plot = histogram(stage,signal);
-  plot.addEventListener('toggle',() => {
-    if (!plot.open || stage.childElementCount) return;
-    const image = node('img');
-    image.alt = '';
-    stage.append(image);
-    const src = document.querySelector('[data-photo="' + photo.id + '"] img')?.getAttribute('data-thumbnail-src');
-    image.src = src || '/api/library/media/' + scope.view.catalog + '/' + photo.id + '/thumbnail?v=' + encodeURIComponent(photo.render_key || '');
-    signal.addEventListener('abort',() => image.removeAttribute('src'),{once:true});
-  }, {signal});
+  const image = node('img');
+  image.alt = 'Preview of ' + photo.filename;
+  image.addEventListener('error',()=>{ image.hidden = true; });
+  image.addEventListener('load',()=>{ image.hidden = false; });
+  stage.className = 'li-preview';
+  stage.append(image);
+  const src = document.querySelector('[data-photo="' + photo.id + '"] img')?.getAttribute('data-thumbnail-src');
+  image.src = src || '/api/library/media/' + scope.view.catalog + '/' + photo.id + '/thumbnail?v=' + encodeURIComponent(photo.render_key || '');
+  if (!expanded && window.vireoPhotoIsRawJpegPair(photo) && photo.status !== 'missing') {
+    window.vireoRememberPhotoPair(photo);
+    image.id = 'detailImg';
+    image.dataset.photoId = String(photo.id);
+    image.src = window.vireoThumbnailUrl(photo);
+    const toggle = button('',()=>window.vireoTogglePairSource(photo.id));
+    toggle.id = 'detailSourceControl';
+    stage.append(toggle);
+    queueMicrotask(()=>{ if (!signal.aborted) window.vireoUpdatePairSourceControls(photo.id); });
+  }
+  signal.addEventListener('abort',() => image.removeAttribute('src'),{once:true});
+  result.append(stage);
   const info = embedded(photo,scope,signal);
   info.open = expanded;
   result.append(node('h3','File information'),facts(photo),plot,info);

@@ -26,7 +26,7 @@ def _prepared(mode, options):
 
 def _open(live_server, page, mode, options):
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=_prepared(mode, options)))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1)")
     expect(page.locator("#inatModal")).to_have_class("modal-overlay open")
 
@@ -82,7 +82,7 @@ def test_no_species_omits_the_suggested_name_and_account_taxon_id(live_server, p
     page.route("**/api/inat/submit", lambda route: route.fulfill(json={
         "observation_url": "https://www.inaturalist.org/observations/1",
     }))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1, {name: 'Haemorhous mexicanus', id: 100, login: 'birder'})")
     picker = page.locator("#inatSpecies0")
     taxon = page.locator("#inatTaxon0")
@@ -149,7 +149,7 @@ def test_the_note_names_the_location_pick_of_the_species_chosen(live_server, pag
 def test_the_note_names_the_location_pick_of_the_prefilled_species(live_server, page):
     prepared = {**_prepared("quick", [{**OPTIONS[1], "location_pick": PICK}]), "location_pick": PICK}
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=prepared))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1)")
     expect(page.locator("#inatLocationPick0")).to_have_text("By location: " + PICK)
 
@@ -537,7 +537,7 @@ def test_quick_dialog_keeps_edit_opt_out_when_switching_to_direct(live_server, p
     ))
     page.route("**/api/inat/token", lambda r: r.fulfill(json={"ok": True, "login": "birder"}))
     page.route("**/api/inat/submit", lambda r: r.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"}))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     with page.expect_request("**/api/inat/prepare/1") as request:
         page.evaluate("submitToInat(1)")
     assert request.value.headers["x-vireo-publication"] == "auto"
@@ -590,7 +590,7 @@ def test_geoprivacy_explains_only_the_active_setting_and_omission_is_reversible(
 def test_quick_dialog_disables_location_for_photo_without_gps(live_server, page):
     prepared = {**_prepared("quick", OPTIONS), "latitude": None, "longitude": None}
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=prepared))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1)")
     expect(page.locator("#inatIncludeLocation0")).to_be_disabled()
     expect(page.locator("#inatCard0 .inat-hint")).to_have_count(0)
@@ -598,7 +598,7 @@ def test_quick_dialog_disables_location_for_photo_without_gps(live_server, page)
 
 def test_quick_batch_clears_cached_coordinates_for_only_the_unchecked_photo(live_server, page):
     page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("quick", OPTIONS)))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInatBatch([1, 2])")
     link = page.locator("#inatCard0 a[data-inat-upload]")
     location = page.locator("#inatCard0").get_by_role("checkbox", name="Location (JPEG and upload link)")
@@ -639,7 +639,7 @@ def test_add_observation_preserves_each_photos_tags_and_coordinates(live_server,
 
     page.route("**/api/inat/prepare/*", prepare)
     page.route("**/api/jobs/inat-submit", submit)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1)")
     dialog = page.locator("#inatModal")
     first = dialog.locator("#inatCard0")
@@ -695,7 +695,7 @@ def test_add_view_sends_other_photos_of_the_same_animal_as_one_observation(live_
 
     page.route("**/api/inat/prepare/*", prepare)
     page.route("**/api/inat/submit", submit)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1)")
     dialog = page.locator("#inatModal")
     card = dialog.locator("#inatCard0")
@@ -730,7 +730,7 @@ def test_removing_observation_keeps_remaining_fields_and_prevents_invalid_batch(
 
     page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
     page.route("**/api/inat/submit", submit)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInatBatch([1, 2, 3])")
     page.locator("#inatTab1").click()
     page.locator("#inatLat1").fill("91")
@@ -757,7 +757,7 @@ def test_invalid_tags_stop_the_whole_batch_before_upload(live_server, page):
     page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=prepared))
     posted = []
     page.route("**/api/jobs/inat-submit", lambda route: posted.append(route.request.post_data_json))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInatBatch([1, 2])")
     page.locator("#inatTab1").click()
     page.locator("#inatCard1 .inat-tag").click()
@@ -1008,7 +1008,7 @@ def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(li
     page.route("**/api/inat/submit", submit)
     page.route("**/api/inat/token", lambda route: (
         tokens.append(route.request.post_data_json), route.fulfill(json={"login": "birder"})))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1, {login: 'birder', name: 'Cardinalis cardinalis', id: 5})")
     page.locator("#inatDesc0").fill("Perched on a wire")
     page.locator("#inatSubmitBtn").click()
@@ -1055,7 +1055,7 @@ def test_add_view_after_a_token_retry_can_go_back_to_the_review(live_server, pag
     page.route("**/api/inat/prepare/*", prepare)
     page.route("**/api/inat/submit", submit)
     page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInat(1)")
     dialog = page.locator("#inatModal")
     card = dialog.locator("#inatCard0")
@@ -1097,7 +1097,7 @@ def test_token_retry_sends_the_later_observation_after_an_earlier_success(live_s
 
     page.route("**/api/jobs/inat-submit", submit)
     page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("submitToInatBatch([1, 2])")
     expect(page.locator("#inatTab1")).to_be_visible()
     page.locator("#inatSubmitBtn").click()

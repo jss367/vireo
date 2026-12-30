@@ -11,18 +11,13 @@ rejected badge — not just the last-clicked one.
 
 
 def run(session):
-    session.goto("/browse")
-    session.page.wait_for_selector(".grid-card[data-id]", state="visible", timeout=5000)
+    session.goto("/library")
+    session.page.wait_for_selector(".lv-card[data-photo]")
     # Keyboard handler bails out when _shortcuts hasn't been fetched yet. Browse
     # is ES modules: import the page's own config module to read it.
-    session.page.wait_for_function(
-        "async () => (await import('/static/browse/config.js'))._shortcuts !== null",
-        timeout=5000,
-    )
-
     ids = session.eval(
-        """(() => Array.from(document.querySelectorAll('.grid-card[data-id]'))
-            .slice(0, 3).map(c => parseInt(c.dataset.id, 10)))()"""
+        """(() => Array.from(document.querySelectorAll('.lv-card[data-photo]'))
+            .slice(0, 3).map(c => parseInt(c.dataset.photo, 10)))()"""
     )
     session.assert_that(
         len(ids) == 3,
@@ -38,16 +33,16 @@ def run(session):
     # by the OS as a right-click and opens the context menu instead of
     # dispatching a multi-select click. The JS handler accepts metaKey OR
     # ctrlKey, so Meta works on all platforms.
-    session.page.click(f'.grid-card[data-id="{ids[0]}"]')
+    session.page.click(f'.lv-card[data-photo="{ids[0]}"]')
     session.page.click(
-        f'.grid-card[data-id="{ids[1]}"]', modifiers=["Meta"]
+        f'.lv-card[data-photo="{ids[1]}"]', modifiers=["Meta"]
     )
     session.page.click(
-        f'.grid-card[data-id="{ids[2]}"]', modifiers=["Meta"]
+        f'.lv-card[data-photo="{ids[2]}"]', modifiers=["Meta"]
     )
     session.screenshot("after-multiselect")
 
-    sel_size = session.eval("(async () => (await import('/static/browse/selection-state.js')).selection.batchIds.size)()")
+    sel_size = session.eval("Vireo.pageHook('getActiveSelection')().length")
     session.assert_that(
         sel_size == 3,
         f"selectedPhotos should contain all three clicked photos; got size={sel_size}",
@@ -60,15 +55,7 @@ def run(session):
         lambda r: "/api/batch/flag" in r.url and r.request.method == "POST",
         timeout=5000,
     ) as resp_info:
-        session.page.evaluate(
-            """() => {
-                const evt = new KeyboardEvent('keydown', {
-                    key: 'x', code: 'KeyX', bubbles: true, cancelable: true,
-                });
-                document.dispatchEvent(evt);
-            }"""
-        )
-
+        session.page.keyboard.press("x")
     resp = resp_info.value
     session.assert_that(
         resp.status == 200,
@@ -76,16 +63,16 @@ def run(session):
     )
     session.screenshot("after-reject-shortcut")
 
-    session.goto("/browse")
-    session.page.wait_for_selector(".grid-card[data-id]", state="visible", timeout=5000)
+    session.goto("/library")
+    session.page.wait_for_selector(".lv-card[data-photo]")
 
     flagged = session.eval(
         f"""(() => {{
             const wanted = {ids};
             return wanted.map(id => {{
-                const card = document.querySelector(`.grid-card[data-id="${{id}}"]`);
+                const card = document.querySelector(`.lv-card[data-photo="${{id}}"]`);
                 if (!card) return [id, 'card-missing'];
-                return [id, card.querySelector('.grid-card-flag.flag-rejected') ? 'rejected' : 'not-rejected'];
+                return [id, card.querySelector('.lv-card-flag.lv-reject') ? 'rejected' : 'not-rejected'];
             }});
         }})()"""
     )

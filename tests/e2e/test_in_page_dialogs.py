@@ -52,7 +52,7 @@ def _watch_page_keys(page):
 
 
 def test_only_the_confirm_button_answers_yes(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
 
     _ask(page)
     expect(page.locator(f"{DIALOG} h3")).to_have_text("Delete it?")
@@ -79,7 +79,7 @@ def test_only_the_confirm_button_answers_yes(live_server, page):
 
 
 def test_a_second_question_is_declined_while_one_is_open(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _ask(page)
 
     assert page.evaluate("Vireo.confirm({title: 'Another?'})") is False
@@ -92,7 +92,7 @@ def test_a_second_question_is_declined_while_one_is_open(live_server, page):
 def test_keys_do_not_reach_the_page_behind_the_question(live_server, page):
     """A shortcut pressed while the question is open must not act on the
     photo behind it, and Esc must close only the question."""
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _watch_page_keys(page)
 
     _ask(page)
@@ -112,7 +112,7 @@ def test_keys_do_not_reach_the_page_behind_the_question(live_server, page):
 def test_prompt_takes_typing_and_enter_accepts(live_server, page):
     """Typing goes to the prompt's field and nowhere else: "x" and "p" are
     Browse's reject and pick shortcuts."""
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _watch_page_keys(page)
 
     _prompt(page, {"title": "Rename collection", "label": "Collection name", "value": "Old name"})
@@ -132,7 +132,7 @@ def test_prompt_takes_typing_and_enter_accepts(live_server, page):
 
 
 def test_prompt_cancel_and_escape_answer_null(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _watch_page_keys(page)
 
     _prompt(page, {"title": "Name this snapshot"})
@@ -160,7 +160,7 @@ def test_prompt_cancel_and_escape_answer_null(live_server, page):
 
 
 def test_prompt_with_choices_answers_one_of_them(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
 
     _prompt(page, {
         "title": "Add as a highlight for which species?",
@@ -179,7 +179,7 @@ def test_prompt_with_choices_answers_one_of_them(live_server, page):
 def test_alert_is_shown_until_closed_and_waits_for_an_open_dialog(live_server, page):
     """A notice asked while a question is open is shown once the question
     closes, not dropped."""
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _watch_page_keys(page)
 
     _ask(page)
@@ -211,10 +211,10 @@ def test_a_photo_of_two_species_asks_which_one_to_highlight(live_server, page):
     """The chooser is a prompt; a native one returns null in the desktop app,
     which left "Make best of all time…" doing nothing."""
     page.add_init_script(DESKTOP_NATIVE_DIALOGS)
-    page.goto(f"{live_server['url']}/browse")
-    card = page.locator(".grid-card").first
+    page.goto(f"{live_server['url']}/library")
+    card = page.locator(".lv-card").first
     card.wait_for(state="visible")
-    photo_id = int(card.get_attribute("data-id"))
+    photo_id = int(card.get_attribute("data-photo"))
     saved = []
     page.route(f"**/api/photos/{photo_id}", lambda route: route.fulfill(json={
         "id": photo_id, "life_list": [{"species": "Mallard"}, {"species": "Wood Duck"}],
@@ -282,10 +282,10 @@ def test_trash_failure_asks_before_deleting_permanently(live_server, page):
     """In the desktop app a native confirm() is always "yes", so a failed
     Trash would go straight on to a permanent delete."""
     page.add_init_script(DESKTOP_NATIVE_DIALOGS)
-    page.goto(f"{live_server['url']}/browse")
-    card = page.locator(".grid-card").first
+    page.goto(f"{live_server['url']}/library")
+    card = page.locator(".lv-card").first
     card.wait_for(state="visible")
-    photo_id = int(card.get_attribute("data-id"))
+    photo_id = int(card.get_attribute("data-photo"))
     server = TrashFailure(page, photo_id)
     record_toasts(page)
 

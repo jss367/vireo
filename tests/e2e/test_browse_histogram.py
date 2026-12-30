@@ -16,12 +16,13 @@ def png(color):
 
 
 def open_photo(live_server, page, color="black"):
-    page.route("**/thumbnails/*.jpg*", lambda route: route.fulfill(
+    page.route("**/api/library/media/*/*/thumbnail*", lambda route: route.fulfill(
         content_type="image/png", body=png(color),
     ))
-    page.goto(live_server["url"] + "/browse")
-    page.locator("#grid .grid-card").first.click()
-    expect(page.locator("#browseHistogram")).to_be_visible()
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card input").first.check()
+    page.locator(".lv-histogram summary").click()
+    expect(page.locator(".lv-histogram canvas")).to_be_visible()
 
 
 @pytest.mark.parametrize("color,low,high", [
@@ -32,18 +33,17 @@ def open_photo(live_server, page, color="black"):
 ])
 def test_histogram_measures_displayed_preview(live_server, page, color, low, high):
     open_photo(live_server, page, color)
-    expect(page.locator("#browseHistogramLow")).to_have_text("Near black " + low)
-    expect(page.locator("#browseHistogramHigh")).to_have_text("Near channel limit " + high)
-    expect(page.locator("#browseHistogramStatus")).to_have_text("Sampled from the displayed preview.")
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near black " + low)
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near channel limit " + high)
     # The graph is actually drawn, rather than only filling the text readouts.
-    assert page.locator("#browseHistogram").evaluate(
+    assert page.locator(".lv-histogram canvas").evaluate(
         "canvas => canvas.getContext('2d').getImageData(0, 0, 256, 82).data.some(v => v > 0)"
     )
 
 
 def test_histogram_channel_bins_and_thresholds(live_server, page):
     open_photo(live_server, page)
-    result = page.evaluate("""() => pageModules.histogram.measureHistogram(new Uint8ClampedArray([
+    result = page.evaluate("""() => measurePreviewHistogram(new Uint8ClampedArray([
         0, 0, 0, 255, 3, 3, 3, 255, 4, 4, 4, 255,
         252, 0, 0, 255, 253, 0, 0, 255, 0, 255, 0, 255,
         255, 255, 255, 0
@@ -57,29 +57,28 @@ def test_histogram_channel_bins_and_thresholds(live_server, page):
 
 def test_histogram_updates_after_preview_source_change(live_server, page):
     open_photo(live_server, page)
-    expect(page.locator("#browseHistogramLow")).to_have_text("Near black ~100.0%")
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near black ~100.0%")
     # Lightbox edits and paired-source switches replace detailImg's src too.
     page.route("**/edited-preview.png", lambda route: route.fulfill(
         content_type="image/png", body=png("white"),
     ))
-    page.evaluate("document.getElementById('detailImg').src = '/edited-preview.png'")
-    expect(page.locator("#browseHistogramHigh")).to_have_text("Near channel limit ~100.0%")
-    expect(page.locator("#browseHistogramLow")).to_have_text("Near black ~0.00%")
+    page.evaluate("document.querySelector('.li-preview img').src = '/edited-preview.png'")
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near channel limit ~100.0%")
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near black ~0.00%")
 
 
 def test_failed_preview_clears_old_measurements_and_recovers(live_server, page):
     open_photo(live_server, page)
     page.route("**/missing-preview.png", lambda route: route.fulfill(status=404))
-    page.evaluate("document.getElementById('detailImg').src = '/missing-preview.png'")
-    expect(page.locator("#browseHistogramStatus")).to_have_text("Preview histogram unavailable.")
-    expect(page.locator("#browseHistogram")).to_be_hidden()
-    expect(page.locator("#browseHistogramValues")).to_be_hidden()
+    page.evaluate("document.querySelector('.li-preview img').src = '/missing-preview.png'")
+    expect(page.locator(".lv-histogram small")).to_contain_text("Preview histogram unavailable.")
+    expect(page.locator(".lv-histogram canvas")).to_be_hidden()
     page.route("**/recovered-preview.png", lambda route: route.fulfill(
         content_type="image/png", body=png("white"),
     ))
-    page.evaluate("document.getElementById('detailImg').src = '/recovered-preview.png'")
-    expect(page.locator("#browseHistogram")).to_be_visible()
-    expect(page.locator("#browseHistogramHigh")).to_have_text("Near channel limit ~100.0%")
+    page.evaluate("document.querySelector('.li-preview img').src = '/recovered-preview.png'")
+    expect(page.locator(".lv-histogram canvas")).to_be_visible()
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near channel limit ~100.0%")
 
 
 def test_preview_loading_hides_previous_measurements(live_server, page):
@@ -87,37 +86,29 @@ def test_preview_loading_hides_previous_measurements(live_server, page):
     held = []
     page.route("**/delayed-preview.png", lambda route: held.append(route))
     with page.expect_request("**/delayed-preview.png"):
-        page.evaluate("document.getElementById('detailImg').src = '/delayed-preview.png'")
-    expect(page.locator("#browseHistogramStatus")).to_have_text("Loading preview…")
-    expect(page.locator("#browseHistogram")).to_be_hidden()
-    expect(page.locator("#browseHistogramValues")).to_be_hidden()
+        page.evaluate("document.querySelector('.li-preview img').src = '/delayed-preview.png'")
+    expect(page.locator(".lv-histogram small")).to_contain_text("Loading preview…")
+    expect(page.locator(".lv-histogram canvas")).to_be_hidden()
     held[0].fulfill(content_type="image/png", body=png("white"))
-    expect(page.locator("#browseHistogram")).to_be_visible()
-    expect(page.locator("#browseHistogramHigh")).to_have_text("Near channel limit ~100.0%")
+    expect(page.locator(".lv-histogram canvas")).to_be_visible()
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near channel limit ~100.0%")
 
 
 def test_selection_change_clears_histogram_while_detail_is_loading(live_server, page):
     open_photo(live_server, page)
-    held = []
-    page.route("**/api/photos/*", lambda route: held.append(route))
-    with page.expect_request("**/api/photos/*"):
-        page.locator("#grid .grid-card").nth(1).click()
-    expect(page.locator("#browseHistogram")).to_be_hidden()
-    expect(page.locator("#browseHistogramValues")).to_be_hidden()
-    # An old preview load cannot revive the previous photo's measurements.
-    page.evaluate("document.getElementById('detailImg').dispatchEvent(new Event('load'))")
-    expect(page.locator("#browseHistogram")).to_be_hidden()
-    held[0].continue_()
-    expect(page.locator("#browseHistogram")).to_be_visible()
-
-
-def test_histogram_hidden_for_batch_and_restored_for_single(live_server, page):
-    open_photo(live_server, page)
-    page.locator("#grid .grid-card").nth(1).click(modifiers=["ControlOrMeta"])
-    expect(page.locator("#browseHistogramSection")).to_be_hidden()
-    page.locator("#grid .grid-card").nth(2).click()
-    expect(page.locator("#browseHistogram")).to_be_visible()
-    expect(page.locator("#browseHistogramLow")).to_have_text("Near black ~100.0%")
+    page.route("**/api/library/media/*/*/thumbnail*", lambda route: route.fulfill(content_type="image/png", body=png("white")))
+    old_preview = page.locator(".li-preview img").element_handle()
+    page.locator(".lv-card input").first.uncheck()
+    page.wait_for_function("img => !img.isConnected", arg=old_preview)
+    expect(page.locator(".lv-histogram canvas")).to_be_hidden()
+    page.locator(".lv-card input").nth(1).check()
+    page.route("**/second-preview.png", lambda route: route.fulfill(content_type="image/png", body=png("white")))
+    page.locator(".li-preview img").evaluate("img => img.src = '/second-preview.png'")
+    page.locator(".lv-histogram").evaluate("el => el.open = true")
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near channel limit ~100.0%")
+    old_preview.evaluate("img => img.dispatchEvent(new Event('load'))")
+    expect(page.locator(".lv-histogram canvas")).to_be_visible()
+    expect(page.locator(".lv-histogram small")).to_contain_text("Near channel limit ~100.0%")
 
 
 def test_histogram_visual_preview(live_server, page):
@@ -128,16 +119,16 @@ def test_histogram_visual_preview(live_server, page):
                          for mean in (100, 140, 170)) for _ in range(256 * 160)])
     output = BytesIO()
     image.save(output, format="PNG")
-    page.route("**/thumbnails/*.jpg*", lambda route: route.fulfill(
+    page.route("**/api/library/media/*/*/thumbnail*", lambda route: route.fulfill(
         content_type="image/png", body=output.getvalue(),
     ))
     page.set_viewport_size({"width": 1440, "height": 1000})
-    page.goto(live_server["url"] + "/browse")
-    page.locator("#grid .grid-card").first.click()
-    expect(page.locator("#browseHistogram")).to_be_visible()
-    for element in ("#browseHistogramLow", "#browseHistogramHigh", "#browseHistogramStatus"):
-        expect(page.locator(element)).to_be_visible()
-    assert page.locator("#browseHistogramSection").evaluate(
+    page.goto(live_server["url"] + "/library")
+    page.locator(".lv-card input").first.check()
+    page.locator(".lv-histogram summary").click()
+    expect(page.locator(".lv-histogram canvas")).to_be_visible()
+    expect(page.locator(".lv-histogram small")).to_be_visible()
+    assert page.locator(".lv-histogram").evaluate(
         "section => section.scrollWidth <= section.clientWidth"
     )
     destination = Path(__file__).resolve().parents[2] / ".context" / "browse-histogram.png"

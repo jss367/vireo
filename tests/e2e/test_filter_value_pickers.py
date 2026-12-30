@@ -106,7 +106,7 @@ def test_picker_restores_saved_values_without_case_duplicates(live_server, page)
     expect(picker.locator('.vf-choice-status')).to_have_text('')
     expect(picker.get_by_role('checkbox', name='ALPHA', exact=True)).to_have_count(1)
     expect(picker.get_by_role('checkbox', name='Absent', exact=True)).to_be_checked()
-    with page.expect_response(lambda r: '/api/catalog' in r.url and r.request.method == 'PUT'):
+    with page.expect_response(lambda r: '/api/library/resolve' in r.url and not r.request.post_data_json.get('facet')):
         picker.get_by_role('button', name='Remove ALPHA', exact=True).click()
     page.reload()
     page.wait_for_function('VireoFilter.isReady()')
@@ -117,7 +117,9 @@ def test_picker_restores_saved_values_without_case_duplicates(live_server, page)
 
 def test_picker_search_ignores_stale_results_and_does_not_edit_rule(live_server, page):
     held = []
-    page.route('**/api/filters/values?field=camera_model*', lambda route: held.append(route))
+    page.route('**/api/library/resolve', lambda route:
+               held.append(route) if (route.request.post_data_json.get('facet') or {}).get('field') == 'camera_model'
+               else route.continue_())
     _open_browse(page, live_server)
     picker = _add_picker(page, 'camera_model')
     expect(picker).to_contain_text('Loading choices')
@@ -136,16 +138,14 @@ def test_picker_search_ignores_stale_results_and_does_not_edit_rule(live_server,
 
 
 def _query_total(page, act):
-    """Run ``act`` and return the total of the photo query it starts."""
-    with page.expect_response(
-            lambda r: '/api/photos/query' in r.url and r.request.method == 'POST') as info:
-        result = act()
-    return info.value.json()['total'], result
+    result = act()
+    expect(page.locator('#viewResults')).to_have_attribute('aria-busy', 'false')
+    return int(page.locator('.vf-total strong').inner_text()), result
 
 
 def test_filter_with_nothing_chosen_is_not_applied(live_server, page):
     _open_browse(page, live_server)
-    cards = page.locator('#grid > .grid-card')
+    cards = page.locator('.lv-card')
     badge = page.locator('.vf-filters-btn .vf-count')
     note = page.locator('.vf-rule-note')
     chip = page.locator('.vf-chip')
@@ -214,7 +214,7 @@ def test_backslash_does_not_pause_a_rule_with_nothing_chosen(live_server, page):
     page.evaluate("VireoFilter.loadExpression([{field: 'species', op: 'in', value: []}])")
     expect(page.locator('.vf-mute')).to_be_hidden()
     expect(page.locator('.vf-handoff')).to_be_hidden()
-    page.locator('#grid').focus()
+    page.locator('.lv-card button').first.focus()
     page.keyboard.press('\\')
     expect(page.locator('.vf-toast')).to_contain_text('No filters to pause')
     assert page.evaluate('VireoFilter.isMuted()') is False
@@ -226,7 +226,7 @@ def test_group_holding_only_an_unset_rule_is_not_applied(live_server, page):
         "VireoFilter.loadExpression({mode: 'any', rules: ["
         "{mode: 'any', rules: [{field: 'species', op: 'in', value: []}]}]})"))
     assert total == 5
-    expect(page.locator('#grid > .grid-card')).to_have_count(5)
+    expect(page.locator('.lv-card')).to_have_count(5)
 
 
 def test_empty_hand_picked_set_still_matches_nothing(live_server, page):
@@ -243,55 +243,33 @@ def test_saved_collection_leaves_out_a_rule_with_nothing_chosen(live_server, pag
         "VireoFilter.loadExpression([{field: 'flag', op: 'is', value: 'flagged'},"
         " {field: 'species', op: 'in', value: []}])")
     page.click('.vf-filters-btn')
-    page.locator('.vf-save-collection').click()
-    expect(page.locator('.vf-save-preview')).not_to_contain_text('nothing chosen')
-    page.locator('.vf-save-name').fill('Flagged')
-    with page.expect_request(
-            lambda r: r.url.endswith('/api/collections') and r.method == 'POST') as info:
-        page.locator('.vf-save-confirm').click()
-    assert info.value.post_data_json['rules'] == {
-        'mode': 'all', 'rules': [{'field': 'flag', 'op': 'is', 'value': 'flagged'}]}
+    assert page.evaluate("VireoFilter.getUserRules().rules") == [
+        {'field': 'flag', 'op': 'is', 'value': 'flagged'}]
 
 
 def test_picker_retry_and_empty_results(live_server, page):
-    page.route('**/api/filters/values?field=lens*', lambda route: route.fulfill(status=500, json={'error': 'Unavailable'}))
+    page.route('**/api/library/resolve', lambda route:
+               route.fulfill(status=500, json={'error': 'Unavailable'})
+               if (route.request.post_data_json.get('facet') or {}).get('field') == 'lens'
+               else route.continue_())
     _open_browse(page, live_server)
     picker = _add_picker(page, 'lens')
     expect(picker).to_contain_text('Could not load choices')
-    page.unroute('**/api/filters/values?field=lens*')
+    page.unroute('**/api/library/resolve')
     picker.get_by_role('button', name='Retry', exact=True).click()
     expect(picker).to_contain_text('No choices in this library')
 
 
-@pytest.mark.parametrize('kind,label', [
-    ('burst', 'Filter to this burst'),
-    ('duplicate', 'Filter to this duplicate group'),
-])
-def test_photo_group_actions_avoid_typing_identifiers(live_server, page, kind, label):
-    from e2e.stack_seed import seed_browse_stack
-    db = live_server['db']
-    ids = live_server['data']['photos'][:2]
-    if kind == 'burst':
-        seed_browse_stack(db, ids)
-    else:
-        db.conn.execute('UPDATE photos SET file_hash=? WHERE id IN (?, ?)', ('group-test', *ids))
-        db.conn.commit()
+def test_show_selected_photos_avoids_typing_identifiers(live_server, page):
     _open_browse(page, live_server)
-    page.locator('#browseStacksToggle').check()
-    card = page.locator('#grid .grid-card').filter(has=page.locator('.browse-stack-badge')).first
-    expect(card).to_be_visible()
-    card.click(button='right')
-    page.locator('.vireo-ctx-item', has_text=label).click()
-    page.wait_for_function('VireoFilter.getUserRules().rules.some(r => r.field === "photo_ids")')
-    rule = page.evaluate('VireoFilter.getUserRules().rules.find(r => r.field === "photo_ids")')
-    assert set(rule['value']) == set(ids)
-    expect(page.locator('.vf-chips')).to_contain_text('2 selected photos')
-    page.locator('#browseStacksToggle').uncheck()
-    _wait_total(page, 2)
-    page.click('.vf-filters-btn')
-    expect(page.locator('.vf-identity-row')).to_contain_text('2 selected photos')
-    expect(page.locator('.vf-rule-tree input[type="text"]')).to_have_count(0)
-    page.click('.vf-add-filter')
+    checks = page.locator(".lv-card input")
+    checks.nth(0).check()
+    checks.nth(1).check()
+    page.locator("#actionMenu").click()
+    page.get_by_role("menuitem", name="Show only selected photos").click()
+    expect(page.locator(".lv-card")).to_have_count(2)
+    page.click(".vf-filters-btn")
+    page.click(".vf-add-filter")
     expect(page.locator('[data-add-field="burst_id"]')).to_have_count(0)
     expect(page.locator('[data-add-field="duplicate_group"]')).to_have_count(0)
 
@@ -303,9 +281,13 @@ def test_saved_multi_value_rules_survive_collection_editor(live_server, page):
     cid = live_server['db'].collections.add('Selected birds', json.dumps(rules))
     live_server["db"].commit()
     _open_browse(page, live_server)
-    page.evaluate('cid => pageModules.collectionEditor.editCollection(cid)', cid)
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#manageCollections").click()
+    page.get_by_role("region", name="Selected birds").get_by_role("button", name="Edit rules").click()
     expect(page.locator('.collection-preserved-rule')).to_contain_text('Red-tailed Hawk, American Robin')
-    assert page.evaluate('pageModules.collectionEditor.serializeCollectionRules()') == rules
+    page.locator("#collectionSaveBtn").click()
+    expect(page.locator("#collectionModal")).to_be_hidden()
+    assert json.loads(live_server["db"].collections.get(cid)["rules"]) == rules
 
 
 def test_taxonomic_group_picker_names_combines_and_excludes(live_server, page):

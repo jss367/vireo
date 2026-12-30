@@ -143,7 +143,7 @@ def test_new_images_banner_drives_import(fresh_server, page):
     _clear_new_images_cache()
 
     # --- Step 2: visit any Vireo page; banner should appear. ---
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     # The bell signals the notice before the panel is opened.
     expect(page.locator("#notificationBadge")).to_be_visible(timeout=5000)
     open_notices(page)
@@ -182,8 +182,8 @@ def test_new_images_banner_drives_import(fresh_server, page):
     assert photo_row is not None, "Import did not index IMG_0001.JPG"
 
     # --- Step 7: navigate to /browse and confirm the photo is visible. ---
-    page.goto(f"{url}/browse")
-    card = page.locator(".grid-card[data-filename='IMG_0001.JPG']")
+    page.goto(f"{url}/library")
+    card = page.locator(".lv-card[data-filename='IMG_0001.JPG']")
     expect(card).to_be_visible(timeout=5000)
 
 
@@ -205,7 +205,7 @@ def test_banner_click_during_walk_shows_preparing_state(fresh_server, page, monk
     _write_jpeg(photo_dir / "IMG_0002.JPG")
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     banner = page.locator("#newImagesBanner")
     expect(banner).to_be_visible(timeout=5000)
@@ -281,7 +281,7 @@ def test_banner_reports_offline_folder_instead_of_failing(fresh_server, page, mo
     )
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     banner = page.locator("#newImagesBanner")
     expect(banner).to_be_visible(timeout=5000)
@@ -326,7 +326,7 @@ def test_banner_count_discloses_unchecked_offline_folder(fresh_server, page, mon
     )
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     banner = page.locator("#newImagesBanner")
     expect(banner).to_be_visible(timeout=5000)
@@ -360,7 +360,7 @@ def test_dismissed_count_rearms_when_a_folder_goes_offline(fresh_server, page, m
     workspace_folders.add_workspace_folder(db, ws_id, nas_id)
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     banner = page.locator("#newImagesBanner")
     expect(banner).to_be_visible(timeout=5000)
@@ -405,7 +405,7 @@ def test_offline_banner_offers_a_manual_recheck(fresh_server, page, monkeypatch)
     monkeypatch.setattr(volume_reachability, "get_shared", lambda: gate)
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     expect(page.locator("#newImagesBanner")).to_be_visible(timeout=5000)
     msg = page.locator("#newImagesMsg")
@@ -441,7 +441,7 @@ def test_check_again_is_not_swallowed_by_an_in_flight_poll(fresh_server, page, m
     monkeypatch.setattr(volume_reachability, "get_shared", lambda: gate)
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     msg = page.locator("#newImagesMsg")
     expect(msg).to_contain_text("Couldn't check for new images", timeout=5000)
@@ -492,7 +492,7 @@ def test_check_again_releases_the_button_when_the_recheck_fails(
     monkeypatch.setattr(volume_reachability, "get_shared", lambda: gate)
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     msg = page.locator("#newImagesMsg")
     expect(msg).to_contain_text("Couldn't check for new images", timeout=5000)
@@ -529,7 +529,7 @@ def test_check_again_releases_the_button_when_the_follow_up_poll_fails(
     monkeypatch.setattr(volume_reachability, "get_shared", lambda: gate)
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     msg = page.locator("#newImagesMsg")
     expect(msg).to_contain_text("Couldn't check for new images", timeout=5000)
@@ -565,7 +565,7 @@ def test_a_poll_landing_mid_recheck_does_not_release_the_button(
     monkeypatch.setattr(volume_reachability, "get_shared", lambda: gate)
     _clear_new_images_cache()
 
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     open_notices(page)
     msg = page.locator("#newImagesMsg")
     expect(msg).to_contain_text("Couldn't check for new images", timeout=5000)

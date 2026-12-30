@@ -7,7 +7,6 @@ from unittest.mock import Mock
 import pytest
 from playwright.sync_api import Error, TimeoutError
 
-from e2e.module_pages import install_page_module_exposure
 from e2e.navbar_modules import install_navbar_exposure
 from e2e.navigation import install_initial_navigation_retry
 
@@ -117,7 +116,6 @@ def test_retry_still_exposes_modules_after_success(context, live_server):
     page.goto = fail_first_goto
     install_initial_navigation_retry(page)
     install_navbar_exposure(page)
-    install_page_module_exposure(page, "browse", "browseState")
     after_navigation = Mock()
     page.after_navigation.append(after_navigation)
 
@@ -127,6 +125,6 @@ def test_retry_still_exposes_modules_after_success(context, live_server):
     assert response.status == 200
     assert attempts == [url, url]
     after_navigation.assert_called_once_with(page)
-    assert page.evaluate("browseState === pageModules.state.state")
+    assert page.url.endswith("/library")
     assert page.evaluate("typeof vireoLightboxViewport") == "object"
-    page.wait_for_selector("#grid .grid-card")
+    page.wait_for_selector(".lv-card")

@@ -11,8 +11,6 @@ from e2e.in_page_dialogs import accept_dialog
 from e2e.library_filters import add_filter
 from e2e.library_requests import card_id, hold, idle, settle, targets
 from e2e.stack_seed import seed_browse_stack
-from e2e.test_browse_keyword_scroll import _seed_filtered_library
-from e2e.test_browse_pending_archive_badge import _pending_archive
 from e2e.test_library_recovery import _home
 from e2e.test_library_scroll import _pages
 
@@ -354,3 +352,31 @@ def test_revalidate_unloaded_tagged_frames_after_membership_change(live_server, 
     else:
         expect(page.locator("#coverage")).to_contain_text("158 photos")
         expect(cards.locator("input:checked")).to_have_count(80)
+
+
+def _seed_filtered_library(db, folder_id, count=160):
+    """Photos that all match one keyword, so a keyword filter is scrollable."""
+    kw = db.keywords.add("Marsh")
+    db.commit()
+    for i in range(count):
+        pid = photo_ingest.add_photo(
+            db, folder_id=folder_id,
+            filename=f"marsh{i:03d}.jpg",
+            extension=".jpg",
+            file_size=1000,
+            file_mtime=1.0,
+            timestamp=f"2024-05-01T{i // 60:02d}:{i % 60:02d}:00",
+        )
+        keyword_tagging.tag_photo(db, pid, kw)
+        db.commit()
+    return kw
+
+
+def _pending_archive(db, workspace_id, staging, destination):
+    db.conn.execute(
+        "INSERT INTO pending_archives "
+        "(id, workspace_id, destination, staging_destination, target_json) "
+        "VALUES (?, ?, ?, ?, '{}')",
+        ("import-kept-locally", workspace_id, destination, str(staging)),
+    )
+    db.conn.commit()

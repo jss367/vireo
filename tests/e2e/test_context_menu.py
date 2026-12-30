@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 def test_open_context_menu_at_cursor(live_server, page):
     """openContextMenu() places the menu near the event coords and renders items."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
 
     page.evaluate("""
         window.__ctx_hit = null;
@@ -31,7 +31,7 @@ def test_open_context_menu_at_cursor(live_server, page):
 
 def test_context_menu_dismiss_outside_click(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
 
     page.evaluate("""
         openContextMenu({clientX: 100, clientY: 100},
@@ -45,7 +45,7 @@ def test_context_menu_dismiss_outside_click(live_server, page):
 
 def test_context_menu_escape_closes(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
 
     page.evaluate("""
         openContextMenu({clientX: 50, clientY: 50},
@@ -65,7 +65,7 @@ def test_escape_does_not_propagate_to_page(live_server, page):
     captures the behavior independently so the shared component owns it.
     """
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
 
     page.evaluate(
         """() => {
@@ -85,7 +85,7 @@ def test_escape_does_not_propagate_to_page(live_server, page):
 
 def test_context_menu_chip_row_renders_and_fires(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     page.evaluate("""() => {
         window.__ctx_chip = null;
         openContextMenu({clientX: 100, clientY: 100}, [
@@ -107,7 +107,7 @@ def test_context_menu_chip_row_renders_and_fires(live_server, page):
 
 def test_coerce_selection_inside_keeps_set(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     out = page.evaluate("""() => {
         const sel = new Set([1, 2, 3]);
         const result = coerceSelectionOnContext(sel, 2);
@@ -120,7 +120,7 @@ def test_coerce_selection_inside_keeps_set(live_server, page):
 
 def test_coerce_selection_outside_replaces(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     out = page.evaluate("""() => {
         const sel = new Set([1, 2, 3]);
         const result = coerceSelectionOnContext(sel, 99);
@@ -133,7 +133,7 @@ def test_coerce_selection_outside_replaces(live_server, page):
 
 def test_coerce_selection_string_ids(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     out = page.evaluate("""() => {
         const sel = new Set(["1", "2", "3"]);
         const result = coerceSelectionOnContext(sel, "2");
@@ -145,7 +145,7 @@ def test_coerce_selection_string_ids(live_server, page):
 
 def test_coerce_selection_null_id_noop(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/browse")
+    page.goto(f"{url}/library")
     out = page.evaluate("""() => {
         const sel = new Set(["a", "b"]);
         const result = coerceSelectionOnContext(sel, null);

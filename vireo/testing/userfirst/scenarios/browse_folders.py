@@ -1,4 +1,4 @@
-"""Regression scenario for #597: orphan folders stay visible on /browse.
+"""Regression scenario for #597: orphan folders stay visible in Library.
 
 A folder whose ``parent_id`` points at an unlinked (or ``status != 'ok'``)
 parent used to disappear from the browse sidebar tree — the renderer groups
@@ -13,26 +13,16 @@ must still appear in the browse sidebar.
 
 
 def run(session):
-    session.goto("/browse")
-    session.page.wait_for_selector("#folderTree .tree-item", state="visible", timeout=5000)
+    session.goto("/library")
+    session.page.wait_for_selector(".lv-card[data-photo]")
+    session.page.locator("#viewAxes summary", has_text="Folders").click()
+    rows = session.page.locator("#viewAxes details:has(> summary:text-is('Folders')) .lv-grow[data-row]")
+    rows.first.wait_for()
     session.screenshot("browse-folder-tree")
+    tree = rows.evaluate_all("rows => rows.map(r => ({id:r.dataset.row,name:r.textContent.trim()}))")
 
-    tree = session.eval(
-        """(() => {
-            return Array.from(document.querySelectorAll('#folderTree .tree-item'))
-                .map(el => {
-                    const nameEl = el.querySelector(
-                        'span:not(.tree-indent):not(.tree-toggle):not(.count)'
-                    );
-                    return {
-                        id: parseInt(el.dataset.folderId, 10),
-                        name: (nameEl ? nameEl.textContent : '').trim(),
-                    };
-                });
-        })()"""
-    )
-
-    names = [t["name"] for t in tree]
+    # Compact folder rows include the path prefix even when the parent has no row.
+    names = [t["name"].rsplit("/", 1)[-1] for t in tree]
     session.assert_that(
         "2024" in names,
         f"expected orphan-parent folder '2024' to appear in sidebar; got {names!r}",
@@ -48,28 +38,15 @@ def run(session):
     )
 
     # Clicking the orphan folder should filter the grid to its one photo.
-    orphan = next((t for t in tree if t["name"] == "2024"), None)
-    if orphan is None:
+    if "2024" not in names:
         return
 
-    session.page.click(f'#folderTree .tree-item[data-folder-id="{orphan["id"]}"]')
-    # Wait until the grid has narrowed to exactly the orphan's one photo. The
-    # unfiltered grid contains both archive2024_01.jpg and inbox_01.jpg, so
-    # asserting only that archive2024 is present would pass on a filter no-op.
-    session.page.wait_for_function(
-        f'() => {{'
-        f'  const cards = Array.from(document.querySelectorAll(\'.grid-card[data-id]\'));'
-        f'  const item = document.querySelector(\'#folderTree .tree-item[data-folder-id="{orphan["id"]}"]\');'
-        f'  return item && item.classList.contains(\'active\')'
-        f'    && cards.length === 1'
-        f'    && (cards[0].dataset.filename || \'\').includes(\'archive2024\');'
-        f'}}',
-        timeout=5000,
-    )
+    rows.filter(has_text="2024").first.click()
+    session.page.wait_for_function("document.querySelectorAll('.lv-card').length === 1")
     session.screenshot("browse-folder-filtered")
 
     filtered_filenames = session.eval(
-        """(() => Array.from(document.querySelectorAll('.grid-card[data-id]'))
+        """(() => Array.from(document.querySelectorAll('.lv-card[data-photo]'))
             .map(c => c.dataset.filename || ''))()"""
     )
     session.assert_that(

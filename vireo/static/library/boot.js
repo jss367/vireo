@@ -1,5 +1,5 @@
 import {calendar,drawDetections,gridControls,smartCollections} from './grid-tools.js';
-import {cardBadges,evidence,detailedGrid,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
+import {cardBadges,evidence,reviewLocations,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
 import {folderMenu} from './folder-menu.js';
 import {selectionPredictions} from './predictions.js';
 import {runAction} from './batch-actions.js';
@@ -170,7 +170,17 @@ function transfer(old) {
 el('manageCollections').addEventListener('click',()=>{
   if (ready) smartCollections(browseCollection).catch(failure);
 });
-el('detailedGrid').addEventListener('click',()=>{ if (ready) detailedGrid(scope,'grid'); });
+/** @param {string} field @param {string|boolean} value */
+function gridFilter(field,value) {
+  if (!ready) return;
+  const rules = [scope.view.rules || []].flat().filter(rule=>rule.field !== field);
+  if (value) rules.push({field,value});
+  if (rules.length) scope.view.rules = rules;
+  else delete scope.view.rules;
+  relax();
+}
+el('viewMedia').addEventListener('change',()=>gridFilter('library_media',input('viewMedia').value));
+el('onlineOnly').addEventListener('change',()=>gridFilter('available_photos',input('onlineOnly').checked));
 const inspectPreference = 'vireo.library.inspectOnOpen';
 input('inspectOnOpen').checked = localStorage.getItem(inspectPreference) === 'true';
 el('inspectOnOpen').addEventListener('change',()=>{
@@ -429,6 +439,10 @@ function syncView() {
   }
 }
 function chips() {
+  const active = [scope.view.rules || []].flat();
+  el('viewMedia').hidden = el('availabilityLabel').hidden = tool !== 'browse';
+  input('viewMedia').value = active.find(rule=>rule.field === 'library_media')?.value || '';
+  input('onlineOnly').checked = active.some(rule=>rule.field === 'available_photos');
   syncView();
   const bar = el('filterChips');
   bar.replaceChildren();
@@ -1064,13 +1078,15 @@ el('backToKeywords').addEventListener('click', async () => {
 function card(row) {
   const div = node('article','',row.cover ? 'lv-frame' : 'lv-card');
   div.dataset.photo = String(row.id);
+  if (row.filename) div.dataset.filename = row.filename;
   tint(div,row);
   div.toggleAttribute('data-offline',row.folder_status === 'missing');
   const open = button('', () => detail(row.id, row));
   open.addEventListener('click',event=>{
-    if (event.detail === 2 && tool === 'browse' && input('inspectOnOpen').checked && inspectPhoto(row.id)) {
-      event.stopImmediatePropagation();
-    }
+    if (event.detail !== 2 || tool !== 'browse' || !input('inspectOnOpen').checked) return;
+    // WebKit does not focus a clicked button. Nested viewer tools need a return target.
+    open.focus({preventScroll:true});
+    if (inspectPhoto(row.id)) event.stopImmediatePropagation();
   },{capture:true});
   const preview = node('span', '', 'lv-thumbnail');
   const placeholder = node('span', 'Loading thumbnail…');
@@ -1127,6 +1143,7 @@ function card(row) {
         evidence:()=>ids.length > 1 ? selectionPredictions(scope,ids).catch(failure) : evidence(scope,row.id),
         edit:()=>edit(), versions:()=>editFromView(row.id,signal,{showVersions:true}), copy:()=>createCopy(scope,row.id,signal,edit),
         open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
+        locations:time=>reviewLocations(ids,catalog.active,time),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
       });
@@ -1785,7 +1802,9 @@ el('actionMenu').addEventListener('click', () => {
   /** @type {[string, (() => unknown)?, {disabled?:boolean, disabledHint?:string, danger?:boolean}?][]} */
   const commands = [['Export…',()=>previewAction('export')],['Process…',()=>previewAction('process')],
     ['Fixed collection…',()=>previewAction('collection')]];
-  if (ids.length) commands.push([''],['Detailed grid for selection…',()=>detailedGrid(scope,'grid',ids)]);
+  if (ids.length) commands.push([''],['Show only selected photos',()=>{ refine({field:'photo_ids',value:ids}); relax(); }],
+    ['Name locations from GPS',()=>reviewLocations(ids,catalog.active,false)],
+    ['Group missing GPS by time',()=>reviewLocations(ids,catalog.active,true)]);
   if (ids.length > 1) for (const {label,onClick,disabled,disabledHint} of composites(ids)) {
     commands.push([label,onClick,{disabled,disabledHint}]);
   }
@@ -1844,12 +1863,12 @@ async function loadFromHistory(checked = history.state?.toolSelection, position 
   await detail(back.id, back.comparison).catch(failure);
 }
 
-/** @param {number} id */
-async function openLinkedPhoto(id) {
+/** @param {number} id @param {Scope|null} linked */
+async function openLinkedPhoto(id, linked = null) {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid photo link.');
   if (query.has('catalog') && query.get('catalog') !== catalog.catalog) throw new Error('Photo belongs to another catalog.');
   /** @type {Scope} */
-  const target = {view:fresh()};
+  const target = linked || {view:fresh()};
   if (query.has('library_review')) {
     // The link names one fixed review set. Check the photo is in it before
     // the grid shows anything, so a stale link never opens other photos.
@@ -1916,7 +1935,23 @@ async function start() {
   /** @type {number[]|undefined} */ let checked;
   const linked = history.state?.scope ? null : linkedScope(query,fresh());
   if (history.state?.scope) restore(history.state);
-  else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));
+  else if (query.has('library_selection')) {
+    // Older tabs passed the selection separately so URLs never contained a large batch.
+    const raw = sessionStorage.getItem('vireo.browse.transfer');
+    const batch = history.state?.librarySelection || (raw && JSON.parse(raw));
+    const ids = batch?.ids;
+    if (!batch?.key || batch.key !== query.get('library_selection') || batch.scope?.view?.catalog !== catalog.catalog ||
+        (ids !== undefined && (!Array.isArray(ids) || !ids.length || !ids.every(Number.isSafeInteger)))) {
+      throw new Error('This temporary selection has expired. Select the photos again in Browse.');
+    }
+    await request('library/resolve',{...batch.scope,selection:ids,browse_rules:true});
+    scope = batch.scope;
+    if (ids) {
+      checked = ids;
+      refine({field:'photo_ids',value:ids});
+    }
+    restoreBar(scope.view);
+  } else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')),linked);
   else if (query.has('view')) {
     if (query.has('catalog') && query.get('catalog') !== catalog.catalog) throw new Error('View belongs to another catalog.');
     await openSaved(Number(query.get('view')),false);
@@ -1950,7 +1985,8 @@ async function start() {
   await loadFromHistory(checked, position, Number.isSafeInteger(focus) && focus > 0 ? focus : 0);
   if (query.has('species_export')) return reviewSpeciesExport().catch(failure);
   if (query.get('folders') === 'add') await openFolderDraft();
-  else if (query.has('folders')) await libraryFolders();
+  else if (query.has('folders') || query.get('panel') === 'folder') await libraryFolders();
+  else if (query.get('panel') === 'collections') await smartCollections(browseCollection,'',Number(query.get('edit_rules')),true);
 }
 function idleBrowse() {
   return ready && tool === 'browse' && !document.hidden && !inspecting() && !selected.size &&
@@ -2068,6 +2104,7 @@ window.Vireo.registerPageHooks({
   openExportModal: openLibraryExport,
   openLibraryTool: openLibraryTool,
   getActiveSelection: activePhotos,
+  getDetailPhotoId: () => Number(document.getElementById('detailImg')?.dataset.photoId) || null,
   moveBrowseSelection: step => {
     if (dialog.open) {
       const next = dialog.querySelector(step < 0 ? '.lv-previous' : '.lv-next');
@@ -2087,7 +2124,10 @@ window.Vireo.registerPageHooks({
   batchAddKeyword: () => openDetails(activePhotos(),'keyword'),
   addToCollection: () => openDetails(activePhotos(),'collection'),
   openCaptureTimeModal: () => openDetails(activePhotos(),'time'),
-  openPhotoExportModal: ids => previewAction('export',ids),
+  openPhotoExportModal: ids => {
+    if (inspecting()) window.closeLightbox();
+    return previewAction('export',ids);
+  },
   getPhotoMenuOptions: (_id,target) => target.closest('#browseCompareOverlay')
     ? {closePreview:() => el('browseCompareOverlay').click()} : undefined,
 });

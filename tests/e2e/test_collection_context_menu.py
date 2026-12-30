@@ -1,266 +1,44 @@
-"""E2E tests for the collection sidebar right-click context menu (Task 9).
+"""Manage both smart and fixed collections without leaving Browse."""
 
-Menu items:
-- Filter by this collection
-- separator
-- Rename
-- Duplicate
-- separator
-- Delete collection
-"""
+import json
 
+import pytest
 from playwright.sync_api import expect
 
-from e2e.in_page_dialogs import answer_dialogs
 
-
-def _seed_collection(live_server, name="Test Pick"):
-    """Create a collection via the Flask test client directly (avoids racy
-    page.evaluate(fetch) seeding)."""
-    import json as _json
-    # Use requests-style client through the live_server's db: easiest path is
-    # adding the row directly via the bound db handle, since that matches what
-    # other e2e helpers do.
+def _open(live_server, page):
     db = live_server["db"]
     with db.transaction():
-        return db.collections.add(name, _json.dumps([]))
+        cid = db.collections.add("Picks", json.dumps([{"field": "rating", "op": ">=", "value": 4}]))
+    page.goto(live_server["url"] + "/browse?panel=collections")
+    group = page.get_by_role("region", name="Picks", exact=True)
+    expect(group).to_be_visible()
+    return cid, group
 
 
-def test_collection_right_click_shows_menu(live_server, page):
-    """Right-clicking a collection tree-item opens the collection menu."""
-    _seed_collection(live_server, "Test Pick")
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-
-    item = page.locator(
-        ".tree-item[data-collection-id]", has_text="Test Pick"
-    ).first
-    item.wait_for(state="visible")
-    item.click(button="right")
-
-    menu = page.locator(".vireo-ctx-menu")
-    expect(menu).to_be_visible()
-    for label in [
-        "Filter by this collection",
-        "Rename",
-        "Duplicate",
-        "Delete collection",
-    ]:
-        expect(
-            menu.locator(".vireo-ctx-item", has_text=label)
-        ).to_be_visible()
+@pytest.mark.parametrize("action,method", [("Rename…", "PUT"), ("Duplicate", "POST"), ("Delete…", "DELETE")])
+def test_collection_actions(live_server, page, action, method):
+    cid, group = _open(live_server, page)
+    api = f"**/api/collections/{cid}" + ("/duplicate" if method == "POST" else "")
+    with page.expect_response(api) as response:
+        group.get_by_role("button", name=action).click()
+        if method == "PUT":
+            page.get_by_label("Collection name", exact=True).fill("Keepers")
+            page.get_by_role("button", name="Rename", exact=True).click()
+        elif method == "DELETE":
+            page.get_by_role("button", name="Delete collection").click()
+    assert response.value.ok and response.value.request.method == method
+    if method == "POST":
+        expect(page.locator("#dialogBody section")).to_have_count(2)
+    else:
+        expect(group).to_have_count(0)
+    if method == "PUT":
+        expect(page.get_by_role("region", name="Keepers")).to_be_visible()
+    expect(page.locator(".lv-card")).to_have_count(5)
 
 
-def test_collection_filter_fires_filter(live_server, page):
-    """Clicking 'Filter by this collection' opens its rules into the bar."""
-    import json as _json
-    db = live_server["db"]
-    db.collections.add(
-        "Picks A", _json.dumps([{"field": "extension", "op": "is", "value": ".jpg"}]),
-    )
-    db.commit()
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-
-    item = page.locator(
-        ".tree-item[data-collection-id]", has_text="Picks A"
-    ).first
-    item.wait_for(state="visible")
-    item.click(button="right")
-
-    menu = page.locator(".vireo-ctx-menu")
-    expect(menu).to_be_visible()
-    menu.locator(
-        ".vireo-ctx-item", has_text="Filter by this collection"
-    ).click()
-    expect(menu).to_be_hidden()
-
-    # Collections open into the filter bar as editable chips (Phase 5).
-    page.wait_for_function(
-        "document.querySelector('.vf-chips') && "
-        "document.querySelector('.vf-chips').textContent.includes('File extension')",
-        timeout=4000,
-    )
-
-
-def test_collection_click_preserves_selected_member_position(live_server, page):
-    """Switching into a collection should keep a selected member anchored.
-
-    Regression: filterByCollection() cleared selectedPhotoId before loading the
-    collection, so a focused photo disappeared from selection even when it was
-    present in the destination collection.
-    """
-    import json as _json
-
-    db = live_server["db"]
-    target_id = live_server["data"]["photos"][3]
-    cid = db.collections.add(
-        "All Test Photos",
-        _json.dumps([{"field": "all"}]),
-    )
-    db.commit()
-
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-
-    card = page.locator(f'.grid-card[data-id="{target_id}"]')
-    card.wait_for(state="visible")
-    card.click()
-
-    # Selection shows the batch bar and shrinks the grid. The resize observer
-    # may reposition the card on the next frame; record the resulting anchor,
-    # rather than its transient position immediately after the click.
-    page.evaluate(
-        "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
-    )
-    before_top = page.evaluate(
-        """(photoId) => {
-          const card = document.querySelector(`.grid-card[data-id="${photoId}"]`);
-          const container = document.getElementById('gridContainer');
-          return Math.round(card.getBoundingClientRect().top - container.getBoundingClientRect().top);
-        }""",
-        target_id,
-    )
-
-    page.locator(
-        ".tree-item[data-collection-id]", has_text="All Test Photos"
-    ).click()
-
-    # The "all" sentinel collection opens as an empty expression (show
-    # everything); the selected member must survive the switch.
-    page.wait_for_function(
-        f"pageModules.selectionState.selection.focusedPhotoId === {target_id}",
-        timeout=3000,
-    )
-    page.locator(f'.grid-card[data-id="{target_id}"]').wait_for(state="visible")
-    assert page.evaluate(
-        """(photoId) => document
-          .querySelector(`.grid-card[data-id="${photoId}"]`)
-          .classList.contains('selected')""",
-        target_id,
-    )
-
-    page.wait_for_function(
-        """([photoId, beforeTop]) => {
-          const card = document.querySelector(`.grid-card[data-id="${photoId}"]`);
-          const container = document.getElementById('gridContainer');
-          if (!card || !container) return false;
-          const top = Math.round(card.getBoundingClientRect().top - container.getBoundingClientRect().top);
-          return Math.abs(top - beforeTop) <= 1;
-        }""",
-        arg=[target_id, before_top],
-        timeout=3000,
-    )
-    after_top = page.evaluate(
-        """(photoId) => {
-          const card = document.querySelector(`.grid-card[data-id="${photoId}"]`);
-          const container = document.getElementById('gridContainer');
-          return Math.round(card.getBoundingClientRect().top - container.getBoundingClientRect().top);
-        }""",
-        target_id,
-    )
-    assert abs(after_top - before_top) <= 1
-
-
-# NOTE (Phase 5): the four stale-anchor-scan orchestration tests that lived
-# here exercised filterByCollection's bespoke await/anchor pipeline, which
-# was deleted when collections started opening into the filter bar. The
-# shared resetAndLoad path they now route through has its own epoch/anchor
-# guards, covered by test_browse_search_empty_state.py (anchor preservation
-# on filter change) and test_browse_single_select.py
-# (test_filterByCollection_clears_multiselect_set).
-
-
-def test_collection_duplicate_fires_endpoint_and_rerenders(live_server, page):
-    """Clicking 'Duplicate' POSTs to /duplicate and re-renders the list."""
-    _seed_collection(live_server, "Picks B")
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-
-    item = page.locator(
-        ".tree-item[data-collection-id]", has_text="Picks B"
-    ).first
-    item.wait_for(state="visible")
-    item.click(button="right")
-
-    menu = page.locator(".vireo-ctx-menu")
-    expect(menu).to_be_visible()
-
-    with page.expect_response(
-        lambda r: "/duplicate" in r.url and r.status == 200
-    ):
-        menu.locator(".vireo-ctx-item", has_text="Duplicate").click()
-
-    # After duplicate, the list re-renders with the copy visible.
-    expect(
-        page.locator(
-            ".tree-item[data-collection-id]", has_text="Picks B (copy)"
-        )
-    ).to_be_visible()
-
-
-def test_collection_rename_fires_put(live_server, page):
-    """Clicking 'Rename' prompts and PUTs the new name."""
-    _seed_collection(live_server, "Picks C")
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-
-    item = page.locator(
-        ".tree-item[data-collection-id]", has_text="Picks C"
-    ).first
-    item.wait_for(state="visible")
-
-    # Accept the rename prompt with a new name. Register BEFORE clicking the
-    # menu item (the dialog may fire synchronously).
-    answer_dialogs(page, text="Picks C Renamed")
-
-    item.click(button="right")
-    menu = page.locator(".vireo-ctx-menu")
-    expect(menu).to_be_visible()
-
-    with page.expect_response(
-        lambda r: "/api/collections/" in r.url
-        and r.request.method == "PUT"
-        and r.status == 200
-    ):
-        menu.locator(".vireo-ctx-item", has_text="Rename").click()
-
-    # List re-renders with the new name.
-    expect(
-        page.locator(
-            ".tree-item[data-collection-id]", has_text="Picks C Renamed"
-        )
-    ).to_be_visible()
-
-
-def test_collection_delete_fires_endpoint(live_server, page):
-    """Clicking 'Delete collection' confirms and DELETEs."""
-    cid = _seed_collection(live_server, "Picks D")
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-
-    item = page.locator(
-        ".tree-item[data-collection-id]", has_text="Picks D"
-    ).first
-    item.wait_for(state="visible")
-
-    # Auto-accept the confirm dialog BEFORE clicking.
-    answer_dialogs(page)
-
-    item.click(button="right")
-    menu = page.locator(".vireo-ctx-menu")
-    expect(menu).to_be_visible()
-
-    with page.expect_response(
-        lambda r: r.url.endswith(f"/api/collections/{cid}")
-        and r.request.method == "DELETE"
-        and r.status == 200
-    ):
-        menu.locator(".vireo-ctx-item", has_text="Delete collection").click()
-
-    # List re-renders without the deleted collection.
-    expect(
-        page.locator(
-            ".tree-item[data-collection-id]", has_text="Picks D"
-        )
-    ).to_have_count(0)
+def test_collection_browse_uses_saved_filter(live_server, page):
+    _, group = _open(live_server, page)
+    group.get_by_role("button", name="Browse photos").click()
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator(".lv-card")).to_contain_text("hawk1.jpg")

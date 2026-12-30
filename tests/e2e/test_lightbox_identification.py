@@ -5,6 +5,8 @@ import json
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.library_requests import inspect_on_open
+
 
 def _open(page, ids, *, read_only=False):
     page.evaluate(
@@ -32,7 +34,8 @@ def _change(page, species):
 def test_species_lookup_keeps_the_highlighted_prediction(live_server, page):
     held = []
     page.route("**/api/species/search?*", lambda route: held.append(route))
-    page.goto(live_server["url"] + "/browse")
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
     _open(page, live_server["data"]["photos"][1:2])
     page.locator("#lightboxChangeSpecies").click()
     field = page.locator("#lightboxSpeciesInput")
@@ -53,7 +56,8 @@ def test_search_for_a_species_with_separate_words(live_server, page):
     name = "Black-crowned Night Heron"
     db.keywords.add(name, is_species=True)
     db.commit()
-    page.goto(live_server["url"] + "/browse")
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
     _open(page, live_server["data"]["photos"][1:2])
     page.locator("#lightboxChangeSpecies").click()
     field = page.locator("#lightboxSpeciesForm").get_by_label("Species name")
@@ -78,7 +82,8 @@ def test_confirm_uses_the_displayed_consensus_on_one_frame_then_change_and_undo(
             row['detection_id'], row['model'], 'burst', 2, 3, json.dumps({'Cooper’s Hawk': 2, 'Red-tailed Hawk': 1}),
         )
     db.commit()
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     _open(page, [first, other])
     expect(page.locator('#lightboxSpeciesLabel')).to_have_text('Cooper’s Hawk')
     expect(page.locator('#lightboxSpeciesStatus')).to_have_text('Suggested')
@@ -129,7 +134,8 @@ def test_mark_unknown_defers_the_subject_and_can_be_revisited(live_server, page)
 
 def test_navigation_and_read_only_invalidate_species_changes_before_apply(live_server, page):
     first, other = live_server['data']['photos'][1], live_server['data']['photos'][4]
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     _open(page, [first, other], read_only=True)
     expect(page.locator('#lightboxSpeciesStatus')).to_have_text('Suggested')
     expect(page.locator('#lightboxConfirmSpecies')).to_be_disabled()
@@ -160,7 +166,8 @@ def test_correcting_the_primary_keeps_another_animals_species(live_server, page)
     keyword_tagging.tag_photo(db, photo_id, db.keywords.add('House Finch', is_species=True),
                               provenance={'method': 'direct_visual', 'detection_id': second})
     db.commit()
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     _open(page, [photo_id])
     expect(page.locator('#lightboxSpeciesStatus')).to_have_text('Suggested')
     expect(page.locator('#lightboxSpeciesName')).to_have_text('Red-tailed Hawk')
@@ -185,7 +192,8 @@ def test_saved_model_proposal_still_requires_confirmation(live_server, page):
     keyword_tagging.tag_photo(db, photo_id, db.keywords.add(row['species'], is_species=True),
                               provenance={'method': 'model_proposed', 'detection_id': row['detection_id']})
     db.commit()
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     _open(page, [photo_id])
     expect(page.locator('#lightboxSpeciesStatus')).to_have_text('Suggested')
     page.locator('#lightboxConfirmSpecies').click()
@@ -205,7 +213,8 @@ def test_changing_one_of_two_subjects_with_the_same_tag_keeps_the_shared_tag(liv
     other = _second_subject(db, photo_id)
     db.predictions.add(other, first['species'], .94, 'bioclip', status='accepted')
     db.commit()
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     _open(page, [photo_id])
     expect(page.locator('#lightboxSpeciesStatus')).to_have_text('Confirmed')
     _change(page, 'Red-shouldered Hawk')

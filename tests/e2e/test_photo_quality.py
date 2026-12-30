@@ -94,15 +94,15 @@ def test_mixed_browse_grid(live_server, page, tmp_path):
     output = REPORT / "wildlife"
     output.mkdir(parents=True, exist_ok=True)
     page.set_viewport_size({"width": 1440, "height": 960})
-    page.goto(live_server["url"] + "/browse")
-    expect(page.locator(".grid-card")).to_have_count(len(samples))
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(len(samples))
     for name, image in samples.items():
-        photo = page.locator(f'.grid-card[data-filename="{name}.jpg"] img').first
+        photo = page.locator(f'.lv-card[data-filename="{name}.jpg"] img').first
         expect(photo).not_to_have_js_property("naturalWidth", 0)
         expect(photo).to_be_in_viewport(ratio=0.95)
         data = photo.screenshot(path=output / f"{name}.png", animations="disabled")
-        # These cards intentionally center-crop to 3:2, even for a 4:3 source.
-        reference = ImageOps.fit(image, (300, 200))
+        # The grid preserves the complete frame against its dark matte.
+        reference = ImageOps.pad(image, Image.open(BytesIO(data)).size, color="#111")
         reference.save(output / f"{name}-reference.png")
         compare(reference, Image.open(BytesIO(data)), name, screen=True)
     page.screenshot(path=output / "browse.png", animations="disabled")

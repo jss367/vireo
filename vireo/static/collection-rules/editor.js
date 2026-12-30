@@ -1,4 +1,4 @@
-// One rule editor for Library and the detailed grid. Each page owns its
+// The host of the rule editor owns its
 // collection list, refresh and focus restoration after the dialog closes.
 import {escapeAttr,escapeHtml} from './shared.js';
 

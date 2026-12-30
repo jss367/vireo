@@ -1249,6 +1249,18 @@ class PhotoRepository:
         total = summary["filtered_total"] if unfiltered else self.count()
         return {"total": total, **summary}
 
+    def library_analysis(self, rel, detector_confidence):
+        """Use the exact Library membership, including individually granted photos."""
+        self.conn.execute("CREATE TEMP TABLE _browse_summary_ids (id INTEGER PRIMARY KEY)")
+        try:
+            self.conn.execute(
+                f"INSERT INTO _browse_summary_ids SELECT p.id FROM photos p "
+                f"JOIN folders f ON f.id=p.folder_id WHERE f.status IN ('ok','partial') AND p.id IN ({rel.sql})",
+                rel.params,
+            )
+            return self._browse_summary_aggregates(self.workspace_id, lambda: detector_confidence)
+        finally:
+            self.conn.execute("DROP TABLE temp._browse_summary_ids")
     def _browse_summary_aggregates(self, ws, detector_confidence):
         """The Browse summary's aggregates over ``temp._browse_summary_ids``."""
         filtered_total = self.conn.execute(

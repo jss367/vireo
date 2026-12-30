@@ -74,7 +74,8 @@ def capture(page, server, pid, reference, folder, *, baseline=False):
 
     page.set_viewport_size({"width": 1440, "height": 960})
     folder.mkdir(exist_ok=True, parents=True)
-    browse = f'.grid-card[data-id="{pid}"]'
+    page.add_init_script("localStorage.setItem('vireo.library.inspectOnOpen','true')")
+    browse = f'.lv-card[data-photo="{pid}"]'
     for view, selector in [
         ("browse", browse),
         ("lightbox", "#lightboxImg"),
@@ -85,7 +86,8 @@ def capture(page, server, pid, reference, folder, *, baseline=False):
             expect(page.locator("#lightboxOverlay")).to_be_visible()
             photo = page.locator(selector)
         else:
-            page.goto(f"{server['url']}/{view}")
+            route = "/library" if view == "browse" else "/highlights?classic=1"
+            page.goto(server["url"] + route)
             card = page.locator(selector).first
             photo = card.locator("img").first
         expect(photo).to_be_visible()

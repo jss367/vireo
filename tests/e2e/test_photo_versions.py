@@ -40,8 +40,8 @@ def open_editor(live_server, page):
 
 def create_copy(page, name):
     pid = page.evaluate("() => editorState.photoId")
-    page.goto(page.url.split("/edit/")[0] + "/browse")
-    page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
+    page.goto(page.url.split("/edit/")[0] + "/library")
+    page.locator(f'.lv-card[data-photo="{pid}"]').click(button="right")
     page.locator(".vireo-ctx-menu").get_by_text("Create virtual copy", exact=True).click()
     page.wait_for_function("() => typeof editorState !== 'undefined' && !editorState.loading && !!editorState.versionId")
     expect(page.locator("#editorVersionSelect option")).to_have_count(2)
@@ -109,8 +109,8 @@ def test_snapshot_restore_does_not_change_original(live_server, page):
 def test_view_versions_in_browse_opens_the_picker(live_server, page):
     pid = open_editor(live_server, page)
     expect(page.locator("#editorVersionSelect")).to_be_hidden()
-    page.goto(live_server["url"] + "/browse")
-    page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
+    page.goto(live_server["url"] + "/library")
+    page.locator(f'.lv-card[data-photo="{pid}"]').click(button="right")
     page.locator(".vireo-ctx-menu").get_by_text("View versions", exact=True).click()
     expect(page.locator("#editorVersionSelect")).to_be_visible()
     expect(page.locator("#editorSubhead")).to_contain_text("Original")
@@ -210,8 +210,8 @@ def test_missing_copy_never_opens_original_for_editing(live_server, page):
 
 def test_browse_can_create_a_copy_and_undo_returns_to_original(live_server, page):
     pid = open_editor(live_server, page)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
+    page.goto(f"{live_server['url']}/library")
+    page.locator(f'.lv-card[data-photo="{pid}"]').click(button="right")
     page.locator(".vireo-ctx-menu").get_by_text("Create virtual copy", exact=True).click()
     page.wait_for_function("() => typeof editorState !== 'undefined' && !editorState.loading && !!editorState.versionId")
     expect(page.locator("#editorVersionSelect option")).to_have_count(2)

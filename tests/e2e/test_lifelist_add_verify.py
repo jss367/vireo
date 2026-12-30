@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging, photo_ingest
 
-from e2e.in_page_dialogs import ACCEPT, INPUT
+from e2e.library_requests import inspect_on_open
 from e2e.module_pages import install_page_module_exposure
 
 
@@ -42,56 +42,13 @@ def _seed_large_hawk_life_list(live_server, count=101):
         db.commit()
 
 
-def test_browse_menu_makes_top_highlight(live_server, page):
-    url = live_server["url"]
-    hawk = live_server["data"]["photos"][0]
-    page.goto(f"{url}/browse")
-
-    card = page.locator(f'.grid-card[data-id="{hawk}"]')
-    card.wait_for(state="visible")
-    card.click(button="right")
-
-    menu = page.locator(".vireo-ctx-menu")
-    expect(menu).to_be_visible()
-    item = menu.locator(".vireo-ctx-item", has_text="Make best of all time — Red-tailed Hawk")
-    expect(item).to_be_visible()
-
-    # The menu handler is fire-and-forget (safeFetch(...).then(...)); wait for
-    # the POST to settle before reading state, or the /api/photos read races
-    # the write and intermittently sees is_current_photo: false.
-    with page.expect_response(
-        lambda r: "/api/photo-preferences" in r.url and r.status == 200
-    ):
-        item.click()
-
-    # End-to-end: the click hit the real API and made THIS photo the top highlight.
-    life_list = page.evaluate(
-        """async (pid) => {
-            const r = await fetch('/api/photos/' + pid);
-            const d = await r.json();
-            return d.life_list;
-        }""",
-        hawk,
-    )
-    assert life_list == [{
-        "species": "Red-tailed Hawk",
-        "is_current_photo": True,
-        "is_species_representative": True,
-    }], life_list
-
-    expect(card.locator(".representative-badge")).to_have_text("Best of all time")
-    card.click(button="right")
-    item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Make best of all time — Red-tailed Hawk")
-    # The displayed leader can still be tied with another year.
-    expect(item).to_be_visible()
-
-
 def test_browse_menu_hidden_for_photo_without_species(live_server, page):
     url = live_server["url"]
     no_species = live_server["data"]["photos"][1]  # hawk2 — no accepted keyword
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    card = page.locator(f'.grid-card[data-id="{no_species}"]')
+    card = page.locator(f'.lv-card[data-photo="{no_species}"]')
     card.wait_for(state="visible")
     card.click(button="right")
 
@@ -107,7 +64,8 @@ def test_browse_menu_hidden_for_rejected_photo(live_server, page):
     it in the menu would only ever produce an error toast."""
     url = live_server["url"]
     hawk = live_server["data"]["photos"][0]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
     # Flag the species-tagged hawk photo as rejected via the same API the
     # browse UI uses, then reload so the local `photos` array reflects it.
@@ -123,7 +81,7 @@ def test_browse_menu_hidden_for_rejected_photo(live_server, page):
     )
     page.reload()
 
-    card = page.locator(f'.grid-card[data-id="{hawk}"]')
+    card = page.locator(f'.lv-card[data-photo="{hawk}"]')
     card.wait_for(state="visible")
     card.click(button="right")
 
@@ -136,13 +94,14 @@ def test_browse_menu_hides_top_highlight_for_multi_select(live_server, page):
     url = live_server["url"]
     hawk = live_server["data"]["photos"][0]
     other = live_server["data"]["photos"][1]
-    page.goto(f"{url}/browse")
+    inspect_on_open(page)
+    page.goto(f"{url}/library")
 
-    hawk_card = page.locator(f'.grid-card[data-id="{hawk}"]')
+    hawk_card = page.locator(f'.lv-card[data-photo="{hawk}"]')
     hawk_card.wait_for(state="visible")
     hawk_card.click(modifiers=["Meta"])
-    page.locator(f'.grid-card[data-id="{other}"]').click(modifiers=["Meta"])
-    assert page.evaluate("pageModules.selectionState.selection.batchIds.size") == 2
+    page.locator(f'.lv-card[data-photo="{other}"]').click(modifiers=["Meta"])
+    assert page.locator(".lv-card input:checked").count() == 2
 
     hawk_card.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
@@ -569,18 +528,20 @@ def test_undated_photo_offers_all_time_and_highlight_for_each_species(live_serve
     db.conn.execute("UPDATE photos SET timestamp = NULL WHERE id = ?", (pid,))
     keyword_tagging.tag_photo(db, pid, db.keywords.add("American Robin", is_species=True))
     db.commit()
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
+    inspect_on_open(page)
+    page.goto(f"{live_server['url']}/library")
+    page.locator(f'.lv-card[data-photo="{pid}"]').dblclick()
+    page.wait_for_function("id => window._lbPhotoDataByPhoto?.[id]?.life_list?.length", arg=pid)
+    from e2e.test_lightbox_context_menu import _fire_contextmenu_on_lightbox
+
+    _fire_contextmenu_on_lightbox(page)
     menu = page.locator(".vireo-ctx-menu")
     for species in ("Red-tailed Hawk", "American Robin"):
         expect(menu.get_by_text(f"Make best of all time — {species}", exact=True)).to_be_visible()
     expect(menu.get_by_text(re.compile(r"Make best of [0-9]"))).to_have_count(0)
-    menu.get_by_text("Add to Highlights…", exact=True).click()
-    chooser = page.locator(INPUT)
-    expect(chooser).to_be_visible()
-    assert sorted(chooser.locator("option").all_text_contents()) == ["American Robin", "Red-tailed Hawk"]
-    chooser.select_option("American Robin")
+    for species in ("Red-tailed Hawk", "American Robin"):
+        expect(menu.get_by_text(f"Add to Highlights — {species}", exact=True)).to_be_visible()
     with page.expect_response("**/api/species-highlights") as saved:
-        page.locator(ACCEPT).click()
+        menu.get_by_text("Add to Highlights — American Robin", exact=True).click()
     assert saved.value.ok
     assert saved.value.request.post_data_json == {"species": "American Robin", "photo_id": pid}

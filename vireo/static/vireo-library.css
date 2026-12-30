@@ -521,3 +521,14 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-cull .lv-card img { aspect-ratio:1.6; }
 #library .lv-target-samples { display:flex; gap:3px; align-self:center; }
 #library .lv-target-samples img { width:46px; height:34px; border-radius:5px; object-fit:cover; }
+
+.li-preview img {
+  display: block;
+  width: 100%;
+  max-height: 32vh;
+  object-fit: contain;
+  background: var(--bg-primary);
+}
+.li-preview img[hidden] { display: none; }
+.li-preview button { width: 100%; }
+#availabilityLabel { white-space: nowrap; }

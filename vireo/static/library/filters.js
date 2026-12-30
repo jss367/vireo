@@ -25,6 +25,8 @@ function missingTag(rule) {
 // name in `label`; the stored value is an identity no user has seen.
 /** @type {Record<string, (rule:Rule) => string|undefined>} */
 const leaves = {
+  library_media: rule => rule.value === 'photos' ? 'Photos only' : 'Videos only',
+  available_photos: () => 'Hide offline photos',
   top_predicted_species: rule => 'Top predicted species is ' + rule.value,
   // A review set opens under its own name.
   photo_ids: rule => {

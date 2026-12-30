@@ -32,16 +32,8 @@ def run(session):
     )
     session.assert_that(empty_visible, "expected empty state visible when no pipeline results")
 
-    # The empty state should contain a link to /pipeline
-    empty_link = session.eval(
-        """(() => {
-            const el = document.getElementById('emptyState');
-            if (!el) return false;
-            const a = el.querySelector('a[href="/pipeline"]');
-            return !!a;
-        })()"""
-    )
-    session.assert_that(empty_link, "expected link to /pipeline in empty state")
+    # Follow the current readiness action when no results exist.
+    session.page.locator("#readinessActions :is(a,button)").first.wait_for(timeout=5000)
 
     # The filter bar should be present (even if no results)
     has_filter_bar = session.eval("!!document.querySelector('.filter-bar')")

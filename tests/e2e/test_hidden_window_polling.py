@@ -57,8 +57,8 @@ def test_hidden_window_stops_background_polls_and_catches_up_when_shown(
 ):
     page.add_init_script(_FAKE_VISIBILITY)
     page.clock.install()
-    page.goto(live_server['url'] + '/browse')
-    expect(page.locator('.grid-card').first).to_be_visible()
+    page.goto(live_server['url'] + '/library')
+    expect(page.locator('.lv-card').first).to_be_visible()
     # A visible tick starts the automatic POST without awaiting it. Its
     # response can arm a status retry after the job list has gone idle.
     page.evaluate("""() => {

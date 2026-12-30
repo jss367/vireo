@@ -21,7 +21,7 @@ def test_html_navigation_establishes_strict_browser_session(app_and_db):
     _enable_browser_auth(app)
     client = app.test_client()
 
-    page = client.get("/browse")
+    page = client.get("/library")
     api = client.get("/api/folders")
 
     assert page.status_code == 200
@@ -35,7 +35,7 @@ def test_unsafe_internal_api_requires_browser_header(app_and_db):
     app, db = app_and_db
     _enable_browser_auth(app)
     client = app.test_client()
-    client.get("/browse")
+    client.get("/library")
     photo_id = db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 1").fetchone()[0]
 
     blocked = client.post(f"/api/photos/{photo_id}/rating", json={"rating": 4})
@@ -54,7 +54,7 @@ def test_cross_origin_request_is_rejected_even_with_session(app_and_db):
     app, _ = app_and_db
     _enable_browser_auth(app)
     client = app.test_client()
-    client.get("/browse")
+    client.get("/library")
 
     response = client.get(
         "/api/folders",
@@ -69,7 +69,7 @@ def test_same_site_request_from_another_localhost_port_is_rejected(app_and_db):
     app, _ = app_and_db
     _enable_browser_auth(app)
     client = app.test_client()
-    client.get("/browse")
+    client.get("/library")
 
     response = client.get(
         "/api/folders",
@@ -84,7 +84,7 @@ def test_same_origin_request_with_session_is_allowed(app_and_db):
     app, _ = app_and_db
     _enable_browser_auth(app)
     client = app.test_client()
-    client.get("/browse")
+    client.get("/library")
 
     response = client.get(
         "/api/folders",
@@ -139,7 +139,7 @@ def test_photo_media_requires_browser_session(app_and_db):
     media_path = f"/thumbnails/{photo_id}.jpg"
     blocked = app.test_client().get(media_path)
     client = app.test_client()
-    client.get("/browse")
+    client.get("/library")
     allowed = client.get(media_path)
 
     assert blocked.status_code == 401
@@ -150,7 +150,7 @@ def test_security_headers_are_present_on_html(app_and_db):
     app, _ = app_and_db
     _enable_browser_auth(app)
 
-    response = app.test_client().get("/browse")
+    response = app.test_client().get("/library")
 
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["X-Content-Type-Options"] == "nosniff"

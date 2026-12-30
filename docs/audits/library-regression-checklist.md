@@ -6,18 +6,18 @@ Use **Behavior** and **Current route** to find a workflow. **Related Library tes
 
 The follow-up audit covered 234 cases. Filter **Prior coverage** to see the 116 missing tests and 118 partially covered cases. **Regression check** describes what the Library must now do. The other 222 rows have blank follow-up columns. A single test can exercise several outcomes, such as keeping the current photo visible while the next original loads, recovering from failure and retrying.
 
-The historical tests still exercise the original grid and shared tools. Where the interaction changed, check the result in the current interface. For example, Library keeps offline photos in the result, checks explicit frame IDs before writes and shows an unavailable visual search with the old grid disabled. It retries a failed speculative preview when the user opens the photo. A background failure should never trigger repeated original downloads.
+The historical inventory records the retired grid. Run the current Library and shared tool tests for coverage. Where the interaction changed, check the result in the current interface. For example, Library keeps offline photos in the result, checks explicit frame IDs before writes and shows an unavailable visual search with the old grid disabled. It retries a failed speculative preview when the user opens the photo. A background failure should never trigger repeated original downloads.
 
 | Current route | What to check |
 | --- | --- |
 | Library | Start in the default grid or its photo viewer. Exercise the action, the state after it and the path back. |
 | Shared tool | Check the handoff from Library and run the tool’s own tests for the controls inside it. |
 | Changed workflow | Keep the user-visible outcome where it applies. Check the new interaction described below. |
-| Retired mechanism | The old floating action bar or workspace startup code has no equivalent on the landing page. Keep testing it where the original grid still uses it. |
+| Retired mechanism | The old floating action bar or workspace startup code has no equivalent on the landing page. Check the corresponding user workflow in Library. |
 
 ## Review before release
 
-Start with a test catalog that has a burst, paired files, rated photos, an offline folder and enough photos to scroll past two pages. Open the app at `/` after setup. Confirm it lands on `/library`. Check explicit bookmarks to the original grid separately.
+Start with a test catalog that has a burst, paired files, rated photos, an offline folder and enough photos to scroll past two pages. Open the app at `/` after setup. Confirm it lands on `/library`. Confirm that old `/browse` bookmarks open the right filters and photo in Library.
 
 - [ ] **Viewer and inspection.** Step quickly in both directions, including with a slow thumbnail and while closing. The filename, pixels, review controls and return focus must refer to the same frame. Check Fit, 1:1, fullscreen, retry, the position counter and Inspect across a page boundary. Try one unavailable original. The default viewer warms at most two nearby small previews. Inspect uses the shared viewer’s separate memory budget and eye tracking.
 - [ ] **Keyboard and selection.** Click a photo to select it. Check a range and double-click a checked photo to open it. Confirm the group stays checked. Remove one photo with its checkbox, Space or a modifier click. Clear the selection with Escape, empty grid space and Clear selection. Confirm no edit targets remain. Right-click inside and outside a selection, compare, rate, label, undo and redo. Confirm that a shortcut in either viewer targets only its visible photo. Typing into search must leave review marks alone.
@@ -30,7 +30,7 @@ These boxes are a repeatable hands-on release check. Browser tests use isolated 
 
 ## Keeping coverage useful
 
-When changing a shared tool, run its tests and follow the route from Library. Add a case to [the default-route tests](../../tests/e2e/test_library_recovery.py) for a new regression, including failure and recovery when relevant. [Grid and viewer tests](../../tests/e2e/test_library_continuity.py) check which photos actually received an edit, what was visible during a slow load and where the grid settled. Point the corresponding inventory entry to the test that checks the outcome. The pull request browser job exercises these journeys in Chromium and WebKit, alongside the existing checks for the detailed grid.
+When changing a shared tool, run its tests and follow the route from Library. Add a case to [the default-route tests](../../tests/e2e/test_library_recovery.py) for a new regression, including failure and recovery when relevant. [Grid and viewer tests](../../tests/e2e/test_library_continuity.py) check which photos actually received an edit, what was visible during a slow load and where the grid settled. Point the corresponding inventory entry to the test that checks the outcome. The pull request browser job exercises these journeys in Chromium and WebKit.
 
 The [inventory test](../../vireo/tests/test_library_test_inventory.py) checks that every follow-up points to an active test in the shared [browser checks](../../scripts/browser_smoke.sh). When renaming a test, update the reference and keep it in the shared checks for both browsers. When behavior changes, update the outcome and its assertion together.
 

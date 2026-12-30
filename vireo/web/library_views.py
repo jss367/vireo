@@ -20,7 +20,7 @@ from photo_payload import (
     render_key_for_recipe,
 )
 from preview_cache import lightbox_fit_preview_sizes
-from services import archive_changes, browse_queries, library_actions, library_highlights
+from services import archive_changes, browse_queries, library_actions, library_highlights, library_videos
 from services.library_views import ResolvedView, VisualSetupRequired, edit_saved
 from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
@@ -128,6 +128,7 @@ def create_library_blueprint(
         settings = db.effective_config()
         return jsonify(
             catalog=db.library.catalog(),
+            active=db.catalog_key,
             card_fields=settings.get("browse_card_fields"),
             thumb_default=settings.get("browse_thumb_default"),
             origins=db.library.origins(),
@@ -207,6 +208,9 @@ def create_library_blueprint(
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
+            if body.get("analysis") is True:
+                floor = config_value(db.effective_config(), "detector_confidence")
+                return jsonify(db.photos.library_analysis(resolved.rel, floor))
             if body.get("dashboard_coverage") is True:
                 floor = config_value(db.effective_config(), "detector_confidence")
                 return jsonify(
@@ -243,10 +247,15 @@ def create_library_blueprint(
                 query = facet.get("q")
                 if query is not None and not isinstance(query, str):
                     raise ValueError("Expected a filter search term")
+                limit = positive(facet.get("limit", 20))
+                # Use the full non-folder facet window for ranking combined photo and clip counts.
+                clips = facet["field"] == "species" and facet.get("videos") is True
                 values = db.library.source().get_filter_field_values(
                     facet["field"], rules=resolved.rules, folder_id=resolved.folder,
-                    q=query, limit=positive(facet.get("limit", 20)), include_offline_folders=True,
+                    q=query, limit=500 if clips else limit, include_offline_folders=True,
                 )
+                if clips:
+                    return jsonify(values=values, videos=library_videos.species_counts(resolved))
                 return jsonify(values=values)
             if "photo_id" in body:
                 return jsonify(photo_detail(db, resolved, positive(body["photo_id"])))
@@ -292,7 +301,9 @@ def create_library_blueprint(
                     labels = db.photo_labels.get_for_photos(ids)
                     for card in cards:
                         card["color_label"] = labels.get(card["id"])
-                        card["render_key"] = render_key_for_recipe(recipes.get(card["id"]))
+                        # Inspect needs both values before the first preview request.
+                        card["edit_recipe"] = recipes.get(card["id"])
+                        card["render_key"] = render_key_for_recipe(card["edit_recipe"])
             return jsonify(result)
 
     @bp.post("/api/library/species-highlights")

@@ -13,7 +13,7 @@ function index(item) { return Array.prototype.indexOf.call(cards, item); }
 
 /** @param {Element|null} card */
 export function focusCard(card) {
-  if (!card?.isConnected) return;
+  if (!card?.isConnected || document.activeElement?.closest('#similarOverlay,#pipelineOverlay')) return;
   card.querySelector('button')?.focus({preventScroll:true});
   card.scrollIntoView({block:'nearest'});
 }

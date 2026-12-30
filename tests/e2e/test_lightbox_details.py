@@ -5,9 +5,12 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 
+from e2e.library_requests import inspect_on_open
+
 
 def _open(page, server, ids):
-    page.goto(server["url"] + "/browse")
+    inspect_on_open(page)
+    page.goto(server["url"] + "/library")
     page.evaluate(
         """ids => openLightbox(ids[0], 'hawk1.jpg', ids.map(id => ({id})))""", ids
     )
@@ -35,7 +38,7 @@ def test_sidebar_and_sections_persist_across_pages_and_photo_only(live_server, p
     expect(sidebar).to_be_hidden()
     assert page.locator("#lightboxWrap").bounding_box()["width"] > original["width"]
     expect(page.locator("#lightboxFlagBtn")).to_be_visible()
-    page.goto(live_server["url"] + "/review")
+    page.goto(live_server["url"] + "/review?classic=1")
     page.evaluate("id => openLightbox(id, 'hawk1.jpg')", first)
     expect(page.locator("#lightboxDetailsBtn")).to_have_attribute("aria-expanded", "false")
     expect(sidebar).to_be_hidden()
@@ -110,7 +113,7 @@ def test_narrow_lightbox_keeps_details_off_the_photo(live_server, page):
 
 def test_failed_details_leave_navigation_available_and_recover(live_server, page):
     first, second = live_server["data"]["photos"][:2]
-    page.goto(live_server["url"] + "/review")
+    page.goto(live_server["url"] + "/review?classic=1")
     page.route(f"**/api/photos/{first}", lambda route: route.fulfill(status=503), times=1)
     page.route(f"**/api/photos/{second}/subjects", lambda route: route.abort(), times=1)
     page.evaluate("ids => openLightbox(ids[0], '', ids.map(id => ({id})))", [first, second])
@@ -155,16 +158,17 @@ def test_more_stays_above_the_trigger_and_closes_on_navigation(live_server, page
 
 
 def test_tag_refresh_survives_delayed_detail_and_updates_browse(live_server, page):
-    page.goto(live_server["url"] + "/browse")
+    inspect_on_open(page)
+    page.goto(live_server["url"] + "/library")
     first = live_server["data"]["photos"][0]
-    page.locator(f'.grid-card[data-id="{first}"]').click()
-    expect(page.locator("#detailKeywords")).to_contain_text("Red-tailed Hawk")
+    page.locator(f'.lv-card[data-photo="{first}"]').click()
+    expect(page.locator("#libraryInspector")).to_contain_text("Red-tailed Hawk")
     url = f"{live_server['url']}/api/photos/{first}"
     original = page.request.get(url)
     held = []
     page.route(url, lambda route: held.append(route), times=1)
     with page.expect_request(url):
-        page.keyboard.press("e")
+        page.locator(f'.lv-card[data-photo="{first}"]').dblclick()
     page.locator("#lightboxKeywordSection > summary").click()
     keyword = page.locator("#lightboxKeyword")
     keyword.fill("cedar")
@@ -174,7 +178,7 @@ def test_tag_refresh_survives_delayed_detail_and_updates_browse(live_server, pag
         held.pop().fulfill(response=original)
     expect(page.locator("#lightboxKeywords")).to_contain_text("cedar", ignore_case=True)
     page.locator(".lightbox-close").click()
-    expect(page.locator("#detailKeywords")).to_contain_text("cedar", ignore_case=True)
+    expect(page.locator("#libraryInspector")).to_contain_text("cedar", ignore_case=True)
 
 
 def test_more_in_fullscreen_can_open_a_dialog(live_server, page):

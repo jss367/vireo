@@ -11,7 +11,7 @@ def test_pending_transfer_panel_collapses_and_remembers_choice(live_server, page
             "destination": "/Volumes/Photos/Coast", "photo_count": 2549,
             "cataloged_bytes": 42 * 2**30, "unsynced_photos": 2545}
     page.route("**/api/import/pending-archives", lambda route: route.fulfill(json={"items": [item]}))
-    page.goto(live_server["url"] + "/browse")
+    page.goto(live_server["url"] + "/library")
     panel = page.locator("#pendingArchives")
     toggle = panel.locator("#pendingArchivesToggle")
     content = panel.locator("#pendingArchivesContent")
@@ -19,7 +19,7 @@ def test_pending_transfer_panel_collapses_and_remembers_choice(live_server, page
     expect(toggle).to_have_attribute("aria-expanded", "false")
     expect(toggle).to_contain_text("1 pending NAS transfer")
     expect(content).to_be_hidden()
-    assert panel.bounding_box()["height"] < 60
+    collapsed = panel.bounding_box()["height"]
     if directory := os.environ.get("VIREO_TRANSFER_SCREENSHOTS"):
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
@@ -29,6 +29,7 @@ def test_pending_transfer_panel_collapses_and_remembers_choice(live_server, page
     toggle.press("Enter")
     expect(toggle).to_have_attribute("aria-expanded", "true")
     expect(content).to_be_visible()
+    assert panel.bounding_box()["height"] > collapsed
     expect(panel.get_by_role("button", name="Sync metadata and send to NAS")).to_be_visible()
     page.reload()
     expect(content).to_be_visible()

@@ -324,7 +324,7 @@ def test_location_review_assigns_a_custom_name_to_coordinate_group(
         )
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, photo_ids)
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -436,7 +436,7 @@ def test_location_review_reports_and_resumes_batch_assignment_progress(
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -533,7 +533,7 @@ def test_location_review_locks_suggestion_mode_controls_during_assignment(
             body=GOOGLE_MAPS_STUB,
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
@@ -625,7 +625,7 @@ def test_location_review_partial_assignment_locks_navigation_and_choice(
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -722,7 +722,7 @@ def test_location_review_partial_assignment_blocks_photo_preview(
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -827,7 +827,7 @@ def test_location_review_assignment_closes_lightbox_already_open(
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -931,7 +931,7 @@ def test_location_review_partial_assignment_survives_photodeleted_event(
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -1037,7 +1037,7 @@ def test_location_review_partial_assignment_survives_completed_prefix_delete(
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -1141,7 +1141,7 @@ def test_location_review_partial_assignment_drops_deleted_pending_ids(
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -1254,7 +1254,7 @@ def test_location_review_partial_assignment_advances_when_deletion_drains_suffix
     }
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
@@ -1313,7 +1313,7 @@ def test_location_review_missing_google_key_links_to_settings(live_server, page)
         )
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -1363,7 +1363,7 @@ def test_location_review_ranks_saved_and_google_places_by_distance(
             body=GOOGLE_MAPS_STUB,
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [target_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -1421,7 +1421,7 @@ def test_location_review_filters_nature_and_places_strictly(
             body=GOOGLE_MAPS_STUB,
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -1486,7 +1486,7 @@ def test_location_review_groups_hamlets_and_keeps_a_selection_across_filters(
             body=GOOGLE_MAPS_STUB,
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -1546,7 +1546,7 @@ def test_location_review_color_codes_place_types(live_server, page):
             body=GOOGLE_MAPS_STUB,
         ),
     )
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -1599,7 +1599,7 @@ def test_location_review_photo_marker_opens_the_photo_preview(
         )
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, photo_ids)
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
@@ -1671,7 +1671,7 @@ def test_location_review_lightbox_delete_keeps_selection_source_in_sync(
         )
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, photo_ids)
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
@@ -1730,7 +1730,7 @@ def test_location_review_lightbox_retains_photo_after_trash_failure(
         )
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, photo_ids)
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
@@ -1769,7 +1769,7 @@ def test_location_review_thumbnail_opens_the_photo_preview(
         )
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -1798,7 +1798,7 @@ def test_location_review_hides_a_thumbnail_that_fails_to_load(live_server, page)
         f"**/thumbnails/{photo_id}.jpg",
         lambda route: route.fulfill(status=404, body=""),
     )
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
@@ -1816,17 +1816,10 @@ def test_browse_review_on_map_opens_the_selected_photos(live_server, page):
         )
 
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(".grid-card").first.wait_for(state="visible")
-    page.evaluate(
-        "photoId => { pageModules.selectionState.selection.addToBatch(photoId); pageModules.batchBar.updateBatchBar(); }",
-        photo_id,
-    )
-
-    # Name locations from GPS moved off the slimmed batch bar into the unified More
-    # menu (same builder as right-click on a card).
-    page.locator("#batchMoreBtn").click()
-    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
+    page.goto(f"{live_server['url']}/library")
+    page.locator(".lv-card").first.wait_for(state="visible")
+    page.locator(f'.lv-card[data-photo="{photo_id}"] input').first.check()
+    page.locator("#actionMenu").click()
     item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Name locations from GPS")
     expect(item).to_be_visible()
     item.click()
@@ -1853,7 +1846,7 @@ def test_location_review_actions_stay_above_open_bottom_panel(live_server, page)
 
     page.set_viewport_size({"width": 890, "height": 600})
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
@@ -1894,7 +1887,7 @@ def test_location_review_keeps_its_height_when_a_notice_appears(live_server, pag
 
     page.set_viewport_size({"width": 890, "height": 600})
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     _store_selection(page, live_server, [photo_id])
     page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
@@ -2076,11 +2069,10 @@ def test_time_review_does_not_expand_an_expired_selection(live_server, page):
 
 def test_browse_opens_time_review_for_selected_photos(live_server, page):
     photo_ids = live_server["data"]["photos"][:2]
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(f'.grid-card[data-id="{photo_ids[0]}"]').click()
-    page.locator(f'.grid-card[data-id="{photo_ids[1]}"]').click(modifiers=["Meta"])
-    page.locator(f'.grid-card[data-id="{photo_ids[1]}"]').click(button="right")
-    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
+    page.goto(f"{live_server['url']}/library")
+    page.locator(f'.lv-card[data-photo="{photo_ids[0]}"]').click()
+    page.locator(f'.lv-card[data-photo="{photo_ids[1]}"]').click(modifiers=["Meta"])
+    page.locator(f'.lv-card[data-photo="{photo_ids[1]}"]').click(button="right")
     page.get_by_text("Group missing GPS by time", exact=True).click()
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator("#locationReviewCollection")).to_have_value("__selection__")
@@ -2149,10 +2141,10 @@ def test_gpx_place_comparison_requires_selection_and_keeps_place(live_server, pa
     page.locator("#gpxApply").click()
     expect(page.locator("#gpxStatus")).to_contain_text("Saved coordinates for 1 photo.")
     assert second not in db.locations.get_effective([first, second])
-    page.goto(f"{live_server['url']}/browse")
-    page.locator(f'.grid-card[data-id="{first}"]').click()
-    expect(page.locator("#locationCoordinateStatus")).to_contain_text("GPX track — 32.84500, -117.03500")
-    expect(page.locator("#locationFilled")).to_contain_text("Canyon Reserve")
+    page.goto(f"{live_server['url']}/library")
+    page.locator(f'.lv-card[data-photo="{first}"]').click()
+    expect(page.locator("#libraryInspector")).to_contain_text("32.845000, -117.035000")
+    expect(page.locator("#libraryInspector")).to_contain_text("Canyon Reserve")
 
 
 def test_gpx_track_replaces_camera_gps_only_when_checked(live_server, page):
@@ -2309,8 +2301,8 @@ def test_location_review_can_use_a_collection_when_storage_is_full(live_server, 
     cid = db.collections.add("Field notes", json.dumps([{"field": "photo_ids", "value": [photo_id]}]))
     db.commit()
     page.route("https://unpkg.com/**", _stub_leaflet)
-    page.goto(live_server["url"] + "/browse")
-    page.locator(f'.grid-card[data-id="{photo_id}"]').click(button="right")
+    page.goto(live_server["url"] + "/library")
+    page.locator(f'.lv-card[data-photo="{photo_id}"]').click(button="right")
     page.evaluate("""() => {
         const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
@@ -2319,30 +2311,8 @@ def test_location_review_can_use_a_collection_when_storage_is_full(live_server, 
         };
     }""")
     menu = page.locator(".vireo-ctx-menu")
-    menu.get_by_role("menuitem", name="Locations", exact=True).click()
     menu.get_by_text("Name locations from GPS", exact=True).click()
-    expect(page.locator("#toastContainer")).to_contain_text("Review Photo Locations under Photos")
-    page.locator(f'.tree-item[data-collection-id="{cid}"]').click(button="right")
-    expect(menu.get_by_text("Group missing GPS by time")).to_be_visible()
-    menu.get_by_text("Name locations from GPS", exact=True).click()
-    page.wait_for_url(f"**/locations/review?collection_id={cid}")
+    expect(page.locator("#viewError")).to_contain_text("Review Photo Locations under Photos")
+    page.goto(live_server["url"] + f"/locations/review?collection_id={cid}")
     expect(page.locator("#locationReviewCollection")).to_have_value(str(cid))
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
-
-
-def test_location_review_omits_unusable_collections(live_server, page):
-    page.goto(live_server["url"] + "/browse")
-    page.locator(".grid-card").first.wait_for()
-    page.evaluate("""() => pageModules.sidebarCollections.renderCollectionList([
-        {id: 991, name: 'GPS Without Location Keyword', has_visual: true},
-        {id: 992, name: 'Needs repair', count_error: 'Invalid rules'},
-    ])""")
-    for cid in (991, 992):
-        row = page.locator(f'.tree-item[data-collection-id="{cid}"]')
-        expect(row.locator(".collection-resolve-btn")).to_have_count(0)
-        row.click(button="right")
-        menu = page.locator(".vireo-ctx-menu")
-        expect(menu.get_by_text("Edit rules", exact=True)).to_be_visible()
-        expect(menu.get_by_text("Name locations from GPS", exact=True)).to_have_count(0)
-        expect(menu.get_by_text("Group missing GPS by time")).to_have_count(0)
-        page.keyboard.press("Escape")

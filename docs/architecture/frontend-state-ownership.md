@@ -11,8 +11,8 @@ No build tool or framework is required.
 | --- | --- | --- |
 | `VireoBrowseCompare` in `static/vireo-browse-compare.js` | Selection snapshot, pair navigation, zoom and pan, request generations, original-image probes, Escape token and interaction listeners | `open(ids)`, `findPhoto(id)`, `fetch`, `showToast`, and the browser window/Keymap |
 
-Browse's page scripts (`static/browse/*.js`) own the live browse selection and
-photo cache. Their Compare entry point passes the current selection to `open(ids)`, which copies the array.
+Library holds the active view and selection in `static/library/boot.js`.
+When a user opens Compare, Library passes a snapshot of the selected IDs.
 Compare never reads or changes the page's selection globals. Closing it invalidates
 pending results, detaches listeners and image callbacks, clears dragging, and
 balances its Escape token and scroll lock. Reopening installs one set of listeners.
@@ -20,9 +20,6 @@ balances its Escape token and scroll lock. Reopening installs one set of listene
 The Library stores the current view per browser tab. `static/vireo-library-links.js`
 maps pages to Library tools. The navbar lists pages that follow the current
 view separately from pages such as Audit that run across the library.
-
-Browse loads its Compare factory before its `browse/*.js` scripts, after the
-shared helpers.
 
 `tests/e2e/test_frontend_controllers.py` loads complete modules against real browser
 DOMs with controlled asynchronous dependencies. It covers stale responses,
@@ -35,38 +32,13 @@ move state and lifecycle together, inject dependencies, and replace cross-owner
 writes with methods. Avoid introducing a shared mutable state bag or exporting
 private variables just to preserve their old names.
 
-## Browse grid requests
+## Library grid requests and selection
 
-Browse grid-request ownership lives in `static/browse/window-requests.js`.
-It has no dependencies on the page's rendering or loading modules. Dataset
-replacements claim an opaque owner; paging, selection and stack callbacks
-observe it and check their predicate after asynchronous work. The mutable
-owner remains private. The numeric sequence is exposed only for server search
-cancellation. Grid data remains in `browse/state.js`. Selection and pagination have separate
-owners, described below; request predicates can be observed without importing
-the loading workflow.
-
-## Browse selection and pagination
-
-`static/browse/selection-state.js` owns batch membership, focus, range anchor,
-last-click identity, pre-double-click snapshots and pending Select all requests.
-Its frozen API performs grouped single, batch, toggle and range transitions.
-Membership is exposed as a live read-only view; action ids are copied. Every
-membership or focus mutation invalidates pending selection reads. Moving the
-anchor after a prepend preserves membership ownership. DOM work, stack range
-resolution and EXIF-suggestion cleanup stay in `selection.js` and its callers.
-
-`static/browse/pagination.js` owns the first/next page, page size, result totals,
-readiness and loading state. Window updates publish their related counters
-together. Each load receives a completion handle that cannot release a newer
-load; dataset replacement explicitly cancels the prior handle. Resetting page
-metadata preserves an in-flight deep-link setup guard. Photo rows and their
-lightbox-shared array remain in `state.js`.
-
-`tests/frontend/browse-state-owners.test.mjs` exercises actual ES modules for
-snapshot isolation, focus/batch transitions, stack toggles, asynchronous selection
-ownership, page offsets and stale load completion. Existing browser journeys
-exercise real clicks, keyboard navigation, deep links, sorting and health races.
+`static/library/boot.js` coordinates the view, requests, paging, and selected
+photo IDs. `grid.js` handles keyboard and pointer interactions. When changing
+membership, revalidate checked photos against the current view before applying
+an action. Closing Inspect reconciles the grid with the last displayed photo.
+Old `/browse` bookmarks redirect to `/library` with their query string intact.
 
 ## Lightbox navigation and loading
 

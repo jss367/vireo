@@ -4,7 +4,7 @@ import pytest
 from e2e.module_pages import import_page_modules
 
 
-@pytest.mark.parametrize('surface', ['browse', 'import', 'settings', 'pipeline'])
+@pytest.mark.parametrize('surface', ['import', 'settings', 'pipeline'])
 def test_scripted_scroll_uses_current_motion_preference(live_server, page, surface):
     page.goto(f"{live_server['url']}/{surface}")
     page.wait_for_function("typeof preferredScrollBehavior === 'function'")
@@ -16,9 +16,7 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
         return original.call(this, options);
       };
     }''')
-    if surface == 'browse':
-        page.wait_for_selector('.grid-card')
-    elif surface == 'import':
+    if surface == 'import':
         # Import is a module page: its functions and state are module exports.
         import_page_modules(page, 'import', ['form', 'jobs', 'staging', 'state'])
         # Exercise the retry response without starting a filesystem job.
@@ -49,12 +47,7 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
     for preference, behavior in [('no-preference', 'smooth'), ('reduce', 'auto'), ('no-preference', 'smooth')]:
         page.emulate_media(reduced_motion=preference)
         page.evaluate('motionScrollCalls = []')
-        if surface == 'browse':
-            page.evaluate('pageModules.keyboard.scrollToCard(0)')
-            calls = page.evaluate('motionScrollCalls')
-            assert len(calls) == 1 and calls[0]['card']
-            assert calls[0]['block'] == 'nearest'
-        elif surface == 'import':
+        if surface == 'import':
             page.evaluate("pageModules.form.showError('Example validation failure', document.getElementById('destInput'))")
             page.evaluate("pageModules.staging.useStagingAsImportSource({source_root: '/example'})")
             # Simulate completion so each motion preference can start a retry.
@@ -80,22 +73,3 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
             assert len(calls) == 1 and calls[0]['id'] == 'pipelineErrorBanner'
             assert calls[0]['block'] == 'nearest'
         assert all(c['behavior'] == behavior for c in calls)
-
-
-def test_browse_deep_link_uses_current_motion_preference(live_server, page):
-    photo_id = live_server['data']['photos'][0]
-    page.goto(f"{live_server['url']}/browse")
-    page.wait_for_selector('.grid-card')
-    page.evaluate('''() => {
-      window.deepLinkScrollCalls = [];
-      const original = Element.prototype.scrollIntoView;
-      Element.prototype.scrollIntoView = function(options) {
-        if (this.classList.contains('grid-card')) deepLinkScrollCalls.push(options);
-        return original.call(this, options);
-      };
-    }''')
-    for preference, behavior in [('no-preference', 'smooth'), ('reduce', 'auto'), ('no-preference', 'smooth')]:
-        page.emulate_media(reduced_motion=preference)
-        page.evaluate('deepLinkScrollCalls = []')
-        page.evaluate('id => pageModules.boot._runPhotoDeepLink(id)', photo_id)
-        assert page.evaluate('deepLinkScrollCalls') == [{'block': 'center', 'behavior': behavior}]

@@ -7,6 +7,8 @@ import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.library_requests import inspect_on_open
+
 
 def _held_route(page, held):
     deadline = time.monotonic() + 5
@@ -19,7 +21,8 @@ def _held_route(page, held):
 @pytest.mark.parametrize('transport', ['fetch', 'request', 'json'])
 def test_pending_browser_writes_guard_history_and_refresh_after_save(live_server, page, transport):
     photo_id = live_server['data']['photos'][0]
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate('''async photoId => {
       await fetch('/api/photos/' + photoId + '/flag', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -50,7 +53,8 @@ def test_pending_browser_writes_guard_history_and_refresh_after_save(live_server
 
 def test_failed_native_write_releases_history_guard(live_server, page):
     photo_id = live_server['data']['photos'][0]
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate('''async photoId => {
       await fetch('/api/photos/' + photoId + '/flag', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -74,9 +78,10 @@ def test_failed_native_write_releases_history_guard(live_server, page):
 
 
 def test_undo_redo_refreshes_the_open_lightbox_recipe(live_server, page):
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     expect(page.locator('#historyUndoBtn')).to_be_disabled()
-    page.locator('.grid-card').first.dblclick()
+    page.locator('.lv-card').first.dblclick()
     page.wait_for_function('() => _lbPhotoDataByPhoto[vireoLightboxSession.requestedPhotoId()]')
     photo_id = page.evaluate('vireoLightboxSession.requestedPhotoId()')
     # A recipe write through the shared transport should be undoable without
@@ -104,7 +109,8 @@ def test_undo_redo_refreshes_the_open_lightbox_recipe(live_server, page):
 
 def test_pending_cache_save_blocks_undo(live_server, page):
     photo_id = live_server['data']['photos'][0]
-    page.goto(live_server['url'] + '/browse')
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
     page.evaluate('''async photoId => {
       await fetch('/api/photos/' + photoId + '/flag', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -130,8 +136,9 @@ def test_pending_cache_save_blocks_undo(live_server, page):
 @pytest.mark.parametrize('notification', ['poll', 'event'])
 def test_background_import_tag_refreshes_history_controls(live_server, page, notification):
     page.clock.install()
-    page.goto(live_server['url'] + '/browse')
-    expect(page.locator('.grid-card').first).to_be_visible()
+    inspect_on_open(page)
+    page.goto(live_server['url'] + '/library')
+    expect(page.locator('.lv-card').first).to_be_visible()
     expect(page.locator('#historyUndoBtn')).to_be_disabled()
     # The import worker commits after its start request, outside the browser's
     # request tracker. No focus change or foreground edit should be necessary.

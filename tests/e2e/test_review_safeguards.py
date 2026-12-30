@@ -133,14 +133,13 @@ def test_reopened_location_review_keeps_its_own_selection(live_server, page):
     db.commit()
 
     def visit(start):
-        page.goto(live_server["url"] + "/browse")
-        cards = page.locator(".grid-card")
+        page.goto(live_server["url"] + "/library")
+        cards = page.locator(".lv-card")
         cards.nth(start).click()
         cards.nth(start + 1).click(modifiers=["Shift"])
         ids = page.evaluate("Vireo.pageHook('getActiveSelection')()")
         with page.expect_request("**/api/location-review/preview") as preview:
             menu = _menu(page, cards.nth(start))
-            menu.get_by_role("menuitem", name="Locations", exact=True).click()
             menu.get_by_text("Name locations from GPS", exact=True).click()
         assert preview.value.post_data_json["photo_ids"] == ids
         return page.url, ids
@@ -204,7 +203,7 @@ def test_rapid_review_protects_pending_changes(live_server, page, exit_action):
         if exit_action == "Escape":
             page.keyboard.press("Escape")
         elif exit_action == "desktop":
-            page.evaluate("() => { window.handleNativeMenuCommand('navigate', '/browse'); }")
+            page.evaluate("() => { window.handleNativeMenuCommand('navigate', '/library'); }")
         elif exit_action == "tab":
             page.get_by_test_id("nav-browse").click()
         elif exit_action == "sidebar":

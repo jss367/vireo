@@ -68,106 +68,18 @@ def test_index_redirects_to_library(app_and_db, monkeypatch, tmp_path):
     assert '/library' in resp.headers['Location']
 
 
-def test_browse_page(app_and_db):
-    """GET /browse returns 200 and includes pending-XMP sync UI."""
+def test_browse_redirect_preserves_filters_and_focus(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
-    resp = client.get('/browse')
-    assert resp.status_code == 200
-    html = _page_with_scripts(client, '/browse')
-    assert 'id="syncBanner"' in html
-    assert 'function refreshPendingSyncBanner()' in html
-    assert html.count(
-        "_showLocationError(e instanceof Error ? e.message : 'Could not"
-    ) == 5
-
-
-def test_browse_slim_batch_bar_and_unified_menu(app_and_db):
-    """The batch bar keeps only high-frequency verbs plus More; the photo
-    context menu is the complete action surface (spec
-    docs/superpowers/specs/2026-08-02-browse-batch-bar-unified-menu-design.md)."""
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    # More button opens the unified menu
-    assert 'id="batchMoreBtn"' in html
-    assert 'function openBatchMoreMenu(' in html
-    # Bar-only buttons that moved into the menu are gone from the bar
-    for removed in ('id="resolveGpsSelectedBtn"', 'id="bestBatchBtn"',
-                    'id="prepareFullResolutionBtn"', 'id="developBtn"'):
-        assert removed not in html
-    assert 'id="bestBatchModal"' not in html
-    assert "Develop in darktable" not in html
-    # The former bar-only actions now exist as menu items
-    for label in ("label: 'Name locations from GPS'",
-                  "add('Send to iNaturalist'", "label: 'Cache originals for offline use'",
-                  "add(options.exportLabel || 'Export…'"):
-        assert label in html
-    # Purple joins the menu's color chip row
-    assert "colorChip('purple'" in html
-    # Kept on the bar: Compare in pairs, Review as a burst, Export, Delete
-    for kept in ('id="compareBtn"', 'id="burstReviewBtn"',
-                 'data-browse-on="click:openExportModal"', 'data-browse-on="click:batchDelete"'):
-        assert kept in html
-
-
-def test_browse_export_offers_embedded_metadata_checkboxes(app_and_db):
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-
-    assert "Include metadata in exported files" in html
-    for control in (
-        'id="exportMetadataSpecies"',
-        'id="exportMetadataCaptureDate"',
-        'id="exportMetadataCaptureTime"',
-        'id="exportMetadataRating"',
-        'id="exportMetadataLocation"',
-        'id="exportMetadataCamera"',
-    ):
-        assert control in html
-    assert 'value="capture_date"' in html
-    assert 'value="capture_time"' in html
-    assert "metadata_fields: selectedExportMetadataFields()," in html
-    assert 'id="exportMetadataSummary"' in html
-    assert 'id="exportPrivacy"' in html
-
-
-def test_browse_export_warns_before_numbering_collision_names(app_and_db):
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-
-    # The collision notice is empty and hidden until the live preflight finds
-    # a name that would change; there is no always-on policy paragraph and
-    # no native confirm (the desktop webview never shows one).
-    assert (
-        '<div id="exportCollisionNotice" class="export-collision-notice" '
-        'role="status" aria-live="polite" hidden></div>'
-    ) in html
-    assert "Existing files are never overwritten." not in html
-    assert "window.confirm(renameMessage)" not in html
-    assert "'/api/jobs/export/preflight'" in html
-    assert "function buildExportPreflightRequest()" in html
-    assert "VireoExportCollisions.acknowledged(preflight)" in html
-    # The modal follows the job so a failure reaches the user, not just the jobs panel.
-    assert "VireoExportJob.watch(data.job_id);" in html
-    assert "filenameSpan(rename.export_name)" in html
-    assert "var exportRequestGeneration = 0;" in html
-    assert "requestGeneration !== exportRequestGeneration" in html
-    assert "function setExportControlsBusy(/** @type {boolean} */ busy)" in html
-    assert "setExportControlsBusy(true);" in html
-    assert "data-export-cancel" in html
-
-
-def test_browse_export_offers_reveal_after_export(app_and_db):
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-
-    assert 'id="exportRevealAfter"' in html
-    assert "Show exported files in the file manager when finished" in html
-    assert (
-        "exportRequest.reveal_after_export = "
-        "/** @type {HTMLInputElement} */ "
-        "(document.getElementById('exportRevealAfter')).checked;"
-    ) in html
+    for suffix in ("", "?folder_id=1&photo_id=2", "?filters=%7B%22root%22%3A%7B%7D%7D&keyword=a%2Bb&keyword=c"):
+        response = client.get("/browse" + suffix)
+        assert response.status_code == 302
+        assert response.location == "/library" + suffix
+    html = _page_with_scripts(client, "/library")
+    assert "syncBannerReviewButton" in html
+    assert "detailedGrid" not in html
+    assert 'id="viewMedia"' in html
+    assert 'id="onlineOnly"' in html
 
 
 def test_shared_context_menu_scrolls_within_viewport(app_and_db):
@@ -178,7 +90,7 @@ def test_shared_context_menu_scrolls_within_viewport(app_and_db):
     unclickable after their batch-bar shortcuts were removed."""
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     assert '/static/vireo-navbar.css' in html
     css = client.get('/static/vireo-navbar.css').get_data(as_text=True)
     assert '.vireo-ctx-menu' in css
@@ -190,7 +102,7 @@ def test_browse_discloses_raw_jpeg_pairs_and_offers_source_switch(app_and_db):
     """The paired-file behavior must be discoverable in Browse rather than
     existing only as an internal ``companion_path`` or delete-dialog detail."""
     app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
+    html = _page_with_scripts(app.test_client(), "/library")
 
     assert "JPEG · RAW pair" in html
     assert 'id="lightboxSourceControl"' in html
@@ -3961,7 +3873,7 @@ def test_pages_link_base_css(app_and_db):
     """Every page includes a <link> to vireo-base.css."""
     app, _ = app_and_db
     client = app.test_client()
-    pages = ['/browse', '/lightroom', '/audit', '/logs',
+    pages = ['/library', '/lightroom', '/audit', '/logs',
              '/settings', '/storage', '/library-tools', '/pipeline', '/dashboard',
              '/review', '/cull', '/pipeline/review', '/map', '/shortcuts']
     for page in pages:
@@ -4918,7 +4830,7 @@ def test_pages_include_vireo_utils(app_and_db):
     """Every page includes vireo-utils.js via _navbar.html."""
     app, _ = app_and_db
     client = app.test_client()
-    pages = ['/browse', '/lightroom', '/audit', '/logs',
+    pages = ['/library', '/lightroom', '/audit', '/logs',
              '/settings', '/storage', '/library-tools', '/pipeline', '/dashboard',
              '/review', '/cull', '/id-conflicts', '/map']
     for page in pages:
@@ -4940,7 +4852,7 @@ def test_pages_no_inline_escapeHtml(app_and_db):
     """No page template should still define escapeHtml inline."""
     app, _ = app_and_db
     client = app.test_client()
-    pages = ['/browse', '/lightroom', '/audit', '/logs',
+    pages = ['/library', '/lightroom', '/audit', '/logs',
              '/settings', '/storage', '/library-tools', '/pipeline', '/dashboard',
              '/review', '/cull', '/id-conflicts', '/map']
     for page in pages:
@@ -4954,21 +4866,6 @@ def test_pages_no_inline_escapeHtml(app_and_db):
         # The <script src="...vireo-utils.js"> tag won't contain the function text.
         assert html.count('function escapeHtml') == 0, \
             f"{page} still has inline escapeHtml definition"
-
-
-def test_browse_calendar_day_sets_bare_date(app_and_db):
-    """Heatmap day click must set #dateTo to a bare date.
-
-    #dateTo is <input type="date">: assigning 'YYYY-MM-DDT23:59:59' is
-    rejected and silently blanks the input, so the request went out with
-    no upper bound. The backend pads bare dates to end-of-day
-    (_inclusive_date_to), so the suffix is never needed client-side.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    resp = client.get('/browse')
-    assert resp.status_code == 200
-    assert "T23:59:59" not in resp.data.decode()
 
 
 def test_health_endpoint(app_and_db):
@@ -5282,7 +5179,7 @@ def test_bottom_panel_has_history_tab(app_and_db):
     """The bottom panel includes a History tab."""
     app, _ = app_and_db
     client = app.test_client()
-    resp = client.get('/browse')
+    resp = client.get('/library')
     html = resp.data.decode()
     assert 'data-navbar-on="click:showHistoryPanel"' in html
     assert 'id="bpHistory"' in html
@@ -7758,7 +7655,7 @@ def test_shortcuts_cheat_sheet_in_navbar(app_and_db):
     """Every page includes the shortcuts cheat sheet overlay."""
     app, _ = app_and_db
     client = app.test_client()
-    resp = client.get('/browse')
+    resp = client.get('/library')
     html = resp.data.decode()
     assert 'shortcutsCheatSheet' in html
 
@@ -15235,7 +15132,7 @@ def test_collection_pickers_disable_degraded_collections(app_and_db):
     """
     app, _db = app_and_db
     client = app.test_client()
-    for route in ("/cull", "/id-conflicts", "/pipeline/review", "/browse"):
+    for route in ("/cull", "/id-conflicts", "/pipeline/review", "/library"):
         html = _page_with_scripts(client, route)
         assert ("c.degraded" if route == "/cull" else "count_error") in html, (
             f"{route} does not check for broken rules on its collection picker"
@@ -15290,34 +15187,6 @@ def test_degraded_collections_never_advertise_manual_add(app_and_db, monkeypatch
     assert by_id[bad]["count_error"] is True
     assert by_id[bad]["can_add_photos"] is False, (
         "degraded /api/browse/init row must not advertise manual-add support"
-    )
-
-
-def test_browse_filter_by_collection_guards_degraded_rows():
-    """The Browse sidebar renders every collection from /api/collections as a
-    clickable filter target (filterByCollection). Before this fix,
-    left-clicking a degraded row hit /api/collections/<id>/photos, which now
-    400s, leaving Browse advertising a source that can't load. Regression
-    guard: filterByCollection must bail out at the top for count_error rows
-    (with a toast) rather than firing the request.
-    """
-    from pathlib import Path
-    src = Path(__file__).parent.parent / "static" / "browse" / "sidebar-collections.js"
-    text = src.read_text(encoding="utf-8")
-    fn_start = text.find("async function filterByCollection")
-    assert fn_start != -1, "filterByCollection function not found"
-    # Grab enough of the function body to include the guard block. The guard
-    # must reference count_error and return before the normal load path runs.
-    body = text[fn_start:fn_start + 3000]
-    assert "count_error" in body, (
-        "Browse's filterByCollection does not check count_error"
-    )
-    guard_end = body.find("return;")
-    # Collections open into the filter bar now (Phase 5): the load path is
-    # VireoFilter.loadExpression rather than a collection-endpoint fetch.
-    fetch_start = body.find("loadExpression")
-    assert guard_end != -1 and fetch_start != -1 and guard_end < fetch_start, (
-        "Browse's filterByCollection does not early-return before loading"
     )
 
 
@@ -15407,32 +15276,6 @@ def test_browse_collection_editor_round_trips_registry_numeric_rules():
     # `between` needs paired inputs and paired coercion, not one scalar.
     assert "if (numeric && r.op === 'between')" in text
     assert "var pair = Array.isArray(val) ? val : [val, val];" in text
-
-
-def test_browse_undo_confirmation_uses_success_toast():
-    """Successful edits must not inherit showToast's red error default."""
-    from pathlib import Path
-    src = Path(__file__).parent.parent / "static" / "browse" / "detail.js"
-    text = src.read_text(encoding="utf-8")
-    fn_start = text.find("async function showUndoToast")
-    assert fn_start != -1, "showUndoToast function not found"
-    fn_end = text.find("\n}", fn_start)
-    assert fn_end != -1
-    body = text[fn_start:fn_end]
-    assert "showToast(data.description + ' — Ctrl+Z to undo', 'success')" in body
-
-
-def test_browse_export_started_uses_info_toast():
-    """Starting an export is informational, not an error."""
-    from pathlib import Path
-    src = Path(__file__).parent.parent / "static" / "browse" / "export.js"
-    text = src.read_text(encoding="utf-8")
-    fn_start = text.find("async function startExport")
-    assert fn_start != -1, "startExport function not found"
-    fn_end = text.find("\n}", fn_start)
-    assert fn_end != -1
-    body = text[fn_start:fn_end]
-    assert "showToast('Export started (' + count + ' photo' + (count === 1 ? '' : 's') + ')', 'info')" in body
 
 
 def test_review_switch_collection_does_not_silently_widen_scope(app_and_db):
@@ -16383,14 +16226,6 @@ def test_process_page_has_no_import_source(app_and_db):
     assert "folder_ids" in html
     assert "Open Import to add photos" in html
     assert "<title>Vireo - Process</title>" in html
-
-
-def test_browse_empty_state_import_link_targets_import_page(app_and_db):
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    assert 'href="/import"' in html
-    assert 'href="/pipeline" style="display:inline-block' not in html
 
 
 def test_native_import_commands_route_to_import_page():
@@ -17431,19 +17266,6 @@ def test_batch_accept_rejects_replace_species_flag(app_and_db):
     assert resp2.status_code == 200
 
 
-def test_browse_page_has_prediction_panels(app_and_db):
-    """Browse ships both prediction surfaces: single-photo and selection."""
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    assert 'id="detailPredictions"' in html
-    assert 'id="selectionPredictions"' in html
-    # The empty states must stay distinguishable — an empty panel would
-    # otherwise imply "not classified" for a photo that was classified.
-    assert "Not yet classified" in html
-    assert "No species above threshold" in html
-
-
 def test_browse_names_the_status_only_share_of_an_accept(app_and_db):
     """"Accept on 38" covers photos that already carry the keyword, and for
     those it writes no tag — it only clears the pending prediction out of
@@ -17454,41 +17276,12 @@ def test_browse_names_the_status_only_share_of_an_accept(app_and_db):
     """
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     assert "acceptable_keyworded_count" in html, (
         "the backend reports how many of the Accept targets are status-only "
         "but the panel never shows it"
     )
     assert "accepting only clears" in html
-
-
-def test_browse_reject_predictions_refreshes_collections(app_and_db):
-    """A rejection can change membership in prediction-status collections
-    (e.g. a "pending predictions" saved collection), so the grid and
-    collection counts must be re-evaluated the same way the accept path
-    does. Without this the rejected photo sticks around in the visible
-    grid and the sidebar counts stay stale until a manual refresh.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    reject_fn_idx = html.find("async function rejectDetailPredictions")
-    assert reject_fn_idx != -1, "rejectDetailPredictions must exist"
-    # Bound the search to the body of the function.
-    next_fn_idx = html.find("\nasync function ", reject_fn_idx + 1)
-    body = html[reject_fn_idx: next_fn_idx if next_fn_idx != -1 else len(html)]
-    assert "scheduleCollectionCountsRefresh()" in body
-    # The refresh names what the rejection changed, so the filter bar can tell
-    # an expression this edit can move from one it cannot. Declaring nothing
-    # would reload every filtered grid; declaring the wrong thing would leave
-    # a prediction-status filter showing the row that just left it.
-    assert (
-        "refreshActiveCollectionAfterMembershipChange("
-        "[MUTATION_PREDICTION])" in body
-    ), (
-        "rejection changes no keywords, so a keyword/species filter cannot "
-        "notice the edit — passing MUTATION_KEYWORD reloads it for nothing"
-    )
 
 
 def test_selection_prediction_suggestions_applies_confidence_threshold(app_and_db):
@@ -18321,7 +18114,7 @@ def test_browse_detail_panel_groups_by_consensus_species(app_and_db):
     """
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     # The rendered grouping key uses the consensus species when present.
     assert "p.consensus_species || p.species" in html
 
@@ -18348,7 +18141,7 @@ def test_browse_prediction_panels_carry_no_borrowed_suppression(app_and_db):
     """
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     assert "suppressedBorrowedRows" not in html
     assert "meta.suppressed_borrowed_count" not in html
     assert "consensus-attributable score above your confidence threshold" not in html
@@ -19988,7 +19781,7 @@ def test_browse_clears_stale_ambiguity_when_keywords_no_longer_conflict(app_and_
 
     # The single-photo panel decides this in JS, so it needs the same
     # precedence: fresh when present, stored only as fallback.
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     idx = html.find("function predictionIsAmbiguous")
     assert idx != -1
     body = html[idx:html.find("\n}", idx)]
@@ -20289,7 +20082,7 @@ def test_browse_uses_ascii_case_fold_for_prediction_group_key(app_and_db):
     """
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     # Helper is present.
     assert "function asciiCaseFoldKey" in html
     # And is what the prediction group key actually uses — no lingering
@@ -20370,261 +20163,11 @@ def test_batch_reject_skips_already_rejected_predictions(app_and_db):
     assert len(db.edit_history.list_recent(limit=50)) == edits_after_first
 
 
-def _browse_selection_prediction_renderers(html):
-    """``renderSelectionPredictions`` with the row builders it calls."""
-    return "\n".join(
-        _browse_js_function_body(html, signature)
-        for signature in (
-            "function renderSelectionPredictions(",
-            "function selectionPredictionRowHtml(",
-            "function selectionPredictionButtonsHtml(",
-            "function selectionPredictionWhy(",
-            "function selectionAcceptablePhotoCount(",
-        )
-    )
-
-
-def _browse_js_function_body(html, signature):
-    """The source text of one inline Browse function, for structure asserts."""
-    start = html.find(signature)
-    assert start != -1, f"{signature} must exist in Browse's scripts"
-    # The next top-level declaration, exported or not (Browse's files are ES
-    # modules).
-    nexts = [html.find(marker, start + 1) for marker in (
-        "\nfunction ", "\nasync function ", "\nexport function ", "\nexport async function ",
-    )]
-    # Browse's JS is several modules; the last function in one ends at its
-    # script's close, not at the next file's first function.
-    script_end = html.find("</script>", start + 1)
-    ends = [i for i in (*nexts, script_end) if i != -1]
-    return html[start: min(ends) if ends else len(html)]
-
-
-def test_browse_prediction_panels_refresh_on_keyword_edits(app_and_db):
-    """Prediction rows are computed from the photos' CURRENT species
-    keywords, so a keyword edit invalidates the panel just as an accept
-    does. ``keyworded_count`` / ``missing_photo_ids`` move underneath the
-    "Accept on N" button, and CORE_PHILOSOPHY.md forbids a button that
-    states a count it will not act on.
-
-    The invalidation hangs off ``_refreshBrowseKeywordState`` — the one
-    function every Browse keyword mutation already calls — rather than
-    being re-added at each call site, so a future keyword path cannot ship
-    with a stale panel.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    assert "function refreshPredictionPanels(" in html
-    body = _browse_js_function_body(
-        html, "async function _refreshBrowseKeywordState(",
-    )
-    assert "refreshPredictionPanels(" in body, (
-        "keyword mutations must invalidate the prediction panels"
-    )
-    # It has to run before the early returns, or a mutation on photos
-    # outside the loaded grid page would silently skip the refresh.
-    refresh_at = body.find("refreshPredictionPanels(")
-    first_return = body.find("return;")
-    assert first_return == -1 or refresh_at < first_return
-
-
-def test_browse_sidebar_panels_refresh_on_undo_and_redo(app_and_db):
-    """Undo/redo lives in the navbar and writes straight to the database.
-
-    Undoing a ``prediction_accept`` reverts *both* halves of the accept: the
-    row returns to pending and the species keyword it wrote is stripped. Each
-    half has its own panel in Browse's right sidebar, so refreshing only the
-    prediction panels leaves the Keywords section listing a keyword the
-    database no longer holds — the same falsehood in the other direction.
-
-    So the handler goes through one sidebar-wide chokepoint rather than
-    naming the panel that happens to be wrong today, and a panel added to
-    that sidebar later is refreshed by default.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    # Scoped to the handler itself rather than a fixed character count: the
-    # listener's own comments explain why each refresh is there, and a
-    # character budget silently turns into "the comment got longer" failures.
-    handler = _browse_js_function_body(
-        html, "async function afterHistoryChange("
-    )
-    assert "refreshBrowseSidebarPanels(" in handler, (
-        "undo/redo must repaint the whole sidebar, not one panel"
-    )
-    # The history hook reloads the query so membership, ordering, and covers
-    # reflect the database, including photos absent from the previous grid.
-    assert "await resetAndLoad(" in handler
-    assert "preserveCollection: true" in handler
-    assert "hydrateBrowseStackCoverMembers(" in handler
-    body = _browse_js_function_body(
-        html, "function refreshBrowseSidebarPanels(",
-    )
-    # The prediction half.
-    assert "refreshPredictionPanels(" in body
-    # The keyword half: the single-photo Keywords section repaints via
-    # loadDetail, the multi-selection one via the batch suggestions loader —
-    # whose cache key must be cleared first, since the selection has not
-    # changed here, only the state its rows are computed from.
-    assert "loadDetail(" in body
-    assert "loadSelectionKeywordSuggestions(" in body
-    key_at = body.find("panelRequests.keywords.invalidate()")
-    assert key_at != -1 and key_at < body.find(
-        "loadSelectionKeywordSuggestions("
-    ), "stale selection key would make the keyword refresh a no-op"
-
-
-def test_browse_undo_bails_when_selection_moves_during_hydration(app_and_db):
-    """The undo restore is captured before ``resetAndLoad`` and would
-    otherwise fold those pre-undo ids back into whatever the user picked
-    while we hydrated uncached stack members. ``selectPhoto`` bumps
-    ``anchorRestoreEpoch`` — the same async-selection signal the batch
-    delete's companion count and Select all already use — so the handler
-    snapshots the epoch after the reload and gates the restore on it
-    still matching before writing to ``selectedPhotos``. Without that
-    gate, a click that lands in the async gap either merges the old
-    stack into a new batch or gets replaced outright. Codex P2 on PR
-    #1672.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    handler = _browse_js_function_body(
-        html, "async function afterHistoryChange("
-    )
-    reset_at = handler.find("await resetAndLoad(")
-    assert reset_at != -1, "the handler must reload the query"
-    snapshot_at = handler.find("restoreEpoch = state.anchorRestoreEpoch", reset_at)
-    assert snapshot_at != -1, (
-        "the handler must snapshot anchorRestoreEpoch after resetAndLoad "
-        "so the restore below can tell a mid-hydration click apart"
-    )
-    guard_at = handler.find(
-        "state.anchorRestoreEpoch === restoreEpoch", snapshot_at
-    )
-    assert guard_at != -1, (
-        "the previousSelection restore must be gated on the snapshot"
-    )
-    restore_at = handler.find("previousSelection.forEach(", guard_at)
-    assert restore_at != -1 and restore_at > guard_at, (
-        "the restore body has to sit inside the epoch guard, not beside it"
-    )
-
-
-def test_browse_review_deep_link_clears_persisted_filters(app_and_db):
-    """``/review?photo_id=N`` alone is not the scope the pill advertises.
-
-    ``VireoFilter.init()`` restores the last persisted Review expression
-    whenever the URL carries no ``filters`` param, so a filter left active
-    on Review can exclude the very photo Browse just handed over — an empty
-    queue under a pill reading "Showing one photo from Browse".
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    body = _browse_js_function_body(html, "function openPredictionInReview(")
-    assert "filters=" in body, (
-        "the Review deep link must send an explicit empty filter handoff"
-    )
-    # A well-formed empty payload: VireoFilter.init throws on a
-    # present-but-unparseable ``filters`` param.
-    assert "rules: []" in body
-    import urllib.parse
-
-    review_resp = client.get(
-        "/review?photo_id=1&filters="
-        + urllib.parse.quote(
-            json.dumps({"root": {"mode": "all", "rules": []}, "visual": None})
-        )
-    )
-    assert review_resp.status_code == 200
-
-
 # Browse's prediction panels are inline JS, so the only honest way to check
 # what they emit for a given species name is to run them. Everything these
 # helpers execute is lifted verbatim from the shipped template and
 # vireo-utils.js; the harness supplies only the DOM surface those functions
 # touch and stubs for the calls under assertion.
-_PANEL_DOM_STUB = """
-// Browse's typed delegated click handler narrows ``ev.target`` with
-// ``instanceof Element`` before calling ``closest``. Node has no DOM globals,
-// so the stub supplies a constructor whose prototype the driver below attaches
-// to the fake target.
-var Element = function Element() {};
-var __list = {
-  innerHTML: '',
-  _handlers: {},
-  addEventListener: function(type, fn) { __list._handlers[type] = fn; },
-};
-var document = {
-  getElementById: function(id) {
-    return id === 'detailPredictions' ? __list : null;
-  },
-  createElement: function() {
-    return {
-      _text: '',
-      appendChild: function(node) { this._text += node.text; },
-      get innerHTML() {
-        return this._text
-          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      },
-    };
-  },
-  createTextNode: function(text) { return { text: String(text) }; },
-};
-// Declared in browse/state.js, outside the slice below.
-var PREDICTION_COLLAPSE_AT = 5;
-var detailPredictionsExpanded = false;
-var _detailPredictionData = null;
-var detailPredictionGroups = [];
-var detailPredictionGroupsPhotoId = null;
-// The calls the panel is supposed to make, captured instead of made.
-var __calls = [];
-function acceptDetailPredictions(ids, photoId, species) {
-  __calls.push(
-    {fn: 'accept', ids: ids, photoId: photoId, species: species},
-  );
-}
-function rejectDetailPredictions(ids, photoId) {
-  __calls.push({fn: 'reject', ids: ids, photoId: photoId});
-}
-function openPredictionInReview(photoId) {
-  __calls.push({fn: 'review', photoId: photoId});
-}
-"""
-
-_PANEL_DRIVER = """
-var __input = JSON.parse(process.argv[3] || '{}');
-renderDetailPredictions(__input.data, __input.photoId);
-if (process.argv[2] === 'render') {
-  process.stdout.write(JSON.stringify({html: __list.innerHTML}));
-} else {
-  var __attrs = __input.attrs || {};
-  var __el = Object.assign(new Element(), {
-    getAttribute: function(name) {
-      return Object.prototype.hasOwnProperty.call(__attrs, name)
-        ? __attrs[name] : null;
-    },
-  });
-  __el.closest = function() {
-    return __attrs['data-prediction-action'] ? __el : null;
-  };
-  var __handler = __list._handlers.click;
-  if (!__handler) {
-    process.stdout.write(JSON.stringify({error: 'no delegated click listener'}));
-  } else {
-    __handler({target: __el});
-    process.stdout.write(JSON.stringify({calls: __calls}));
-  }
-}
-"""
-
-
-# Browse's modules read and write page state as ``state.<field>`` (state.js).
-# The harnesses below declare those fields as plain variables (``var photos =
-# ...``), so ``state`` forwards each field to the variable of that name.
 _BROWSE_STATE_PROXY = """
 var state = new Proxy({}, {
   get: function(_target, key) { return eval(key); },
@@ -20666,360 +20209,6 @@ def _run_node(source, args):
     return _json.loads(proc.stdout)
 
 
-def test_selection_predictions_accept_on_all_renders_and_submits_full_selection(app_and_db):
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    source = "\n".join([
-        _PANEL_DOM_STUB.replace("id === 'detailPredictions'", "id === 'selectionPredictions'"),
-        _browse_escape_helpers(),
-        _browse_js_function_body(html, "function formatPredictionConfidence("),
-        "var window = globalThis;",
-        (Path(__file__).parent.parent / "static/browse/selection-panel-state.js").read_text(encoding="utf-8"),
-        _browse_selection_prediction_renderers(html),
-        _browse_js_function_body(html, "async function acceptSelectionPrediction("),
-        """
-var requests = [], refreshes = [];
-function getActiveSelection() { return [11, 12, 13]; }
-async function safeFetch(url, opts) {
-  requests.push({url: url, body: JSON.parse(opts.body)});
-  return {accepted: 3};
-}
-async function _afterPredictionMutation(ids, opts) { refreshes.push(ids); }
-function _reportSkippedAccepts() {}
-var predictions = Array.from({length: 6}, function(_, idx) {
-  return {
-    species: idx === 0 ? "Say's Phoebe" : 'Species ' + idx,
-    predicted_count: idx === 0 ? 3 : 1,
-    acceptable_photo_count: idx === 2 ? 0 : 1,
-    acceptable_prediction_ids: idx === 2 ? [] : [100 + idx],
-    ambiguous_photo_ids: idx === 2 ? [12] : [],
-    min_confidence: 0.2, max_confidence: 0.9,
-  };
-});
-(async function() {
-  renderSelectionPredictions(predictions, 3, {});
-  var collapsedHTML = __list.innerHTML;
-  selectionPanel.predictions.toggle();
-  renderSelectionPredictions(predictions, 3, {});
-  var button = {disabled: false, textContent: 'Accept on all 3'};
-  await acceptSelectionPrediction(0, true, button);
-  await acceptSelectionPrediction(2, true, button);
-  await acceptSelectionPrediction(1);
-  process.stdout.write(JSON.stringify({
-    collapsedHTML: collapsedHTML, expandedHTML: __list.innerHTML,
-    requests: requests, refreshes: refreshes, button: button,
-  }));
-})();
-""",
-    ])
-    result = _run_node(source, [])
-    assert "onclick=" not in result["collapsedHTML"]
-    assert "onclick=" not in result["expandedHTML"]
-    assert result["collapsedHTML"].count(">Accept on all 3</button>") == 5
-    assert result["expandedHTML"].count(">Accept on all 3</button>") == 6
-    assert result["requests"][0]["body"] == {
-        "prediction_ids": [100], "expected_species": "Say's Phoebe", "photo_ids": [11, 12, 13],
-    }
-    assert result["requests"][1]["body"] == {
-        "prediction_ids": [], "expected_species": "Species 2", "photo_ids": [11, 12, 13],
-    }
-    assert result["requests"][2]["body"] == {
-        "prediction_ids": [101], "expected_species": "Species 1",
-    }
-    assert result["refreshes"] == [[11, 12, 13]] * 3
-    # The in-flight label is restored to what the row rendered, count and
-    # all, rather than to a hardcoded "Accept on all" that would drop the
-    # number off every button the user has already clicked once.
-    assert result["button"] == {"disabled": False, "textContent": "Accept on all 3"}
-
-
-def test_selection_prediction_accept_on_all_leads_and_names_its_count(app_and_db):
-    """"Accept on all" is the primary action, and it says how many photos.
-
-    A selection in Browse is normally one bird event, so accepting the
-    species across the whole selection is the button that actually gets
-    clicked; the narrower "Accept on N" is the exception. The panel
-    therefore renders the whole-selection accept first and in the accent
-    fill, with the subset accept outlined beneath it.
-
-    That promotion only stays honest if the promoted button names its own
-    size. "Accept on all" under "Predicted on 14 of 15" is a rounding error
-    on the prediction; the same words under "Predicted on 2 of 70" claim a
-    species on 68 photos that never predicted it, and nothing in the button
-    would have said so. So the label carries the selection count.
-
-    And when every selected photo already predicts the species
-    unambiguously, the two buttons submit identical work — same rows, same
-    keywords, same single undo entry. The panel drops the duplicate rather
-    than asking the user to choose between two spellings of one action.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    source = "\n".join([
-        _PANEL_DOM_STUB.replace(
-            "id === 'detailPredictions'", "id === 'selectionPredictions'",
-        ),
-        _browse_escape_helpers(),
-        _browse_js_function_body(html, "function formatPredictionConfidence("),
-        "var window = globalThis;",
-        (Path(__file__).parent.parent / "static/browse/selection-panel-state.js").read_text(encoding="utf-8"),
-        _browse_selection_prediction_renderers(html),
-        _browse_js_function_body(html, "async function acceptSelectionPrediction("),
-        """
-selectionPanel.predictions.toggle();
-var requests = [];
-var selection = [];
-for (var i = 1; i <= 15; i++) selection.push(i);
-function getActiveSelection() { return selection.slice(); }
-async function safeFetch(url, opts) {
-  requests.push({url: url, body: JSON.parse(opts.body)});
-  return {accepted: 15};
-}
-async function _afterPredictionMutation() {}
-function _reportSkippedAccepts() {}
-var predictions = [
-  {species: 'Saffron Finch', predicted_count: 14, predicted_photo_ids: [],
-   acceptable_photo_count: 14,
-   acceptable_prediction_ids: [101], ambiguous_photo_ids: [],
-   min_confidence: 0.03, max_confidence: 1.0},
-  {species: 'Blue-breasted Quail', predicted_count: 2, predicted_photo_ids: [],
-   acceptable_photo_count: 2,
-   acceptable_prediction_ids: [102], ambiguous_photo_ids: [],
-   min_confidence: 0.9, max_confidence: 0.95},
-  {species: 'Common Gallinule', predicted_count: 15, predicted_photo_ids: [],
-   acceptable_photo_count: 15,
-   acceptable_prediction_ids: [103], ambiguous_photo_ids: [],
-   min_confidence: 0.8, max_confidence: 0.99},
-];
-(async function() {
-  renderSelectionPredictions(predictions, 15, {});
-  var rendered = __list.innerHTML;
-  // Click the single button on the row whose subset accept was dropped.
-  var button = {disabled: false, textContent: 'Accept on all 15'};
-  await acceptSelectionPrediction(2, true, button);
-  process.stdout.write(JSON.stringify({
-    html: rendered, requests: requests, button: button,
-  }));
-})();
-""",
-    ])
-    result = _run_node(source, [])
-    rows = result["html"].split('class="prediction-row')[1:]
-    assert len(rows) == 3, result["html"]
-
-    # Every row leads with the whole-selection accept, and every accept
-    # button — both kinds — carries the photo count it would write to.
-    for row in rows:
-        assert ">Accept on all 15</button>" in row, row
-    assert ">Accept on 14</button>" in rows[0]
-    assert ">Accept on 2</button>" in rows[1]
-    # The promoted button comes first in each row, so the accent-filled
-    # button under the cursor is the one that gets clicked most.
-    assert rows[0].index("Accept on all 15") < rows[0].index("Accept on 14")
-    assert rows[1].index("Accept on all 15") < rows[1].index("Accept on 2")
-    # Primary vs secondary chrome, not just order.
-    assert rows[0].count('class="prediction-accept prediction-accept-all"') == 1
-    assert rows[0].count("prediction-accept-subset") == 1
-
-    # Predicted on all 15 of 15: the subset accept would submit the exact
-    # same work, so it is not rendered at all.
-    assert "prediction-accept-subset" not in rows[2], rows[2]
-    assert rows[2].count("<button") == 1, rows[2]
-    assert "all 15 selected photos" in rows[2]
-
-    # And the surviving button still runs the whole-selection accept.
-    assert result["requests"] == [{
-        "url": "/api/predictions/batch-accept",
-        "body": {
-            "prediction_ids": [103],
-            "expected_species": "Common Gallinule",
-            "photo_ids": list(range(1, 16)),
-        },
-    }]
-    assert result["button"] == {
-        "disabled": False, "textContent": "Accept on all 15",
-    }
-
-
-def test_selection_prediction_show_button_opens_only_that_species_photos(app_and_db):
-    """"Show N photos" is the panel's look-before-you-accept step.
-
-    A row reading "Blue-breasted Quail · predicted on 2 of 70" is either a
-    real find or a bad detection, and no count can settle it — the user has
-    to see the frames. The button therefore opens exactly the photos the
-    row counts, in the lightbox, and touches nothing else: no keyword
-    write, no change to the 70-photo selection the Accept buttons act on.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    source = "\n".join([
-        _PANEL_DOM_STUB.replace("id === 'detailPredictions'", "id === 'selectionPredictions'"),
-        _browse_escape_helpers(),
-        _browse_js_function_body(html, "function formatPredictionConfidence("),
-        "var window = globalThis;",
-        (Path(__file__).parent.parent / "static/browse/selection-panel-state.js").read_text(encoding="utf-8"),
-        _browse_selection_prediction_renderers(html),
-        (Path(__file__).parent.parent / "static/browse/panel-requests.js").read_text(encoding="utf-8"),
-        _browse_js_function_body(html, "async function showSelectionPredictionPhotos("),
-        """
-
-var requests = [], opened = [], toasts = [], dropped = [];
-async function safeFetch(url, opts) {
-  var body = JSON.parse(opts.body);
-  requests.push({url: url, count: body.photo_ids.length});
-  return {photos: body.photo_ids.filter(function(id) {
-    return dropped.indexOf(id) === -1;
-  }).map(function(id) { return {id: id, filename: 'IMG_' + id + '.CR3'}; })};
-}
-function openLightbox(id, filename, list) {
-  opened.push({id: id, filename: filename, ids: list.map(function(p) { return p.id; })});
-}
-function showToast(message, kind) { toasts.push({message: message, kind: kind}); }
-var bulk = [];
-for (var i = 0; i < 600; i++) bulk.push(1000 + i);
-var predictions = [
-  {species: 'Blue-breasted Quail', predicted_count: 2, predicted_photo_ids: [11, 12],
-   acceptable_photo_count: 2, acceptable_prediction_ids: [100, 101],
-   ambiguous_photo_ids: [], min_confidence: 0.91, max_confidence: 0.95},
-  {species: 'Common Gallinule', predicted_count: 600, predicted_photo_ids: bulk,
-   acceptable_photo_count: 600, acceptable_prediction_ids: [],
-   ambiguous_photo_ids: [], min_confidence: 0.56, max_confidence: 1.0},
-  {species: 'American Coot', predicted_count: 0, predicted_photo_ids: [],
-   acceptable_photo_count: 0, acceptable_prediction_ids: [],
-   ambiguous_photo_ids: [], min_confidence: 0.3, max_confidence: 0.3},
-];
-(async function() {
-  renderSelectionPredictions(predictions, 70, {});
-  var renderedHTML = __list.innerHTML;
-  var button = {disabled: false, textContent: 'Show 2 photos'};
-  await showSelectionPredictionPhotos(0, button);
-  await showSelectionPredictionPhotos(1, {disabled: false, textContent: 'Show 600 photos'});
-  dropped = [12];
-  await showSelectionPredictionPhotos(0, button);
-  // No ids on this row, so there is no button and nothing to fetch.
-  await showSelectionPredictionPhotos(2, {disabled: false, textContent: ''});
-  process.stdout.write(JSON.stringify({
-    html: renderedHTML, requests: requests, opened: opened,
-    toasts: toasts, button: button,
-  }));
-})();
-""",
-    ])
-    result = _run_node(source, [])
-
-    # The label names the count the button will actually open, and the row
-    # with nothing to show gets no button at all.
-    assert ">Show 2 photos</button>" in result["html"]
-    assert ">Show 600 photos</button>" in result["html"]
-    assert result["html"].count('class="prediction-show"') == 2
-    # Looking comes after the two Accept buttons in the row, so adding it
-    # does not move the primary action out from under the user's cursor.
-    assert result["html"].index("Accept on all") < result["html"].index("Show 2 photos")
-
-    # /api/photos/by-ids caps a POST at 500 ids: the 600-photo row is
-    # chunked rather than truncated to the first 500.
-    assert [r["count"] for r in result["requests"]] == [2, 500, 100, 2]
-    assert {r["url"] for r in result["requests"]} == {"/api/photos/by-ids"}
-
-    # The lightbox opens on the row's own photos, in the row's order.
-    assert result["opened"][0] == {
-        "id": 11, "filename": "IMG_11.CR3", "ids": [11, 12],
-    }
-    assert result["opened"][1]["id"] == 1000
-    assert len(result["opened"][1]["ids"]) == 600
-
-    # A photo that left the workspace between render and click is named,
-    # not silently dropped behind a counter reading "1 / 1".
-    assert result["opened"][2]["ids"] == [11]
-    assert result["toasts"] == [{
-        "message": "Showing 1 of 2 photos — the rest are no longer in this library.",
-        "kind": "warning",
-    }]
-
-    # The button is restored, not left stuck on "Loading…".
-    assert result["button"] == {"disabled": False, "textContent": "Show 2 photos"}
-
-
-def test_selection_prediction_show_button_drops_stale_interleaved_fetch(app_and_db):
-    """A slow earlier Show fetch must not paint over a faster later one.
-
-    The selection-panel seq only ticks when the selection changes, so two
-    Show clicks back-to-back on different rows both capture the same value
-    and both would otherwise be free to open the lightbox. If the first
-    fetch (a 600-photo row) resolves after the second (a 2-photo row), the
-    lightbox ends up showing the wrong species under the wrong count.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    source = "\n".join([
-        _PANEL_DOM_STUB.replace("id === 'detailPredictions'", "id === 'selectionPredictions'"),
-        _browse_escape_helpers(),
-        _browse_js_function_body(html, "function formatPredictionConfidence("),
-        "var window = globalThis;",
-        (Path(__file__).parent.parent / "static/browse/selection-panel-state.js").read_text(encoding="utf-8"),
-        _browse_selection_prediction_renderers(html),
-        (Path(__file__).parent.parent / "static/browse/panel-requests.js").read_text(encoding="utf-8"),
-        _browse_js_function_body(html, "async function showSelectionPredictionPhotos("),
-        """
-
-var opened = [], toasts = [];
-// Slow-first-then-fast: the row-0 fetch queues its resolver behind the
-// row-1 fetch by holding a promise until row 1 has already resolved.
-var slowResolve = null;
-var fastFinished = false;
-async function safeFetch(url, opts) {
-  var body = JSON.parse(opts.body);
-  var photos = body.photo_ids.map(function(id) {
-    return {id: id, filename: 'IMG_' + id + '.CR3'};
-  });
-  if (body.photo_ids.indexOf(11) !== -1) {
-    return new Promise(function(resolve) {
-      slowResolve = function() { resolve({photos: photos}); };
-    });
-  }
-  fastFinished = true;
-  return {photos: photos};
-}
-function openLightbox(id, filename, list) {
-  opened.push({id: id, ids: list.map(function(p) { return p.id; })});
-}
-function showToast(message, kind) { toasts.push({message: message, kind: kind}); }
-var predictions = [
-  {species: 'Blue-breasted Quail', predicted_count: 2, predicted_photo_ids: [11, 12],
-   acceptable_photo_count: 2, acceptable_prediction_ids: [100, 101],
-   ambiguous_photo_ids: [], min_confidence: 0.91, max_confidence: 0.95},
-  {species: 'Common Gallinule', predicted_count: 2, predicted_photo_ids: [21, 22],
-   acceptable_photo_count: 2, acceptable_prediction_ids: [],
-   ambiguous_photo_ids: [], min_confidence: 0.56, max_confidence: 1.0},
-];
-(async function() {
-  renderSelectionPredictions(predictions, 70, {});
-  var slowButton = {disabled: false, textContent: 'Show 2 photos'};
-  var fastButton = {disabled: false, textContent: 'Show 2 photos'};
-  // Row 0 kicks off, then row 1 kicks off before row 0 resolves.
-  var slowPromise = showSelectionPredictionPhotos(0, slowButton);
-  var fastPromise = showSelectionPredictionPhotos(1, fastButton);
-  await fastPromise;
-  // Row 1's lightbox is up; now let row 0's stale fetch finish.
-  slowResolve();
-  await slowPromise;
-  process.stdout.write(JSON.stringify({
-    opened: opened, toasts: toasts, fastFinished: fastFinished,
-  }));
-})();
-""",
-    ])
-    result = _run_node(source, [])
-
-    # The fast row-1 fetch actually ran and its lightbox opened.
-    assert result["fastFinished"] is True
-    # Only row 1's lightbox opens. Row 0's late-arriving response is dropped
-    # rather than replacing the lightbox with the wrong species.
-    assert len(result["opened"]) == 1
-    assert result["opened"][0] == {"id": 21, "ids": [21, 22]}
-    assert result["toasts"] == []
-
-
 def _browse_escape_helpers():
     """The real ``escapeHtml`` / ``escapeAttr`` from the shared static file."""
     from pathlib import Path
@@ -21033,1162 +20222,37 @@ def _browse_escape_helpers():
 
 
 def _run_detail_prediction_panel(html, mode, payload):
-    """Run Browse's single-photo prediction renderer for real."""
-    start = html.index("function predictionIsAmbiguous(")
-    end = html.index("export function openPredictionInReview(", start)
-    handlers = html.index("function toggleDetailPredictions(")
-    rendered = html.index("export function renderDetailPredictions(", handlers)
-    source = "\n".join([
-        _PANEL_DOM_STUB, _browse_escape_helpers(), html[start:end],
-        html[handlers:rendered], _browse_js_function_body(html, "function renderDetailPredictions("),
-        _PANEL_DRIVER,
-    ])
+    """Run the shared renderer and the Library's real prediction controls."""
     import json as _json
 
+    start = html.index("function predictionIsAmbiguous(")
+    end = html.index("export function openPredictionInReview(", start)
+    panel = html.index("export async function showPhotoPredictions(")
+    source = "\n".join([
+        _browse_escape_helpers(), html[start:end].replace("export function ", "function "),
+        html[panel:html.index("\n}", panel)+2].replace("export async ", "async "),
+        """
+const input = JSON.parse(process.argv[3]);
+const calls = [];
+const attrs = input.attrs || {};
+const control = {
+    dataset: {predictionAction: attrs['data-prediction-action'], predictionGroup: attrs['data-prediction-group']},
+    addEventListener(event, handler) { this.click = handler; },
+};
+const list = {querySelectorAll() { return [control]; }};
+function node() { return list; }
+async function request() { return input.data; }
+function failure(error) { throw error; }
+async function decide(owner, fn, ids, species) {
+    calls.push({fn, ids, photoId: owner.ids[0], ...(fn === 'accept' ? {species} : {})});
+}
+showPhotoPredictions({append() {}}, {}, input.photoId, true, {}, () => {}).then(() => {
+    if (process.argv[2] === 'click') control.click();
+    console.log(JSON.stringify({html:list.innerHTML, calls}));
+});
+""",
+    ])
     return _run_node(source, [mode, _json.dumps(payload)])
-
-
-def _browse_owner_js(module):
-    """Load the real owner used by extracted Browse functions, without exports."""
-    source = (Path(__file__).parent.parent / "static/browse" / f"{module}.js").read_text(
-        encoding="utf-8",
-    )
-    return re.sub(r"^export ", "", source, flags=re.MULTILINE)
-
-
-_STACK_SELECTION_STUB = """
-// Minimal stand-ins for the Browse globals the selection code reads. Every
-// side effect is captured rather than performed, so the assertions are about
-// what the selection *is* after a click.
-var __detail = {visible: false, photoId: null};
-var __document = {
-  getElementById: function() { return {classList: {
-    contains: function() { return false; },
-    add: function() {}, remove: function() {},
-  }}; },
-  querySelectorAll: function() { return []; },
-};
-var document = __document;
-var window = {};
-var anchorRestoreEpoch = 0;
-var photos = [];
-var browseStackMembers = {};
-var detailPhotoId = null;
-var __batchUpdates = 0;
-function loadDetail(id) { __detail.visible = true; __detail.photoId = id; }
-function hideDetailPanel() { __detail.visible = false; __detail.photoId = null; }
-function loadSummary() {}
-function clearExifSuggestion() {}
-function refreshCardSelectionVisuals() {}
-function noteFocusedCardVisibility() {}
-function updateBatchBar() { __batchUpdates++; }
-function browseStackCoverIdForPhoto(photoId) {
-  var coverIds = Object.keys(browseStackMembers);
-  for (var i = 0; i < coverIds.length; i++) {
-    if ((browseStackMembers[coverIds[i]] || []).some(function(member) {
-      return member.id === photoId;
-    })) return Number(coverIds[i]);
-  }
-  return null;
-}
-// Two burst stacks and a single, the shape of the screenshot that started
-// this: one card per stack, each standing for several frames.
-function seedGrid() {
-  photos = [
-    {id: 10, browse_stack: {kind: 'burst', count: 3, photo_ids: [11, 10, 12]}},
-    {id: 20, browse_stack: {kind: 'burst', count: 2, photo_ids: [20, 21]}},
-    {id: 30, browse_stack: null},
-  ];
-  browseStackMembers = {};
-  selection.clear();
-  __detail.visible = false;
-  __detail.photoId = null;
-}
-function selectionSnapshot() {
-  return {
-    selected: Array.from(selection.batchIds),
-    focused: selection.focusedPhotoId,
-    index: selection.anchorIndex,
-    detail: __detail.photoId,
-  };
-}
-var CLICK = {shiftKey: false, metaKey: false, ctrlKey: false};
-var CMD_CLICK = {shiftKey: false, metaKey: true, ctrlKey: false};
-var SHIFT_CLICK = {shiftKey: true, metaKey: false, ctrlKey: false};
-"""
-
-
-def _browse_selection_js(html, body):
-    """Browse's real selection functions over a stubbed grid."""
-    return "\n".join([
-        _browse_owner_js("selection-state"),
-        _STACK_SELECTION_STUB,
-        _browse_js_function_body(html, "function browseStackMemberIdsFor("),
-        _browse_js_function_body(html, "function browseStackMemberIds("),
-        _browse_js_function_body(html, "function browseSelectionIdsForClick("),
-        _browse_js_function_body(html, "function browseStackMemberRange("),
-        _browse_js_function_body(html, "function abandonDetailFocusForBatch("),
-        _browse_js_function_body(html, "function browseSelectionIncludes("),
-        _browse_js_function_body(html, "function browseCardSelectionClass("),
-        _browse_js_function_body(html, "function browseSelectionStackNote("),
-        _browse_js_function_body(html, "function rangeSelectionIds("),
-        _browse_js_function_body(html, "function selectPhoto("),
-        body,
-    ])
-
-
-def test_clicking_a_stack_card_selects_every_frame_behind_it(app_and_db):
-    """A collapsed stack card is the stack, not the frame on top of it.
-
-    The badge says "3 photos", so a species, rating or flag applied while
-    looking at that card has to reach all three. Selecting only the cover
-    would make every count in the batch bar and the selection panel — the
-    ones the user reads as "what the next action will do" — describe 1 of 3
-    (CORE_PHILOSOPHY.md, "no black boxes"). The cover leads the list so
-    Best Batch, burst review and the export preview start from the card the
-    user can actually see.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-selectPhoto(CLICK, 10, 0);
-var stackClick = selectionSnapshot();
-seedGrid();
-selectPhoto(CLICK, 30, 2);
-var singleClick = selectionSnapshot();
-process.stdout.write(JSON.stringify(
-  {stackClick: stackClick, singleClick: singleClick}
-));
-"""), [])
-    assert result["stackClick"] == {
-        # Cover first, then the rest of the stack in grid order.
-        "selected": [10, 11, 12],
-        # No single photo is being acted on, so nothing claims the focus and
-        # the panel opens as the batch inspector instead of one frame's detail.
-        "focused": None,
-        "index": 0,
-        "detail": None,
-    }
-    # A card that is not a stack is untouched: one photo, focused, detail open.
-    assert result["singleClick"] == {
-        "selected": [], "focused": 30, "index": 2, "detail": 30,
-    }
-
-
-def test_stack_cards_toggle_and_range_select_as_whole_stacks(app_and_db):
-    """Cmd-click and Shift-range follow the same rule as a plain click.
-
-    A stack leaves the selection only when every frame is in it, so
-    Cmd-clicking a stack that contributed three frames from its tray fills
-    the stack in rather than subtracting those three — the count moves the
-    way the card the user clicked says it should.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-selectPhoto(CLICK, 10, 0);
-selectPhoto(CMD_CLICK, 20, 1);
-var twoStacks = selectionSnapshot();
-selectPhoto(CMD_CLICK, 20, 1);
-var afterUntoggle = selectionSnapshot();
-seedGrid();
-selection.replaceBatch([11]);
-selectPhoto(CMD_CLICK, 10, 0);
-var partialFilledIn = selectionSnapshot();
-seedGrid();
-selectPhoto(CLICK, 10, 0);
-selectPhoto(SHIFT_CLICK, 30, 2);
-var range = selectionSnapshot();
-process.stdout.write(JSON.stringify({
-  twoStacks: twoStacks.selected, afterUntoggle: afterUntoggle.selected,
-  partialFilledIn: partialFilledIn.selected, range: range.selected,
-}));
-"""), [])
-    assert result["twoStacks"] == [10, 11, 12, 20, 21]
-    assert result["afterUntoggle"] == [10, 11, 12]
-    # One frame of the stack was already in, so the Cmd-click completes the
-    # stack; treating it as "already selected" would silently remove frames.
-    assert result["partialFilledIn"] == [11, 10, 12]
-    # The range sweeps three cards: two stacks and a single, six photos.
-    assert sorted(result["range"]) == [10, 11, 12, 20, 21, 30]
-
-
-def test_restoring_focus_to_a_stack_card_does_not_select_the_stack(app_and_db):
-    """``stackAware: false`` is for the callers that restore a focus.
-
-    A tray click is how the user picks one frame out of a stack — including
-    the cover frame, which is why there is no modifier for it — and a
-    collapsing tray or a closing lightbox is a view action. None of them may
-    turn one photo into a stack-wide batch.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-selectPhoto(CLICK, 10, 0, {stackAware: false});
-process.stdout.write(JSON.stringify(selectionSnapshot()));
-"""), [])
-    assert result == {"selected": [], "focused": 10, "index": 0, "detail": 10}
-    body = _browse_js_function_body(html, "function selectBrowseStackMember(")
-    assert "stackAware: false" in body, (
-        "a tray member click must stay a single-photo selection"
-    )
-
-
-def test_shift_click_inside_a_tray_ranges_over_the_trays_own_members(
-    app_and_db,
-):
-    """Every member of an expanded stack reports the cover's grid slot.
-
-    The top-level range loop therefore cannot tell two members apart, and
-    without a member-order range a Shift-click between two frames of one
-    burst would take the whole stack — the opposite of what expanding it
-    was for.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-browseStackMembers['10'] = [{id: 11}, {id: 10}, {id: 12}];
-selectPhoto(CLICK, 11, 0, {stackAware: false});
-selectPhoto(SHIFT_CLICK, 10, 0, {stackAware: false});
-process.stdout.write(JSON.stringify(selectionSnapshot()));
-"""), [])
-    assert sorted(result["selected"]) == [10, 11]
-
-
-def test_shift_click_from_a_tray_member_includes_the_next_stack(app_and_db):
-    """A hidden focus and the next collapsed card share the owner's range."""
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-selectPhoto(CLICK, 11, 0, {stackAware: false});
-selectPhoto(SHIFT_CLICK, 20, 1);
-process.stdout.write(JSON.stringify(selectionSnapshot()));
-"""), [])
-    assert result["selected"] == [10, 11, 12, 20, 21]
-    assert result["focused"] == 11
-    assert result["index"] == 0
-
-
-def test_stack_card_paints_a_partial_mark_for_a_partial_selection(app_and_db):
-    """The full ring on a stack card means the whole stack.
-
-    It has to, now that clicking the card selects the whole stack. A frame
-    picked out of the tray, or the focus a collapsing tray hands back to the
-    cover, leaves some-but-not-all selected — that state gets its own mark
-    rather than a ring that would overstate what the batch bar will act on.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-var none = browseCardSelectionClass(photos[0]);
-selectPhoto(CLICK, 10, 0);
-var whole = browseCardSelectionClass(photos[0]);
-seedGrid();
-selection.focus(10);
-var coverFocusOnly = browseCardSelectionClass(photos[0]);
-seedGrid();
-selection.replaceBatch([12]);
-var oneMember = browseCardSelectionClass(photos[0]);
-var single = browseCardSelectionClass(photos[2]);
-seedGrid();
-// Cmd-clicked out of the tray, then collapsed: the focus sits on the cover
-// while the set holds only the other frames.
-selection.replaceBatch([11, 12]);
-selection.focus(10);
-var focusOutsideSet = browseCardSelectionClass(photos[0]);
-process.stdout.write(JSON.stringify({
-  none: none, whole: whole, coverFocusOnly: coverFocusOnly,
-  oneMember: oneMember, single: single, focusOutsideSet: focusOutsideSet,
-}));
-"""), [])
-    assert result == {
-        "none": "",
-        "whole": " selected",
-        "coverFocusOnly": " stack-partial",
-        "oneMember": " stack-partial",
-        # A batch action would skip the focused cover, so the card must not
-        # claim the whole stack. Same set-over-focus precedence as
-        # getActiveSelection. Codex P2 on PR #1672.
-        "focusOutsideSet": " stack-partial",
-        "single": "",
-    }
-
-
-def test_stack_dblclick_snapshot_distinguishes_a_preselected_stack(app_and_db):
-    """The dblclick provenance marker cannot come from the resulting ids alone.
-
-    A double-click on a stack card runs its two clicks through ``selectPhoto``
-    first, so the stack is selected by the time the lightbox opens. That is
-    also the state a tray Select all + Collapse leaves behind, so the two
-    clicks then reaffirm a selection rather than creating one — and the close
-    handler would silently swap that user-assembled batch for the finished-on
-    photo if the dblclick were still marked as gesture-generated. Capturing
-    ``selection.batchIds`` before the first click of a sequence is what lets the
-    handler tell those cases apart: ``event.detail`` numbers the sequence, so
-    only ``detail === 1`` records, and ``detail === 2`` preserves that snapshot
-    through the second click. Codex P2 on PR #1672.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-var FIRST = Object.assign({detail: 1}, CLICK);
-var SECOND = Object.assign({detail: 2}, CLICK);
-// Fresh gesture: pre-state is empty, so the dblclick's two clicks made the
-// stack selection and its provenance should be recorded.
-selectPhoto(FIRST, 10, 0);
-var afterFirst = selection.takeClickSnapshot();
-// The owner transfers snapshots, so run a fresh sequence to inspect both clicks.
-seedGrid();
-selectPhoto(FIRST, 10, 0);
-selectPhoto(SECOND, 10, 0);
-var freshGesture = {
-  pre: Array.from(selection.takeClickSnapshot()).sort(),
-  afterFirst: Array.from(afterFirst).sort(),
-};
-seedGrid();
-// Deliberate batch preselects the stack; a subsequent dblclick has to see
-// that the pre-first-click state was already the stack, so the two clicks
-// only reaffirmed it. Codex P2 on PR #1672.
-selection.replaceBatch([10, 11, 12]);
-selectPhoto(FIRST, 10, 0);
-selectPhoto(SECOND, 10, 0);
-var preselected = {
-  pre: Array.from(selection.takeClickSnapshot()).sort(),
-};
-seedGrid();
-// A single click captures its own pre-state; the next first-of-a-sequence
-// overwrites it with whatever the earlier click left behind.
-selectPhoto(FIRST, 10, 0);
-var afterSingle = Array.from(selection.takeClickSnapshot()).sort();
-var LATER_FIRST = Object.assign({detail: 1}, CLICK);
-selectPhoto(LATER_FIRST, 30, 2);
-var afterLater = Array.from(selection.takeClickSnapshot()).sort();
-process.stdout.write(JSON.stringify({
-  freshGesture: freshGesture,
-  preselected: preselected,
-  afterSingle: afterSingle,
-  afterLater: afterLater,
-}));
-"""), [])
-    # A fresh gesture's pre-state is empty on both clicks — the second click
-    # preserves the first's snapshot rather than overwriting it.
-    assert result["freshGesture"] == {"pre": [], "afterFirst": []}
-    # The preselected stack's pre-state is the stack, byte-for-byte — enough
-    # for the dblclick handler to see the batch was already there.
-    assert result["preselected"] == {"pre": [10, 11, 12]}
-    # First click captured an empty pre-state; the LATER_FIRST click then
-    # overwrote that with what the first click had left behind (the stack).
-    assert result["afterSingle"] == []
-    assert result["afterLater"] == [10, 11, 12]
-
-
-def test_selection_count_names_stacks_only_when_the_grid_accounts_for_all(
-    app_and_db,
-):
-    """"12 photos selected · 2 stacks" answers the question one click now
-    raises: why did the count move by more than one.
-
-    It is only printable while the stacks and singles in the loaded grid
-    account for every selected photo. Counting the stacks that happen to be
-    on screen out of a Select-all that reaches past the window would be a
-    proxy for the composition of the selection rather than an answer, so
-    that case says nothing instead.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-seedGrid();
-process.stdout.write(JSON.stringify({
-  oneStack: browseSelectionStackNote([10, 11, 12]),
-  twoStacksAndASingle: browseSelectionStackNote([10, 11, 12, 20, 21, 30]),
-  partialStack: browseSelectionStackNote([10, 11]),
-  singlesOnly: browseSelectionStackNote([30]),
-  pastTheWindow: browseSelectionStackNote([10, 11, 12, 999]),
-  empty: browseSelectionStackNote([]),
-}));
-"""), [])
-    assert result == {
-        "oneStack": " · 1 stack",
-        "twoStacksAndASingle": " · 2 stacks",
-        # Two frames of a three-frame stack are not "1 stack".
-        "partialStack": "",
-        "singlesOnly": "",
-        "pastTheWindow": "",
-        "empty": "",
-    }
-
-
-def test_clicking_a_stack_card_scrubs_the_previous_detail_owner(app_and_db):
-    """A stack-select click has to clear the same async-anchor state that
-    closeDetail does.
-
-    ``hideDetailPanel`` is CSS-only. If photo A had detail focus with a
-    reverse-geocode in flight, and the user then clicks an unrelated collapsed
-    stack card, ``state.detailPhotoId`` still points at A and the EXIF-
-    suggestion element still carries A's ``data-photo-id``. A subsequent
-    Select All (or any batch that folds A back in) satisfies
-    ``maybeShowExifSuggestion``'s owner check when the fetch finally lands and
-    resurrects A's Accept line into the batch inspector — clicking it would
-    apply A's GPS place to every selected photo. Codex P1 on PR #1672; same
-    reasoning as the drop-anchor and closeDetail paths.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    result = _run_node(_browse_selection_js(html, """
-var __clearCalls = 0;
-clearExifSuggestion = function() { __clearCalls++; };
-seedGrid();
-// Photo 30 is a single: click it to give the detail panel an owner and
-// stand in for a reverse-geocode that has not yet resolved.
-selectPhoto(CLICK, 30, 2);
-detailPhotoId = 30;
-var beforeStackClick = {
-  detailOwner: detailPhotoId,
-  clearCalls: __clearCalls,
-};
-// The click that would otherwise leave A's owner pointer behind.
-selectPhoto(CLICK, 10, 0);
-process.stdout.write(JSON.stringify({
-  before: beforeStackClick,
-  after: {
-    selected: Array.from(selection.batchIds),
-    detailOwner: detailPhotoId,
-    clearCalls: __clearCalls,
-  },
-}));
-"""), [])
-    assert result["before"] == {"detailOwner": 30, "clearCalls": 0}
-    # The stack click selected the stack, dropped the ambient owner pointer,
-    # and scrubbed the pending suggestion element so a late reverse-geocode
-    # for photo 30 cannot repaint its Accept line into the batch inspector.
-    assert result["after"] == {
-        "selected": [10, 11, 12],
-        "detailOwner": None,
-        "clearCalls": 1,
-    }
-
-
-def test_right_click_stack_branch_scrubs_the_previous_detail_owner(app_and_db):
-    """The right-click stack-coercion branch has the same anchor cleanup as
-    the left-click one — reading the source is enough here, since the
-    contextmenu handler is a document-level closure the node harness
-    cannot exercise the way ``selectPhoto`` is exercised above.
-
-    Codex P1 on PR #1672 flagged both branches together; the failure mode is
-    identical, so the right-click stack path has to make the same retirement
-    — through the shared helper the left-click path and the tray's Select all
-    also call, with this test pinning what that helper does.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    # Slice the contextmenu handler out of the file: it opens with the
-    # document-level addEventListener and runs to the corresponding closing
-    # ``});``. That is enough to look for the stack-coercion branch and its
-    # cleanup calls without depending on the exact line numbers.
-    marker = "document.addEventListener('contextmenu', function(e) {"
-    start = html.find(marker)
-    assert start != -1, "contextmenu handler not found in Browse's scripts"
-    stack_branch_marker = "if (stackIds.length > 1 && !wholeStackSelected) {"
-    branch_start = html.find(stack_branch_marker, start)
-    assert branch_start != -1, "right-click stack branch not found"
-    branch = html[branch_start:branch_start + 1200]
-    assert "abandonDetailFocusForBatch();" in branch, (
-        "the right-click stack branch must retire the abandoned detail focus "
-        "the same way the left-click one and closeDetail do"
-    )
-    # ...and that helper is what actually has to do the three things. Asserted
-    # here rather than inline in each branch so the paths can share one
-    # implementation instead of three copies that can drift apart.
-    helper = _browse_js_function_body(
-        html, "function abandonDetailFocusForBatch(",
-    )
-    assert "hideDetailPanel();" in helper
-    assert "clearExifSuggestion();" in helper, (
-        "entering a batch must scrub the pending EXIF suggestion, or a late "
-        "reverse-geocode can repaint A's Accept line for the whole batch"
-    )
-    assert "state.detailPhotoId = null" in helper, (
-        "entering a batch must null the ambient detail-photo pointer, which "
-        "is the other half of that same owner check"
-    )
-
-
-def test_batch_delete_discards_a_companion_count_for_a_stale_selection(
-    app_and_db,
-):
-    """The count request keeps the grid interactive while it is in flight.
-
-    A user who clicks Delete, changes the selection, and then sees a dialog
-    backed by the earlier ids would permanently delete photos they no longer
-    have selected. A second Delete pressed before the first count returns
-    can also open a dialog and then be overwritten by the earlier reply
-    landing late. Each batchDelete stamps its request with a monotonic seq
-    and snapshots the ids it asked about; a stale seq is dropped silently
-    (a newer Delete owns the dialog now), and a snapshot that no longer
-    matches the current selection tells the user to click Delete again.
-    Codex P1 on PR #1672.
-
-    Case (c) covers a related P1: the lightbox's Delete button opens its
-    own single-photo dialog through a different code path that does not
-    advance _batchDeleteRequestSeq. If the batch's count then comes back
-    with the same seq and an unchanged selection, calling showDeleteDialog
-    again would overwrite the open dialog's ids and callback — confirming
-    what looked like a one-photo delete would delete the whole batch. The
-    batch reply must refuse to open on top of any open delete dialog.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    body = _browse_js_function_body(html, "async function batchDelete(")
-    source = "\n".join([
-        # The real selection-key helper, not a stand-in: the staleness check
-        # is exactly a comparison of these keys.
-        _browse_js_function_body(html, "function selectionIdsKey("),
-        """
-var _batchDeleteRequestSeq = 0;
-var _activeSelection = [1, 2, 3];
-var _pending = [];
-var dialogs = [], toasts = [];
-var _modalOpen = false;
-global.document = {
-  getElementById: function(id) {
-    if (id !== 'deleteModal') return null;
-    return {
-      classList: {
-        contains: function(cls) { return cls === 'open' && _modalOpen; },
-      },
-    };
-  },
-};
-function getActiveSelection() { return _activeSelection.slice(); }
-function safeFetch(url, opts) {
-  var body = JSON.parse(opts.body);
-  return new Promise(function(resolve, reject) {
-    _pending.push({url: url, ids: body.photo_ids, resolve: resolve, reject: reject});
-  });
-}
-function showDeleteDialog(ids, companionCount) {
-  dialogs.push({ids: ids.slice(), companionCount: companionCount});
-  _modalOpen = true;
-}
-function showToast(message, kind) { toasts.push({message: message, kind: kind}); }
-function browseStacksEnabled() { return false; }
-function snapshot() {
-  var out = {dialogs: dialogs.slice(), toasts: toasts.slice()};
-  dialogs.length = 0;
-  toasts.length = 0;
-  return out;
-}
-""",
-        body,
-        """
-(async function() {
-  var cases = {};
-
-  // (a) selection changes while the count is in flight → no dialog, info toast.
-  var pStale = batchDelete();
-  var staleReq = _pending.shift();
-  _activeSelection = [1, 2];
-  staleReq.resolve({count: 2});
-  await pStale;
-  cases.staleSelection = snapshot();
-
-  // (b) two Deletes overlap: the newer request retires the older one, so a
-  //     late reply for the older cannot overwrite the newer dialog.
-  _activeSelection = [4, 5, 6];
-  var pFirst = batchDelete();
-  var firstReq = _pending.shift();
-  var pSecond = batchDelete();
-  var secondReq = _pending.shift();
-  firstReq.resolve({count: 1});
-  await pFirst;
-  secondReq.resolve({count: 2});
-  await pSecond;
-  cases.overlap = snapshot();
-
-  // (c) lightbox Delete opens its own dialog while our count is in flight.
-  //     _batchDeleteRequestSeq is not advanced by that caller and the
-  //     selection did not move, so the seq and selection-key checks both
-  //     pass — but the modal is already open backed by the lightbox's
-  //     single id, and the batch's reply must not overwrite it.
-  _modalOpen = false;
-  _activeSelection = [7, 8, 9];
-  var pBatch = batchDelete();
-  var batchReq = _pending.shift();
-  showDeleteDialog([99], 0);  // simulate the lightbox's own open call
-  batchReq.resolve({count: 3});
-  await pBatch;
-  cases.dialogAlreadyOpen = snapshot();
-
-  process.stdout.write(JSON.stringify({
-    cases: cases,
-    requestIds: [staleReq.ids, firstReq.ids, secondReq.ids, batchReq.ids],
-  }));
-})();
-""",
-    ])
-    result = _run_node(source, [])
-    # (a) stale selection: no dialog, info toast telling the user to retry.
-    assert result["cases"]["staleSelection"] == {
-        "dialogs": [],
-        "toasts": [{
-            "message":
-                "Selection changed while checking for companion files. Click Delete again.",
-            "kind": "info",
-        }],
-    }
-    # (b) overlap: only the newer of the two overlapping Deletes opens; the
-    #     superseded first request is dropped silently rather than surprising
-    #     the user with a toast about a Delete they did not know had been queued.
-    assert result["cases"]["overlap"] == {
-        "dialogs": [{"ids": [4, 5, 6], "companionCount": 2}],
-        "toasts": [],
-    }
-    # (c) delete dialog already open (lightbox pressed Delete while our
-    #     count was in flight): the batch's reply must not overwrite the
-    #     open single-photo dialog. Only the lightbox's dialog is present,
-    #     and the batch surfaces an info toast explaining why nothing happened.
-    assert result["cases"]["dialogAlreadyOpen"] == {
-        "dialogs": [{"ids": [99], "companionCount": 0}],
-        "toasts": [{
-            "message":
-                "Another delete dialog is already open. Close it and click Delete again.",
-            "kind": "info",
-        }],
-    }
-    # Each request asked the server about the ids that were selected when it
-    # started, not whatever the selection happens to be now.
-    assert result["requestIds"] == [[1, 2, 3], [4, 5, 6], [4, 5, 6], [7, 8, 9]]
-
-
-def test_empty_lightbox_close_drops_a_stacks_dangling_members(app_and_db):
-    """Deleting a stack cover that is the only top-level lightbox entry
-    emptied ``_lightboxPhotoList`` and fires ``closeLightbox(null)`` — no
-    successor lightbox to reopen against, so nothing else consumes the
-    stack gesture the delete-button close set aside. The hidden members are
-    still in ``selectedPhotos`` but their cover is gone from the grid, and
-    the ``lightbox:photodeleted`` handler right after would re-arm that
-    gesture, leaving batch shortcuts pointing at photos with no card.
-
-    ``browseReconcileEmptyLightboxClose`` clears both the armed and set-
-    aside slots and drops the gesture's ids from the selection so nothing
-    is left dangling. CORE_PHILOSOPHY.md, "no black boxes": the batch bar's
-    count has to describe photos the user can see.
-    Codex P2 on PR #1672.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    body = _browse_js_function_body(html, "function browseReconcileEmptyLightboxClose(")
-    # The extractor's boundary is ``\nfunction ``, so the body carries the
-    # `lightbox:closed` addEventListener call that follows. Stub the DOM
-    # instead of the extractor's boundary rule: the fix under test is the
-    # named function, not its wiring.
-    source = "\n".join([
-        _browse_owner_js("selection-state"),
-        _browse_owner_js("pagination"),
-        """
-var browseLightboxStackGesture = null;
-var browseLightboxStackGestureSpent = null;
-var photos = [];
-var browseStackMembers = {};
-var refreshes = 0, bars = 0;
-function refreshCardSelectionVisuals() { refreshes += 1; }
-function updateBatchBar() { bars += 1; }
-function seedWindow(first = 1, exhausted = true) {
-  var count = (first - 1) * pagination.perPage + photos.length;
-  pagination.setTotals({total: count + (exhausted ? 0 : 50)});
-  pagination.place(first, first + 1, photos.length);
-}
-global.document = { addEventListener: function() {}, querySelector: function() { return null; } };
-""",
-        body,
-        """
-function snapshot() {
-  return {
-    selected: Array.from(selection.batchIds).sort(function(a, b){ return a - b; }),
-    focus: selection.focusedPhotoId,
-    armed: browseLightboxStackGesture,
-    spent: browseLightboxStackGestureSpent,
-    refreshes: refreshes,
-    bars: bars,
-  };
-}
-var results = {};
-
-// (a) Delete flow: the delete-button close set the gesture aside as
-//     spent. `closeLightbox(null)` fires next, and its handler has to
-//     drop the dangling hidden members and retire the spent gesture so
-//     lightbox:photodeleted cannot re-arm it. The deleted cover (10) is
-//     already gone from `photos`; the hidden members (11, 12) live under
-//     its orphaned browseStackMembers entry with no cover to represent
-//     them on the grid.
-selection.replaceBatch([11, 12]);
-selection.focus(10);
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = {ids: [10, 11, 12], epoch: 3};
-photos = [];
-browseStackMembers = {"10": [{id: 11}, {id: 12}]};
-refreshes = 0; bars = 0;
-seedWindow();
-browseReconcileEmptyLightboxClose();
-results.spentDeleteFlow = snapshot();
-
-// (b) The gesture may still be armed if the delete-button close did not
-//     set it aside (no `#deleteModal.open`). Same cleanup applies.
-selection.replaceBatch([11, 12]);
-selection.focus(null);
-browseLightboxStackGesture = {ids: [10, 11, 12], epoch: 7};
-browseLightboxStackGestureSpent = null;
-photos = [];
-browseStackMembers = {"10": [{id: 11}, {id: 12}]};
-refreshes = 0; bars = 0;
-seedWindow();
-browseReconcileEmptyLightboxClose();
-results.armedFallback = snapshot();
-
-// (c) No gesture in either slot, no lingering selection — nothing to
-//     touch and no visible refresh should fire.
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = null;
-photos = [];
-browseStackMembers = {};
-refreshes = 0; bars = 0;
-seedWindow();
-browseReconcileEmptyLightboxClose();
-results.nothingPending = snapshot();
-
-// (d) The P2 scenario: user picks a collapsed stack by single-clicking its
-//     card (all members go into `selectedPhotos` via the stack-click rule,
-//     no gesture is recorded), opens the lightbox with `E`, deletes the
-//     cover. `_lightboxPhotoList` was just that stack so it empties,
-//     `closeLightbox(null)` fires with neither gesture slot populated. The
-//     empty-close path still has to drop the hidden members (11, 12) so
-//     batch shortcuts do not act on photos with no card on screen.
-selection.replaceBatch([11, 12]);
-selection.focus(null);
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = null;
-photos = [{id: 20}, {id: 21}];
-browseStackMembers = {"10": [{id: 11}, {id: 12}]};
-refreshes = 0; bars = 0;
-seedWindow();
-browseReconcileEmptyLightboxClose();
-results.noGestureOrphaned = snapshot();
-
-// (e) The same empty-close on a selection that is still fully reachable
-//     from the grid must leave it alone — an unrelated stack cover was
-//     deleted; the surviving batch of another stack is not orphaned.
-selection.replaceBatch([20, 21]);
-selection.focus(20);
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = null;
-photos = [{id: 20}, {id: 21}];
-browseStackMembers = {};
-refreshes = 0; bars = 0;
-seedWindow();
-browseReconcileEmptyLightboxClose();
-results.noGestureReachable = snapshot();
-
-// (f) The window is only part of the result set — a Select all that reaches
-//     past the loaded page. "Not in `photos`" then means "not loaded yet",
-//     not "no card on screen", and sweeping on it would delete most of a
-//     selection whose photos are all perfectly valid. The bounded drop in
-//     the lightbox:photodeleted handler covers the real orphans here.
-//     Codex P2 on PR #1672.
-selection.replaceBatch([11, 12, 900, 901]);
-selection.focus(null);
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = null;
-photos = [{id: 20}, {id: 21}];
-browseStackMembers = {};
-refreshes = 0; bars = 0;
-seedWindow(1, false);
-browseReconcileEmptyLightboxClose();
-results.partialWindow = snapshot();
-
-// (g) The tail is exhausted but the window starts past page 1 — a focused or
-//     deep-linked load. The earlier pages have never been fetched, so their
-//     selected ids are no more unreachable than (f)'s.
-//     Codex P2 on PR #1672.
-selection.replaceBatch([11, 12, 900, 901]);
-selection.focus(null);
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = null;
-photos = [{id: 20}, {id: 21}];
-browseStackMembers = {};
-refreshes = 0; bars = 0;
-seedWindow(4);
-browseReconcileEmptyLightboxClose();
-results.windowStartsLate = snapshot();
-
-// (h) Two collapsed stacks are selected. The user expands one and opens its
-//     tray lightbox, deletes every member — `_lightboxPhotoList` empties and
-//     `closeLightbox(null)` fires. The untouched second stack's cover (30)
-//     is still on the grid with its hidden members (31, 32) in
-//     `browse_stack.photo_ids`, but that stack was never expanded so
-//     `browseStackMembers` has no entry for it. The reachable sweep must
-//     honor what the card represents, not only what the hydration cache
-//     happens to hold — otherwise the surviving stack silently shrinks to
-//     its cover and later batch actions touch one frame of four.
-//     Codex P2 on PR #1672.
-selection.replaceBatch([30, 31, 32]);
-selection.focus(30);
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = null;
-photos = [{id: 30, browse_stack: {photo_ids: [30, 31, 32], count: 3}}];
-browseStackMembers = {};
-refreshes = 0; bars = 0;
-seedWindow();
-browseReconcileEmptyLightboxClose();
-results.uncachedStackReachable = snapshot();
-
-// (i) The focus lives on an uncached collapsed stack's hidden member (a
-//     selectedPhotoId that is not the cover). The focus reachability check
-//     must also honor `browse_stack.photo_ids`, or an unrelated empty close
-//     would null the focus even though the stack card still represents it.
-//     Codex P2 on PR #1672.
-selection.clearBatch();
-selection.focus(32);
-browseLightboxStackGesture = null;
-browseLightboxStackGestureSpent = null;
-photos = [{id: 30, browse_stack: {photo_ids: [30, 31, 32], count: 3}}];
-browseStackMembers = {};
-refreshes = 0; bars = 0;
-seedWindow();
-browseReconcileEmptyLightboxClose();
-results.uncachedFocusReachable = snapshot();
-
-process.stdout.write(JSON.stringify(results));
-""",
-    ])
-    result = _run_node(source, [])
-    assert result["spentDeleteFlow"] == {
-        "selected": [],
-        "focus": None,
-        "armed": None,
-        "spent": None,
-        "refreshes": 1,
-        "bars": 1,
-    }, "the spent gesture's ids must be dropped so photodeleted cannot re-arm them"
-    assert result["armedFallback"] == {
-        "selected": [],
-        "focus": None,
-        "armed": None,
-        "spent": None,
-        "refreshes": 1,
-        "bars": 1,
-    }, "an armed gesture with no spent slot must clean up the same way"
-    assert result["nothingPending"] == {
-        "selected": [],
-        "focus": None,
-        "armed": None,
-        "spent": None,
-        "refreshes": 0,
-        "bars": 0,
-    }, "an empty close with nothing pending must not touch the batch-bar UI"
-    assert result["noGestureOrphaned"] == {
-        "selected": [],
-        "focus": None,
-        "armed": None,
-        "spent": None,
-        "refreshes": 1,
-        "bars": 1,
-    }, "hidden members whose cover was deleted must be dropped even without a gesture"
-    assert result["windowStartsLate"] == {
-        "selected": [11, 12, 900, 901],
-        "focus": None,
-        "armed": None,
-        "spent": None,
-        "refreshes": 0,
-        "bars": 0,
-    }, (
-        "allLoaded only says the tail is exhausted; a window starting past "
-        "page 1 has never seen the pages before it"
-    )
-    assert result["partialWindow"] == {
-        "selected": [11, 12, 900, 901],
-        "focus": None,
-        "armed": None,
-        "spent": None,
-        "refreshes": 0,
-        "bars": 0,
-    }, (
-        "a selection reaching past the loaded window must survive: unloaded "
-        "is not unreachable, and the bounded photodeleted drop handles the "
-        "ids the deleted cover actually stood for"
-    )
-    assert result["noGestureReachable"] == {
-        "selected": [20, 21],
-        "focus": 20,
-        "armed": None,
-        "spent": None,
-        "refreshes": 0,
-        "bars": 0,
-    }, "a selection still represented on the grid must survive an empty close"
-    assert result["uncachedStackReachable"] == {
-        "selected": [30, 31, 32],
-        "focus": 30,
-        "armed": None,
-        "spent": None,
-        "refreshes": 0,
-        "bars": 0,
-    }, (
-        "hidden members of an uncached collapsed stack are still represented "
-        "by the cover card; the reachable sweep must honor "
-        "browse_stack.photo_ids, not only the hydration cache"
-    )
-    assert result["uncachedFocusReachable"] == {
-        "selected": [],
-        "focus": 32,
-        "armed": None,
-        "spent": None,
-        "refreshes": 0,
-        "bars": 0,
-    }, (
-        "a focus on an uncached stack's hidden member must survive an empty "
-        "close — the cover card still stands for it"
-    )
-
-
-def test_photodeleted_prunes_hidden_member_from_cover_metadata(app_and_db):
-    """A hidden tray member deleted from its own lightbox is not in
-    ``photos`` — ``lightboxDelete``'s splice never runs for it, so nothing
-    up the chain updates the cover. The cover's ``browse_stack.photo_ids``
-    and ``count`` and the hydrated ``browseStackMembers`` entry still
-    carry the deleted id, and the ``represented`` block in the handler
-    skips this case because the deleted photo was not itself a top-level
-    representation.
-
-    After the tray collapses, a click on the cover reads that stale
-    ``photo_ids`` through ``browseStackMemberIdsFor`` and puts the
-    deleted id back into ``selectedPhotos`` — the batch bar overcounts,
-    and an Add Keyword then commits every live id individually before
-    the stale id trips a foreign-key failure. The handler must prune the
-    deleted id from each cover's stack metadata and cached members and
-    repaint the affected badge so what the card stands for matches what
-    still exists. CORE_PHILOSOPHY.md, "no black boxes": the badge's
-    count and the click-selects-all rule must not diverge from reality.
-    Codex P2 on PR #1672.
-    """
-    app, _ = app_and_db
-    html = _page_with_scripts(app.test_client(), "/browse")
-    marker = "document.addEventListener('lightbox:photodeleted', function(event) {"
-    start = html.find(marker)
-    assert start != -1, "the lightbox:photodeleted handler must exist"
-    end_marker = "\n});\n"
-    end = html.find(end_marker, start)
-    assert end != -1, "the handler must terminate with a top-level `});`"
-    handler_registration = html[start:end + len(end_marker)]
-
-    source = "\n".join([
-        """
-var selectedPhotos = new Set();
-var selectedPhotoId = null;
-var selectedIndex = -1;
-var browseLightboxRepresentedByPhoto = {};
-var browseLightboxStackGesture = null;
-var browseLightboxStackGestureSpent = null;
-var anchorRestoreEpoch = 0;
-var photos = [];
-var browseStackMembers = {};
-var expandedBrowseStacks = new Set();
-var browseStackCoverRecheck = new Set();
-var badgeRefreshes = [];
-var refreshes = 0, bars = 0;
-function refreshCardSelectionVisuals() { refreshes += 1; }
-function updateBatchBar() { bars += 1; }
-function refreshBrowseStackBadge(id) { badgeRefreshes.push(id); }
-var capturedListener = null;
-global.document = {
-  addEventListener: function(name, fn) {
-    if (name === 'lightbox:photodeleted') capturedListener = fn;
-  },
-  querySelector: function() { return null; },
-};
-""",
-        handler_registration,
-        _browse_js_function_body(html, "function dropOrphanedStackSelection("),
-        _browse_js_function_body(html, "function pruneDeletedPhotoFromStacks("),
-        """
-function snapshot(coverId) {
-  var photo = photos.find(function(p) { return p.id === coverId; });
-  return {
-    stack: photo && photo.browse_stack ? {
-      photo_ids: photo.browse_stack.photo_ids.slice(),
-      count: photo.browse_stack.count,
-    } : null,
-    cachedMembers: (browseStackMembers[String(coverId)] || []).map(
-      function(m) { return m.id; }
-    ),
-    badgeRefreshes: badgeRefreshes.slice(),
-    expanded: expandedBrowseStacks.has(coverId),
-    needsRecheck: browseStackCoverRecheck.has(coverId),
-    refreshes: refreshes,
-    bars: bars,
-  };
-}
-var results = {};
-
-// (a) The P2 scenario: a hidden member (52) is deleted from the tray
-//     lightbox. The cover (50) still lists 52 in browse_stack.photo_ids,
-//     the count is still 4, and the hydration cache still carries the
-//     dead entry. The handler must prune all three and repaint the badge
-//     so a later cover click does not resurrect the id, and — because
-//     ``lightboxDelete`` has already dropped the id from ``selectedPhotos``
-//     without touching the batch bar or the ``stack-partial`` paint —
-//     refresh the card visuals and the batch bar in the same step so both
-//     stop advertising a photo the user just deleted.
-//     Codex P2 on PR #1672.
-photos = [{id: 50, browse_stack: {photo_ids: [50, 51, 52, 53], count: 4}}];
-browseStackMembers = {"50": [{id: 50}, {id: 51}, {id: 52}, {id: 53}]};
-expandedBrowseStacks = new Set([50]);
-browseStackCoverRecheck = new Set();
-badgeRefreshes = [];
-refreshes = 0; bars = 0;
-capturedListener({detail: {photoId: 52}});
-results.prunedHiddenMember = snapshot(50);
-
-// (b) The deleted id belongs to no cover on the grid — nothing to prune,
-//     no badge repaint, no refresh, no bar update, no crash on an
-//     untouched stack; the pruning path is what triggers the visual work.
-photos = [{id: 60, browse_stack: {photo_ids: [60, 61], count: 2}}];
-browseStackMembers = {"60": [{id: 60}, {id: 61}]};
-expandedBrowseStacks = new Set();
-browseStackCoverRecheck = new Set();
-badgeRefreshes = [];
-refreshes = 0; bars = 0;
-capturedListener({detail: {photoId: 999}});
-results.unrelatedDelete = snapshot(60);
-
-// (c) A mixed grid — a solo photo alongside an affected stack. The solo
-//     card has no ``browse_stack`` at all, so reading ``photo_ids`` off
-//     ``undefined`` would throw; the handler has to skip it and still
-//     prune the stack behind it. Pruning drops the affected stack to a
-//     single member (the cover), so it must dissolve — see case (d) for
-//     the same rule with a hydrated cache.
-photos = [{id: 70}, {id: 71, browse_stack: {photo_ids: [71, 72], count: 2}}];
-browseStackMembers = {};
-expandedBrowseStacks = new Set();
-browseStackCoverRecheck = new Set();
-badgeRefreshes = [];
-refreshes = 0; bars = 0;
-capturedListener({detail: {photoId: 72}});
-results.mixedGridSolo = snapshot(70);
-results.mixedGridStack = snapshot(71);
-
-// (d) The last hidden member is deleted, dropping the count below 2:
-//     the cover no longer stands for anyone but itself, so the stack has
-//     to dissolve. Leaving ``browse_stack`` truthy keeps ``has-browse-stack``
-//     on the tile and ``restoreExpandedBrowseStacks`` re-inserts a tray for
-//     a stack with one member — the cover, or worse the deleted id from a
-//     stale hydration cache before the pruning above ran. The hydration
-//     cache, ``expandedBrowseStacks`` and ``browseStackCoverRecheck`` all
-//     have to be cleared for that cover in the same step.
-//     Codex P2 on PR #1672.
-photos = [{id: 80, browse_stack: {photo_ids: [80, 81], count: 2}}];
-browseStackMembers = {"80": [{id: 80}, {id: 81}]};
-expandedBrowseStacks = new Set([80]);
-browseStackCoverRecheck = new Set([80]);
-badgeRefreshes = [];
-refreshes = 0; bars = 0;
-capturedListener({detail: {photoId: 81}});
-results.stackShrinksToOne = snapshot(80);
-
-// (e) A null detail must not throw; the handler already returns on a
-//     missing id above, and its guard has to survive alongside the new
-//     prune loop.
-photos = [{id: 90, browse_stack: {photo_ids: [90, 91], count: 2}}];
-browseStackMembers = {"90": [{id: 90}, {id: 91}]};
-expandedBrowseStacks = new Set();
-browseStackCoverRecheck = new Set();
-badgeRefreshes = [];
-refreshes = 0; bars = 0;
-capturedListener({detail: null});
-results.nullDetail = snapshot(90);
-
-process.stdout.write(JSON.stringify(results));
-""",
-    ])
-    result = _run_node(source, [])
-    assert result["prunedHiddenMember"] == {
-        "stack": {"photo_ids": [50, 51, 53], "count": 3},
-        "cachedMembers": [50, 51, 53],
-        "badgeRefreshes": [50],
-        "expanded": True,
-        "needsRecheck": False,
-        "refreshes": 1,
-        "bars": 1,
-    }, (
-        "the deleted hidden member must leave the cover metadata and the "
-        "hydration cache in the same step, so a later cover click reads "
-        "the pruned list; an expansion that still holds enough members "
-        "stays live, and the card visuals and batch bar must be refreshed "
-        "in the same step so neither keeps advertising the deleted id"
-    )
-    assert result["unrelatedDelete"] == {
-        "stack": {"photo_ids": [60, 61], "count": 2},
-        "cachedMembers": [60, 61],
-        "badgeRefreshes": [],
-        "expanded": False,
-        "needsRecheck": False,
-        "refreshes": 0,
-        "bars": 0,
-    }, (
-        "an unrelated delete must leave every stack — and every badge — "
-        "alone; the pruning path is what triggers the visual work"
-    )
-    assert result["mixedGridSolo"] == {
-        "stack": None,
-        "cachedMembers": [],
-        "badgeRefreshes": [71],
-        "expanded": False,
-        "needsRecheck": False,
-        "refreshes": 1,
-        "bars": 1,
-    }, "a solo card with no browse_stack must be skipped without a crash"
-    assert result["mixedGridStack"] == {
-        "stack": None,
-        "cachedMembers": [],
-        "badgeRefreshes": [71],
-        "expanded": False,
-        "needsRecheck": False,
-        "refreshes": 1,
-        "bars": 1,
-    }, (
-        "pruning drops the affected stack to a single member, so it "
-        "dissolves — the cover no longer stands for anyone but itself"
-    )
-    assert result["stackShrinksToOne"] == {
-        "stack": None,
-        "cachedMembers": [],
-        "badgeRefreshes": [80],
-        "expanded": False,
-        "needsRecheck": False,
-        "refreshes": 1,
-        "bars": 1,
-    }, (
-        "a stack shrinking to a single member has to dissolve: the cover no "
-        "longer stands for anyone but itself, so ``browse_stack``, the "
-        "hydration cache, ``expandedBrowseStacks`` and "
-        "``browseStackCoverRecheck`` must all clear together — otherwise "
-        "``restoreExpandedBrowseStacks`` re-inserts a tray with one member "
-        "the cover already shows"
-    )
-    assert result["nullDetail"] == {
-        "stack": {"photo_ids": [90, 91], "count": 2},
-        "cachedMembers": [90, 91],
-        "badgeRefreshes": [],
-        "expanded": False,
-        "needsRecheck": False,
-        "refreshes": 0,
-        "bars": 0,
-    }, "a null detail must short-circuit before the prune loop touches anything"
 
 
 _APOSTROPHE_SPECIES = "Say's Phoebe"
@@ -22257,7 +20321,7 @@ def test_browse_detail_prediction_buttons_survive_apostrophe_species(
     """
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     payload = _apostrophe_panel_payload()
 
     rendered = _run_detail_prediction_panel(html, "render", payload)["html"]
@@ -22343,7 +20407,7 @@ def test_browse_detail_panel_scores_consensus_species_from_matching_row(
     """
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
 
     def _pred(pid, raw, consensus, confidence):
         return {
@@ -22403,59 +20467,6 @@ def test_browse_detail_panel_scores_consensus_species_from_matching_row(
         "a bucket with genuine 60% evidence must rank above one whose "
         "only rows borrow from another species"
     )
-
-
-def test_browse_reject_toast_names_workspace_detach_skips(app_and_db):
-    """A reject that skipped a detached photo has to say so.
-
-    Codex P2 (browse.html:7212). ``batch-reject`` filters photos whose folder
-    left the workspace between the payload check and the decision lock and
-    returns ``skipped_out_of_workspace``, exactly as ``batch-accept`` does.
-    The reject reporter ignored the counter, so the response
-    ``{rejected: 0, skipped_out_of_workspace: 1}`` produced no toast at all:
-    a click that did nothing and said nothing, which is the silence this
-    PR's skip reporting exists to remove.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    body = _browse_js_function_body(html, "function _reportSkippedRejects(")
-    import json as _json
-
-    source = (
-        "var __toasts = [];\n"
-        "function showToast(message) { __toasts.push(message); }\n"
-        + body
-        + "\n_reportSkippedRejects(JSON.parse(process.argv[2]));\n"
-        "process.stdout.write(JSON.stringify({toasts: __toasts}));\n"
-    )
-    detached_only = _run_node(source, [_json.dumps({
-        "ok": True, "rejected": 0, "already_decided": 0,
-        "skipped_superseded": 0, "skipped_out_of_workspace": 1,
-    })])["toasts"]
-    assert len(detached_only) == 1, (
-        "a reject that skipped a detached photo must not be silent"
-    )
-    assert "no longer in this library" in detached_only[0]
-    assert detached_only[0].startswith("Nothing rejected")
-
-    # And it is named alongside the other reasons, not instead of them.
-    mixed = _run_node(source, [_json.dumps({
-        "ok": True, "rejected": 2, "already_decided": 1,
-        "skipped_superseded": 0, "skipped_out_of_workspace": 3,
-    })])["toasts"]
-    assert len(mixed) == 1
-    assert "Rejected 2" in mixed[0]
-    assert "1 already decided elsewhere" in mixed[0]
-    assert "3 no longer in this library" in mixed[0]
-
-    # Nothing skipped stays quiet: a toast on every clean reject would be
-    # noise, and the accept side behaves the same way.
-    clean = _run_node(source, [_json.dumps({
-        "ok": True, "rejected": 2, "already_decided": 0,
-        "skipped_superseded": 0, "skipped_out_of_workspace": 0,
-    })])["toasts"]
-    assert clean == []
 
 
 # ID Conflicts' batch accept and Review's Accept All are inline JS with no
@@ -23180,7 +21191,7 @@ def test_browse_panel_treats_reviewed_status_as_decided(app_and_db):
 
     app, _ = app_and_db
     client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
 
     # The panel routes its check through one named constant rather than an
     # inline comparison, so assert the constant equals the backend's list
@@ -23204,71 +21215,6 @@ def test_browse_panel_treats_reviewed_status_as_decided(app_and_db):
     assert "var decided = predictionIsDecided(p);" in html, (
         "the panel's row grouping must use the shared decided-status check"
     )
-
-
-def test_browse_detail_panel_keeps_row_data_out_of_markup(app_and_db):
-    """No prediction row's data may be interpolated into an attribute.
-
-    The escaping bug this replaces was possible because the panel built
-    inline handlers by string concatenation. Escaping fixed the one line;
-    this asserts the idiom itself is gone from the renderer, so the next
-    button added here cannot reintroduce it — the buttons carry an index
-    into ``detailPredictionGroups`` and a delegated listener reads the ids
-    and species back out.
-
-    ``test_browse_detail_prediction_buttons_survive_apostrophe_species``
-    proves the resulting markup and click round trip actually work; this
-    one guards the shape that keeps them working.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    body = _browse_js_function_body(html, "function renderDetailPredictions(")
-    assert body, "renderDetailPredictions must exist in Browse's scripts"
-    row = _browse_js_function_body(html, "function detailPredictionRowHtml(")
-    assert row, "detailPredictionRowHtml must exist in Browse's scripts"
-    for rendered in (body, row):
-        assert "onclick" not in rendered, (
-            "the detail prediction panel must wire its buttons through the "
-            "delegated listener, not inline handlers built by concatenation"
-        )
-        assert "JSON.stringify(g.species)" not in rendered
-    assert 'data-prediction-action="accept"' in row
-    assert "detailPredictionGroups = result.groups;" in body
-    handler = _browse_js_function_body(
-        html, "function handleDetailPredictionClick(",
-    )
-    assert "detailPredictionGroups[" in handler, (
-        "the handler must resolve the row's data from the side table"
-    )
-
-
-def test_browse_reject_reporter_names_workspace_detach_skips(app_and_db):
-    """Codex P2 (browse.html:7206): silent Reject when the photo was detached.
-
-    ``batch-reject`` returns ``skipped_out_of_workspace`` for the same
-    parse-vs-lock race the accept path handles, but ``_reportSkippedRejects``
-    was only reading ``already_decided`` and ``skipped_superseded`` — a Reject
-    that skipped every row for a detach would return success with no toast at
-    all, leaving the user hunting for a broken button.
-
-    Structural: the field's client-side rendering is what was missing, and
-    the server-side count already has coverage in
-    ``test_batch_reject_skips_out_of_workspace``.
-    """
-    app, _ = app_and_db
-    client = app.test_client()
-    html = _page_with_scripts(client, "/browse")
-    body = _browse_js_function_body(html, "function _reportSkippedRejects(")
-    assert body, "_reportSkippedRejects must exist in Browse's scripts"
-    assert "skipped_out_of_workspace" in body, (
-        "the reject reporter must surface skipped_out_of_workspace the same "
-        "way _reportSkippedAccepts does — silence would be a black box"
-    )
-    # And the accept reporter still names the same field, so the two panels
-    # cannot drift back apart on this one signal.
-    accept_body = _browse_js_function_body(html, "function _reportSkippedAccepts(")
-    assert "skipped_out_of_workspace" in accept_body
 
 
 def test_compare_canonical_key_collapses_hierarchy_aliases(app_and_db, tmp_path):
@@ -25239,7 +23185,7 @@ def test_browse_detail_prediction_species_identity_credits_scientific_alias(app_
     data = client.get(f"/api/predictions?photo_ids={photo}").get_json()
     assert len(data["predictions"]) == 2
     assert all(p["species_key"] == p["consensus_species_key"] == "taxon:42" for p in data["predictions"])
-    html = _page_with_scripts(client, "/browse")
+    html = _page_with_scripts(client, "/library")
     rendered = _run_detail_prediction_panel(html, "render", {"photoId": photo, "data": data})["html"]
     assert rendered.count('class="prediction-species"') == 1
     assert "99%" in rendered

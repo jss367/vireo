@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 # latency would cause CI flakes unrelated to Vireo itself.
 PAGES = [
     "/library",
-    "/browse",
+    "/library",
     "/review",
     "/lightroom",
     "/audit",

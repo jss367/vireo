@@ -144,7 +144,7 @@ def test_desktop_tool_switch_closes_the_previous_grid_inspector(live_server, pag
     expect(overlay).to_be_hidden()
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") is None
 
-    page.evaluate("handleNativeMenuCommand('navigate', '/browse')")
+    page.evaluate("handleNativeMenuCommand('navigate', '/library')")
     expect(cards).to_have_count(5)
     cards.last.locator("button").press("i")
     expect(overlay).to_be_visible()

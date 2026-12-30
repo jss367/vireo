@@ -2981,6 +2981,17 @@ class _RuleQueryBuilder:
             raise ValueError("Invalid imported set identifier")
         return "p.id IN (SELECT photo_id FROM library_origin_members WHERE origin=?)", [value]
 
+    def _library_media_rule(self, field, op, value, rule):
+        # Photo operations must resolve to zero targets in a videos-only view.
+        if value not in ("photos", "videos"):
+            raise ValueError("Unknown media type")
+        return ("1" if value == "photos" else "0"), []
+
+    def _available_rule(self, field, op, value, rule):
+        if value is not True:
+            raise ValueError("Invalid availability filter")
+        return "p.folder_id IN (SELECT id FROM folders WHERE status IN ('ok','partial'))", []
+
     def _photo_ids_rule(self, field, op, value, rule):
         ids = value if isinstance(value, list) else []
         if not ids:
@@ -3697,6 +3708,8 @@ _LEAF_RULE_BUILDERS = {
     "keyword_identity": _RuleQueryBuilder._keyword_identity_rule,
     "all": _RuleQueryBuilder._all_rule,
     "imported_set": _RuleQueryBuilder._imported_set_rule,
+    "library_media": _RuleQueryBuilder._library_media_rule,
+    "available_photos": _RuleQueryBuilder._available_rule,
     "photo_ids": _RuleQueryBuilder._photo_ids_rule,
     "life_list_uncounted": _RuleQueryBuilder._life_list_uncounted_rule,
     **dict.fromkeys(_NUMERIC_RULE_COLUMNS, _RuleQueryBuilder._numeric_column_rule),

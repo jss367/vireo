@@ -9,7 +9,7 @@ import {inlinePredictions} from './predictions.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {(action:string, keywordType?:string)=>void} Saved */
-/** @typedef {import('./inspector-tags.js').Selection & {editable:boolean, revision:string, photo:Data|null, gps:LibraryGps|null,
+/** @typedef {import('./inspector-tags.js').Selection & {editable:boolean, revision:string, photo:Data|null, gps:LibraryGps|null, anchor_gps?:LibraryGps, anchor_name?:string,
  *  ratings:number[], flags:string[], colors:string[], wildlife_excluded:number}} Metadata */
 /** @typedef {import('./inspector-tags.js').Save} Save */
 
@@ -52,6 +52,34 @@ function summary(result) {
   body.append(node('strong',el('navPhotoView').title || result.source),counts);
   if (result.total) body.append(node('p','Click a photo to see its details here. Double-click to open it.'),
     node('small','Use the checkboxes to add or remove photos. Shift-click to select a range.'));
+}
+
+// Delay the detection and classification counts until the panel is opened.
+/** @param {Data} scope @param {AbortSignal} signal */
+function analysis(scope,signal) {
+  const section = node('details');
+  const values = node('dl');
+  section.append(node('summary','Analysis coverage · available photos'),values);
+  let started = false;
+  async function read() {
+    started = true;
+    values.textContent = 'Counting…';
+    try {
+      const data = await request('library/resolve',{...scope,analysis:true},signal);
+      if (signal.aborted) return;
+      values.replaceChildren();
+      const counts = {...data,...data.analysis};
+      for (const [name,label] of Object.entries({
+        filtered_total:'Available',classified:'Classified',unclassified:'Unclassified',
+        with_detection_run:'Detection checked',with_detection:'Animal detected',
+        with_quality:'Quality scored',with_eye:'Eye focus',with_misses:'Misses checked',
+      })) values.append(node('dt',label),node('dd',counts[name].toLocaleString()));
+    } catch {
+      if (!signal.aborted) values.replaceChildren(button('Retry analysis counts',read));
+    }
+  }
+  section.addEventListener('toggle',()=>{ if (section.open && !started) void read(); },{signal});
+  body.append(section);
 }
 
 /** @param {Data} scope @param {AbortSignal} signal */
@@ -160,6 +188,9 @@ function showMetadata(data, save, signal, scope) {
   editor.disabled = !data.editable;
   reviewControls(editor,data,save);
   tagControls(editor,data,save,signal,photo ? gpsPanel(scope,photo.id,data.gps,signal) : null);
+  if (data.count > 1 && data.unlocated && data.anchor_gps?.source === 'camera') {
+    editor.append(placeSuggestion(data.anchor_gps,signal,save,data.unlocated,data.anchor_name));
+  }
   if (data.unlocated && data.gps?.source === 'camera') editor.append(placeSuggestion(data.gps,signal,save));
   body.append(editor);
   if (photo) body.append(
@@ -211,7 +242,7 @@ async function inspect(scope, ids, signal, refresh, saved) {
       }
     }
     showMetadata(data,save,signal,scope);
-    if (ids.length > 1 && ids.length <= 100) {
+    if (ids.length > 1 && ids.length <= 1000) {
       const panel = node('section','','li-predictions');
       body.querySelector('fieldset')?.before(panel);
       void inlinePredictions(scope,ids,signal,panel).catch(()=>{
@@ -243,6 +274,7 @@ export function bindInspector(state, saved) {
     if (!ready) { body.append(node('small','Waiting for photos…')); return; }
     if (!selected.size) {
       summary(result);
+      if (result.total) analysis(scope,signal);
       if (result.total) {
         const timer = setTimeout(() => void viewTags(scope,signal),300);
         signal.addEventListener('abort',() => clearTimeout(timer),{once:true});

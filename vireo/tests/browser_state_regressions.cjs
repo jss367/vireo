@@ -2,7 +2,6 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const {installBrowseOwners} = require('../../tests/frontend/browse-owner-fixture.cjs');
 function fn(file, name) {
   const src = [].concat(file).map(f => fs.readFileSync(f, 'utf8')).join('\n');
   const found = src.match(new RegExp('(?:async )?function ' + name + '\\([^]*?\\n\\}'));
@@ -15,7 +14,7 @@ function fn(file, name) {
   }
   return found[0];
 }
-const browse = ['vireo/static/browse/loading.js', 'vireo/static/browse/selection.js'];
+
 // Pipeline Review is a module page: boot.js imports every other file in its
 // directory, and fn() extracts a function with or without its `export`.
 const review = fs.readdirSync('vireo/static/pipeline-review')
@@ -39,40 +38,6 @@ function reviewContext(values) {
   return ctx;
 }
 async function main() {
-  let complete;
-  const ctx = vm.createContext({
-    anchorRestoreEpoch: 0,
-    window: {}, buildBrowseIdsRequest: () => ({}),
-    safeFetch: () => new Promise(resolve => { complete = resolve; }),
-    showToast() {}, renderGrid() {}, updateBatchBar() {},
-    browseSelectionIdsForClick: id => [id], loadDetail() {},
-    refreshCardSelectionVisuals() {}, noteFocusedCardVisibility() {},
-    // shared.js's reader of the navbar's native-menu override.
-    nativeMenuPhotoIdsOverride: () => ctx.window._vireoNativeMenuPhotoIdsOverride,
-  });
-  // Browse's functions are ES module code that reads page state as
-  // `state.<field>`; the context stands in for that object.
-  ctx.state = ctx;
-  installBrowseOwners(ctx);
-  vm.runInContext(fs.readFileSync('vireo/static/browse/window-requests.js', 'utf8').replace(/^export /gm, ''), ctx);
-  for (const name of ['selectAllMatchingPhotos', 'rangeSelectionIds', 'selectPhoto', 'getBrowseSelection', 'getActiveSelection']) {
-    vm.runInContext(fn(browse, name), ctx);
-  }
-  const pending = ctx.selectAllMatchingPhotos();
-  ctx.selectPhoto({shiftKey: false, metaKey: false, ctrlKey: false}, 2, 1);
-  assert.equal(ctx.selection.focusedPhotoId, 2);
-  complete({photo_ids: [1, 2, 3, 4]});
-  await pending;
-  assert.deepEqual(Array.from(ctx.getActiveSelection()), [2]);
-  ctx.window._vireoNativeMenuPhotoIdsOverride = [99];
-  assert.deepEqual(Array.from(ctx.getActiveSelection()), [99]);
-  assert.deepEqual(Array.from(ctx.getBrowseSelection()), [2]);
-  ctx.selection.addToBatch(2);
-  ctx.selection.addToBatch(3);
-  assert.deepEqual(Array.from(ctx.getBrowseSelection()), [2, 3]);
-  assert.deepEqual(Array.from(ctx.getActiveSelection()), [99]);
-  
-
   const flags = [];
   const inspect = reviewContext({
     inspectPhotoId: 10,
@@ -565,34 +530,7 @@ async function testSavedCollectionPreviewScope() {
   }
 }
 
-async function testDeepLinkFailureReleasesLoading() {
-  const source = ['_runPhotoDeepLink', 'deepLinkStop', 'loadDeepLinkedPhoto']
-    .map(name => fn('vireo/static/browse/boot.js', name)).join('\n');
-  for (const failure of ['config', 'photo', 'superseded']) {
-    const errors = [];
-    const context = vm.createContext({
-      showBrowseStartupError: error => errors.push(error.message),
-      document: {getElementById: () => ({checked: true})},
-      folderHealthRefreshSeq: 1,
-      _cfgPromise: failure === 'config' ? Promise.reject(new Error('offline')) : Promise.resolve({}),
-      applyBrowseConfig() {},
-      safeFetch: async () => {
-        if (failure === 'superseded') context.folderHealthRefreshSeq++;
-        throw new Error('offline');
-      },
-    });
-    context.state = context;
-    installBrowseOwners(context);
-    vm.runInContext(source, context);
-    await context._runPhotoDeepLink(1);
-    // An early failure releases the grid; a newer health refresh retains
-    // ownership so cleanup cannot allow competing page requests.
-    assert.equal(context.pagination.loading, failure === 'superseded', failure);
-    assert.deepEqual(errors, failure === 'superseded' ? [] : ['offline']);
-  }
-}
-
-Promise.all([testAsyncModalOwnership(), testReadinessAndRegroupRaces(), testSavedCollectionPreviewScope(), testDeepLinkFailureReleasesLoading()])
+Promise.all([testAsyncModalOwnership(), testReadinessAndRegroupRaces(), testSavedCollectionPreviewScope()])
   .catch(err => { console.error(err); process.exitCode = 1; });
 
 const noteFilter = vm.createContext({});

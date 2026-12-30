@@ -7,7 +7,7 @@ from e2e.in_page_dialogs import answer_dialogs, dialogs
 
 
 def _open_missing_folders(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("openMissingFoldersModal()")
     button = page.get_by_role("button", name="Remove All", exact=True)
     expect(button).to_be_visible()
@@ -83,7 +83,7 @@ def test_slow_folder_reports_live_progress(live_server, page, monkeypatch):
         return real_exists(path)
 
     monkeypatch.setattr(workspace_folders.volume_reachability, "exists_without_stalling", wait_for_yard)
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
     page.evaluate("void openMissingFoldersModal()")
     dialog = page.locator("#missingFoldersList")
     try:

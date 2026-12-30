@@ -24,8 +24,8 @@ def _saved(page, status, action):
 
 
 def _open_browse(page, live_server):
-    page.goto(live_server["url"] + "/browse", timeout=10_000)
-    page.wait_for_selector("#grid .grid-card", timeout=15_000)
+    page.goto(live_server["url"] + "/library", timeout=10_000)
+    page.wait_for_selector(".lv-card", timeout=15_000)
     expect(page.locator(".vf-shortcuts [data-shortcut]").first).to_be_enabled(
         timeout=10_000
     )
@@ -66,7 +66,7 @@ def test_removing_and_renaming_a_quick_filter_reaches_the_bar(live_server, page)
     species.click()
     expect(page.locator(".vf-chips")).to_contain_text("No ID yet")
     # Two of the five seeded photos carry a species keyword.
-    expect(page.locator("#grid .grid-card")).to_have_count(3)
+    expect(page.locator(".lv-card")).to_have_count(3)
 
 
 def test_added_quick_filter_appears_on_the_bar_and_filters(live_server, page):
@@ -85,11 +85,11 @@ def test_added_quick_filter_appears_on_the_bar_and_filters(live_server, page):
     expect(keepers).to_be_visible()
     keepers.click()
     # One seeded photo is rated 4; the rest are unrated.
-    expect(page.locator("#grid .grid-card")).to_have_count(1)
+    expect(page.locator(".lv-card")).to_have_count(1)
     expect(page.locator(".vf-chips")).to_contain_text("Keepers")
     # Clicking again clears exactly the clause the button added.
     keepers.click()
-    expect(page.locator("#grid .grid-card")).to_have_count(5)
+    expect(page.locator(".lv-card")).to_have_count(5)
     expect(page.locator(".vf-chips")).not_to_contain_text("Keepers")
 
 
@@ -366,8 +366,8 @@ def test_clearing_every_quick_filter_leaves_a_working_bar(live_server, page):
         ).first.click())
     expect(page.locator("#cfgFilterShortcutsList")).to_contain_text("No quick filters")
 
-    page.goto(live_server["url"] + "/browse", timeout=10_000)
-    page.wait_for_selector("#grid .grid-card", timeout=15_000)
+    page.goto(live_server["url"] + "/library", timeout=10_000)
+    page.wait_for_selector(".lv-card", timeout=15_000)
     expect(page.locator(".vf-shortcuts [data-shortcut]")).to_have_count(0)
     page.locator(".vf-search input").fill("hawk")
     page.wait_for_function(

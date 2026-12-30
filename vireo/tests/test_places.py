@@ -337,8 +337,6 @@ def test_reverse_geocode_returns_none_without_a_named_area(monkeypatch):
 @pytest.mark.parametrize(
     "page_sources",
     [
-        # Browse reads the preference in config.js and loads Maps in location.js.
-        ("static/browse/config.js", "static/browse/location.js"),
         # Keywords and the Library share the loader in google-places.js.
         ("static/keywords/google-places.js",),
         # Location Review loads Maps (and reads the preference) in map.js.

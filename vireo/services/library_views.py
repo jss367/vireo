@@ -254,7 +254,10 @@ class ResolvedView:
             points = db.library.place_points([tag["id"] for tag in places])
             for tag in places:
                 tag.update(points.get(tag["id"], {}))
+        anchor = db.library.photo_point(ids[0]) if len(ids) > 1 and unlocated else None
         return dict(
+            anchor_gps=anchor,
+            anchor_name=db.library.details(self.rel, ids[0])["filename"] if anchor else None,
             count=len(ids), editable=db.library.editable_targets(targets),
             photo=db.library.details(self.rel, ids[0]) if len(ids) == 1 else None,
             gps=db.library.photo_point(ids[0]) if len(ids) == 1 else None,
@@ -265,7 +268,7 @@ class ResolvedView:
         )
 
     def browse_rules(self, selection: object) -> list[JsonDict]:
-        """Open the same scope in the detailed grid without saving a collection."""
+        """Resolve the view as Browse rules without saving a collection."""
         if selection is not None:
             if not isinstance(selection, list) or not selection:
                 raise ValueError("Select at least one photo")

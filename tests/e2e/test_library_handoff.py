@@ -51,8 +51,8 @@ def _leave_stale_browser_scope(page, catalog):
             confidence: 0.9, fingerprint: 'stale', photoId: 1, enabled: false, source: 'auto',
             rules: stale.root, visual: null}));
           sessionStorage.setItem('vireoLocationReview:' + catalog + ':stale',
-            JSON.stringify({photo_ids: [1], returnUrl: '/browse'}));
-          sessionStorage.setItem('vireoLocationReviewReturn', '/browse');
+            JSON.stringify({photo_ids: [1], returnUrl: '/library'}));
+          sessionStorage.setItem('vireoLocationReviewReturn', '/library');
         }""",
         [catalog, STALE],
     )
@@ -360,7 +360,10 @@ def test_library_mode_ends_only_when_classic_navigation_is_asked_for(live_server
     # Addresses with a query or a hash, on tool pages and on other pages.
     for address in ("/review?photo_id=1", "/browse?photo_id=1", "/pipeline?from=library", "/map#4/0/0", "/jobs"):
         page.goto(url + address)
-        _in_library_mode(page)
+        if address.startswith("/browse?"):
+            expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", "1")
+        else:
+            _in_library_mode(page)
     # An address that asks for classic navigation.
     page.goto(url + "/misses?classic=1")
     expect(page.locator("#navLibrary")).to_be_hidden()
@@ -373,6 +376,6 @@ def test_library_mode_ends_only_when_classic_navigation_is_asked_for(live_server
     _in_library_mode(page)
     page.locator("#navLibrary").click()
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.goto(url + "/browse?classic=1")
-    expect(page).to_have_url(url + "/browse?classic=1")
+    page.goto(url + "/library?classic=1")
+    expect(page).to_have_url(url + "/library?classic=1")
     expect(page.locator("#navLibrary")).to_be_hidden()

@@ -2,7 +2,7 @@ from playwright.sync_api import expect
 
 
 def test_missing_originals_thumbnail_slider_resizes_previews(live_server, page):
-    page.goto(f"{live_server['url']}/browse")
+    page.goto(f"{live_server['url']}/library")
 
     slider = page.locator("#missingPhotosThumbSizeSlider")
     expect(slider).to_have_value("56")
