@@ -2533,3 +2533,81 @@ def test_preset_gps_is_local_only_and_uses_same_approved_crop(app_and_db, tmp_pa
     with Image.open(path) as image:
         assert image.size == (50, 100)
     assert extract_metadata([path])[path]["Composite"]["GPSPosition"] == "33.86 -117.25"
+
+
+def test_prepare_inat_batch_uses_catalog_identity_and_selected_metadata(app_and_db, tmp_path):
+    import json
+    from pathlib import Path
+
+    from wait import wait_for_job_via_client
+
+    app, db, pid = app_and_db
+    client = app.test_client()
+    source = tmp_path / "photos" / "bird.jpg"
+    original = source.read_bytes()
+    submission = {"photo_id": pid, "taxon_name": "Northern Cardinal", "include_taxon": True,
+                  "include_date": True, "observed_on": "2024-06-01", "latitude": 15, "longitude": 10,
+                  "include_location": False, "tags": []}
+    body = {"destination": str(tmp_path / "exports"), "prepare_batch": True, "submissions": [submission]}
+    with patch("inat_export.write_inat_metadata") as write:
+        response = client.post("/api/inat/export", json=body)
+        job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "completed", job
+    assert write.call_args.args[1] == {"taxon_name": "Cardinalis cardinalis", "tags": [], "timestamp": "2024-06-01"}
+    result = job["result"]
+    manifest = Path(result["manifest"])
+    entry, = json.loads(manifest.read_text())
+    assert (entry["common"], entry["scientific"], entry["taxon_id"]) == (
+        "Northern Cardinal", "Cardinalis cardinalis", 9083,
+    )
+    assert entry["photo_id"] == pid
+    assert entry["filename"] == "Cardinalis cardinalis.jpg"
+    assert Path(result["destination"]) == manifest.parent / "photos"
+    assert Path(result["exported"][0]["path"]) == manifest.parent / "photos" / entry["filename"]
+    assert Path(result["exported"][0]["path"]).is_file()
+    assert source.read_bytes() == original
+    assert db.inat.get_submissions([pid]) == {}
+
+
+def test_prepare_inat_batch_refuses_excluded_or_ambiguous_taxa(app_and_db, tmp_path):
+    from wait import wait_for_job_via_client
+
+    app, db, pid = app_and_db
+    client = app.test_client()
+    item = {"photo_id": pid, "taxon_name": "Northern Cardinal", "include_taxon": False}
+    body = {"destination": str(tmp_path / "exports"), "prepare_batch": True, "submissions": [item], "reveal": True}
+    assert client.post("/api/inat/export", json=body).status_code == 400
+    assert not (tmp_path / "exports").exists()
+    db.conn.execute("INSERT INTO taxa (inat_id, name, common_name, rank) "
+                    "VALUES (222, 'Other species', 'Northern Cardinal', 'species')")
+    db.conn.commit()
+    assert client.get("/api/inat/species-match?name=Northern+Cardinal").status_code == 404
+    assert client.get("/api/inat/species-match?name=Cardinalis+cardinalis").get_json()["id"] == 9083
+    item["include_taxon"] = True
+    with patch("inat_export.reveal_inat_exports") as reveal:
+        response = client.post("/api/inat/export", json=body)
+        job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "failed"
+    assert not job["result"].get("manifest")
+    assert not list((tmp_path / "exports").rglob("*.jpg"))
+    reveal.assert_not_called()
+
+
+def test_incomplete_inat_batch_reports_missing_photo_without_offering_upload(app_and_db, tmp_path):
+    from wait import wait_for_job_via_client
+
+    app, _, pid = app_and_db
+    client = app.test_client()
+    item = {"photo_id": pid, "taxon_name": "Northern Cardinal", "include_taxon": True}
+    body = {"destination": str(tmp_path / "exports"), "prepare_batch": True, "reveal": True,
+            "submissions": [item, {**item, "photo_id": pid + 999}]}
+    with patch("inat_export.reveal_inat_exports") as reveal, patch("inat_export.write_inat_metadata"):
+        response = client.post("/api/inat/export", json=body)
+        job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "failed"
+    result = job["result"]
+    assert len(result["exported"]) == 1
+    assert result["errors"][0]["error"] == "Photo not found"
+    assert result["manifest"] is None
+    assert not list((tmp_path / "exports").rglob("manifest.json"))
+    reveal.assert_not_called()

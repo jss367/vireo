@@ -658,6 +658,31 @@ class CollectionRepository:
         # to the library.
         return self._scope_rules(root, folder_join, condition, params)
 
+    def clip_ids_for_rules(self, rules, clips):
+        """The ids of the video clips matching a rule tree about file columns.
+
+        A clip has no photo row. Each one is listed here under the photo and
+        folder column names that rules compile to, so a date, rating, flag,
+        folder or file property selects clips as it selects photos. The
+        caller rewrites rules on any other field first: ``photo_ids`` then
+        holds clip ids. The casts give numbers the affinity of the photo
+        columns, so a rule can hold "4" or 4.
+        """
+        _, _, condition, params = self._compile_rules(rules, True)
+        return {row[0] for row in self.conn.execute(f"""
+            WITH clips AS MATERIALIZED (
+                SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.name') AS filename,
+                       json_extract(value,'$.folder') AS path, json_extract(value,'$.timestamp') AS timestamp,
+                       CAST(json_extract(value,'$.rating') AS INTEGER) AS rating, json_extract(value,'$.flag') AS flag,
+                       CAST(json_extract(value,'$.width') AS INTEGER) AS width,
+                       CAST(json_extract(value,'$.height') AS INTEGER) AS height,
+                       CAST(json_extract(value,'$.file_size') AS INTEGER) AS file_size,
+                       json_extract(value,'$.extension') AS extension, NULL AS companion_path
+                FROM json_each(?)
+            )
+            SELECT p.id FROM clips p JOIN clips f ON f.id = p.id WHERE {condition or "1"}
+        """, [json.dumps(clips), *params])}
+
     def _compile_rules(self, rules, include_offline_folders, row_scoped=False):
         if isinstance(rules, list):
             root = {"mode": "all", "rules": rules}
@@ -2529,10 +2554,10 @@ def _numeric_condition(column, op, value, allow_null=False):
     raise ValueError(f"unsupported numeric rule op: {op!r}")
 
 
-def _species_keyword_from(sfx=""):
+def species_keyword_from(sfx=""):
     """FROM/WHERE fragment selecting a photo's species-rank keywords.
 
-    Shared by ``has_species`` and ``species_count`` so the two can
+    Shared by the Dashboard, ``has_species`` and ``species_count`` so they can
     never disagree about what counts as a species: a keyword
     qualifies when either the legacy ``is_species`` flag is set OR
     it is a taxonomy row, AND its linked taxon (if any) has rank
@@ -2921,7 +2946,7 @@ class _RuleQueryBuilder:
         # answer "least" through a stray detection's "Least Grebe" guess.
         # Predictions still find photos nobody has identified yet.
         parts.append(
-            f"(NOT EXISTS (SELECT 1 {_species_keyword_from('_search')}) "
+            f"(NOT EXISTS (SELECT 1 {species_keyword_from('_search')}) "
             f"AND {prediction_sql})"
         )
         params.extend(prediction_params)
@@ -3153,10 +3178,10 @@ class _RuleQueryBuilder:
         whose species is a ``type='taxonomy', is_species=0`` row —
         exactly the shape upgraded libraries store — so the "Has
         species" chip would disagree with everywhere the species
-        is actually shown. ``_species_keyword_from`` holds that
+        is actually shown. ``species_keyword_from`` holds that
         eligibility rule.
         """
-        return _boolean_predicate(f"EXISTS (SELECT 1 {_species_keyword_from()})", op, value)
+        return _boolean_predicate(f"EXISTS (SELECT 1 {species_keyword_from()})", op, value)
 
     def _species_count_rule(self, field, op, value, rule):
         """Count distinct species the way the app presents them:
@@ -3174,7 +3199,7 @@ class _RuleQueryBuilder:
         expr = (
             "(SELECT COUNT(DISTINCT CASE WHEN ksc.taxon_id IS NOT NULL "
             "THEN 'taxon:' || ksc.taxon_id ELSE 'name:' || ksc.name END) "
-            + _species_keyword_from("sc") + ")"
+            + species_keyword_from("sc") + ")"
         )
         return _numeric_condition(expr, op, value)
 

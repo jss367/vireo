@@ -312,13 +312,21 @@ def create_storage_blueprint(
 
     @blueprint.route("/api/storage")
     def api_storage() -> ResponseReturnValue:
+        import config as cfg
+        from media_budget import raw_limit, shared_limit
         from working_copy_cache import working_copy_quota_bytes
 
         claim_search_lane(get_db())
         check_search_lane()
         report, measured_at = overview.read(measure_storage, allow_recent=_allow_recent_measurement())
         working = {**report["working_copies"], "quota_bytes": working_copy_quota_bytes()}
-        return jsonify({**report, "working_copies": working, "measured_at": measured_at})
+        settings = cfg.load()
+        shared = {
+            "quota_bytes": shared_limit(settings),
+            "raw_limit_bytes": raw_limit(settings),
+            "raw_bytes": directory_bytes(os.path.join(media_root(config["THUMB_CACHE_DIR"]), "raw-cache")),
+        }
+        return jsonify({**report, "working_copies": working, "photo_cache": shared, "measured_at": measured_at})
 
     def measure_storage() -> JsonDict:
         """Comprehensive storage info for the storage management panel."""

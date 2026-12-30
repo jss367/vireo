@@ -26,13 +26,28 @@ def get_clip(db, clip_id):
 def list_clips(db):
     sightings = clip_sightings(db)
     rows = db.conn.execute(
-        "SELECT id,path,metadata,review,digest FROM videos WHERE workspace_id=? ORDER BY id DESC",
+        "SELECT id,path,size,metadata,review,digest FROM videos WHERE workspace_id=? ORDER BY id DESC",
         (db.catalog_key,),
     )
-    return [{"id": row["id"], "name": Path(row["path"]).name, "path": row["path"],
+    return [{"id": row["id"], "name": Path(row["path"]).name, "path": row["path"], "file_size": row["size"],
              "sightings": sightings.get(row["id"], []), "version": row["digest"],
              **json.loads(row["metadata"]), **json.loads(row["review"])}
             for row in rows]
+
+
+def clip_ids_with_text(db, term, texts):
+    """The ids of the clips with a value matching a word search.
+
+    ``texts`` holds ``(clip id, value, is the filename)``. As for a photo, a
+    bare word may start anywhere in a filename but only at a word elsewhere.
+    """
+    named = "text LIKE ? ESCAPE '\\'" if term.op == "word" else "0"
+    params = [term.like] if term.op == "word" else []
+    return {row[0] for row in db.conn.execute(f"""
+        SELECT id FROM (SELECT json_extract(value,'$[0]') AS id, json_extract(value,'$[1]') AS text,
+                               json_extract(value,'$[2]') AS filename FROM json_each(?))
+        WHERE (filename AND {named}) OR {term.text_sql("text")}
+    """, [json.dumps(texts), *params, *term.text_params])}
 
 
 def update_review(db, row, review):

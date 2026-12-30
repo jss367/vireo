@@ -654,7 +654,10 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
         if not is_raw:
             return load_image(path, max_size=_load_max_size), False
         raw_decode = RAW_DECODE_LINEAR if _recipe else RAW_DECODE_CAMERA_RENDERED
-        return load_image(path, max_size=_load_max_size, raw_decode=raw_decode), True
+        from raw_cache import cache_raw_reads
+
+        with cache_raw_reads(vireo_dir):
+            return load_image(path, max_size=_load_max_size, raw_decode=raw_decode), True
 
     source_path, pinned_img, pinned_source_is_raw, pinned_decode_attempted = (
         _select_pinned_export_source(

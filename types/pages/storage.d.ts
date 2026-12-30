@@ -20,6 +20,7 @@ interface StorageMaskVariant {variant:string;count?:number;bytes?:number;active_
 interface StorageSetAsideMasks {set_aside_by:number;set_aside_reason:string;masks:number;active:number}
 interface StorageMasks {variants?:StorageMaskVariant[];total_bytes?:number;stale_count?:number;set_aside?:StorageSetAsideMasks[]}
 interface StorageReport {
+  photo_cache?:{quota_bytes:number;raw_limit_bytes:number;raw_bytes:number};
   measured_at?:number;
   total:number;reclaimable:number;volumes?:StorageVolume[];locations?:StorageLocation[];
   working_copies:StorageWorkingCopies;database:{size:number};thumbnails:StorageCount;previews:StorageCount;

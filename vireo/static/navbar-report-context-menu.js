@@ -145,6 +145,7 @@ export function closeContextMenu(){
   if (restoreFocus?.isConnected) restoreFocus.focus();
   document.removeEventListener('mousedown', _outside, true);
   window.removeEventListener('blur', closeContextMenu);
+  window.removeEventListener('resize', closeContextMenu);
   if (_ctxDismiss) { const f = _ctxDismiss; _ctxDismiss = null; f(); }
 }
 
@@ -196,19 +197,12 @@ function navigateContextMenu(e) {
     closeContextMenu();
     return;
   }
-  if (e.key === 'ArrowLeft' && e.target instanceof Element) {
-    const section = e.target.closest('.vireo-ctx-section');
-    const toggle = section?.firstElementChild;
-    if (toggle instanceof HTMLElement && toggle.getAttribute('aria-expanded') === 'true') {
-      e.preventDefault();
-      e.stopPropagation();
-      toggle.click();
-    }
-    return;
-  }
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  const panel = e.target instanceof Element ? e.target.closest('[role="menu"]') : _ctxEl;
+  if (!panel) return;
   const items = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
-    _ctxEl.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])'))).filter(item => !item.closest('[hidden]'));
+    panel.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])')))
+    .filter(item => item.closest('[role="menu"]') === panel);
   if (!items.length) return;
   const current = items.findIndex(item => item === document.activeElement);
   let next = e.key === 'ArrowUp' ? (current < 0 ? items.length - 1 : current - 1)
@@ -220,36 +214,140 @@ function navigateContextMenu(e) {
   items[(next + items.length) % items.length]?.focus();
 }
 
-// Keep secondary commands in the same scrollable menu and arrow-key order.
+// A fixed descendant can extend past the scrolling menu while remaining
+// inside it for outside clicks, focus restoration, dialogs and fullscreen.
+/** @typedef {{trigger: HTMLElement, flyout: HTMLElement}} Submenu */
+
+/** @param {HTMLElement} menu @param {Submenu} submenu */
+function positionFlyout(menu, {trigger, flyout}) {
+  const parent = menu.getBoundingClientRect();
+  const row = trigger.getBoundingClientRect();
+  const edge = 4;
+  const right = window.innerWidth - parent.right - edge;
+  const left = parent.left - edge;
+  flyout.style.maxWidth = '';
+  const flip = flyout.offsetWidth > right && left > right;
+  // Wrap long commands before covering the parent on smaller windows.
+  flyout.style.maxWidth = Math.max(left, right) + 'px';
+  const x = flip ? parent.left - flyout.offsetWidth : parent.right;
+  const y = row.top - flyout.clientTop - parseFloat(getComputedStyle(flyout).paddingTop);
+  flyout.style.left = Math.max(edge, Math.min(x, window.innerWidth - flyout.offsetWidth - edge)) + 'px';
+  flyout.style.top = Math.max(edge, Math.min(y, window.innerHeight - flyout.offsetHeight - edge)) + 'px';
+  trigger.classList.toggle('opens-left', flip);
+}
+
+/** @param {HTMLElement} menu */
+function bindSubmenus(menu) {
+  /** @type {Map<Element, Submenu>} */ const submenus = new Map();
+  /** @type {Submenu | null} */ let active = null;
+  /** @type {Submenu | null} */ let pending = null;
+  let timer = 0;
+  let lastX = 0;
+
+  function cancelHover() {
+    clearTimeout(timer);
+    timer = 0;
+    pending = null;
+  }
+
+  /** @param {Submenu | null} next */
+  function show(next) {
+    cancelHover();
+    if (active === next) return;
+    if (active) {
+      const {trigger, flyout} = active;
+      if (flyout.contains(document.activeElement)) trigger.focus({preventScroll: true});
+      flyout.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.classList.remove('opens-left');
+    }
+    active = next;
+    if (!next) return;
+    next.flyout.hidden = false;
+    next.trigger.setAttribute('aria-expanded', 'true');
+    positionFlyout(menu, next);
+  }
+
+  /** @param {Submenu | null} next @param {boolean} approaching */
+  function hover(next, approaching) {
+    if (next === active) return cancelHover();
+    if (timer && pending === next && !approaching) return;
+    cancelHover();
+    pending = next;
+    timer = window.setTimeout(() => {
+      if (menu.isConnected && !menu.closest('[hidden]')) show(next);
+    }, 200);
+  }
+
+  menu.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch' || !(event.target instanceof Element)) return;
+    const dx = event.clientX - lastX;
+    lastX = event.clientX;
+    if (event.target.closest('[role="menu"]') !== menu) return cancelHover();
+    // Renew the grace period while crossing siblings diagonally toward the flyout.
+    const approaching = !!active && (active.trigger.classList.contains('opens-left') ? dx < 0 : dx > 0);
+    hover(submenus.get(event.target) || null, approaching);
+  });
+  menu.addEventListener('pointerleave', event => {
+    if (event.pointerType !== 'touch') hover(null, false);
+  });
+  menu.addEventListener('scroll', () => {
+    cancelHover();
+    if (!active) return;
+    const row = active.trigger.getBoundingClientRect();
+    const parent = menu.getBoundingClientRect();
+    if (row.bottom <= parent.top || row.top >= parent.bottom) show(null);
+    else positionFlyout(menu, active);
+  });
+  menu.addEventListener('keydown', cancelHover, true);
+  menu.addEventListener('focusin', event => {
+    if (active && event.target instanceof Node && !active.trigger.parentElement?.contains(event.target)) show(null);
+  });
+  menu.querySelectorAll(':scope > .vireo-ctx-section').forEach(section => {
+    if (!(section instanceof HTMLElement)) return;
+    const trigger = /** @type {HTMLElement} */ (section.firstElementChild);
+    const flyout = /** @type {HTMLElement} */ (section.lastElementChild);
+    const submenu = {trigger, flyout};
+    submenus.set(trigger, submenu);
+    function enter() {
+      show(submenu);
+      const first = flyout.querySelector('[role="menuitem"]:not([aria-disabled="true"])');
+      if (first instanceof HTMLElement) first.focus();
+    }
+    trigger.addEventListener('click', enter);
+    trigger.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      event.stopPropagation();
+      enter();
+    });
+    section.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowLeft' || active !== submenu) return;
+      event.preventDefault();
+      event.stopPropagation();
+      show(null);
+    });
+  });
+}
+
 /** @param {string} label @param {NavMenuItem[]} children */
 function renderSection(label, children) {
   const section = document.createElement('div');
   section.className = 'vireo-ctx-section';
-  const toggle = document.createElement('div');
-  toggle.className = 'vireo-ctx-item';
-  toggle.textContent = label;
-  prepareContextMenuItem(toggle, false);
-  toggle.setAttribute('aria-expanded', 'false');
-  const group = document.createElement('div');
-  group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', label);
-  group.hidden = true;
-  children.forEach(child => group.appendChild(_renderItem(child)));
-  section.append(toggle, group);
-  toggle.addEventListener('click', () => {
-    group.hidden = !group.hidden;
-    toggle.setAttribute('aria-expanded', String(!group.hidden));
-    toggle.focus({preventScroll: true});
-    section.scrollIntoView({block: 'nearest'});
-  });
-  toggle.addEventListener('keydown', event => {
-    if (event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (group.hidden) toggle.click();
-    const first = group.querySelector('[role="menuitem"]:not([aria-disabled="true"])');
-    if (first instanceof HTMLElement) first.focus();
-  });
+  const trigger = document.createElement('div');
+  trigger.className = 'vireo-ctx-item';
+  trigger.textContent = label;
+  prepareContextMenuItem(trigger, false);
+  trigger.setAttribute('aria-haspopup', 'menu');
+  trigger.setAttribute('aria-expanded', 'false');
+  const flyout = document.createElement('div');
+  flyout.className = 'vireo-ctx-submenu';
+  flyout.setAttribute('role', 'menu');
+  flyout.setAttribute('aria-label', label);
+  flyout.hidden = true;
+  children.forEach(child => flyout.appendChild(_renderItem(child)));
+  if (children.some(child => child.children)) bindSubmenus(flyout);
+  section.append(trigger, flyout);
   return section;
 }
 
@@ -348,6 +446,7 @@ function _renderItem(item){
       if (menu === _ctxEl && menu.isConnected) row.after(...related.map(_renderItem));
     });
   });
+  if (items.some(item => item.children)) bindSubmenus(menu);
   // Only descendants of a native modal can receive clicks while it is open.
   const dialog = event.target instanceof Element ? event.target.closest('dialog[open]') : null;
   // A fullscreen lightbox covers siblings of the fullscreen element.
@@ -364,8 +463,8 @@ function _renderItem(item){
   if (y + rect.height > vh) y = Math.max(0, vh - rect.height - 4);
   menu.style.left = x + 'px';
   menu.style.top  = y + 'px';
-  // Leave room for sections expanded after measuring the closed menu.
-  if (items.some(item => item.children || item.relatedItems)) {
+  // Optional file actions can arrive after measuring the menu.
+  if (items.some(item => item.relatedItems)) {
     menu.style.maxHeight = 'calc(100vh - ' + (y + 4) + 'px)';
     menu.style.maxWidth = 'calc(100vw - ' + (x + 4) + 'px)';
   }
@@ -382,6 +481,7 @@ function _renderItem(item){
   // context menu (the user dismissed the menu, not the underlying surface).
   _ctxEscToken = Keymap.pushEsc(function() { closeContextMenu(); });
   window.addEventListener('blur', closeContextMenu);
+  window.addEventListener('resize', closeContextMenu);
   return menu;
 }
 

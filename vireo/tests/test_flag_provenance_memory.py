@@ -96,11 +96,12 @@ def durable_fixture():
     conn, ws, history_repo = history()
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript("""CREATE TABLE catalog_settings(id INTEGER PRIMARY KEY);
-        CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT);
+        CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT,
+            working_copy_evicted_mtime REAL);
         CREATE TABLE photo_workspace_visibility(photo_id INTEGER, workspace_id INTEGER);
         CREATE TABLE invented_queue(photo_id INTEGER, flag TEXT);
         INSERT INTO catalog_settings VALUES(1),(2);
-        INSERT INTO photos VALUES(7,'none','p7.jpg');
+        INSERT INTO photos(id, flag, filename) VALUES(7,'none','p7.jpg');
         INSERT INTO photo_workspace_visibility VALUES(7,1),(7,2);""")
     tree = ast.parse((ROOT / "canonical_schema.py").read_text(encoding="utf-8"))
     ddl = ast.literal_eval(next(n.value for n in tree.body if isinstance(n, ast.Assign)

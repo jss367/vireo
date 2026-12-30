@@ -85,3 +85,19 @@ def test_service_binds_catalog_key_and_closes_database(db, tmp_path, monkeypatch
             assert runner.progress[0]["current"] == runner.progress[0]["total"] == 1
             assert (Path(tmp_path / "media" / "previews") / f"{selected}_1024.jpg").is_file()
     assert opened and all(worker.closed for worker in opened)
+
+
+def test_warmup_reclaims_space_before_the_last_photo(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
+    monkeypatch.setattr(warmup, "PREVIEW_QUOTA_BATCH", 2)
+    ids = [_photo(db, tmp_path, f"bird{i}") for i in range(3)]
+    db.commit()
+    checks = []
+    monkeypatch.setattr(warmup, "evict_preview_cache_if_over_quota",
+                        lambda worker, _: checks.append(worker.caches.preview_entry_count()))
+    result = warmup.warm_previews(
+        {"id": "batch", "errors": []}, str(tmp_path / "media"),
+        runner=Runner(), open_db=lambda: Database(db._db_path), photo_ids=ids,
+    )
+    assert result["generated"] == 3
+    assert checks == [2, 3]

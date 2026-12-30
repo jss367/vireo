@@ -26,7 +26,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
 from photo_preparation import PreparationCache, recommendation_ids
 from PIL import Image
-from publication_edits import finish_background, highlight_recovery, snapshot_current, tone_options, trusted_eye
+from publication_edits import finish_detail, highlight_recovery, snapshot_current, tone_options, trusted_eye
 from publication_quality import (
     Appearance,
     Pose,
@@ -63,8 +63,13 @@ _SAVE_EVERY = 20
 _STALE = "This photo or its edits changed. Prepare it again before publishing."
 
 
-def _revision(db, pid, *, copies=None):
-    """Bind the displayed render to the original, workspace and editing decisions."""
+def _revision(db, pid, *, copies=None, cached_copy=False):
+    """Bind the displayed render to the original, workspace and editing decisions.
+
+    Vireo's cache cleanup can drop the photo's working copy at any time. That
+    changes nothing the user chose, so it must not refuse a finished render.
+    ``cached_copy`` also binds the working copy, for measurements kept on disk.
+    """
     row = db.photos.review_rows([pid]).get(pid)
     if not row or row["flag"] == "rejected":
         raise ValueError(_STALE)
@@ -77,7 +82,8 @@ def _revision(db, pid, *, copies=None):
     if copies is None:
         copies = db.photo_versions.publication_copies([pid]).get(pid, ())
     state = (db.catalog_key, pid, source, row["timestamp"], row["flag"],
-             edit_suggestions.fingerprints(db, [pid], publication=True).get(pid), db.get_photo_edit_recipe(pid),
+             edit_suggestions.fingerprints(
+                 db, [pid], publication=True, cached_copy=cached_copy).get(pid), db.get_photo_edit_recipe(pid),
              proposal.get("revision"), proposal.get("status"), copies)
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
@@ -338,6 +344,7 @@ class Publication:
         self.samples = {}
         self.versions = {}
         self.revisions = {}
+        self._saved_revisions = {}
         self.checked = self.probed = self.retried = self.recovered = 0
         self._compared_ids = set()
         self._reused_ids = set()
@@ -478,6 +485,12 @@ class Publication:
                     return mask, dict(row)
         return None, None
 
+    def _bind(self, pid, copies=None):
+        """Remember what the photo looked like when this run first prepared it."""
+        if pid not in self.revisions:
+            self.revisions[pid] = _revision(self.db, pid, copies=copies)
+            self._saved_revisions[pid] = _revision(self.db, pid, copies=copies, cached_copy=True)
+
     def _version(self, candidate):
         pid = candidate.pid
         # The same source can be pinned in one group and automatic in another.
@@ -489,13 +502,13 @@ class Publication:
         if not photo or photo["flag"] == "rejected":
             return None
         self.filenames[pid] = photo["filename"]
-        self.revisions.setdefault(pid, _revision(self.db, pid, copies=candidate.copies or None))
+        self._bind(pid, copies=candidate.copies or None)
         folder = self.db.folders.get(photo["folder_id"])
         saved = self.db.get_photo_edit_recipe(pid)
         cached = self.prepared and self.prepared.get(pid, "render")
         if (cached and cached["box"] == candidate.box and cached["detected"] == candidate.detected
                 and cached["copies"] == compare_copies
-                and cached["revision"] == self.revisions[pid]
+                and cached["revision"] == self._saved_revisions[pid]
                 and snapshot_current(self.db, pid, cached["override"], self.media_dir, from_copy=cached["from_copy"])):
             recipe = cached["override"]
             version = Version(Appearance(**cached["appearance"]), recipe or saved, bool(recipe),
@@ -511,7 +524,7 @@ class Publication:
         best.compared_copies = compare_copies
         if self.prepared and len(self.review) == before and pid not in self.unreliable:
             self.prepared.put(pid, "render", {
-                "box": candidate.box, "detected": candidate.detected, "revision": self.revisions[pid],
+                "box": candidate.box, "detected": candidate.detected, "revision": self._saved_revisions[pid],
                 "copies": compare_copies, "from_copy": best.from_copy,
                 "appearance": asdict(best.appearance), "override": best.recipe if best.automatic else None,
             })
@@ -553,8 +566,9 @@ class Publication:
                                                  recovery=highlight_recovery(plan, evidence))
                     if winner:
                         if plan.use_mask and owner and mask is not None:
-                            winner = finish_background(winner, photo, folder, self.media_dir, owner, mask,
-                                                       self.checkpoint)
+                            winner = finish_detail(
+                                winner, photo, folder, self.media_dir, owner, mask, self.checkpoint,
+                            )
                         return Version(original, winner, True)
             except InterruptedError:
                 raise
@@ -799,12 +813,12 @@ class Publication:
         if key is None or not self.selections:
             return self._select(entry, limit, cover)
         choices = self.selections.lookup(key, candidates, limit)
-        if choices and all(_revision(self.db, pid) == rev
+        if choices and all(_revision(self.db, pid, cached_copy=True) == rev
                            and snapshot_current(self.db, pid, recipe, self.media_dir, from_copy=from_copy)
                            for pid, rev, recipe, from_copy in choices):
             by_id = {p["id"]: p for p in candidates}
-            for pid, revision, recipe, from_copy in choices:
-                self.revisions.setdefault(pid, revision)
+            for pid, _, recipe, from_copy in choices:
+                self._bind(pid)
                 self.filenames[pid] = by_id[pid]["filename"]
                 self._restore_override(pid, recipe, from_copy)
                 self._reused_ids.add(pid)
@@ -816,7 +830,7 @@ class Publication:
         # A failed decode or detector can temporarily hide the real winner.
         if selected and len(self.review) == before and not any(p["id"] in self.unreliable for p in candidates):
             ids = [photo["id"] for photo in selected]
-            self.selections.remember(key, [(pid, self.revisions[pid], *self._override(pid)) for pid in ids])
+            self.selections.remember(key, [(pid, self._saved_revisions[pid], *self._override(pid)) for pid in ids])
         return selected
 
     def _verify_site(self, subjects, entry, selected, cover, life):
@@ -1028,9 +1042,13 @@ class Publication:
         for pid in ids:
             self.checkpoint()
             recipe, from_copy = self._override(pid)
-            if (self.revisions[pid] != _revision(self.db, pid)
+            try:
+                current = _revision(self.db, pid)
+            except ValueError:  # Rejected or gone since it was prepared.
+                current = None
+            if (self.revisions[pid] != current
                     or not snapshot_current(self.db, pid, recipe, self.media_dir, from_copy=from_copy)):
-                raise ValueError(_STALE)
+                raise ValueError(_STALE.replace("This photo", self.filenames.get(pid, "This photo")))
         if self._site_checks:
             subjects = WebsiteSubjects(self.db, self.checkpoint)
             for entry, selected, require_match in self._site_checks:

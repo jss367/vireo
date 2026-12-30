@@ -42,16 +42,17 @@ export function resetScroll() {
   main.scrollTop = library.scrollTop = 0;
 }
 
-export function firstVisibleCard() {
+/** The first photo card in sight, or the first of the given tiles. @param {ArrayLike<Element>} tiles */
+export function firstVisibleCard(tiles = cards) {
   const top = Math.max(library.getBoundingClientRect().top, toolbar.getBoundingClientRect().bottom);
-  let lo = 0, hi = cards.length;
+  let lo = 0, hi = tiles.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    const card = cards.item(mid);
+    const card = tiles[mid];
     if (card && card.getBoundingClientRect().bottom <= top) lo = mid + 1;
     else hi = mid;
   }
-  return /** @type {HTMLElement|null} */ (cards.item(lo));
+  return /** @type {HTMLElement|null} */ (tiles[lo] || null);
 }
 
 // Prefer a neighbor that is not being tagged. The checked photo may leave
@@ -141,7 +142,7 @@ export function savePosition() {
 }
 
 /** @param {Element} item @param {number} top */
-function align(item, top) {
+export function align(item, top) {
   const delta = item.getBoundingClientRect().top - top;
   const viewport = main.scrollHeight > main.clientHeight ? main : library;
   // WebKit truncates fractional offsets. Round in both directions so a
@@ -257,9 +258,9 @@ function earlierResults(data, size, signal) {
 /**
  * @param {{data:Row, page:number, size:number, signal:AbortSignal,
  *   card:(row:Row)=>HTMLElement, read:(page:number,anchor?:number)=>Promise<Row>,
- *   remember:(page:number)=>void}} options
+ *   remember:(page:number)=>void, videos?:ReturnType<typeof import('./videos.js').videoTiles>}} options
  */
-export function showGrid({data, page, size, signal, card, read, remember}) {
+export function showGrid({data, page, size, signal, card, read, remember, videos}) {
   const rows = /** @type {Row[]} */ (data.photos || data.groups);
   const seen = new Set(rows.map(row => row.id));
   results.append(draw(rows, page, card));
@@ -289,15 +290,17 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
         // A live import can shift an offset. Separate groups can legitimately
         // share a cover photo, so only deduplicate individual photos.
         const batch = next.photos ? next.photos.filter(/** @param {Row} row */ row => !seen.has(row.id)) : next.groups;
-        change(() => {
-          status.replaceChildren();
-          if (earlier) earlierNotice(target);
-          insert(rows, batch, target, earlier, card);
-        });
-        for (const row of batch) seen.add(row.id);
         index = target;
         more = earlier ? index > 1 : index * size < (next.card_total ?? next.total);
         if (!(next.photos || next.groups).length) more = false;
+        change(() => {
+          status.replaceChildren();
+          if (earlier) earlierNotice(target);
+          videos?.lift();
+          insert(rows, batch, target, earlier, card);
+          placeVideos();
+        });
+        for (const row of batch) seen.add(row.id);
         failed = false;
         schedule();
       } catch (error) {
@@ -318,6 +321,8 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
 
   const previous = edge(true, el('earlierResults'));
   const next = edge(false, el('laterResults'));
+  function placeVideos() { videos?.place(rows, !previous.more(), !next.more()); }
+  placeVideos();
   let frame = 0;
   const keepVisible = trackWidth();
   function check() {

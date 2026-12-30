@@ -210,6 +210,14 @@ export async function loadStoragePanel(allowRecent = false) {
     clearSafeBtn.textContent = s.reclaimable
       ? 'Review cleanup' : 'Caches are empty';
     renderDrives(s.volumes || []);
+    const cache = s.photo_cache;
+    if (cache) {
+      const used = s.working_copies.size + s.previews.size + cache.raw_bytes;
+      storageEl('sharedPhotoCacheStatus').textContent =
+        'Shared photo cache uses ' + storageFormatBytes(used) + ' of ' + storageFormatBytes(cache.quota_bytes) +
+        '. Temporary RAW copies use ' + storageFormatBytes(cache.raw_bytes) + ' of the ' +
+        storageFormatBytes(cache.raw_limit_bytes) + ' set aside within this limit.';
+    }
     syncWorkingCopyStatus(s.working_copies || {count: 0, size: 0, quota_bytes: 0});
     var categories = storageCategories(s);
     renderStorageBreakdown(s.other.categories || []);

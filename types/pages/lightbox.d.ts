@@ -359,4 +359,4 @@ interface InatQueueItem extends PublicationPreview {
 }
 interface InatPreparationFailure {photo_id: number; error: string}
 interface InatExportProgress {current?: number; total?: number}
-interface InatExportCompletion {status?: string; result?: {exported?: unknown[]; errors?: {error: string}[]; revealed?: boolean}}
+interface InatExportCompletion {status?: string; result?: {manifest?: string | null; destination?: string; exported?: unknown[]; errors?: {error: string}[]; revealed?: boolean}}

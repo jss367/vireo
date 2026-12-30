@@ -37,6 +37,10 @@ All notable changes to Vireo are documented in this file.
   process and export them as usual. Before, Browse made the whole folder
   read-only until you synced it back. Process, Export and capture time changes
   are unavailable only while Vireo copies the folder or syncs it back.
+- **Videos appear among your photos in Browse.** Clips stand between the photos
+  by capture time. Click one to play it. Date, folder, rating, flag, species
+  and word filters apply to clips. When a filter works only on photos, Browse
+  says which one hides them. Before, only the older photo grid mixed in clips.
 - **More tools in Browse.** Create virtual copies, combine exposures or focus
   brackets, stitch panoramas and inspect species evidence. Open Library tools
   for smart collections, detection boxes and the calendar heatmap.

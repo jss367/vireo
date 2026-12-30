@@ -8,7 +8,7 @@ from float_image import FloatImage
 from image_edits import apply_recipe_to_loaded_image
 from PIL import Image
 from publication_detail import background_amount, background_windows
-from publication_edits import finish_background
+from publication_edits import finish_detail
 
 
 def _grainy_frame(sigma):
@@ -123,15 +123,89 @@ def test_optional_native_check_keeps_recipe_on_failure_and_propagates_cancel(tmp
     photo = dict(id=1, width=900, height=600, filename="offline.jpg")
     args = (recipe, photo, {"path": str(tmp_path)}, str(tmp_path), {}, mask)
     monkeypatch.setattr("publication_edits.load_image", lambda *a, **kw: None)
-    assert finish_background(*args, lambda: None) == recipe
+    assert finish_detail(*args, lambda: None) == recipe
     preview = _grainy_frame(12)
     preview.info["vireo_aligned_rendition"] = "embedded-preview"
     monkeypatch.setattr("publication_edits.load_image", lambda *a, **kw: preview)
-    monkeypatch.setattr("publication_edits.background_amount", lambda *a: pytest.fail("measured a fallback"))
-    assert finish_background(*args, lambda: None) == recipe
+    monkeypatch.setattr("publication_edits.refine_detail", lambda *a: pytest.fail("measured a fallback"))
+    assert finish_detail(*args, lambda: None) == recipe
 
     def cancel():
         raise InterruptedError("stop")
 
     with pytest.raises(InterruptedError):
-        finish_background(*args, cancel)
+        finish_detail(*args, cancel)
+
+
+def _masked_frame(noise):
+    """Dark plumage, a contrasting eye, and water at one camera setting."""
+    rng = np.random.default_rng(123)
+    pixels = np.full((600, 900, 3), 124., dtype=np.float32)
+    mask = Image.new("L", (900, 600))
+    mask.paste(255, (200, 80, 700, 520))
+    pixels[80:520, 200:700] = 52
+    # Independent color variation at nearly constant brightness.
+    chroma = rng.normal(0, noise, pixels.shape[:2])
+    pixels += chroma[..., None] * [1., -.6, .45]
+    pixels[230:268, 370:408] = [220, 90, 45]
+    return Image.fromarray(pixels.clip(0, 255).astype("uint8")), mask
+
+
+def test_automatic_detail_reduces_color_noise_and_keeps_eye_and_original_recipe(tmp_path):
+    from copy import deepcopy
+
+    from publication_detail import _amounts
+
+    photo = dict(id=1, width=900, height=600, filename="bird.png", iso=5600)
+    base = {"version": 1, "adjustments": {"denoise_mode": "camera", "noise_reduction": 30, "shadows": 45}}
+    expected = deepcopy(base)
+    for noise in (0, 14):
+        image, mask = _masked_frame(noise)
+        image.save(tmp_path / "bird.png")
+        mask.save(tmp_path / "mask.png")
+        owner = {"path": str(tmp_path / "mask.png")}
+        result = finish_detail(base, photo, {"path": str(tmp_path)}, str(tmp_path), owner, mask, lambda: None)
+        assert base == expected
+        if not noise:
+            assert result == base
+            continue
+        amounts = _amounts(result)
+        assert 30 < amounts["subject"] < amounts["background"]
+        with (apply_recipe_to_loaded_image(image, base, camera_metadata=photo) as before,
+              apply_recipe_to_loaded_image(image, result, local_mask=mask, camera_metadata=photo) as after):
+            a, b = np.asarray(before), np.asarray(after)
+            assert b[300:400, 320:480, 0].std() < .4 * a[300:400, 320:480, 0].std()
+            assert b[240:260, 375:398, 0].mean() > .97 * a[240:260, 375:398, 0].mean()
+
+
+def test_noise_selection_keeps_existing_tone_and_uses_effective_local_amounts():
+    from publication_detail import _amounts, _with_amounts
+
+    local = {"mask": {"ref": "a" * 12, "source_digest": "sha1:" + "b" * 40, "feather": 9},
+             "regions": [{"region": "subject", "adjustments": {"contrast": 10, "noise_reduction": -10}},
+                         {"region": "background", "adjustments": {"noise_reduction": 15}}]}
+    recipe = {"version": 1, "local": local, "adjustments": {"denoise_mode": "camera", "noise_reduction": 30}}
+    assert _amounts(recipe) == {"subject": 20, "background": 45}
+    changed = _with_amounts(recipe, {"subject": 68, "background": 45}, lambda: pytest.fail("replaced mask"))
+    assert _amounts(changed) == {"subject": 68, "background": 45}
+    assert changed["local"]["mask"] == local["mask"]
+    assert {"region": "subject", "adjustments": {"contrast": 10}} in changed["local"]["regions"]
+    assert _amounts(recipe) == {"subject": 20, "background": 45}
+
+
+def test_noise_check_skips_unreliable_masks_and_rejects_detail_loss(monkeypatch):
+    from publication_detail import refine_detail
+
+    image, mask = _masked_frame(14)
+    recipe = {"version": 1, "adjustments": {"shadows": 55}}
+    snapshot = {"ref": "a" * 12, "source_digest": "sha1:" + "b" * 40}
+    for unusable in (None, Image.new("L", (20, 50)), Image.new("L", mask.size, 255)):
+        assert refine_detail(image, recipe, {}, unusable, lambda: snapshot) == recipe
+    # Shadow recovery may reveal noise even without a recorded ISO.
+    changed = refine_detail(image, recipe, {}, mask, lambda: snapshot)
+    assert changed["adjustments"]["noise_reduction"] > 0
+    # A filter that destroys structure would win a low-noise-only test.
+    monkeypatch.setattr("publication_detail.apply_camera_denoise",
+                        lambda im, *a, **kw: Image.new("RGB", im.size, "gray"))
+    rejected = refine_detail(image, recipe, {}, mask, lambda: snapshot)
+    assert "noise_reduction" not in rejected["adjustments"]

@@ -110,6 +110,17 @@ class CachesRepository:
         else:
             self.conn.execute("DELETE FROM preview_cache")
 
+    def preview_preferences(self) -> dict[int, tuple[str, bool]]:
+        """Only non-default review decisions need a place in the eviction index."""
+        return {
+            row[0]: (row[1], bool(row[2]))
+            for row in self.conn.execute(
+                """SELECT p.id, p.flag, e.photo_id IS NOT NULL
+                     FROM photos p LEFT JOIN photo_edit_recipes e ON e.photo_id=p.id
+                    WHERE p.flag IN ('flagged', 'rejected') OR e.photo_id IS NOT NULL"""
+            )
+        }
+
     def preview_oldest_first(self) -> list[sqlite3.Row]:
         """Return all rows ordered by last_access_at ascending (oldest first)."""
         return self.conn.execute(

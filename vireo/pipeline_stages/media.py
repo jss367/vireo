@@ -762,10 +762,7 @@ def previews_stage(
             _PreviewTarget(preview_dir, max_size, base_dir, preview_quality),
         )
 
-        # One eviction pass after the stage so preview_cache_max_mb is
-        # enforced even when the pipeline is the only producer (e.g.
-        # first-run ingest). Writes happen per-photo above to avoid
-        # per-row fsyncs.
+        # Enforce the final partial batch, including adopted files.
         from preview_cache import evict_if_over_quota
         evict_if_over_quota(thread_db, base_dir)
 
@@ -794,6 +791,8 @@ def _generate_previews(
     target: _PreviewTarget,
 ) -> tuple[int, int, int]:
     """Warm each photo's preview; return (generated, skipped, failed)."""
+    from preview_cache import PREVIEW_QUOTA_BATCH, evict_if_over_quota
+
     total = len(photos)
     generated = 0
     skipped = 0
@@ -805,6 +804,8 @@ def _generate_previews(
         outcome = _preview_photo(thread_db, photo, folders, target)
         if outcome == "generated":
             generated += 1
+            if generated % PREVIEW_QUOTA_BATCH == 0 and i + 1 < total:
+                evict_if_over_quota(thread_db, target.base_dir)
         elif outcome == "failed":
             failed += 1
         elif outcome is not None:

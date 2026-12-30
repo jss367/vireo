@@ -776,7 +776,7 @@ def test_storage_page_has_health_cleanup_and_location_controls(app_and_db):
         'Review cleanup', 'cleanupChoices', 'driveUsage', 'policyChoice',
         'Download again', 'cannot currently be reclaimed separately',
         'loadMasksCard(s && s.masks)', 'cfgWorkingCopyCacheMaxGb',
-        "{name: 'Working Copies'", 'Oldest files are removed first',
+        "{name: 'Working Copies'", 'Vireo favors picks, edits and recently viewed photos',
         'storageBreakdown', 'View files and folders',
     ):
         assert marker in html

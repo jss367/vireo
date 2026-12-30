@@ -68,6 +68,7 @@ import sys
 import tempfile
 from collections import Counter
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from library_setup import unlink_library_folders
@@ -1255,6 +1256,27 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
             assert outcome["status"] == "released", outcome
             assert self.db.caches.offline_original_get(pid) is None
         event(f"prepare and release: {cached['status']}")
+
+    @precondition(lambda self: bool(self._visible_photo_ids()))
+    @rule(data=st.data())
+    def decode_from_temporary_raw_copy(self, data):
+        """Releasing temporary decode inputs must preserve the original bytes."""
+        import raw_cache
+
+        pid = data.draw(st.sampled_from(self._visible_photo_ids()))
+        photo = self.db.photos.get(pid)
+        folder = self.db.folders.get(photo["folder_id"])
+        source = Path(folder["path"]) / photo["filename"]
+        if source.suffix.lower() != RAW_EXTENSION or not source.is_file():
+            return
+        root = Path(self.thumbs)
+        root.mkdir(exist_ok=True, parents=True)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(raw_cache, "_other_volume", lambda *_: True)
+            with raw_cache.cache_raw_reads(root), raw_cache.decode_input(source) as local:
+                assert local.read_bytes() == source.read_bytes()
+        raw_cache.release_idle(root)
+        assert source.is_file()
 
     def _record_successful_deletions(self, chosen, result, permanent_hashes):
         if not result.get("ok"):

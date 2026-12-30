@@ -708,6 +708,20 @@ def create_settings_blueprint(
             log.warning("Could not start moving catalog backups", exc_info=True)
         return None
 
+    def _shared_quota_confirmation(
+        previous: JsonDict, requested: Any, body: JsonDict,
+    ) -> tuple[Response, int] | None:
+        if body.get("_confirm_working_copy_eviction") is True or requested >= config_value(
+            previous, "media_cache_max_mb",
+        ):
+            return None
+        return jsonify({
+            "ok": False,
+            "error": "Shared photo cache reduction requires confirmation",
+            "code": "working_copy_eviction_confirmation_required",
+            "requested_media_cache_max_mb": requested,
+        }), 409
+
     def _working_copy_quota_confirmation_required(
         # A raw or validated setting value (int() rejects a bad one), and the
         # request's confirmation flag, which counts only when it is True.
@@ -786,7 +800,9 @@ def create_settings_blueprint(
         except (TypeError, ValueError):
             current_working_copy_quota = 20480
         quota_db = get_db()
-        if current_working_copy_quota > previous_working_copy_quota:
+        old_shared = int(config_value(previous, "media_cache_max_mb"))
+        shared = int(config_value(current, "media_cache_max_mb"))
+        if current_working_copy_quota > previous_working_copy_quota or shared > old_shared:
             # The next scoped scan or startup backfill can use the newly
             # available space; settings writes never perform RAW decoding.
             # Acquire the publication guard so this clear serializes with
@@ -800,8 +816,11 @@ def create_settings_blueprint(
                 quota_db.photos.clear_working_copy_evictions()
 
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
+        if shared < old_shared:
+            from raw_cache import release_idle
+            release_idle(vireo_dir)
         evict_preview_cache_if_over_quota(quota_db, vireo_dir)
-        if current_working_copy_quota < previous_working_copy_quota:
+        if current_working_copy_quota < previous_working_copy_quota or shared < old_shared:
             # Cache writers and startup already enforce an unchanged quota.
             # Avoid scanning every photo and working-copy file while holding
             # the publication lock for unrelated settings saves.
@@ -883,6 +902,10 @@ def create_settings_blueprint(
                 if confirmation is not None:
                     return confirmation
 
+            if "media_cache_max_mb" in body:
+                confirmation = _shared_quota_confirmation(previous, body["media_cache_max_mb"], body)
+                if confirmation is not None:
+                    return confirmation
             _apply_config_keyboard_shortcuts(body, current)
             _apply_config_remote_targets(body, current)
             invalid = _apply_config_filter_shortcuts(body, current)
@@ -1045,6 +1068,10 @@ def create_settings_blueprint(
                 )
                 if confirmation is not None:
                     return confirmation
+            if key == "media_cache_max_mb":
+                confirmation = _shared_quota_confirmation(previous, value, body)
+                if confirmation is not None:
+                    return confirmation
             raw = read_raw_config_file()
             schema.set_dotted(raw, key, value)
             cfg.save(raw)
@@ -1071,6 +1098,10 @@ def create_settings_blueprint(
                     cfg.DEFAULTS["working_copy_cache_max_mb"],
                     body.get("_confirm_working_copy_eviction"),
                 )
+                if confirmation is not None:
+                    return confirmation
+            if key == "media_cache_max_mb":
+                confirmation = _shared_quota_confirmation(previous, cfg.DEFAULTS[key], body)
                 if confirmation is not None:
                     return confirmation
             raw = read_raw_config_file()
@@ -1273,6 +1304,9 @@ def create_settings_blueprint(
             # migration markers are kept too.
             current_raw = read_raw_config_file()
             _keep_install_local_settings(payload, current_raw)
+            confirmation = _shared_quota_confirmation(previous, config_value(payload, "media_cache_max_mb"), body)
+            if confirmation is not None:
+                return confirmation
             confirmation = _working_copy_quota_confirmation_required(
                 previous,
                 payload.get(

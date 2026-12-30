@@ -66,7 +66,7 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
     catalog = os.path.dirname(os.path.abspath(db_path))
     generated = media_root(os.path.abspath(thumb_dir))
     paths = [os.path.join(generated, name) for name in (
-        "originals", "external-edits", "external-dng", "inat-uploads",
+        "originals", "raw-cache", "external-edits", "external-dng", "inat-uploads",
         "inat-exports", "edit-masks", "staging", "local-folders", "local-workspaces",
     )]
     paths += [

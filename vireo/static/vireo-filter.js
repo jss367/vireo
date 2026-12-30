@@ -1308,8 +1308,9 @@
   function renderChips() {
     const list = /** @type {HTMLElement} */ ($('.vf-chips'));
     /** @type {HTMLElement} */ ($('.vf-scope-chip span')).textContent = state.scopeLabel;
+    const search = quickSearchGroup();
     list.innerHTML = chipEntries().map((entry, idx) =>
-      `<button class="vf-chip${entry.visual ? ' visual' : ''}${entry.error ? ' error' : ''}${entry.unset ? ' unset' : ''}" data-chip="${idx}" type="button" title="${entry.unset ? UNSET_RULE_NOTE : 'Edit filters'}">
+      `<button class="vf-chip${entry.qs && entry.node === search ? ' vf-search-chip' : ''}${entry.visual ? ' visual' : ''}${entry.error ? ' error' : ''}${entry.unset ? ' unset' : ''}" data-chip="${idx}" type="button" title="${entry.unset ? UNSET_RULE_NOTE : 'Edit filters'}">
         <span>${escapeHtml(entry.label)}</span>
         <span class="vf-chip-x" data-chip-x="${idx}" role="button" aria-label="Remove ${escapeHtml(entry.label)}">×</span>
       </button>`).join('');

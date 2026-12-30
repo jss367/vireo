@@ -4,7 +4,7 @@ import json
 import os
 from typing import Any, NamedTuple
 
-from repositories.collections import PHOTO_SORT_ORDERS, STACK_COVER_ORDER, CollectionRepository
+from repositories.collections import PHOTO_SORT_ORDERS, STACK_COVER_ORDER, CollectionRepository, species_keyword_from
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import (
     LIBRARY_VISIBLE as _VISIBLE,
@@ -14,6 +14,7 @@ from repositories.photo_sql import (
     PHOTO_DATE_ASC_ORDER,
     PHOTO_DATE_DESC_ORDER,
     VISUAL_VECTOR,
+    location_keyword_exists_sql,
 )
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
@@ -85,17 +86,21 @@ class _EntireLibrary(CollectionRepository):
                        subject_sharpness, sharpness, rating, width, height, file_size
                 FROM wanted CROSS JOIN json_each(wanted.ids) j JOIN photos p ON p.id = j.value
             ), ranked AS (
-                SELECT card, p.id, ROW_NUMBER() OVER (PARTITION BY card ORDER BY {STACK_COVER_ORDER}) AS rank
+                SELECT card, p.id, ROW_NUMBER() OVER (PARTITION BY card ORDER BY {STACK_COVER_ORDER}) AS rank,
+                       ROW_NUMBER() OVER (PARTITION BY card ORDER BY {PHOTO_SORT_ORDERS[sort]}) AS place
                 FROM members p ORDER BY card, {PHOTO_DATE_ASC_ORDER}
             ), covers AS (
-                SELECT card, MAX(id) FILTER (WHERE rank = 1) AS cover_id, GROUP_CONCAT(id) AS member_ids
+                SELECT card, MAX(id) FILTER (WHERE rank = 1) AS cover_id,
+                       MAX(id) FILTER (WHERE place = 1) AS lead_id, GROUP_CONCAT(id) AS member_ids
                 FROM ranked GROUP BY card
             )
             SELECT b.page, b.total, c.member_ids AS _browse_stack_member_ids,
+                   l.filename AS _stack_lead_filename, l.{self._stack_sort_spec(sort)["key"]} AS _stack_lead_key,
                    p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
                    p.sharpness, p.width, p.height, p.file_size, p.extension, p.companion_path, p.quality_score
             FROM bounds b LEFT JOIN covers c ON TRUE
-            LEFT JOIN photos p ON p.id = c.cover_id LEFT JOIN folders f ON f.id = p.folder_id
+            LEFT JOIN photos p ON p.id = c.cover_id LEFT JOIN photos l ON l.id = c.lead_id
+            LEFT JOIN folders f ON f.id = p.folder_id
             ORDER BY c.card
             """,
             [*params, anchor, size, page, size, size],
@@ -387,10 +392,11 @@ class LibraryRepository:
 
     def page(self, rules, folder, sort, page, size, stacks, anchor=None, stack_config=None):
         page, total, rows = self._page_rows(rules, folder, sort, page, size, stacks, anchor, stack_config)
+        lead_key = self.source()._stack_sort_spec(sort)["key"]
         result = []
         for row in rows:
             item = dict(row)
-            members = item.get("_browse_stack_member_ids")
+            members = [int(v) for v in (item.get("_browse_stack_member_ids") or "").split(",") if v]
             result.append(
                 {
                     **{
@@ -414,7 +420,11 @@ class LibraryRepository:
                         )
                     },
                     "companion_extension": os.path.splitext(item.get("companion_path") or "")[1],
-                    "members": [int(v) for v in members.split(",")] if members else [],
+                    "members": members,
+                    # The member that decides where a stack stands. Its cover is
+                    # chosen on quality, so it is often another photo.
+                    **({"lead": {lead_key: item["_stack_lead_key"], "filename": item["_stack_lead_filename"]}}
+                       if len(members) > 1 else {}),
                     **({"stack_confidence": item["_stack_lead_prediction_confidence"]}
                        if "_stack_lead_prediction_confidence" in item else {}),
                 }
@@ -769,19 +779,36 @@ class LibraryRepository:
                 count(*) AS total, count(*) FILTER (WHERE {_ONLINE}) AS available,
                 count(*) FILTER (WHERE p.flag='flagged') AS picks,
                 count(*) FILTER (WHERE p.rating>=4) AS rated,
-                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
-                    ON pk.keyword_id=k.id WHERE pk.photo_id=p.id AND k.type='location')) AS places,
-                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
-                    ON pk.keyword_id=k.id JOIN taxa t ON t.id=CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
-                          ELSE (SELECT id FROM taxa WHERE inat_id=k.source_taxon_id) END
-                    WHERE pk.photo_id=p.id AND t.rank='species'
-                    AND (k.type='taxonomy' OR k.is_species=1))) AS identified
+                count(*) FILTER (WHERE {location_keyword_exists_sql()}) AS places,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 {species_keyword_from()})) AS identified
             FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
             GROUP BY year ORDER BY year DESC
         """,
             rel.params,
         )
-        return {"years": [dict(row) for row in rows]}
+        return {"years": [dict(row) for row in rows], "samples": self._dashboard_samples(rel)}
+
+    def _dashboard_samples(self, rel: Relation) -> list[dict]:
+        """Prefer different capture days among the best cached thumbnails in the view."""
+        # On All photos, test membership while walking the rating index so
+        # a strip of eight frames doesn't require sorting the entire library.
+        membership = f"{_VISIBLE} IS TRUE" if rel.entire_library else f"p.id IN ({rel.sql})"
+        order = "picked DESC, rating DESC, quality_score DESC, id DESC"
+        rows = self.conn.execute(
+            f"""WITH candidates AS (
+                    SELECT p.id, p.filename, substr(p.timestamp, 1, 10) AS day,
+                           p.flag IS 'flagged' AS picked, p.rating, p.quality_score
+                    FROM photos p
+                    WHERE {membership} AND p.thumb_path IS NOT NULL AND p.flag IS NOT 'rejected'
+                    ORDER BY p.rating DESC, p.id DESC LIMIT 512
+                ), ranked AS (
+                    SELECT *, row_number() OVER (PARTITION BY day ORDER BY {order}) AS position
+                    FROM candidates
+                )
+                SELECT id, filename FROM ranked ORDER BY position, {order} LIMIT 8""",
+            rel.params,
+        )
+        return [dict(row) for row in rows]
 
     def predicted_species(self, rel):
         """Use the exact winner and detector threshold used by the drill-down rule."""

@@ -278,7 +278,7 @@ function copyInatQuickUploadUrl(/** @type {number} */ idx) {
 // Only observation fields belong to the draft. The manual token lives in
 // the separate account form and must never travel with the photos.
 function reviewFields() {
-  return document.querySelectorAll(/** @type {'input'} */ ('#inatCards input[id], #inatCards select[id], #inatCards textarea[id]'));
+  return document.querySelectorAll(/** @type {'input'} */ ('#inatPrepareBatch, #inatCards input[id], #inatCards select[id], #inatCards textarea[id]'));
 }
 
 /** @param {InatQueueItem} item @param {boolean} quick @param {InatPreparationFailure[]} failures */
@@ -296,6 +296,10 @@ function editInatPhoto(item, quick, failures) {
   /** @type {Record<string,string|boolean>} */
   const fields = {};
   reviewFields().forEach(field => {
+    if (field.id === 'inatPrepareBatch') {
+      fields[field.id] = field.checked;
+      return;
+    }
     const match = /^(.*?)(\d+)$/.exec(field.id);
     const at = match && position.get(/** @type {string} */ (match[2]));
     if (!match || at == null) return;
@@ -587,7 +591,9 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   const handoff = document.createElement('div');
   handoff.className = 'inat-handoff';
   handoff.innerHTML = `<div><strong>Upload through your browser</strong>
-    <p>Export the selected details and tags with each JPEG. Group views of one individual into one observation on the upload page.</p></div>
+    <p>Export the selected details and tags with each JPEG. Group views of one individual into one observation on the upload page.</p>
+    <label><input type="checkbox" id="inatPrepareBatch"> Prepare a batch with scientific filenames and a local checklist</label>
+    <p>For a batch, include a linked species for every photo. Upload only the JPEGs and check each identification before submitting.</p></div>
     <button type="button" class="modal-btn modal-btn-primary" id="inatQuickExportBtn"></button>
     <div class="inat-card-status" id="inatQuickExportStatus"></div>`;
   handoff.querySelector('button')?.addEventListener('click', exportInatQuickPhotos);
@@ -723,6 +729,10 @@ function _inatReportExportResult(/** @type {InatExportRun} */ run, /** @type {In
   if (done.status === 'cancelled') {
     status.className = 'inat-card-status warning';
     status.textContent = 'Export cancelled after ' + count + ' JPEG' + (count === 1 ? '' : 's') + '.';
+  } else if (result.manifest) {
+    status.className = 'inat-card-status success';
+    status.textContent = 'Prepared ' + count + ' JPEG' + (count === 1 ? '' : 's') +
+      ' in ' + result.destination + '. The checklist is in manifest.json alongside the photos folder. Nothing was posted.';
   } else if (!count) {
     status.className = 'inat-card-status error';
     status.textContent = '✗ ' + (
@@ -731,7 +741,8 @@ function _inatReportExportResult(/** @type {InatExportRun} */ run, /** @type {In
   } else {
     status.className = failed ? 'inat-card-status warning' : 'inat-card-status success';
     status.textContent = '✓ Exported ' + count + ' JPEG' + (count === 1 ? '' : 's') +
-      (failed ? '; ' + failed + ' failed.' : '.') +
+      (failed ? '. ' + failed + ' failed. ' + (result.errors?.[0]?.error || 'Check Jobs for errors.') : '.') +
+      (result.manifest === null ? ' Batch incomplete. No checklist was created.' : '') +
       (result.revealed ? ' Revealed in the file manager.' : '');
   }
   lockObservationList(false);
@@ -788,10 +799,15 @@ export async function exportInatQuickPhotos() {
   const choices = button.dataset.manual ? inatQueue.map(manualExportFields) : _inatQuickExportSubmissions();
   var submissions = choices.flatMap((choice, i) => {
     const item = queue[i];
-    if (!item) return [];
+    if (!item || item.submitted) return [];
     return orderedViews(item).map(id => ({...choice, photo_id:id,
       publication_token:id === item.photo_id ? choice.publication_token : item.viewDetails?.[id]?.publication_token || item.viewDetails?.[id]?.saved_token}));
   });
+  const prepareBatch = !!document.querySelector('#inatPrepareBatch:checked');
+  if (prepareBatch && submissions.some(choice => !choice.include_taxon || !choice.taxon_name)) {
+    showToast('Include a species for every photo or turn off scientific filenames.', 'warning');
+    return;
+  }
   var itemCount = submissions.length;
   /** @type {InatExportRun} */ var run = {
     status: status, button: button, generation: _inatModalGeneration, itemCount: itemCount,
@@ -832,6 +848,7 @@ export async function exportInatQuickPhotos() {
       body: JSON.stringify({
         destination: destination,
         submissions: submissions,
+        prepare_batch: prepareBatch,
         reveal: typeof isVireoDesktop === 'function' && isVireoDesktop(),
       }),
     }, { toast: false }));
@@ -851,7 +868,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
     account.innerHTML = 'Manual token · <a href="/settings?category=integrations#inat-account">Set up automatic renewal</a>';
     document.getElementById('inatActions')?.prepend(account);
   }
-  addSingleActions();
+  addDeliveryActions();
   void addCopies(_inatPickExportFolder);
   reviewObservations(cards, false, failures);
   // Tags, views, coordinates and geoprivacy decide whether review is possible.
@@ -935,7 +952,7 @@ function selectObservation(idx) {
 
 /** @param {boolean} busy */
 function lockObservationList(busy) {
-  for (const id of ['inatAdd', 'inatRemove']) {
+  for (const id of ['inatAdd', 'inatRemove', 'inatPrepareBatch']) {
     document.getElementById(id)?.toggleAttribute('disabled', busy);
   }
 }
@@ -1089,21 +1106,22 @@ function manualExportFields(item) {
     include_date:!!observed_on, include_description:!!description, include_location:false};
 }
 
-/** Offer review on iNaturalist and opening the result. updateInatReview shows them for one observation. */
-function addSingleActions() {
+/** Browser exports work for batches. Reviewing a new observation on the site takes one photo. */
+function addDeliveryActions() {
   const submit = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   const options = document.createElement('div');
   options.id = 'inatSingleOptions';
   options.innerHTML = '<p id="inatReviewHint" aria-live="polite"></p>' +
-    '<div id="inatManual" hidden><button type="button" class="inat-link" data-manual="true" id="inatQuickExportBtn">' +
-    'Export all JPEGs…</button> without GPS for <a href="https://www.inaturalist.org/observations/upload" ' +
-    'target="_blank" rel="noopener" data-external-link>browser upload</a>. Group the files as one observation.' +
+    '<div id="inatBrowserExport" hidden><button type="button" class="inat-link" data-manual="true" id="inatQuickExportBtn">' +
+    'Export JPEGs…</button> without GPS for <a href="https://www.inaturalist.org/observations/upload" ' +
+    'target="_blank" rel="noopener" data-external-link>browser upload</a>. Group views of one individual together.' +
+    '<label><input type="checkbox" id="inatPrepareBatch"> Prepare a batch with scientific filenames and a local checklist</label>' +
     '<div id="inatQuickExportStatus" role="status"></div></div>' +
     '<label><input type="checkbox" id="inatOpenAfter"> Open after publishing</label>';
   options.querySelector('button')?.addEventListener('click', exportInatQuickPhotos);
   bindExternalLinks(options);
   submit.parentElement?.before(options);
-  const open = /** @type {HTMLInputElement} */ (options.querySelector('input'));
+  const open = /** @type {HTMLInputElement} */ (options.querySelector('#inatOpenAfter'));
   open.checked = isVireoDesktop();
   const review = document.createElement('button');
   review.id = 'inatReviewBtn';
@@ -1130,8 +1148,10 @@ function updateInatReview() {
   const count = inatQueue.reduce((n, entry) => n + (entry.submitted ? 0 : orderedViews(entry).length), 0);
   if (copies) copies.textContent = count > 1 ? '(' + count + ' files)' : '';
   const single = inatQueue.length === 1;
-  options.hidden = review.hidden = !single;
-  options.querySelector('#inatManual')?.toggleAttribute('hidden', !item.additional_photo_ids.length);
+  options.hidden = false;
+  review.hidden = hint.hidden = !single;
+  options.querySelector('#inatOpenAfter')?.parentElement?.toggleAttribute('hidden', !single);
+  options.querySelector('#inatBrowserExport')?.toggleAttribute('hidden', !count);
   submit.classList.toggle('modal-btn-primary', !single);
   if (!single || !document.getElementById('inatTaxon' + item.cardIndex)) return;
   const observation = readInatSubmission(item);
@@ -1201,7 +1221,8 @@ function checkedSubmissions() {
 function lockInatActions() {
   const controls = document.querySelectorAll(/** @type {'input'} */ (
     '#inatCards input, #inatCards select, #inatCards textarea, #inatCards button, ' +
-    '#inatCopies input, #inatCopies select, #inatCopies button, #inatReviewBtn, #inatSubmitBtn, #inatOpenAfter, #inatAdd, #inatRemove'
+    '#inatBrowserExport button, #inatPrepareBatch, #inatCopies input, #inatCopies select, #inatCopies button, ' +
+    '#inatReviewBtn, #inatSubmitBtn, #inatOpenAfter, #inatAdd, #inatRemove'
   ));
   const enabled = Array.from(controls).filter(control => !control.disabled);
   enabled.forEach(control => { control.disabled = true; });
@@ -1210,7 +1231,8 @@ function lockInatActions() {
 
 async function reviewOnInat() {
   const review = /** @type {HTMLButtonElement | null} */ (document.getElementById('inatReviewBtn'));
-  if (_lbGuardReadOnly() || !review || review.disabled || inatQueue.length !== 1) return;
+  if (_lbGuardReadOnly() || !review || review.disabled || inatQueue.length !== 1 ||
+      document.querySelector('#inatBrowserExport button:disabled')) return;
   if (document.getElementById('inatPicker') || !validInatTags()) return;
   const checked = checkedSubmissions()?.[0];
   if (!checked) return;
@@ -1381,7 +1403,7 @@ async function submitQueue(queue, submissions, generation, owner, btn, fill, tex
 export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
   const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
-  if (document.querySelector('#inatManual button:disabled') || btn.disabled || !inatQueue.length || document.getElementById('inatPicker') || !validInatTags()) return false;
+  if (document.querySelector('#inatBrowserExport button:disabled') || btn.disabled || !inatQueue.length || document.getElementById('inatPicker') || !validInatTags()) return false;
   const submissions = checkedSubmissions();
   if (!submissions) return false;
   // The option is only offered while the dialog holds one observation.

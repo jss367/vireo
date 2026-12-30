@@ -49,5 +49,6 @@ export {formatPredictionConfidence, openPredictionInReview, photoPredictions, se
 
 /** The Manage videos dialog, loaded only when the user opens it. */
 export async function videoDialog() { return import('../videos/dialog.js'); }
+export {clipDuration} from '../videos/clips.js';
 /** Recount the metadata changes not yet written to XMP files. */
 export function checkPendingSync() { return window.checkPendingSync(); }

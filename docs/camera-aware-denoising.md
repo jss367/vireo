@@ -57,17 +57,30 @@ fallback. The experimental neural RAW denoiser is not part of this feature.
 
 ## Automatic publication edits
 
-After choosing a crop and tone, Vireo checks small areas of smooth background
-at the original resolution. If it finds visible grain, it renders the chosen
-crop with the existing adjustments. It then tests **Smooth background** on
-those areas using the same noise estimate as a full-resolution export. The
-publication summary shows the amount when the trial reduces grain by at least
-20% in the sampled areas.
+When preparing automatic edits for publication or a folder export, Vireo
+checks the winning crop and tone at native resolution. This requires the
+original and a reliable mask for one subject. The ISO suggestion is a
+starting point. A substantial shadow or exposure lift also triggers a check
+on frames that had no initial noise reduction.
 
-This check requires an available original, a reliable mask for a single
-subject, and enough smooth background inside the crop. It can add time to
-the first preparation of a RAW file. Saved edits take precedence and the
-publication adjustment leaves the catalog edit unchanged.
+Vireo estimates brightness and color noise inside the subject, and checks
+contrast on textured areas and around the outline. It tries stronger blends
+of the camera-aware filter on small patches, using the noise estimate from
+the whole developed crop. A trial needs at least three smooth interior
+patches, a 20% reduction in a noisy channel and at least 97% of the strongest
+measured edge contrast. Strength is limited when the starting noise is mild.
+If the subject passes, Vireo checks the background separately and records
+the two amounts as global Denoise plus a local background adjustment.
+
+If the subject is too small, the filter loses detail, or sharpening or
+spatial detail edits prevent a fair comparison, Vireo can still try
+**Smooth background**. This extra pass protects the subject and requires
+at least 20% less measured background grain. Check the publication summary
+and inspect fine feather detail at 100% before accepting the result.
+
+This can add time to the first preparation of a finalist. Ordinary import
+and export of a saved edit retain their existing behavior. Automatic
+adjustments leave the catalog edit unchanged.
 
 ## Scope and limitations
 
@@ -134,3 +147,36 @@ Compare the following measures alongside the crops at 100% zoom.
   near one suggests similar edge contrast. Fine texture can still change.
   For the camera JPEG, inspect detail visually because the camera may apply
   its own geometric and tonal corrections.
+
+
+## Testing automatic publication detail
+
+To test the publication decision, add a `snapshot` object with the frozen
+mask's `ref` and `source_digest`, and a matching `mask` PNG path to a private
+benchmark case. This mode renders the source recipe, the automatic result,
+and an optional `approved` recipe at native resolution from the same RAW.
+Use the same framing and mask throughout. Regional noise adjustments are
+supported in this mode. Set `sha256` and `size` to catch changed inputs.
+The optional `inspection` object maps names to additional crop centers.
+
+Use `min_edge_ratio` to guard contrast and `max_chroma_ratio` to bound color
+noise relative to the source recipe in the `smooth` patch. Both checks apply
+to the automatic and approved results. Set `unchanged` to true on clean
+controls where the recipe must remain identical. Review the PNGs for
+lost texture and halos even when the metrics pass. The benchmark exits
+unsuccessfully if a threshold fails and records the failures in `results.json`.
+
+### Optional local release check
+
+On a publishing machine, opt in by setting up
+`~/.config/vireo/raw-regression` or setting `VIREO_RAW_REGRESSION_DIR` to
+another private directory. Put the manifest at `corpus/cases.json` under
+this directory and install the Vireo dependencies and release RAW decoder
+in `venv` there. The corpus can be a symbolic link. Keep the directory
+outside the repository.
+
+When this directory exists, `scripts/release.sh patch --publish` runs the
+benchmark before changing the version, for any release increment. Each run
+creates a private report and crops under a new `run-*` directory. A missing
+input or failed check stops that release attempt. Other machines and hosted
+CI use the synthetic tests without access to the photographs.

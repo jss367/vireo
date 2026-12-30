@@ -1491,7 +1491,7 @@ class _ImportPhotosJob:
             return stopped
         parent_resume = self.parent_resume
         try:
-            import_destination = self._prepare_import_destination()
+            import_destination = self._prepare_import_destination(service.db_path)
         except Exception as exc:
             # No copying, cataloging, tagging or processing has begun. Keep
             # that evidence on both live snapshots and persisted history so
@@ -1667,7 +1667,7 @@ class _ImportPhotosJob:
             job["result"]["source_snapshots"] = self.source_snapshots
         raise ImportRetryRefused(error)
 
-    def _prepare_import_destination(self) -> str:
+    def _prepare_import_destination(self, db_path: str | None = None) -> str:
         """Return where this run copies to, preparing local staging if used."""
         import_destination = self.destination
         managed_staging = self.managed_staging
@@ -1684,10 +1684,18 @@ class _ImportPhotosJob:
             if self.include_paths is not None:
                 files = [p for p in files if str(p) in self.include_paths]
             files = list(dict.fromkeys(files))
-            space = storage_plan(
-                self.vireo_dir, total_file_bytes(files),
-                staged_bytes=existing_archive_bytes(import_destination, files, self.folder_template),
-            )
+            from working_copy_cache import prepare_job_space
+
+            total = total_file_bytes(files)
+            staged = existing_archive_bytes(import_destination, files, self.folder_template)
+            if db_path:
+                from local_processing import RESERVED_FREE_BYTES, estimate_required_bytes
+
+                prepare_job_space(
+                    db_path, self.vireo_dir, self.vireo_dir,
+                    estimate_required_bytes(total) - min(staged, total), RESERVED_FREE_BYTES,
+                )
+            space = storage_plan(self.vireo_dir, total, staged_bytes=staged)
             if not space["enough"]:
                 raise ValueError("Not enough free space on this computer for temporary processing. Free up space or import fewer photos.")
             os.makedirs(import_destination, exist_ok=True)

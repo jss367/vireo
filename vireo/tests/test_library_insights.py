@@ -133,7 +133,13 @@ def test_insights_never_include_ungranted_photos(birds, app_and_db):
                                     file_size=1, file_mtime=1, timestamp="2027-01-01T00:00:00")
     with db.transaction():
         db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,103)", (hidden,))
+        db.conn.execute("UPDATE photos SET thumb_path=id || '.jpg'")
     scope = _scope(1, hidden)
+    for source in (scope, {"view": {"version": 1, "source": {"kind": "library"}}}):
+        dashboard = birds.post("/api/library/resolve", json={**source, "tool": "dashboard"})
+        assert dashboard.status_code == 200, dashboard.get_json()
+        samples = {photo["id"] for photo in dashboard.get_json()["samples"]}
+        assert 1 in samples and hidden not in samples
     data = birds.post("/api/library/resolve", json={**scope, "dashboard_coverage": True}).get_json()
     assert [r["name"] for r in data["folders"]] == ["2024"]
     assert data["charts"]["photos_by_month"] == [{"month": "2024-01", "count": 1}]
@@ -142,3 +148,52 @@ def test_insights_never_include_ungranted_photos(birds, app_and_db):
     assert files.splitlines() == ["bird1.jpg"]
     tree = birds.post("/api/life-list/explorer", json=body).get_json()
     assert tree["summary"]["species"]["found"] == 1
+
+
+def test_dashboard_counts_match_browse_for_legacy_and_broader_tags(birds, app_and_db):
+    _, db = app_and_db
+    with db.transaction():
+        db.conn.execute("UPDATE keywords SET taxon_id=NULL, is_species=1 WHERE id=103")
+        db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=3 AND keyword_id=101")
+    scope = _scope(2, 3)
+    summary = birds.post("/api/library/resolve", json={**scope, "tool": "dashboard"}).get_json()
+    for key, field, expected in [("identified", "has_species", [2]), ("places", "has_location_keyword", [3])]:
+        count = sum(row[key] for row in summary["years"])
+        assert count == len(expected)
+        for present in (True, False):
+            view = _scope(2, 3)
+            view["view"]["rules"].append({"field": field, "op": "is", "value": present})
+            ids = birds.post("/api/library/resolve", json={**view, "ids_only": True}).get_json()["ids"]
+            assert len(ids) == (count if present else summary["total"] - count)
+            assert ids == (expected if present else [n for n in (2, 3) if n not in expected])
+
+
+def test_dashboard_samples_use_cached_photos_in_the_view(birds, app_and_db):
+    _, db = app_and_db
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET thumb_path=id || '.jpg'")
+        db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=2")
+    scope = {**_scope(1, 2), "tool": "dashboard"}
+    samples = birds.post("/api/library/resolve", json=scope).get_json()["samples"]
+    assert [p["id"] for p in samples] == [2, 1]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=1")
+        db.conn.execute("UPDATE photos SET thumb_path=NULL WHERE id=2")
+    assert birds.post("/api/library/resolve", json=scope).get_json()["samples"] == []
+
+
+def test_dashboard_strip_spreads_picks_across_days_before_repeating_a_day(birds, app_and_db):
+    _, db = app_and_db
+    folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=1").fetchone()[0]
+    with db.transaction():
+        picks = [
+            photo_ingest.add_photo(db, folder_id=folder, filename=f"burst-{n}.jpg", extension=".jpg",
+                                   file_size=1, file_mtime=1, timestamp=f"2026-01-01T10:00:{n:02}")
+            for n in range(10)
+        ]
+        db.conn.execute("UPDATE photos SET thumb_path=id || '.jpg', flag='flagged' WHERE id<>1")
+        db.conn.execute("UPDATE photos SET thumb_path='1.jpg', flag='none' WHERE id=1")
+    response = birds.post("/api/library/resolve", json={**_scope(1, *picks), "tool": "dashboard"})
+    samples = [row["id"] for row in response.get_json()["samples"]]
+    assert len(samples) == len(set(samples)) == 8
+    assert samples[0] in picks and samples[1] == 1
