@@ -4,6 +4,7 @@
 import { pipelineReviewRenderedCards, renderResults } from './results.js';
 import { photoInReviewScope } from './scope.js';
 import { captureTime, safeFetch, VireoTextSearch } from './shared.js';
+import { reviewUnitSpeciesConfirmed } from './species-conflicts.js';
 import {
   currentReviewResults, PIPELINE_ENCOUNTER_SORTS, PIPELINE_REVIEW_FILTERS, PIPELINE_SIDEBAR_STORAGE_KEY,
   PIPELINE_VIEW_STATE_STORAGE_KEY, requireReviewValue, state,
@@ -485,9 +486,7 @@ export function setFilter(f) {
 
 /** @param {ReviewEncounter} enc @param {ReviewBurst} burst */
 export function isBurstConfirmed(enc, burst) {
-  var ovr = burst && burst.species_override;
-  if (ovr) return !!ovr.confirmed;
-  return !!(enc && enc.species_confirmed);
+  return reviewUnitSpeciesConfirmed(enc, burst);
 }
 
 // Photo IDs the user currently sees inside this encounter's body. When

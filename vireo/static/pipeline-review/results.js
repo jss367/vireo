@@ -189,7 +189,7 @@ export function renderResults() {
     encMeta += missingTimestampBadge(enc);
     var savedConflict = savedSpeciesConflict(visibleEncIds, photoMap);
     if (savedConflict) encMeta += '<span>' + escapeHtml(savedConflict) + '</span>';
-    encMeta += renderEncounterSpeciesConflict(enc, speciesConflictEvidence, confirmedHiddenIds, inScope);
+    encMeta += renderEncounterSpeciesConflict(enc, speciesConflictEvidence, inScope);
     html += encMeta;
     html += '</span>';
     html += renderGroupRejectButton('encounter', ei, null, visibleEncIds, photoMap);

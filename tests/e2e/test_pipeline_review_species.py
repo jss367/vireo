@@ -2324,7 +2324,7 @@ def _write_confirmed_burst_conflict_pipeline_cache(live_server, photo_ids):
         json.dump(cache, f)
 
 
-def test_pipeline_review_encounter_conflict_summary_respects_hide_confirmed(
+def test_pipeline_review_reports_no_conflict_against_a_confirmed_species(
     live_server, page
 ):
     photo_ids = live_server["data"]["photos"][:3]
@@ -2332,28 +2332,50 @@ def test_pipeline_review_encounter_conflict_summary_respects_hide_confirmed(
 
     page.goto(f"{live_server['url']}/pipeline/review")
 
-    # Baseline: the conflict in the confirmed burst is counted at the
-    # encounter level and in the SPECIES_CONFLICT filter.
-    expect(page.locator(".encounter-species-conflict").first).to_contain_text(
-        "1 species conflict"
-    )
-    expect(page.locator("#countSpeciesConflict")).to_have_text(" (1)")
+    # The first burst is confirmed as Mute Swan and its only frame classifies
+    # as Little Grebe at 96%. The user already decided that burst's species,
+    # so no card, badge or count questions it, with Hide confirmed off or on.
+    expect(page.locator(".burst-strip")).to_have_count(2)
+    expect(page.locator("#countSpeciesConflict")).to_have_text(" (0)")
+    expect(page.locator("[data-species-conflict]")).to_have_count(0)
+    expect(page.locator(".encounter-species-conflict")).to_have_count(0)
 
-    # Turn on Hide confirmed. The confirmed burst (which carries the only
-    # conflicting frame) is no longer rendered, so the encounter header/footer
-    # badges must disappear too — they used to keep counting hidden photos.
     page.locator("#hideConfirmedBtn").click()
-    expect(page.locator(".encounter-card")).to_have_count(1)
     expect(page.locator(".burst-strip")).to_have_count(1)
+    expect(page.locator("#countSpeciesConflict")).to_have_text(" (0)")
+    expect(page.locator(".encounter-species-conflict")).to_have_count(0)
+    page.locator("#hideConfirmedBtn").click()
+    expect(page.locator(".burst-strip")).to_have_count(2)
+
+    # The inspector reads the same rule as the card it opened from.
+    page.locator(f'.photo-card[data-photo-id="{photo_ids[0]}"] img').click()
+    expect(page.locator("#grmLoupeDetail")).to_contain_text("Little Grebe")
+    expect(page.locator(".inspect-species-conflict")).to_have_count(0)
+
+
+def test_pipeline_review_confirming_a_species_clears_its_conflict_warnings(
+    live_server, page
+):
+    photo_ids = live_server["data"]["photos"][:3]
+    _write_species_conflict_pipeline_cache(live_server, photo_ids)
+
+    page.goto(f"{live_server['url']}/pipeline/review")
+
+    expect(page.locator("[data-species-conflict]")).to_have_count(2)
+    expect(page.locator("#countSpeciesConflict")).to_have_text(" (2)")
+
+    # Both conflicting frames sit in the second burst. Confirming Mute Swan
+    # for that burst answers the question the warnings ask.
+    page.locator('.burst-species-widget[data-burst="1"] .species-confirm-btn').click()
+    page.locator("#speciesConfirmationPreview .species-preview-apply").click()
+
+    expect(page.locator('.burst-species-widget[data-burst="1"] .species-name')).to_have_class(
+        re.compile(r"\bconfirmed\b")
+    )
+    expect(page.locator("[data-species-conflict]")).to_have_count(0)
+    expect(page.locator(".burst-species-conflict")).to_have_count(0)
     expect(page.locator(".encounter-species-conflict")).to_have_count(0)
     expect(page.locator("#countSpeciesConflict")).to_have_text(" (0)")
-
-    # Toggling it back off should bring the badge back.
-    page.locator("#hideConfirmedBtn").click()
-    expect(page.locator(".encounter-species-conflict").first).to_contain_text(
-        "1 species conflict"
-    )
-    expect(page.locator("#countSpeciesConflict")).to_have_text(" (1)")
 
 
 def test_pipeline_review_conflicting_burst_can_split_and_undo(live_server, page):

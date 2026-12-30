@@ -307,14 +307,19 @@ function rerenderSpeciesWidgets(encIdx, burstIdx) {
   });
 }
 
-function speciesConfirmNeedsFullRender() {
-  return state.hideConfirmed || !!state.speciesFilter;
+/** @param {number} encIdx */
+function speciesConfirmNeedsFullRender(encIdx) {
+  if (state.hideConfirmed || state.speciesFilter) return true;
+  // A confirmed species ends the conflict warnings on its photos, and with
+  // them the encounter's tally and the Species conflicts count.
+  var rendered = pipelineReviewRenderedCards.get(encIdx);
+  return !!(rendered && rendered.node.querySelector('.species-conflict-badge'));
 }
 
 /** @param {number} encIdx @param {number | null} [burstIdx] @param {boolean} [forceFullRender] */
 function refreshAfterSpeciesConfirm(encIdx, burstIdx, forceFullRender) {
   updateSummaryBar(refreshLocalSummaryCounts());
-  if (forceFullRender || speciesConfirmNeedsFullRender()) {
+  if (forceFullRender || speciesConfirmNeedsFullRender(encIdx)) {
     renderResults();
   } else {
     rerenderSpeciesWidgets(encIdx, burstIdx);

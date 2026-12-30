@@ -295,3 +295,15 @@ database locks, saves the cache once, and records one Undo entry. Cancellation
 saves nothing; failure at any write, history, cache save or commit stage rolls
 back both species and cull decisions. The flags-only endpoint remains available
 for culling without a species edit.
+
+## Species conflict warnings
+
+A photo gets a conflict warning when its classifiers favor another species
+over the one suggested for its burst or encounter (`species-conflicts.js`
+holds the thresholds). The warning questions a suggestion, so a burst or
+encounter whose species the reviewer confirmed gets none
+(`reviewUnitSpeciesConfirmed`). Its photos carry no conflict evidence, and the
+photo cards, the burst marker, the encounter tally, the **Species conflicts**
+count and filter, and the inspector all read that same evidence. Confirming a
+species from the grid redraws the encounter when it shows a warning, so the
+warnings leave with the confirmation.
