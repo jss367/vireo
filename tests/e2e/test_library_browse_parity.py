@@ -166,7 +166,7 @@ def _choose_compare_action(page, action):
     return first_id
 
 
-def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
+def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page, export_originals):
     cards, _ = _open(live_server, page)
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()
@@ -186,7 +186,7 @@ def _open_with_two_four_star_photos(live_server, page):
     return cards
 
 
-def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
+def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page, export_originals):
     cards = _open_with_two_four_star_photos(live_server, page)
     page.locator(".vf-filters-btn").click()
     page.locator('.vf-quick-rating [data-rating="4"]').click()
@@ -203,7 +203,7 @@ def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
     assert checked in ([], [kept])
 
 
-def test_compare_menu_flag_reconciles_the_filtered_library(live_server, page):
+def test_compare_menu_flag_reconciles_the_filtered_library(live_server, page, export_originals):
     cards = _open_with_two_four_star_photos(live_server, page)
     page.evaluate(
         "VireoFilter.loadExpression({mode: 'all', rules: ["
