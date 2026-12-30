@@ -160,19 +160,30 @@ function attention(gaps,unclassified,browse,process) {
   const panel = node('section','','lv-attention');
   panel.append(node('h3','Needs attention'));
   const items = node('div');
-  /** @param {number} count @param {string} label @param {()=>void} run @param {string} hint */
-  function item(count,label,run,hint) {
-    const card = count ? button('',run) : node('div');
-    card.title = hint;
-    card.append(node('strong',count ? count.toLocaleString() : '✓'),node('span',label),node('small',hint));
+  // The check means the gap is closed for every photo counted. ``offline`` is
+  // the same gap among offline photos: it shows as a count with no action,
+  // because nothing closes it until their storage is back.
+  /** @param {number} count @param {string} label @param {()=>void} run @param {string} hint
+   * @param {number} [offline] @param {string} [what] */
+  function item(count,label,run,hint,offline = 0,what = 'offline') {
+    const waiting = !count && offline > 0;
+    const card = count ? button('',run) : node('div','',waiting ? 'lv-offline-gap' : '');
+    const note = waiting ? what + ' · reconnect the storage'
+      : count && offline ? hint + ' · plus ' + offline.toLocaleString() + ' ' + what : hint;
+    card.title = note;
+    card.append(node('strong',count ? count.toLocaleString() : waiting ? offline.toLocaleString() : '✓'),
+      node('span',label),node('small',note));
     items.append(card);
   }
-  item(unclassified,'Classification',process,'Open Process for this view');
+  item(unclassified,'Classification',process,'Open Process for this view',gaps.offline_unclassified);
   const missing = ['has_reviewed_gps','has_gps','has_coord_location_keyword'].map(field=>({field,op:'is',value:0}));
   item(gaps.missing_location,'No coordinates',()=>browse({mode:'all',rules:missing}),'Browse matching photos');
-  if (gaps.preview_size) item(gaps.missing_previews,'Missing previews',process,gaps.preview_size + ' px · Open Process');
+  if (gaps.preview_size) {
+    item(gaps.missing_previews,'Missing previews',process,gaps.preview_size + ' px · Open Process',gaps.offline_missing_previews);
+  }
   item(gaps.pending_sync,'Pending sync',()=>location.assign('/dashboard#pendingCard'),'Whole library');
-  item(gaps.duplicate_groups,'Duplicate groups',()=>location.assign('/duplicates'),'Whole library');
+  item(gaps.duplicate_groups,'Duplicate groups',()=>location.assign('/duplicates'),'Whole library',
+    gaps.offline_duplicate_groups,'with offline photos');
   panel.append(items);
   return panel;
 }

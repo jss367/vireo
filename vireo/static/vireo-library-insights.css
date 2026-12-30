@@ -205,6 +205,7 @@
 #library .lv-attention > div > button:hover { background:var(--dashboard-hover); border-color:var(--accent); }
 #library .lv-attention strong { font-size:20px; color:var(--success); }
 #library .lv-attention button strong { color:var(--dashboard-link); }
+#library .lv-attention .lv-offline-gap strong { color:var(--text-secondary); }
 #library .lv-attention small, #library .lv-capture small { font-size:12px; }
 #library .lv-trend-bars { display:flex; height:64px; align-items:end; gap:2px; overflow-x:auto; border-bottom:1px solid var(--border-secondary); }
 #library .lv-trend-bars > :is(button,span) { display:flex; flex:1; min-width:5px; align-items:end; height:100%; padding:0; }

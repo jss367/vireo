@@ -51,6 +51,35 @@ def test_dashboard_coverage_and_folder_drill_down(live_server, page):
     expect(results).not_to_contain_text("robin1.jpg")
 
 
+def test_dashboard_attention_counts_offline_gaps_without_a_done_check(live_server, page):
+    db = live_server["db"]
+    robin = live_server["data"]["photos"][3]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
+        db.conn.execute("DELETE FROM predictions WHERE detection_id IN (SELECT id FROM detections WHERE photo_id=?)",
+                        (robin,))
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library?tool=dashboard")
+    cards = page.locator(".lv-attention > div > *")
+    # The three reachable photos are classified and the unclassified one is offline.
+    classified = cards.filter(has_text="Classification")
+    expect(classified).to_have_class("lv-offline-gap")
+    expect(classified.locator("strong")).to_have_text("1")
+    expect(classified.locator("small")).to_have_text("offline · reconnect the storage")
+    expect(page.locator(".lv-attention button", has_text="Classification")).to_have_count(0)
+    previews = page.locator(".lv-attention button", has_text="Missing previews")
+    expect(previews.locator("strong")).to_have_text("3")
+    expect(previews.locator("small")).to_have_text("1920 px · Open Process · plus 2 offline")
+
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='ok'")
+    page.reload()
+    expect(page.locator(".lv-attention button", has_text="Classification").locator("strong")).to_have_text("1")
+    expect(page.locator(".lv-attention button", has_text="Missing previews").locator("small")).to_have_text(
+        "1920 px · Open Process"
+    )
+
+
 def test_dashboard_drills_into_tag_gaps_within_search(live_server, page):
     db = live_server["db"]
     with db.transaction():

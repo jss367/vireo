@@ -164,6 +164,9 @@ def get_dashboard_stats(
     storage is offline.  Signals that require reading source files (such
     as preview generation) separately restrict themselves to accessible
     folders and expose that distinction through ``accessible_photos``.
+    Each ``attention`` gap also has an ``offline_*`` count, the same gap
+    among photos in offline folders, so the page shows a done check only
+    when the gap is closed for every photo in scope.
     """
     repo = _scoped_stats(db)
     # Hoisted: multiple queries below need the effective library
