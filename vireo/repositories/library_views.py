@@ -825,7 +825,7 @@ class LibraryRepository:
         )
         return [dict(row) for row in rows]
 
-    def points(self, rel, limit=5000):
+    def points(self, rel, limit=10_000, page=1):
         rows = self.conn.execute(
             f"""
             WITH points AS (
@@ -850,11 +850,14 @@ class LibraryRepository:
             SELECT id, filename, timestamp, rating, lat, lng, source, place,
                    CASE WHEN source='assigned' THEN accuracy_m END AS accuracy_m,
                    count(*) OVER () AS located FROM points WHERE lat BETWEEN -90 AND 90
-            AND lng BETWEEN -180 AND 180 ORDER BY id LIMIT ?
+            AND lng BETWEEN -180 AND 180 ORDER BY id LIMIT ? OFFSET ?
         """,
-            [*rel.params, limit],
+            [*rel.params, limit, (page - 1) * limit],
         ).fetchall()
-        return {"points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
+        if not rows and page > 1:
+            # A view can shrink while the user is browsing another batch.
+            return self.points(rel, limit)
+        return {"page": page, "points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
 
     def photo_point(self, photo_id):
         """Use the same point, source and accuracy as Map for the selected photo."""

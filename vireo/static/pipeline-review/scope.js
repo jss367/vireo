@@ -274,6 +274,16 @@ function updateReviewScopeControls() {
     collectionSel.style.display = state.reviewScopeMode === 'collection' ? '' : 'none';
     collectionSel.value = String(state.reviewScopeCollectionId || '');
   }
+  const source = document.getElementById('analysisSource');
+  if (source) {
+    const subset = state.reviewScopeMode === 'collection' ? collectionSel :
+      state.reviewScopeMode === 'folder' ? folderSel : null;
+    const n = state.resultsCacheInfo?.cached_photo_count;
+    const saved = typeof n === 'number' ? 'Saved analysis · ' + n.toLocaleString() + (n === 1 ? ' photo' : ' photos')
+      : 'Saved analysis · independent of Browse filters';
+    source.textContent = subset?.value ? 'Review · ' + subset.selectedOptions[0]?.textContent :
+      state.reviewScopeMode === 'workspace' ? 'Whole library' : saved;
+  }
   if (regroupBtn) {
     regroupBtn.style.display = isReviewScopeFilterMode() && reviewScopeSelectionId() ? '' : 'none';
     regroupBtn.textContent = state.reviewScopeRegrouped ? 'Show saved grouping' : 'Regroup';

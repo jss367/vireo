@@ -51,6 +51,8 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
             body=json.dumps({
                 "life_list_species": 2,
                 "highlight_buckets": 2 if include_highlights else 0,
+                "checklist_photos": 2,
+                "gallery_photos": 5 if include_highlights else 0,
                 "unidentified_photos": 1 if include_highlights else 0,
                 "gps_count": 1,
                 "image_count": 5 if include_highlights else 2,
@@ -79,7 +81,8 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     expect(page.locator("#publishHighlights")).to_be_checked()
     expect(page.locator("#publishPreflight")).to_have_text(
         "Will publish 2 confirmed species · 2 gallery groups · "
-        "1 unidentified photo · 5 unique photos · 5 pages · 3 data files."
+        "1 unidentified photo · 2 checklist photos · 5 gallery photos · "
+        "5 unique photos · 5 pages · 3 data files."
     )
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     assert requests[-1]["auto_prepare"] is True
@@ -87,6 +90,14 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["photos_per_species"] == requests[-1]["limit_per_bucket"] == 1
     assert requests[-1]["include_highlights"] is True
     assert requests[-1]["include_pages"] is True
+
+    page.locator("#publishSeparate").check()
+    page.locator("#publishGalleryCount").select_option("12")
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    assert requests[-1]["photos_per_species"] == 1
+    assert requests[-1]["limit_per_bucket"] == 12
+    page.locator("#publishSeparate").uncheck()
+    expect(page.locator("#publishGalleryRow")).to_be_hidden()
 
     page.locator("#publishHighlights").uncheck()
     expect(page.locator("#publishPreflight")).to_have_text(

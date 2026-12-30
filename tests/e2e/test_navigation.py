@@ -686,6 +686,7 @@ def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, pag
         "export": "export", "video": "videos", "backup": "backups", "sync": "sync",
         "geotag": "location_review", "folders": "library_tools", "classify": "pipeline",
         "Identify": "review", "Review": "pipeline_review", "Review queues": "pipeline_rapid_review",
+        "Review by encounter": "pipeline_review", "Life List": "confirmed_life",
         "Cull": "cull", "By species": "cull", "Review by species": "cull",
         "Best Batch": "rank", "Website": "website", "ID Conflicts": "id_conflicts",
         "Jobs": "jobs", "Logs": "logs",

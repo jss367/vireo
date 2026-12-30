@@ -92,6 +92,14 @@ class StatsRepository:
         ).fetchone()
         return bool(linked)
 
+    def cull_coverage(self, rel):
+        """Analysis recorded for the current view, regardless of the last run's scope."""
+        row = self.conn.execute(
+            f"""SELECT count(p.mask_path) AS masks, count(p.quality_score) AS scored
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id""", rel.params,
+        ).fetchone()
+        return dict(row)
+
     def library_coverage(self, rel, min_conf):
         """Per-folder processing coverage using the Library's exact photo relation."""
         rows = self.conn.execute(
@@ -1244,6 +1252,29 @@ class StatsRepository:
         overview["pending_changes"] = pending_changes
         return overview
 
+    def library_attention(self, rel, preview_size):
+        """Photo gaps follow the view. Sync and duplicate review operate catalog-wide."""
+        from repositories.photos import append_location_status_filter
+
+        missing = []
+        append_location_status_filter(missing, "none")
+        gaps = self.conn.execute(
+            f"""SELECT count(*) FILTER (WHERE {' AND '.join(missing)}) AS missing_location,
+                       count(*) FILTER (WHERE ? AND f.status IN ('ok','partial') AND NOT EXISTS (
+                           SELECT 1 FROM preview_cache pc WHERE pc.photo_id=p.id AND pc.size=?
+                       )) AS missing_previews
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id""",
+            [bool(preview_size), preview_size, *rel.params],
+        ).fetchone()
+        ws = self.workspace_id_fn()
+        pending = self.conn.execute(
+            """SELECT count(*) FROM pending_changes pc JOIN photo_workspace_visibility wf
+               ON wf.photo_id=pc.photo_id AND wf.workspace_id=pc.workspace_id WHERE pc.workspace_id=?""",
+            (ws,),
+        ).fetchone()[0]
+        return {**dict(gaps), "preview_size": preview_size, "pending_sync": pending,
+                "duplicate_groups": self._duplicate_groups(ws, "", [])}
+
     def library_charts(self, rel):
         """Library membership can span multiple grants. Its relation returns unique photo ids."""
         return self._dashboard_charts(f"JOIN ({rel.sql}) visible ON visible.id=p.id", rel.params)
@@ -1448,7 +1479,14 @@ class StatsRepository:
         else:
             missing_previews = 0
 
-        duplicate_groups = self.conn.execute(
+        duplicate_groups = self._duplicate_groups(ws, scope_sql, scope_params)
+        return (
+            detected_count, missing_location,
+            missing_previews, duplicate_groups,
+        )
+
+    def _duplicate_groups(self, ws, scope_sql, scope_params):
+        return self.conn.execute(
             f"""SELECT COUNT(*) FROM (
                   SELECT p.file_hash
                   FROM photos p
@@ -1463,10 +1501,6 @@ class StatsRepository:
                 )""",
             (ws, *scope_params),
         ).fetchone()[0]
-        return (
-            detected_count, missing_location,
-            missing_previews, duplicate_groups,
-        )
 
     def get_dashboard(
         self, min_conf, preview_size, scope_sql, scope_params,

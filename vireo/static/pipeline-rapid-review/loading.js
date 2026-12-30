@@ -129,7 +129,14 @@ export async function initRapidReview() {
     layout.before(notice);
     if (e && typeof e === 'object' && 'status' in e && e.status === 404) {
       try {
-        reviewReadiness.show(notice, await reviewReadiness.missing());
+        const ready = await reviewReadiness.missing();
+        reviewReadiness.show(notice, ready);
+        const count = ready.total_photos;
+        if (typeof count === 'number') {
+          notice.prepend('Whole library · ' + count.toLocaleString() + (count === 1 ? ' photo. ' : ' photos. '));
+        }
+        const process = notice.querySelector('a');
+        if (process && ready.state === 'insufficient') process.href = '/library?tool=process&source=library';
       } catch (error) {
         reviewReadiness.show(notice, null, error);
       }
@@ -140,6 +147,9 @@ export async function initRapidReview() {
   }
   rapid.photoMap = {};
   (rapid.results.photos || []).forEach(function(p) { rapid.photoMap[p.id] = p; });
+  const source = document.getElementById('queueSource');
+  const count = rapid.results.photos.length;
+  if (source) source.textContent = 'Saved analysis · ' + count.toLocaleString() + (count === 1 ? ' photo' : ' photos');
   rapid.allSessions = buildSessions(rapid.results);
   var requestedKey = requestedSessionKey();
   rebuildFilteredSessions();

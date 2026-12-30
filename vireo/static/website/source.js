@@ -28,6 +28,9 @@ function restoreOptions(options) {
     if (item.type === 'checkbox') item.checked = options[key];
     else item.value = options[key] ?? '';
   }
+  field('publishSeparate').checked = !!options.species_preset && options.limit_per_bucket != null &&
+    options.limit_per_bucket !== options.photos_per_species;
+  field('publishGalleryCount').value = String(options.limit_per_bucket ?? 3);
   const preset = field('publishSpeciesPreset');
   if (!options.species_preset && 'include_life_list' in options) {
     // An existing site keeps its two limits until the user chooses a preset.

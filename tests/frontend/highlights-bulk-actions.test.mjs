@@ -475,6 +475,7 @@ test('Highlights presets set eligibility independently of the Library scope and 
     });
     return fields.get(id);
   }
+  element('speciesPreset').selectedOptions = [{text:'Life List'}];
   const scope = {saved_id:87};
   const context = vm.createContext({
     URLSearchParams, location:{search:'?preset=life'}, document:{getElementById:element},
@@ -598,7 +599,7 @@ test('Changed leaders, limits, or catalogs cancel export and an empty handoff ca
   assert.deepEqual(reviews,[]);
 });
 
-test('Website starts with one shared count and keeps separate limits only for an earlier site', () => {
+test('Website defaults to shared counts and restores independent limits for old and new sites', () => {
   const fields = {};
   const field = id => fields[id] ??= {dataset:{}, checked:true, value:'', type:'checkbox'};
   for (const id of ['publishSpeciesPreset','publishSpeciesCount']) field(id).type = 'select-one';
@@ -622,6 +623,14 @@ test('Website starts with one shared count and keeps separate limits only for an
   assert.equal(site.limit_per_bucket,3);
   assert.equal(field('publishCountRow').hidden,false);
   assert.equal(field('publishLocations').disabled,true);
+  context.restoreOptions({species_preset:'life',photos_per_species:1,limit_per_bucket:3,include_life_list:true,include_highlights:true});
+  context.updateSpeciesControls();
+  assert.equal(field('publishSeparate').checked,true);
+  assert.equal(field('publishGalleryRow').hidden,false);
+  assert.equal(context.publishRequestOptions().limit_per_bucket,3);
+  field('publishSeparate').checked = false;
+  context.updateSpeciesControls();
+  assert.equal(context.publishRequestOptions().limit_per_bucket,1);
   context.restoreOptions({species_preset:'unknown',photos_per_species:0});
   context.updateSpeciesControls();
   assert.equal(context.publishRequestOptions().photos_per_species,0);

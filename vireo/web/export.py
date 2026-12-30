@@ -804,7 +804,11 @@ def create_export_blueprint(
         if preset and not 0 <= photos_per_species <= 100:
             return {}, "Choose a photo count from 1 to 100 or All."
         photos_per_species = max(0 if preset else 1, min(photos_per_species, 100))
-        limit_per_bucket = max(1, min(limit_per_bucket, 100))
+        if preset and "limit_per_bucket" not in body:
+            limit_per_bucket = photos_per_species
+        if preset and not 0 <= limit_per_bucket <= 100:
+            return {}, "Choose a gallery count from 1 to 100 or All."
+        limit_per_bucket = max(0 if preset else 1, min(limit_per_bucket, 100))
 
         auto_prepare, error = _publish_site_bool(body, "auto_prepare", False)
         if error:
@@ -867,7 +871,7 @@ def create_export_blueprint(
             "include_life_list": include_life_list,
             "photos_per_species": photos_per_species,
             "include_highlights": include_highlights,
-            "limit_per_bucket": photos_per_species if preset else limit_per_bucket,
+            "limit_per_bucket": limit_per_bucket,
             **({"species_preset": preset} if preset else {}),
             "include_locations": include_locations,
             "include_pages": include_pages,
@@ -1055,6 +1059,9 @@ def create_export_blueprint(
                 "species_count", 0,
             ),
             "highlight_buckets": len(highlights.get("buckets", [])),
+            "checklist_photos": sum(len(e["photos"]) for e in life_list.get("species", [])),
+            "gallery_photos": sum(len(b["photos"]) for b in highlights.get("buckets", []))
+            + len((highlights.get("unidentified") or {}).get("photos") or []),
             "unidentified_photos": len(
                 (highlights.get("unidentified") or {}).get("photos") or []
             ),

@@ -11,7 +11,7 @@ import {keywordManager,bindAxes,choicePath,dateLabel,drawSavedViews,libraryFolde
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {showDashboard} from './dashboard.js';
 import {lifeControls,lifeOrdering,lifeMode} from './life-list.js';
-import {jobSettings} from './job-settings.js';
+import {jobSettings,processWorkspace} from './job-settings.js';
 import {applyExportPreset, markExportCustom, selectedExportMetadataFields, updateExportFormatControls} from './export-settings.js';
 import {mapView} from './map.js';
 import {el,input,node,button,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration,
@@ -170,6 +170,13 @@ el('manageCollections').addEventListener('click',()=>{
   if (ready) smartCollections(browseCollection).catch(failure);
 });
 el('detailedGrid').addEventListener('click',()=>{ if (ready) detailedGrid(scope,'grid'); });
+const inspectPreference = 'vireo.library.inspectOnOpen';
+input('inspectOnOpen').checked = localStorage.getItem(inspectPreference) === 'true';
+el('inspectOnOpen').addEventListener('change',()=>{
+  localStorage.setItem(inspectPreference,String(input('inspectOnOpen').checked));
+});
+el('quickCalendar').addEventListener('click',()=>el('calendarGrid').click());
+el('quickBoxes').addEventListener('click',()=>el('detectionGrid').click());
 el('calendarGrid').addEventListener('click',()=>{
   if (ready) calendar(scope,day=>browseRule({field:'capture_period',op:'under',value:day})).catch(failure);
 });
@@ -177,6 +184,7 @@ function showBoxes() { return el('detectionGrid').getAttribute('aria-pressed') =
 el('detectionGrid').addEventListener('click',()=>{
   if (!ready) return;
   el('detectionGrid').setAttribute('aria-pressed',String(!showBoxes()));
+  el('quickBoxes').setAttribute('aria-pressed',String(showBoxes()));
   savePosition();
   void load();
 });
@@ -349,6 +357,8 @@ function toolbar() {
   for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
   el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
   showFilters(tool);
+  el('library').classList.toggle('lv-browsing',tool === 'browse');
+  el('browseShortcuts').hidden = tool !== 'browse';
   chips();
 }
 /** @param {string} axis @param {Choice|null} choice */
@@ -819,6 +829,7 @@ function review(ids, edit, {toggle = true} = {}) {
         card?.querySelector('small')?.replaceWith(cardInfo(row));
       });
     }
+    if (!signal.aborted) selectionStrip();
     const open = Number(dialog.dataset.photoId);
     if (targets.has(open) && shownRow(open)) {
       shownRow(open)?.saved(edit);
@@ -943,7 +954,7 @@ async function detail(id, row={}, full=false) {
   for (const member of current?.members || []) view.status.before(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
   const heading = photoHeading(data, version => editFromView(id,signal,{version,comparison:highlights.comparison()}),
-    version => previewAction('export', [id], version));
+    version => previewAction('export', [id], {version}));
   // Undo and redo reopen this photo through afterHistoryChange. Keep the
   // chosen species and comparison, and the stack row a member came from.
   reopen = () => detail(id, current && current.id !== id ? current :
@@ -984,7 +995,7 @@ function narrowPhoto(narrow,data,id) {
     tool = 'browse'; change();
   }));
   narrow.after(exportHistory(id, data.status === 'missing' ? undefined :
-    row => previewAction('export', [id], row.version?.id, row).catch(failure)));
+    row => previewAction('export', [id], {version:row.version?.id,previous:row}).catch(failure)));
 }
 
 // Defer the grid reload while the user compares photos in the viewer.
@@ -1017,16 +1028,19 @@ function browseRule(rule) {
   change();
 }
 
+const keywordMode = 'vireo.library.keywordMode';
 async function manageKeywords(name = '') {
   const gen = generation;
   const manager = await keywordManager();
   if (gen !== generation || tool !== 'keywords') return;
   const section = el('keywordManager');
   section.hidden = false;
+  localStorage.setItem(keywordMode,'manage');
   section.closest('main')?.scrollTo(0, 0);
   await manager.showManager(name, showKeywordPhotos);
 }
 el('backToKeywords').addEventListener('click', async () => {
+  localStorage.setItem(keywordMode,'browse');
   await load();
   el('toolSummary').querySelector('button')?.focus();
 });
@@ -1038,6 +1052,11 @@ function card(row) {
   tint(div,row);
   div.toggleAttribute('data-offline',row.folder_status === 'missing');
   const open = button('', () => detail(row.id, row));
+  open.addEventListener('click',event=>{
+    if (event.detail === 2 && tool === 'browse' && input('inspectOnOpen').checked && inspectPhoto(row.id)) {
+      event.stopImmediatePropagation();
+    }
+  },{capture:true});
   const preview = node('span', '', 'lv-thumbnail');
   const placeholder = node('span', 'Loading thumbnail…');
   const img = node('img');
@@ -1156,6 +1175,47 @@ function clearChecked() {
 }
 el('clearSelection').addEventListener('click',clearChecked);
 
+function selectionStrip() {
+  const strip = el('selectionStrip');
+  strip.hidden = tool !== 'browse' || !selected.size || !ready || !!gridActions?.pending();
+  if (strip.hidden) return;
+  const ids = [...selected];
+  const marks = reviewRow(menuEdit);
+  const rows = (result.photos || []).filter(/** @param {Data} p */ p=>selected.has(p.id));
+  const shared = (/** @type {string} */ field) => rows.length === ids.length &&
+    rows.every(/** @param {Data} p */ p=>p[field] === rows[0][field]) ? rows[0][field] : null;
+  marks.fill({rating:shared('rating'),flag:shared('flag'),color_label:shared('color_label')});
+  const tools = node('div','','lv-tools');
+  if (ids.length > 1) tools.append(button('Compare',()=>compare(ids)),button('Burst',()=>burst(ids)));
+  tools.append(button('Edit',()=>openDetails(ids,'edit')),button('Export',()=>previewAction('export',ids),'lv-primary'));
+  strip.replaceChildren(node('strong',ids.length.toLocaleString() + ' selected'),marks.row,tools);
+}
+
+// A short sample follows checks across grid pages without fetching a second
+// set of results. The review step still verifies availability and membership.
+function targetSamples() {
+  const row = node('div','','lv-target-samples');
+  row.setAttribute('aria-hidden','true');
+  const sample = selected.size ? selected : (result.photos || []).map(/** @param {Data} p */ p=>p.id);
+  for (const id of sample) {
+    const image = node('img');
+    image.alt = '';
+    image.addEventListener('error',()=>image.remove());
+    image.src = media(id);
+    row.append(image);
+    if (row.childElementCount === 4) break;
+  }
+  return row;
+}
+
+function processCount() {
+  const count = document.getElementById('processTarget');
+  count?.parentElement?.querySelector('.lv-target-samples')?.replaceWith(targetSamples());
+  if (count) count.textContent = viewSummary() + ' · ' + (selected.size
+    ? photoCount(selected.size) + ' selected of ' + result.total.toLocaleString()
+    : photoCount(result.available) + ' available' + (result.offline ? ' · ' + result.offline + ' offline' : ''));
+}
+
 function actionLabel() {
   if (selected.size) lostChecks = false;
   // A reload can snapshot history before pagehide fires.
@@ -1164,6 +1224,8 @@ function actionLabel() {
     saveViewHistory({...state,toolSelection:[...selected],lostChecks});
   }
   updateInspector();
+  if (tool === 'process') processCount();
+  selectionStrip();
   showSelection(selected.size);
   el('clearSelection').hidden = !selected.size && !reviewTools.has(tool) && !['browse','export','process'].includes(tool);
   if (ready && reviewTools.has(tool)) reviewSummary();
@@ -1175,25 +1237,35 @@ function reviewSummary() {
     tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(tool), existing:result.review,
     open:() => leaveFor(tool), start:startReview, resume:() => leaveFor(tool, result.review),
   }));
+  const header = node('div','','lv-review-source');
+  header.append(node('strong',name),node('span',viewSummary() + ' · ' + photoCount(result.total)));
+  if (tool === 'cull' && result.cull) {
+    header.append(targetSamples());
+    const {masks,scored} = result.cull;
+    header.append(node('small',masks.toLocaleString() + ' with subject masks · ' + scored.toLocaleString() +
+      ' with quality scores in this view. Start a fixed set to keep these photos together across analysis runs.'));
+  }
+  if (tool === 'id-conflicts' && !wholeLibrary(tool)) header.append(node('small','Compare models on a fixed set that matches these photos.'));
+  el('toolSummary').prepend(header);
 }
 // One click fixes the photos on screen as a review set and opens the tool on it.
 let startingReview = false;
-async function startReview() {
+async function startReview(all=false) {
   if (startingReview) return;
   startingReview = true;
   errorBox.hidden = true;
   reviewSummary();
-  try { await fixReviewSet(); }
+  try { await fixReviewSet(all); }
   finally {
     startingReview = false;
     reviewProgress.done();
     if (ready && reviewTools.has(tool)) reviewSummary();
   }
 }
-async function fixReviewSet() {
+async function fixReviewSet(all=false) {
   // The photos, the name and the tool all belong to the view on screen at the
   // click. Every load of another view, filter or tool advances `generation`.
-  const gen = generation, target = tool, ids = [...selected];
+  const gen = generation, target = tool, ids = all ? [] : [...selected];
   const expected = ids.length || result.total;
   const description = photoCount(expected) + ' for ' + tools.get(target);
   reviewProgress.start('Preparing ' + description + '…');
@@ -1221,6 +1293,24 @@ function comparisonPhotos() {
   return 'photos in this view (' + dateLabel(choices.dates) + ')';
 }
 
+// Let the user reach every point without asking Leaflet to draw the whole library.
+function mapBatches() {
+  if (result.located <= result.limit) return;
+  const batches = node('select');
+  batches.setAttribute('aria-label','Photos plotted on map');
+  for (let start=0; start<result.located; start+=result.limit) {
+    const end = Math.min(result.located,start+result.limit);
+    batches.add(new Option('Plot ' + (start+1).toLocaleString() + '–' + end.toLocaleString()));
+  }
+  batches.selectedIndex = page-1;
+  batches.addEventListener('change',()=>{
+    page = batches.selectedIndex+1;
+    remember();
+    void load();
+  });
+  el('toolSummary').append(batches);
+}
+
 /** @param {GridPosition} [position] */
 function render(position) {
   const total = result.card_total ?? result.total;
@@ -1231,7 +1321,8 @@ function render(position) {
   resetScroll();
   actionLabel();
   if (tool === 'dashboard') {
-    showDashboard(result,scope,cancel.signal,browseRule,media,detail,() => openLibraryTool('browse'));
+    showDashboard(result,scope,cancel.signal,browseRule,media,detail,() => openLibraryTool('browse'),
+      ()=>openLibraryTool('process'));
     return;
   }
   if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
@@ -1243,20 +1334,39 @@ function render(position) {
     change();
   });
   if (tool === 'keywords') {
-    status.append(button('Manage keywords', () => manageKeywords(), 'lv-primary'),
-      '  ' + total.toLocaleString() + ' tags used in this view');
+    const modes = node('div','','lv-keyword-modes');
+    modes.append(node('strong','Browse tags'),button('Manage keywords',()=>manageKeywords()),
+      node('span',total.toLocaleString() + ' tags used in this view'));
+    status.append(modes);
+    if (localStorage.getItem(keywordMode) === 'manage') void manageKeywords().catch(failure);
   }
   const lifeHandled = tool === 'life-list' &&
     lifeControls(result,scope,cancel.signal,browseRule,() => { page=1; remember(); void load(); });
   const note = missingTagNote(tool, scope.view);
   if (note) status.append(node('p', note));
-  if (lifeHandled) return;
-  if (tool === 'process' || tool === 'export') status.append(button(
-    (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
-  if (tool === 'process') status.append(
-    button('Library subject evidence',()=>location.assign('/pipeline#subjectCounts')),
-    button('Collections, labels and maintenance…',()=>location.assign('/pipeline?from=library')));
-  results.className = 'lv-grid';
+  if (lifeHandled) {
+    el('sizeLabel').hidden = true;
+    return;
+  }
+  if (tool === 'export') status.append(button('Preview export…',()=>previewAction(tool),'lv-primary'));
+  if (tool === 'process') {
+    const plan = node('section','','lv-plan');
+    plan.id = 'processWorkspace';
+    const head = node('div','','lv-plan-head');
+    const target = node('span');
+    target.id = 'processTarget';
+    const preview = button('Preview process…',()=>previewAction('process'));
+    preview.disabled = true;
+    head.append(node('h2','Process'),target,node('div','','lv-target-samples'),preview);
+    plan.append(head);
+    status.prepend(plan);
+    void processWorkspace(plan,cancel.signal,()=>previewAction('process',[...selected],{reviewNow:true}))
+      .then(()=>{ preview.disabled = false; }).catch(failure);
+    processCount();
+    status.append(button('Library subject evidence',()=>location.assign('/pipeline#subjectCounts')),
+      button('Collections, labels and maintenance…',()=>location.assign('/pipeline?from=library')));
+  }
+  results.className = tool === 'cull' ? 'lv-grid lv-cull' : 'lv-grid';
   grid = showGrid({data:result, page, size, signal:cancel.signal, card,
     read:(index,anchor) => readPage(scope, index,anchor,false),
     videos:result.videos?.clips.length ? videoTiles({clips:result.videos.clips, ...ordering(), info:cardInfo, play:playVideo,
@@ -1294,6 +1404,7 @@ function ordering() {
 /** @param {Data} target @param {number} index */
 function readPage(target, index, anchor=0, videos=true) {
   return request('library/resolve', {...target, detections:showBoxes(), tool:reviewTools.has(tool) ? 'review' : tool,
+    ...(tool === 'cull' ? {review_tool:tool} : {}),
     preview:tool === 'inaturalist', ...(videos && tool === 'browse' ? {videos} : {}), size, page:index, ...(anchor ? {anchor} : {}),
     ...ordering(), ...(autoSort ? {sort:'auto'} : {}), ...(tool === 'life-list' ? lifeOrdering() : {})}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
@@ -1401,6 +1512,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
   errorBox.hidden = true;
   results.inert = true;
   results.setAttribute('aria-busy','true');
+  el('selectionStrip').hidden = true;
   el('earlierResults').replaceChildren();
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
@@ -1451,6 +1563,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
     // Measure against the old DOM using the IDs that survived the edit.
     const place = position === 'live' ? survivingPosition(data.photos,page) : position;
     render(place);
+    if (tool === 'map') mapBatches();
     results.inert = false;
     results.setAttribute('aria-busy','false');
     setActionsInert(false);
@@ -1541,14 +1654,16 @@ async function refresh(automatic = false) {
 }
 
 
-/** @param {string} action @param {number[]} [ids] @param {Data} [previous] @param {import('./keyboard.js').Edit} [edit] */
-async function previewAction(action,ids=[...selected],version='',previous,edit,wholeConfirmed=false) {
+/** @param {string} action @param {number[]} [ids]
+ * @param {{version?:string,previous?:Data,edit?:import('./keyboard.js').Edit,wholeConfirmed?:boolean,reviewNow?:boolean}} [options] */
+async function previewAction(action,ids=[...selected],options={}) {
+  const {version,previous,edit,wholeConfirmed,reviewNow} = options;
   if (!ready) return;
   if (!ids.length && lostChecks && !wholeConfirmed) {
     panel('Selection changed');
     modal.append(node('p','None of the photos you checked still match this view. Select photos again or preview the entire view.'));
     if (result.total) modal.append(button('Preview all ' + photoCount(result.total),
-      () => previewAction(action,[],version,previous,edit,true)));
+      () => previewAction(action,[],{...options,wholeConfirmed:true})));
     return;
   }
   const seq = panel('Review targets');
@@ -1568,7 +1683,7 @@ async function previewAction(action,ids=[...selected],version='',previous,edit,w
   }
   if (edit) return confirmEdit(seq,data,edit);
   if (!job) return createSet(data);
-  return jobSettings(action, data, previous, targets);
+  return jobSettings(action, data, previous, targets, undefined, reviewNow);
 }
 // An edit to the whole view or a large selection states its target count and
 // waits for this button. The manifest token fixes that set of photos.
@@ -1609,7 +1724,7 @@ function openLibraryExport() {
   if (ids.length) return previewAction('export',ids).catch(failure);
   panel('Export photos');
   modal.append(node('p', 'No photos selected. Select photos in Browse or preview the entire view.'));
-  if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export',[],'',undefined,undefined,true)));
+  if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export',[],{wholeConfirmed:true})));
 }
 // A rating, flag or color chosen in the menu changes up to this many checked
 // photos at once. A larger selection, or the whole view, confirms its count first.
@@ -1618,7 +1733,7 @@ const directEditLimit = 100;
 function menuEdit(edit) {
   const ids = [...selected];
   if (ids.length && ids.length <= directEditLimit) return review(ids,edit,{toggle:false});
-  return previewAction(edit.action,ids,'',undefined,edit);
+  return previewAction(edit.action,ids,{edit});
 }
 el('actionMenu').addEventListener('click', () => {
   if (!ready) return;

@@ -140,6 +140,9 @@ export function renderResult(res, status) {
 
 /** The lines under the result that both import modes share. @param {ImportResult} res */
 function renderResultNotes(res) {
+  const batch = /** @type {HTMLAnchorElement} */ (document.getElementById('openImportBatch'));
+  batch.hidden = !res.collection_id;
+  if (res.collection_id) batch.href = '/library?collection_id=' + res.collection_id;
   renderChainInfo(res);
   renderTaggingInfo(res);
   renderTiming(res);
