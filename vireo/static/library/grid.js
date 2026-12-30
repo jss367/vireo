@@ -236,7 +236,8 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
   /** @param {string} key @param {boolean} [extend] */
   async function move(key, extend = false) {
     const from = focused();
-    let target = from ? adjacent(from,key,extend) : firstVisibleCard();
+    let target = from ? adjacent(from,key,extend) :
+      firstVisibleCard(results.querySelectorAll(extend ? '.lv-card' : '.lv-card,.lv-video'));
     if (from && !target) {
       const edge = key === 'ArrowLeft' || key === 'ArrowUp' ? grid.previous : grid.next;
       if (!edge.more()) return false;

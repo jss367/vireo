@@ -158,6 +158,7 @@
 #library .lv-tag-actions button:hover { color:var(--accent); background:var(--accent-dim); }
 #library :is(.lv-card,.lv-video) img { display:block; aspect-ratio:1.4; width:100%; object-fit:contain; background:#111; }
 #library .lv-thumbnail { display:block; position:relative; }
+#library .lv-video .lv-thumbnail { aspect-ratio:1.4; }
 #library .lv-badges { position:absolute; bottom:4px; left:5px; right:5px; display:flex; gap:3px; flex-wrap:wrap; pointer-events:none; }
 #library .lv-badges b { background:rgba(12,17,23,.82); color:white; font-size:11px; font-weight:500; line-height:1.4; padding:1px 5px; border-radius:4px; }
 #library .lv-thumbnail span:not(.lv-badges) { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;

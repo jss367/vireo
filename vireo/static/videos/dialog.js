@@ -149,14 +149,14 @@ function post(path, body) {
   return safeFetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) }, {toast: false});
 }
 
-/** @param {string} id @param {number} token */
-async function waitForJob(id, token) {
-  while (token === session) {
+/** @param {string} id @param {number} token @param {boolean} [toEnd] keep waiting once the dialog has moved on */
+async function waitForJob(id, token, toEnd = false) {
+  while (toEnd || token === session) {
     const job = await safeFetch('/api/jobs/' + id, {}, {toast: false});
-    if (token !== session) return;
+    if (!toEnd && token !== session) return;
     if (job.status === 'completed') return job.result;
     if (['failed', 'cancelled'].includes(job.status)) throw new Error(job.errors?.join(' ') || job.status);
-    status.textContent = ['paused', 'pausing'].includes(job.status)
+    if (token === session) status.textContent = ['paused', 'pausing'].includes(job.status)
       ? 'Job is ' + job.status + '. Resume in Jobs.'
       : [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ')
         + (job.progress ? window.VireoEta.estimateSuffix(job.progress) : '');
@@ -189,10 +189,16 @@ async function scan() {
   status.textContent = 'Scanning…';
   try {
     const started = await post('/api/videos/scan', {source: field('videoSource').value.trim()});
-    const result = await waitForJob(started.job_id, token);
-    if (token !== session || !result) return;
-    status.textContent = [result.indexed + ' indexed', ...result.errors, ...result.warnings].join(' · ');
+    const result = await waitForJob(started.job_id, token, true);
+    if (!result) return;
     host.edited?.();
+    if (token === session) {
+      status.textContent = [result.indexed + ' indexed', ...result.errors, ...result.warnings].join(' · ');
+    } else if (dialog.open) {
+      // Leave the clip or list now showing alone. All clips reads the list again.
+      outdated = true;
+      return;
+    }
     await refresh();
   } catch (error) {
     if (token === session) status.textContent = String(error);
@@ -263,9 +269,10 @@ export function connectVideos(page) {
 export function manageVideos(scan = false) {
   showLibrary();
   if (scan) field('videoSource').focus();
-  refresh().catch(error => {
+  const reading = refresh(), token = session;
+  reading.catch(error => {
     host.unavailable?.();
-    status.textContent = String(error);
+    if (token === session) status.textContent = String(error);
   });
 }
 
@@ -276,7 +283,10 @@ element('videoBack').addEventListener('click', () => {
   stop();
   if (!outdated) return renderGrid();
   status.textContent = 'Loading videos…';
-  refresh().then(() => { if (!current) status.textContent = ''; }, error => { status.textContent = String(error); });
+  const reading = refresh(), token = session;
+  /** @param {string} text */
+  const report = text => { if (token === session) status.textContent = text; };
+  reading.then(() => report(''), error => report(String(error)));
 });
 element('videoNext').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) + 1]); });
 element('videoPrev').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) - 1]); });

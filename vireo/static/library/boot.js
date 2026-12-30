@@ -1418,12 +1418,13 @@ async function load(anchor=0, initial=null, position=undefined, expand=false, fo
     viewProgress.done();
     // Selection validation can drop the very card that was at the top.
     // Measure against the old DOM using the IDs that survived the edit.
-    render(position === 'live' ? survivingPosition(data.photos,page) : position);
+    const place = position === 'live' ? survivingPosition(data.photos,page) : position;
+    render(place);
     results.inert = false;
     results.setAttribute('aria-busy','false');
     setActionsInert(false);
     if (focus && anchor && data.photos) restoreCard(data.photos, anchor, expand, position !== 'live');
-    focusVideo(video);
+    focusVideo(video, position === 'live' && !place);
     if (pendingSave) { pendingSave = false; saveView(); }
     // A queued review edit finished while this page was loading. Reload again
     // so the grid reads after that write instead of keeping the earlier state.
@@ -1869,7 +1870,13 @@ window.Vireo.registerPageHooks({
 const playVideo = bindVideos(query, () => Number(scope?.view.choices.folders?.id) || 0, () => {
   if (!ready || dialog.open || tool !== 'browse' || !el('keywordManager').hidden) return metadataChanged();
   dirty = true;
-  void load(0, null, 'live');
+  // A scan can finish long after the dialog closed, while a photo has the focus.
+  const photo = document.activeElement?.closest('.lv-card')?.getAttribute('data-photo');
+  void load(0, null, 'live').then(() => {
+    if (photo && document.activeElement === document.body) {
+      focusCard(results.querySelector('.lv-card[data-photo="' + photo + '"]'));
+    }
+  });
 });
 void checkPendingSync();
 // Links from other pages open one of these on arrival. Neither needs the grid.

@@ -32,16 +32,17 @@ export function resetScroll() {
   main.scrollTop = library.scrollTop = 0;
 }
 
-export function firstVisibleCard() {
+/** The first photo card in sight, or the first of the given tiles. @param {ArrayLike<Element>} tiles */
+export function firstVisibleCard(tiles = cards) {
   const top = Math.max(library.getBoundingClientRect().top, toolbar.getBoundingClientRect().bottom);
-  let lo = 0, hi = cards.length;
+  let lo = 0, hi = tiles.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    const card = cards.item(mid);
+    const card = tiles[mid];
     if (card && card.getBoundingClientRect().bottom <= top) lo = mid + 1;
     else hi = mid;
   }
-  return /** @type {HTMLElement|null} */ (cards.item(lo));
+  return /** @type {HTMLElement|null} */ (tiles[lo] || null);
 }
 
 // Prefer a neighbor that is not being tagged. The checked photo may leave
@@ -127,7 +128,7 @@ export function savePosition() {
 }
 
 /** @param {Element} item @param {number} top */
-function align(item, top) {
+export function align(item, top) {
   const delta = item.getBoundingClientRect().top - top;
   const viewport = main.scrollHeight > main.clientHeight ? main : library;
   // WebKit truncates fractional offsets. Round in both directions so a

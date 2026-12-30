@@ -143,6 +143,79 @@ def test_arrows_reach_clips_and_selection_stays_with_photos(live_server, page, c
     expect(page.locator(".lv-card:has(input:checked) strong")).to_have_text(["hawk3.jpg", "hawk2.jpg"])
 
 
+def test_the_first_arrow_key_reaches_a_clip(live_server, page, clips):
+    _open(page, live_server)
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".lv-video", has_text="night.mov").locator("button")).to_be_focused()
+    page.goto(live_server["url"] + "/library?date_from=2024-07-01&date_to=2024-07-01")
+    expect(page.locator(".lv-video")).to_have_count(1)
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".lv-video button")).to_be_focused()
+
+
+def test_a_clip_without_a_preview_keeps_its_shape(live_server, page, clips):
+    _open(page, live_server)
+    preview = page.locator(".lv-video .lv-thumbnail").first.bounding_box()
+    assert preview["height"] == pytest.approx(preview["width"] / 1.4, abs=1)
+
+
+def test_a_reviewed_clip_stays_in_sight_without_photos(live_server, page):
+    _index(live_server["db"], *(
+        (f"/photos/park/clip-{i:02}.mov", f"2025-06-01T00:{i:02}:00Z", {}) for i in range(60)))
+    page.route("**/review?*", lambda route: route.fulfill(json={"rating": 4, "flag": "none", "keywords": []}))
+    page.goto(live_server["url"] + "/library?date_from=2025-06-01&date_to=2025-06-01")
+    expect(page.locator(".lv-video")).to_have_count(60)
+    clip = page.locator(".lv-video", has_text="clip-05.mov")
+    clip.scroll_into_view_if_needed()
+    clip.locator("button").click()
+    # The clip's file is missing. Save once the player has said so.
+    expect(page.locator("#videoStatus")).to_contain_text("Playback unavailable")
+    page.locator("#videoReview button").click()
+    expect(page.locator("#videoStatus")).to_contain_text("Saved to")
+    with page.expect_response("**/api/library/resolve"):
+        page.locator("#videoClose").click()
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
+    expect(clip.locator("button")).to_be_focused()
+    expect(clip).to_be_in_viewport()
+
+
+def test_a_scan_that_outlasts_the_dialog_still_updates_the_grid(live_server, page):
+    job = {"status": "running"}
+    page.route("**/api/videos/scan", lambda route: route.fulfill(json={"job_id": "scan-1"}))
+    page.route("**/api/jobs/scan-1", lambda route: route.fulfill(json=job))
+    _open(page, live_server)
+    page.locator(".lv-card > input").first.check()
+    page.locator("#coverage").evaluate("() => document.getElementById('openVideos').click()")
+    page.locator("#videoSource").fill("/photos/park")
+    with page.expect_response("**/api/jobs/scan-1"):
+        page.locator("#videoScan button").click()
+    page.locator("#videoClose").click()
+    page.locator(".lv-card > button").nth(1).focus()
+    _index(live_server["db"], ("/photos/park/dawn.mov", "2024-03-10T08:01:30-08:00", {}))
+    job.update(status="completed", result={"indexed": 1, "errors": [], "warnings": []})
+    expect(page.locator(".lv-video strong")).to_have_text(["dawn.mov"])
+    expect(page.locator(".lv-card > button").nth(1)).to_be_focused()
+    expect(page.locator(".lv-card > input").first).to_be_checked()
+
+
+def test_a_late_list_error_leaves_the_next_clip_alone(live_server, page, clips):
+    held = []
+    page.route("**/api/videos", lambda route: held.append(route))
+    _open(page, live_server)
+    page.locator(".lv-video button").nth(1).click()
+    page.locator("#videoBack").click()
+    expect(page.locator("#videoStatus")).to_have_text("Loading videos…")
+    page.locator("#videoClose").click()
+    page.locator(".lv-video button").first.click()
+    expect(page.locator("#videoHeading")).to_have_text("night.mov")
+    # The clip's file is missing, so the player reports that first.
+    expect(page.locator("#videoStatus")).to_contain_text("Playback unavailable")
+    with page.expect_event("requestfailed", lambda request: request.url.endswith("/api/videos")):
+        held[0].abort()
+    page.evaluate("new Promise(done => setTimeout(done, 100))")
+    expect(page.locator("#videoStatus")).to_contain_text("Playback unavailable")
+
+
 def test_clips_wait_for_the_photos_around_them(live_server, page):
     db, data = live_server["db"], live_server["data"]
     with db.transaction():

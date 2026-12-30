@@ -66,6 +66,9 @@ def test_a_clip_keeps_its_recorded_clock_time(library):
 
 @pytest.mark.parametrize("rules, names", [
     (_rule("rating", ">=", 4), ["a.MOV"]),
+    (_rule("rating", ">=", "4"), ["a.MOV"]),
+    (_rule("file_size", ">", "5000"), ["c.mov"]),
+    (_rule("width", "is", "3840"), ["b.mp4"]),
     (_rule("flag", "in", ["none"]), ["a.MOV"]),
     (_rule("flag", "is not", "rejected"), ["a.MOV", "c.mov"]),
     (_rule("timestamp", "between", ["2024-01-15", "2024-01-15"]), ["a.MOV"]),

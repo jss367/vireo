@@ -1,4 +1,5 @@
 import {button,el,failure,node,results} from './controls.js';
+import {align} from './scroll.js';
 import {clipDuration,request,videoDialog} from './shared.js';
 
 /** @typedef {Record<string, any>} Row */
@@ -180,14 +181,17 @@ export function videoTiles({clips, sort, group, named, info, play}) {
   return {lift, place};
 }
 
-/** The clip card that has the focus, to give it back after the grid is rebuilt. */
+/** The clip card that has the focus and its place on screen, to give both back after the grid is rebuilt. */
 export function focusedVideo() {
-  return document.activeElement?.closest('.lv-video')?.getAttribute('data-video');
+  const card = document.activeElement?.closest('.lv-video');
+  return card ? {id:card.getAttribute('data-video'), top:card.getBoundingClientRect().top} : undefined;
 }
-/** @param {string|null|undefined} id */
-export function focusVideo(id) {
+/** @param {ReturnType<typeof focusedVideo>} video @param {boolean} scroll whether no photo keeps the grid in place */
+export function focusVideo(video, scroll) {
   // The user may have moved on to another control while the grid was loading.
   if (document.activeElement && document.activeElement !== document.body) return;
-  const card = id && results.querySelector('.lv-video[data-video="' + id + '"] button');
-  if (card instanceof HTMLElement) card.focus({preventScroll:true});
+  const card = video && results.querySelector('.lv-video[data-video="' + video.id + '"]');
+  if (!card) return;
+  if (scroll) align(card, video.top);
+  card.querySelector('button')?.focus({preventScroll:true});
 }
