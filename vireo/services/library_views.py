@@ -367,7 +367,7 @@ class ResolvedView:
         tool = body.get("tool", "browse")
         repo = self.db.library
         if tool == "map":
-            mapped = repo.points(self.rel)
+            mapped = repo.points(self.rel, page=page)
             # Hydrate only the displayed batch. Species names match the Browse
             # cards even when the photographer hides species on thumbnails.
             species = self.db.photo_species.get_species_for_photos([p["id"] for p in mapped["points"]])

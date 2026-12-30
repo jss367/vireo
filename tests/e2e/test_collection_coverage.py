@@ -7,6 +7,18 @@ from playwright.sync_api import expect
 from e2e.test_pipeline_review_species import _write_predictionless_pipeline_cache
 
 
+def test_saved_analysis_count_after_whole_library_regroup(live_server, page):
+    _write_predictionless_pipeline_cache(live_server, live_server["data"]["photos"][:2])
+    page.goto(f"{live_server['url']}/pipeline/review")
+    source = page.locator("#analysisSource")
+    expect(source).to_have_text("Saved analysis · 2 photos")
+    page.locator("#reviewScopeSelect").select_option("workspace")
+    expect(page.locator("#statTotalPhotos")).to_have_text("5")
+    page.locator("#reviewScopeSelect").select_option("cache")
+    expect(page.locator("#statTotalPhotos")).to_have_text("2")
+    expect(source).to_have_text("Saved analysis · 2 photos")
+
+
 def test_collection_coverage_refresh_and_scope_change(live_server, page):
     db = live_server["db"]
     folder = live_server["data"]["folders"][0]

@@ -64,12 +64,16 @@ bindMissLightboxFlagEvents();
 /* ---------- Boot ---------- */
 installMissSliderHandlers();
 var missSince = getSinceParam();
+if (!missSince && libraryHandoff() === 'set') {
+  const heading = document.querySelector('h2');
+  if (heading) heading.textContent = 'Possible misses · fixed review set';
+}
 VireoFilter.init({
   page: 'misses',
   root: /** @type {HTMLElement} */ (document.getElementById('vireoFilterBar')),
   scopeLabel: missSince
     ? 'Possible misses · Current Process run'
-    : 'Review · Possible misses',
+    : libraryHandoff() === 'set' ? 'Possible misses · fixed review set' : 'Review · Possible misses',
   excludedValues: { flag: ['rejected'] },
   // The Library names the photos: every possible miss in the library, or
   // those of one review set, which the collection in the address adds below.

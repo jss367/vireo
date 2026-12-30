@@ -34,6 +34,7 @@ async function decide({scope,ids,signal,list,refresh},action,predictions,species
     if (!signal.aborted) {
       const message = node('p',status);
       message.setAttribute('role','status');
+      if (!modal.contains(list)) return window.showToast?.(status,skipped.length ? 'warning' : 'info');
       modal.querySelector('[role=status][data-decision]')?.remove();
       message.dataset.decision = '';
       modal.querySelector('h2')?.after(message);
@@ -88,8 +89,13 @@ export async function selectionPredictions(scope,ids) {
   panel('Predictions for ' + ids.length + ' selected photos');
   const signal = panelSignal();
   reopenOnHistoryChange(signal, () => selectionPredictions(scope,ids).catch(failure));
+  await inlinePredictions(scope,ids,signal,modal);
+}
+
+/** @param {Data} scope @param {number[]} ids @param {AbortSignal} signal @param {HTMLElement} container */
+export async function inlinePredictions(scope,ids,signal,container) {
   const list = node('div','Loading predictions…','prediction-list');
-  modal.append(list);
+  container.append(list);
   const owner = {scope,ids,signal,list,refresh:draw};
   async function draw() {
     const check = await request('library/resolve',{...scope,selection:ids,check_edits:true},signal);
@@ -97,6 +103,10 @@ export async function selectionPredictions(scope,ids) {
     if (signal.aborted) return;
     if (data.selected_count !== ids.length) throw new Error('Selection changed. Reopen predictions.');
     list.replaceChildren();
+    if (container !== modal) {
+      if (!data.predictions.length) return;
+      list.append(node('h3','Predictions'));
+    }
     if (!check.editable) list.append(node('p','Read only. Some photos are offline.'));
     if (data.below_threshold_count) list.append(node('p',data.below_threshold_count +
       ' below the relative species score threshold (' + formatPredictionConfidence(data.threshold) + ').'));

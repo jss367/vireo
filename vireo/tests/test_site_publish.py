@@ -206,6 +206,8 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
     assert default.status_code == 200
     assert default.get_json() == {
         "life_list_species": 2,
+        "checklist_photos": 2,
+        "gallery_photos": 0,
         "highlight_buckets": 0,
         "unidentified_photos": 0,
         "image_count": 2,
@@ -222,6 +224,8 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
     assert with_highlights.status_code == 200
     assert with_highlights.get_json() == {
         "life_list_species": 2,
+        "checklist_photos": 2,
+        "gallery_photos": 3,
         "highlight_buckets": 2,
         "unidentified_photos": 1,
         "image_count": 3,
@@ -2638,9 +2642,60 @@ def test_trip_export_preset_writes_one_edited_jpeg_with_selected_metadata(tmp_pa
     db.close()
 
 
+@pytest.mark.parametrize("checklist,gallery", [(1, 3), (3, 1), (1, 0), (0, 1)])
+def test_separate_website_limits_share_ranking_within_the_source(tmp_path, monkeypatch, checklist, gallery):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    dest = tmp_path / "site"
+    body = dict(library_source=source, species_preset="life", photos_per_species=checklist, destination=str(dest),
+                limit_per_bucket=gallery, include_life_list=True, include_highlights=True, cover_choices=True)
+    response = client.post("/api/jobs/publish-site/preflight", json=body)
+    assert response.status_code == 200, response.json
+    plan = response.json
+    assert plan["checklist_photos"] == (1 if checklist == 1 else 2)
+    assert plan["gallery_photos"] == (1 if gallery == 1 else 2)
+    assert plan["image_count"] == 2
+    assert {p["id"] for p in plan["covers"]} == {1, 2}
+    if checklist == 1 and gallery == 3:
+        run = client.post("/api/jobs/publish-site", json={
+            **body, "source_token": plan["source_token"], "selection_token": plan["selection_token"]})
+        job = wait_for_job_via_client(client, run.json["job_id"])
+        assert job["status"] == "completed", job
+        life = json.loads((dest / "data/life-list.json").read_text())["species"][0]
+        bucket = json.loads((dest / "data/highlights.json").read_text())["buckets"][0]
+        assert life["best"]["id"] == 2
+        assert [p["id"] for p in bucket["photos"]] == [2, 1]
+    db.close()
+
+
+def test_gallery_limit_applies_to_each_unconfirmed_row(monkeypatch):
+    import highlights_payload as payload
+
+    rows = {"buckets": [], "undecided": [{"photos": [{"id": 1}, {"id": 2}]}],
+            "unidentified": {"photos": [{"id": 3}, {"id": 4}]}}
+    monkeypatch.setattr(payload, "ranked_highlights", lambda *args, **kwargs: rows)
+    monkeypatch.setattr(payload, "with_undecided_split", lambda data: data)
+    _, other = payload.selected_species_photos(None, None, None, other_limit=1)
+    assert [p["id"] for p in other] == [1, 3]
+    _, other = payload.selected_species_photos(None, None, None, other_limit=1, always={1, 2, 4})
+    assert [p["id"] for p in other] == [1, 2, 3, 4]
+
+
 def _collection(db, name, ids, visual=None):
     with db.transaction():
         return db.collections.add(name, json.dumps([{"field": "photo_ids", "value": ids}]), visual)
+
+
+@pytest.mark.parametrize("checklist,gallery", [(1, 3), (3, 1), (0, 1), (1, 0)])
+def test_front_page_additions_survive_separate_section_limits(tmp_path, monkeypatch, checklist, gallery):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    favorites = _collection(db, "Favorites", [1])
+    body = dict(library_source=source, species_preset="life", photos_per_species=checklist,
+                limit_per_bucket=gallery, include_life_list=True, include_highlights=True,
+                front_page_collection=favorites)
+    plan = client.post("/api/jobs/publish-site/preflight", json=body).json
+    assert plan["front_page"]["shown"] == 1
+    assert plan["checklist_photos"] == plan["gallery_photos"] == plan["image_count"] == 2
+    db.close()
 
 
 def test_front_page_shows_a_collection_beside_the_photos_per_species(tmp_path, monkeypatch):

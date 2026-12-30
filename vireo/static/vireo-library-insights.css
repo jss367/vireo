@@ -196,3 +196,20 @@
 #library .lv-ebird-table td:nth-child(4) button { margin-right:6px; padding:2px; }
 #library .lv-ebird-table img { margin:0; }
 #viewDialog .lv-ebird-preview { display:block; width:100%; max-height:70vh; object-fit:contain; }
+
+#library .lv-attention, #library .lv-capture { grid-column:1/-1; min-width:0; }
+#library .lv-attention > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(154px,100%),1fr)); gap:10px; margin-top:10px; }
+#library .lv-attention > div > :is(button,div) {
+  padding:10px 12px; display:grid; align-content:start; gap:3px; text-align:left;
+  border-radius:9px; background:var(--bg-secondary); border:1px solid var(--border-secondary);
+}
+#library .lv-attention > div > button:hover { background:var(--dashboard-hover); border-color:var(--accent); }
+#library .lv-attention strong { font-size:20px; color:var(--success); }
+#library .lv-attention button strong { color:var(--dashboard-link); }
+#library .lv-attention small, #library .lv-capture small { font-size:12px; }
+#library .lv-trend-bars { display:flex; height:64px; align-items:end; gap:2px; overflow-x:auto; border-bottom:1px solid var(--border-secondary); }
+#library .lv-trend-bars > :is(button,span) { display:flex; flex:1; min-width:5px; align-items:end; height:100%; padding:0; }
+#library .lv-trend-bars i { flex:1; background:var(--dashboard-link); border-radius:3px 3px 0 0; max-width:64px; margin:auto auto 0; }
+#library .lv-trend-bars button:hover i { background:var(--accent); }
+#library .lv-capture .lv-insight-head { margin:0; }
+#library .lv-capture:empty { display:none; }
