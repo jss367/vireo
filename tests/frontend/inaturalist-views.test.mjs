@@ -95,3 +95,47 @@ test('local failure can be corrected without marking the observation as sent', (
   assert.equal(!!item.submitted, false);
   assert.match(status.textContent, /Drive unavailable/);
 });
+
+test('a browser batch exports the chosen views and never submits observations', async () => {
+  const {context, fields, item} = review();
+  const requests = [];
+  const warnings = [];
+  fields.inatQuickExportBtn = {dataset:{manual:'true'}, textContent:'Export JPEGs…'};
+  fields.inatQuickExportStatus = {};
+  fields.inatModal = {classList:{contains:() => true}};
+  context.document.querySelector = selector => selector === '#inatPrepareBatch:checked' ? {} : null;
+  context.showToast = message => warnings.push(message);
+  context.Vireo = {prompt:async () => '/exports'};
+  context.safeFetch = async (url, options) => {
+    requests.push([url, JSON.parse(options.body)]);
+    return {job_id:1};
+  };
+  context.safeEventSource = () => ({close() {}});
+  context.inatQueue = [item];
+  fields.inatTaxon0.value = '';
+  await context.exportInatQuickPhotos();
+  assert.equal(requests.length, 0);
+  assert.match(warnings[0], /species/);
+  fields.inatTaxon0.value = 'Sitta canadensis';
+  await context.exportInatQuickPhotos();
+  assert.equal(requests.length, 1);
+  const [[url, body]] = requests;
+  assert.equal(url, '/api/inat/export');
+  assert.equal(body.prepare_batch, true);
+  assert.deepEqual(body.submissions.map(row => row.photo_id), [3,1,2]);
+  assert.ok(body.submissions.every(row => row.taxon_name === 'Sitta canadensis' && !row.include_location));
+});
+
+test('only a complete batch offers the local checklist', () => {
+  const {context} = review();
+  const run = {status:{}, button:{}, label:'Export'};
+  const result = {exported:[{}], errors:[{error:'Missing species'}], manifest:null};
+  context._inatReportExportResult(run, {status:'failed', result});
+  assert.match(run.status.textContent, /Batch incomplete/);
+  assert.match(run.status.textContent, /Missing species/);
+  context._inatReportExportResult(run, {status:'completed', result:{
+    exported:[{}], errors:[], manifest:'/batch/manifest.json', destination:'/batch/photos',
+  }});
+  assert.match(run.status.textContent, /\/batch\/photos/);
+  assert.match(run.status.textContent, /Nothing was posted/);
+});

@@ -170,3 +170,62 @@ IPTC text fields have byte limits (32 for sublocation/city/state, 64 for country
 Longer names remain complete in XMP; the corresponding IPTC field is omitted and
 reported as `iptc_location_<field>: unavailable:exceeds_<limit>_bytes`, preventing
 ExifTool from silently truncating a place name.
+
+## Preparing an iNaturalist batch
+
+In Vireo's iNaturalist dialog, check **Prepare a batch with scientific filenames
+and a local checklist** and choose **Export JPEGs**. Each photo needs a species
+with a unique iNaturalist match in the catalog. If a common name is ambiguous,
+try its scientific name. Check your metadata choices before exporting. The
+browser export marked **without GPS** omits coordinates. The date option
+includes the calendar date only.
+
+Vireo creates a new folder under the destination. Upload only the JPEGs in
+`photos/`. Keep the adjacent `manifest.json` private. It records the expected
+species and iNaturalist ID for each file. The export job accepts
+`"prepare_batch": true` on `POST /api/inat/export` and returns the photos
+directory in `result.destination` and the checklist path in `result.manifest`.
+If the job fails or is canceled, some JPEGs may remain. Wait for a successful
+job with a checklist before uploading.
+
+### Using finished JPEGs
+
+To preserve existing edits, run the following command from the Vireo source
+directory. Supply a JSON array in `reviewed.json`, with one entry per JPEG.
+Include `taxon_id` when verified against iNaturalist. You can look it up with
+`GET /api/inat/species-match?name=Agelaius%20phoeniceus`. Check the returned
+scientific name before using the response's `id`.
+
+```json
+[{"source":"/path/to/photo.jpg","common":"Red-winged Blackbird","scientific":"Agelaius phoeniceus"}]
+```
+
+```sh
+python3 -m vireo.inat_batch stage < reviewed.json
+```
+
+The command prints the new temporary directory. It copies the JPEGs byte for
+byte, including any embedded location and time, and records source paths in
+the private checklist. Repeated species get numbered filenames. Remove the
+temporary directory when the uploader no longer needs the files.
+
+### Checking the uploader
+
+Scientific filenames can still lead to incorrect suggestions. Read the
+identification actually selected on each card. In `cards.json`, record one
+entry per filename, repeating the selection for grouped photos. Include
+`taxon_id` when visible. Use an empty species string for an unconfirmed field.
+
+```json
+[{"filename":"Agelaius phoeniceus.jpg","species":"Common Blackbird"}]
+```
+
+```sh
+python3 -m vireo.inat_batch audit /path/to/manifest.json < cards.json
+```
+
+This example flags the incorrect blackbird. Correct the selection in the
+uploader, read the cards again and rerun the check. Exit code 0 means every
+file matched. Code 1 reports missing, duplicate, unexpected or mismatched
+entries. Code 2 signals invalid input or a file error. Both commands run
+locally and leave publication to the user.

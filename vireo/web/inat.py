@@ -267,9 +267,10 @@ def _inat_export_metadata(item: JsonDict) -> JsonDict:
 
 def _inat_export_work(
     ctx: JobLaunch, submissions: list[JsonDict], *, destination: str, vireo_dir: str, quality: int, wc_max_size: int,
-    reveal: bool,
+    reveal: bool, prepare_batch: bool,
 ) -> Callable[..., JsonDict]:
     """The ``inat-export`` job's work function over normalized submissions."""
+    from inat_batch import UploadBatch
     from inat_export import (
         InatExportError,
         export_inat_photo,
@@ -278,6 +279,8 @@ def _inat_export_work(
     from publication import resolve_preview
 
     def work(job: JobDict) -> JsonDict:
+        batch = UploadBatch(destination) if prepare_batch else None
+        folder = str(batch.photos) if batch else destination
         thread_db = ctx.thread_db()
         exported = []
         errors = []
@@ -291,23 +294,11 @@ def _inat_export_work(
                 photo = thread_db.photos.get(
                     photo_id, verify_workspace=True,
                 )
-                if not photo:
-                    errors.append({
-                        "photo_id": photo_id,
-                        "error": "Photo not found",
-                    })
-                    job["progress"]["current"] = index
-                    ctx.runner.push_event(job["id"], "progress", {
-                        "current": index,
-                        "total": total,
-                        "current_file": "",
-                        "phase": "Exporting for iNaturalist",
-                    })
-                    continue
-
-                metadata = _inat_export_metadata(item)
-
+                filename = photo["filename"] if photo else ""
                 try:
+                    if not photo:
+                        raise InatExportError("Photo not found")
+                    metadata = _inat_export_metadata(item)
                     override = resolve_preview(thread_db, photo_id, item.get("publication_token"), vireo_dir)
                     path = export_inat_photo(
                         thread_db,
@@ -318,6 +309,7 @@ def _inat_export_work(
                         quality=quality,
                         working_copy_max_size=wc_max_size,
                         recipe_override=override,
+                        batch=batch,
                     )
                     exported.append({
                         "photo_id": photo_id,
@@ -330,25 +322,29 @@ def _inat_export_work(
                     # builds from these entries.
                     errors.append({
                         "photo_id": photo_id,
-                        "filename": photo["filename"],
+                        "filename": filename,
                         "error": str(exc),
                     })
                 finally:
                     job["progress"]["current"] = index
-                    job["progress"]["current_file"] = photo["filename"]
+                    job["progress"]["current_file"] = filename
                     ctx.runner.push_event(job["id"], "progress", {
                         "current": index,
                         "total": total,
-                        "current_file": photo["filename"],
+                        "current_file": filename,
                         "phase": "Exporting for iNaturalist",
                     })
 
             revealed = False
             cancelled = ctx.runner.is_cancelled(job["id"])
-            if exported and reveal and not cancelled:
-                revealed = reveal_inat_exports(
-                    [item["path"] for item in exported], destination,
-                )
+            manifest = None
+            if batch and not cancelled and not errors:
+                try:
+                    manifest = str(batch.finish())
+                except (ValueError, OSError) as exc:
+                    errors.append({"filename": "manifest.json", "error": str(exc)})
+            if exported and reveal and not cancelled and (not batch or manifest):
+                revealed = reveal_inat_exports([item["path"] for item in exported], folder)
             # Like export and move: a photo that failed to export fails
             # the job, so 5 of 10 exported doesn't read as "completed".
             # The counts stay in the result for the summary and modal.
@@ -356,8 +352,9 @@ def _inat_export_work(
                 "ok": not errors,
                 "exported": exported,
                 "errors": errors,
-                "destination": destination,
+                "destination": folder,
                 "revealed": revealed,
+                **({"manifest": manifest} if batch else {}),
             }
         finally:
             thread_db.close()
@@ -627,13 +624,13 @@ def create_inat_blueprint(
 
     @blueprint.get("/api/inat/species-match")
     def api_inat_species_match() -> ResponseReturnValue:
-        db = get_db()
+        from inat_export import linked_species
+
         name = request.args.get("name", "").strip()
-        taxon_id = db.keyword_taxa.lookup_taxon_id(name, prefer_species=True, species_only=True)
-        row = db.species_curation.get_taxon_by_id(taxon_id) if taxon_id else None
-        if not row or not row["inat_id"]:
-            return json_error("No linked species found. Try the scientific name.", 404)
-        return jsonify({"name": row["name"], "common_name": row["common_name"], "id": row["inat_id"]})
+        match = linked_species(SpeciesResolver(db=get_db()), name)
+        if not match:
+            return json_error("No unique linked species found. Try the scientific name.", 404)
+        return jsonify({"name": match["scientific"], "common_name": match["common"], "id": match["taxon_id"]})
 
     @blueprint.get("/api/inat/locations")
     def api_inat_locations() -> ResponseReturnValue:
@@ -944,6 +941,14 @@ def create_inat_blueprint(
         wc_max_size = config_value(effective_cfg, "working_copy_max_size")
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         reveal = bool(body.get("reveal", False))
+        prepare_batch = body.get("prepare_batch", False)
+        if not isinstance(prepare_batch, bool):
+            return json_error("prepare_batch must be a boolean")
+        if prepare_batch and any(
+            item.get("include_taxon") is not True or not str(item.get("taxon_name") or "").strip()
+            for item in submissions
+        ):
+            return json_error("Include a species for every photo or turn off scientific filenames.")
 
         work = _inat_export_work(
             ctx, submissions,
@@ -951,7 +956,7 @@ def create_inat_blueprint(
             vireo_dir=vireo_dir,
             quality=quality,
             wc_max_size=wc_max_size,
-            reveal=reveal,
+            reveal=reveal, prepare_batch=prepare_batch,
         )
 
         return ctx.start(
