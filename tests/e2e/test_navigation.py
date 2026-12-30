@@ -408,12 +408,74 @@ def test_pinned_navigation_stays_in_order_across_pages(live_server, page):
         assert strip.evaluate("el => el.scrollWidth > el.clientWidth")
         if path == "/review":
             strip.evaluate("el => { el.scrollLeft = 120; }")
+        elif path == "/dashboard":
+            # Its unpinned tab follows the pinned ones, so the strip moves just far enough to show it.
+            expect(strip.locator(".nav-tab.is-ephemeral.active")).not_to_have_class(re.compile(r"\bis-clipped\b"))
+            assert strip.evaluate("el => el.scrollLeft") > 120
         else:
             assert strip.evaluate("el => el.scrollLeft") == 120
 
     page.locator(".nav-tab.is-ephemeral").scroll_into_view_if_needed()
     page.locator(".nav-tab.is-ephemeral .nav-tab-close").click()
     expect(page.locator(".nav-tab.active")).to_have_attribute("data-nav-id", expected[-1])
+
+
+def test_a_page_opens_with_its_own_tab_in_view(live_server, page):
+    """A narrow window shows the current page's tab when the page opens, in a
+    new window and after the strip was left scrolled somewhere else."""
+    url = live_server["url"]
+    page.set_viewport_size({"width": 900, "height": 800})
+    strip = page.locator("#navTabStrip")
+    active = strip.locator(".nav-tab.active")
+    clipped = re.compile(r"\bis-clipped\b")
+
+    def opens_in_view(path, nav_id):
+        page.goto(f"{url}{path}")
+        expect(active).to_have_attribute("data-nav-id", nav_id)
+        assert strip.evaluate("el => el.scrollWidth > el.clientWidth")
+        expect(active).not_to_have_class(clipped)
+        assert active.evaluate("""tab => {
+          const bounds = tab.parentElement.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+          return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+        }"""), path
+
+    # A new window starts with the strip at its first tab, and Settings is the last.
+    opens_in_view("/settings", "settings")
+    strip.evaluate("el => { el.scrollLeft = 0; }")
+    expect(active).to_have_class(clipped)
+    opens_in_view("/storage", "storage")
+    # The strip now rests at its far end, where the first tab is out of view.
+    opens_in_view("/import", "import")
+
+    # The user scrolled this page's tab away, so a later resize leaves it there.
+    strip.evaluate("el => { el.scrollLeft = el.scrollWidth; }")
+    expect(active).to_have_class(clipped)
+    page.set_viewport_size({"width": 880, "height": 800})
+    # Resize observers report before the next paint, so two frames cover the strip's refit.
+    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    expect(active).to_have_class(clipped)
+    assert strip.evaluate("el => el.scrollLeft") > 0
+
+
+def test_a_scroll_past_the_active_tab_holds_when_a_tab_grows_in_the_same_frame(live_server, page):
+    """The Jobs count can widen its tab in the frame the user scrolls in. The
+    strip stays where the user put it and does not snap back to the active tab."""
+    page.set_viewport_size({"width": 900, "height": 800})
+    page.goto(f"{live_server['url']}/library")
+    expect(page.locator("#navPhotoView option:checked")).to_have_count(1)
+    strip = page.locator("#navTabStrip")
+    active = strip.locator(".nav-tab.active")
+    expect(active).to_have_attribute("data-nav-id", "browse")
+    expect(active).not_to_have_class(re.compile(r"\bis-clipped\b"))
+    assert strip.evaluate("el => el.scrollWidth - el.clientWidth") > 200
+    left = page.evaluate("""() => new Promise(resolve => {
+      const strip = document.getElementById('navTabStrip');
+      strip.scrollLeft = 200;
+      strip.lastElementChild.style.paddingRight = '40px';
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(strip.scrollLeft)));
+    })""")
+    assert left == 200
+    expect(active).to_have_class(re.compile(r"\bis-clipped\b"))
 
 
 def test_only_the_tab_strip_gives_way_in_a_narrow_window(live_server, page):

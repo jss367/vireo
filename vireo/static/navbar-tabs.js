@@ -234,6 +234,17 @@ function saveStripScroll() {
 let tabSizeObserver;
 // The strip's widths when fitTabs() last ran.
 let fittedLayout = '';
+// The strip's scroll position when fitTabs() last ran. A different position
+// means the user scrolled the strip, or the browser moved it for them.
+let fittedScroll = 0;
+// The space on each side of the active tab then, carried through the user's
+// scrolls. A negative side is cut off.
+/** @type {{left: number, right: number} | null} */
+let fittedMargins = null;
+// Whether a layout change brings the active tab back into view. A freshly
+// drawn strip starts with it on, and scrolling that tab out of view turns
+// it off until a scroll shows the tab again.
+let followActive = true;
 
 function updateTabVisibility() {
   const strip = STRIP();
@@ -267,20 +278,28 @@ function scrollStripWithWheel(event) {
   strip.scrollLeft += step;
 }
 
-// The view picker, shortcut hints and Jobs badge can resize the strip
-// after the first paint. Keep the active tool visible across layout changes
-// unless the user has deliberately scrolled it out of view.
+function activeMargins() {
+  const strip = STRIP();
+  const active = strip.querySelector('a.active')?.getBoundingClientRect();
+  if (!active) return null;
+  const bounds = strip.getBoundingClientRect();
+  return {left: active.left - bounds.left, right: bounds.right - active.right};
+}
+
+// A page opens with the strip where the last page left it, which can put the
+// current page's tab out of view. The view picker, shortcut hints and Jobs
+// badge can also resize the strip after the first paint. Bring the active
+// tab into view when the strip is drawn and keep it there across layout
+// changes, unless the user has since scrolled it out of view.
 function fitTabs() {
   const strip = STRIP();
-  if (window.location.pathname === '/library') {
-    const active = strip.querySelector('a.active:not(.is-clipped)')?.getBoundingClientRect();
-    if (active) {
-      const bounds = strip.getBoundingClientRect();
-      if (active.left < bounds.left) strip.scrollLeft -= Math.ceil(bounds.left - active.left);
-      else if (active.right > bounds.right) strip.scrollLeft += Math.ceil(active.right - bounds.right);
-    }
-  }
+  noteScroll();
+  const margins = followActive ? activeMargins() : null;
+  if (margins && margins.left < 0) strip.scrollLeft -= Math.ceil(-margins.left);
+  else if (margins && margins.right < 0) strip.scrollLeft += Math.ceil(-margins.right);
   fittedLayout = stripLayout();
+  fittedScroll = strip.scrollLeft;
+  fittedMargins = activeMargins();
   updateTabVisibility();
 }
 
@@ -289,10 +308,28 @@ function stripLayout() {
   return clientWidth + '/' + scrollWidth;
 }
 
+// A scroll that fitTabs() did not make decides whether the active tab is
+// still followed. While it is, the scroll is judged by its own distance from
+// the last fit: a layout change can land in the same frame, and the tab it
+// pushes out of view was not scrolled away by the user.
+function noteScroll() {
+  const strip = STRIP();
+  const moved = strip.scrollLeft - fittedScroll;
+  if (!moved) return;
+  fittedScroll = strip.scrollLeft;
+  const margins = followActive && fittedMargins
+    ? {left: fittedMargins.left - moved, right: fittedMargins.right + moved}
+    : activeMargins();
+  if (!margins) return;
+  fittedMargins = margins;
+  // The same pixel of slack as updateTabVisibility().
+  followActive = margins.left >= -1 && margins.right >= -1;
+}
+
 // Scroll events arrive before resize observations in a frame. When the strip
-// or its tabs changed width after fitTabs() scrolled, the late event is not
-// the user scrolling the active tab away, so fit again before hiding tabs.
+// or its tabs changed width in that frame, fit again before hiding tabs.
 function onStripScroll() {
+  noteScroll();
   if (stripLayout() === fittedLayout) updateTabVisibility();
   else fitTabs();
 }
@@ -344,6 +381,8 @@ function renderStrip(nextScrollKey = scrollKey) {
     strip.appendChild(buildTabAnchor(pageById[cur], {ephemeral: true}));
   }
   strip.scrollLeft = scrollLeft;
+  followActive = true;
+  fittedScroll = strip.scrollLeft;
   applyActiveClass();
   watchStripOverflow();
   if (OVERMENU() && !OVERMENU().hidden) rebuildPagesMenu();
