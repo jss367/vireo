@@ -39,5 +39,20 @@ def hold(page, url, field=None):
     assert pending
 
 
+def fail_once(page, url, field, respond):
+    """Answer only the next request carrying ``field``; other calls to the URL pass through."""
+    done = []
+
+    def handle(route):
+        if not done and field in (route.request.post_data_json or {}):
+            done.append(route)
+            respond(route)
+        else:
+            route.fallback()
+
+    page.route(url, handle)
+    return done
+
+
 def settle(page):
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))")

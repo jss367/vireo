@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.library_filters import add_filter
-from e2e.library_requests import card_id, hold, idle, settle, targets
+from e2e.library_requests import card_id, fail_once, hold, idle, settle, targets
 from e2e.test_library_filter_transitions import _collection, _link
 from e2e.test_library_recovery import _home
 from e2e.test_library_scroll import large_library as large_library
@@ -108,7 +108,8 @@ def test_photo_link_reveals_saved_color_and_correct_page(live_server, page, larg
 def test_right_click_takes_ownership_during_metadata_retry(live_server, page):
     cards = _home(live_server, page)
     url = "**/api/library/inspector"
-    page.route(url, lambda r: r.fulfill(status=503, json={"error": "Busy"}), times=1)
+    # The view summary posts to the same URL; fail only the selection's request.
+    fail_once(page, url, "selection", lambda r: r.fulfill(status=503, json={"error": "Busy"}))
     cards.first.locator("img").click()
     expect(page.get_by_role("button", name="Refresh metadata")).to_be_visible()
     with hold(page, url, "selection") as retry:
@@ -124,7 +125,7 @@ def test_right_click_takes_ownership_during_metadata_retry(live_server, page):
 
 def test_inspector_retry_without_reselecting(live_server, page):
     cards = _home(live_server, page)
-    page.route("**/api/library/inspector", lambda r: r.abort(), times=1)
+    fail_once(page, "**/api/library/inspector", "selection", lambda r: r.abort())
     cards.first.locator("img").click()
     page.get_by_role("button", name="Refresh metadata").click()
     expect(page.locator("#inspectorBody")).to_contain_text("robin2.jpg")
