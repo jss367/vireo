@@ -249,9 +249,11 @@ def test_add_keyword_species_links_species_rank_taxon(db, lib):
     # A genus-only match leaves taxon_id NULL on an explicit species add.
     puma = db.keywords.add("Puma", is_species=True)
     assert _kw(db, puma)[2:5] == ("taxonomy", 1, None)
-    # A general add links a higher-rank match and types it taxonomy.
+    # A general add links the class, and leaves a genus, whose name can be an ordinary word.
+    aves = db.keywords.add("Aves")
+    assert _kw(db, aves)[2:5] == ("taxonomy", 1, 1)
     genus = db.keywords.add("Turdus")
-    assert _kw(db, genus)[2:5] == ("taxonomy", 1, 2)
+    assert _kw(db, genus)[2:5] == ("general", 0, None)
 
 
 def test_add_keyword_backfills_existing_species_taxon(db, lib):
@@ -1367,7 +1369,7 @@ def test_mark_species_keywords(db, lib):
     unknown = _raw_kw(db, "Nothing")
     db.conn.commit()
     tax = _Tax({
-        "American Robin": {"taxon_id": 12727},
+        "American Robin": {"taxon_id": 12727, "common_name": "American Robin", "rank": "species"},
         "Cougar": {"taxon_id": 42007},
         "Turdus": {"taxon_id": None},
         "Puma": {"taxon_id": 42007},

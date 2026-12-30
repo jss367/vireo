@@ -24,6 +24,8 @@ To see more rows in **Species** or any other **Browse by** section, drag the bar
 
 Press **Command+F** or **Ctrl+F** and type in **Search photos**. Search matches whole words, with partial matches for filenames. Use `humm*` for words starting with *humm* or `*humm*` for those letters anywhere in a word. For example, `swallow tailed humm*` matches *Swallow-tailed Hummingbird* even when **Places → Brazil** is selected. Quotation marks require the phrase as written. You can combine terms with **AND**, **OR**, **NOT** and parentheses.
 
+Browse shows your **Settings → Quick filters** shortcuts above the grid. In other photo tools, open **Filters** for those shortcuts. Active filters stay visible when you switch tools. In tools that show a photo preview grid, open **Grid** for thumbnail size and available sorting, grouping and stacking options.
+
 Use **Keywords** to search keyword names only. Open **Filters** to choose a quick filter or combine conditions. The quick filters cover rating, color label, flag, GPS, place tags, species, exports and edits. Two quick filters that cannot both be true, such as **With GPS** and **Missing GPS**, replace each other. Each filter you add appears as a chip under the search box. Click the chip’s **×** to remove it. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
 
 Visual search uses your species model when it supports descriptions. If you use iNat21, Vireo automatically looks for an installed BioCLIP model and prefers one that already has photos indexed in your library. You can leave iNat21 active for species identification.
@@ -206,7 +208,9 @@ While you are in a review tool or on the Highlights page, choose **Library** in 
 
 The **Actions** badge shows how many photos are checked. Returning in the same tab and library or reloading keeps the photos that still belong to the view. If some drop out, check the remaining count. If none remain, select photos again or explicitly preview the entire view. Use **Clear selection** to start over. A new view starts with no checks. Saved views and shared links do not include checkmarks.
 
-Map, Dashboard and Highlights summarize the current view. Use **Show on map** to restrict Map to a selection. In Map, **Browse photos without coordinates** narrows the current view to photos with no usable position. Older bookmarks with `classic=1` still open their original pages.
+Map, Dashboard and Highlights summarize the current view. Use **Show on map** to restrict Map to a selection. Map opens with the sidebar tucked away. Its sidebar preference is separate from Browse. Choose **Date range**, **Species** or a coordinate source to narrow the current photo view. Reviewed GPS includes manual pins and GPX tracks. It takes priority over camera GPS, which takes priority over a saved place. The count **without coordinates** opens just those photos in Browse.
+
+Choose **Hide list** to expand the map, **Show list** to see photos again or **Fit all** to return to all mapped results after examining a cluster. The map layer and list layout stay in place while you refine the view. If the number of locations exceeds the map limit, narrow the view to see more detail. Older bookmarks with `classic=1` still open their original pages.
 
 ### Edit photos and open detailed tools
 

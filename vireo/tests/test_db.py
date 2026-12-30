@@ -2171,7 +2171,8 @@ def test_mark_species_keywords_sets_type_taxonomy(tmp_path):
     class FakeTaxonomy:
         def lookup(self, name):
             if name.lower() == 'green heron':
-                return {"taxon_id": 5017, "scientific_name": "Butorides virescens"}
+                return {"taxon_id": 5017, "scientific_name": "Butorides virescens",
+                        "common_name": "Green Heron", "rank": "species"}
             return None
 
         def is_taxon(self, name):
@@ -3680,7 +3681,8 @@ def test_mark_species_keywords_links_local_taxon_id(tmp_path):
     class FakeTaxonomy:
         def lookup(self, name):
             if name.lower() == 'green heron':
-                return {"taxon_id": 5017, "scientific_name": "Butorides virescens"}
+                return {"taxon_id": 5017, "scientific_name": "Butorides virescens",
+                        "common_name": "Green Heron", "rank": "species"}
             return None
 
         def is_taxon(self, name):
@@ -6895,13 +6897,14 @@ def test_add_keyword_auto_detects_taxonomy_via_alt_common_name(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     db.conn.execute(
-        "INSERT INTO taxa (id, name, common_name, rank) VALUES (1, 'Cardinalis cardinalis', 'Northern Cardinal', 'species')"
+        "INSERT INTO taxa (id, name, common_name, rank, parent_id) VALUES "
+        "(1, 'Cardinalis cardinalis', 'Northern Cardinal', 'species', 2), (2, 'Aves', 'Birds', 'class', NULL)"
     )
     db.conn.execute(
-        "INSERT INTO taxa_common_names (taxon_id, name) VALUES (1, 'Redbird')"
+        "INSERT INTO taxa_common_names (taxon_id, name) VALUES (1, 'Common Cardinal')"
     )
     db.conn.commit()
-    kid = db.keywords.add("Redbird")
+    kid = db.keywords.add("Common Cardinal")
     db.commit()
     row = db.conn.execute("SELECT type, taxon_id FROM keywords WHERE id = ?", (kid,)).fetchone()
     assert row["type"] == "taxonomy"
@@ -7336,6 +7339,7 @@ def test_replace_prediction_preserves_equivalent_hierarchy_target(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     taxa = _seed_taxa(db, [(2912, "Auriparus flaviceps", "Verdin")])
+    _file_under_class(db, "Aves")
     fid = workspace_folders.add_folder(db, "/photos")
     pid = photo_ingest.add_photo(db, fid, "verdin.jpg", ".jpg", 100, 1.0)
     parent = db.keywords.add("Penduline tits")
@@ -18490,6 +18494,19 @@ def _seed_taxa(db, rows):
     return out
 
 
+def _file_under_class(db, name):
+    """Put every parentless taxon under a class, as an imported taxonomy does.
+
+    A one-word name links to a species on its own only for a bird, mammal,
+    reptile or amphibian.
+    """
+    class_id = db.conn.execute(
+        "INSERT INTO taxa (name, rank, kingdom) VALUES (?, 'class', 'Animalia')", (name,),
+    ).lastrowid
+    db.conn.execute("UPDATE taxa SET parent_id = ? WHERE parent_id IS NULL AND id != ?", (class_id, class_id))
+    db.conn.commit()
+
+
 def _top_level_species_twin(db, name, taxon_id=None):
     """A top-level species row beside a same-name row filed in the tree.
 
@@ -18599,6 +18616,7 @@ def test_species_queries_use_taxon_rank_and_dedupe_hierarchy_by_taxon(tmp_path):
     taxa = _seed_taxa(db, [
         (2912, "Auriparus flaviceps", "Verdin"),
     ])
+    _file_under_class(db, "Aves")
     db.conn.execute(
         "INSERT INTO taxa (id, name, common_name, rank) "
         "VALUES (38595, 'Remizidae', 'Penduline tits', 'family')"
@@ -19373,7 +19391,7 @@ def test_update_keyword_rename_with_explicit_non_taxonomy_type_skips_taxon_link(
 def test_update_keyword_rename_taxonomy_to_explicit_non_taxonomy_type_does_not_relink(tmp_path):
     """When changing a 'taxonomy' keyword's type to something else AND
     renaming, do not auto-refresh taxon_id to the new name's match.
-    The existing taxon_id is left untouched (no auto-fill, no auto-clear)."""
+    A keyword that is no longer a species keeps no species link."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     taxa = _seed_taxa(db, [
@@ -19399,9 +19417,7 @@ def test_update_keyword_rename_taxonomy_to_explicit_non_taxonomy_type_does_not_r
     ).fetchone()
     assert row["name"] == "Greater Scaup"
     assert row["type"] == "location"
-    assert row["taxon_id"] == pre_taxon_id, (
-        "explicit non-taxonomy type must suppress taxon_id auto-refresh"
-    )
+    assert row["taxon_id"] is None
 
 
 def test_update_keyword_rename_with_empty_taxa_table_no_op(tmp_path):
@@ -23358,6 +23374,7 @@ def test_add_general_keyword_promoted_to_species_prefers_species_rank(tmp_path):
             (41963, "Puma concolor", "Puma", "species"),
         ],
     )
+    _file_under_class(db, "Mammalia")
     db.conn.commit()
     species_taxon = db.conn.execute(
         "SELECT id FROM taxa WHERE rank = 'species'"
@@ -23390,6 +23407,7 @@ def test_rename_keyword_to_matching_taxon_prefers_species_rank(tmp_path):
             (41963, "Puma concolor", "Puma", "species"),
         ],
     )
+    _file_under_class(db, "Mammalia")
     db.conn.commit()
     species_taxon = db.conn.execute(
         "SELECT id FROM taxa WHERE rank = 'species'"
@@ -23522,6 +23540,7 @@ def test_promote_general_row_with_higher_rank_taxon_rebinds_to_species(tmp_path)
             (41963, "Puma concolor", "Puma", "species"),
         ],
     )
+    _file_under_class(db, "Mammalia")
     db.conn.commit()
     genus_taxon = db.conn.execute(
         "SELECT id FROM taxa WHERE rank = 'genus'"

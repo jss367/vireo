@@ -284,7 +284,16 @@ _HIGHLIGHT_PREDICTION_MATCH = f"""
                                ORDER BY {location_pick_order('pr3', 'lp3')}
                                LIMIT 1
                            )
-                           AND sh.species = COALESCE(
+                           AND (EXISTS (
+                               -- Another listed name of the species the
+                               -- highlight is saved under
+                               -- (``species_name_in_use``).
+                               SELECT 1 FROM keywords named
+                               JOIN taxa_common_names listed ON listed.taxon_id = named.taxon_id
+                               WHERE named.name = sh.species
+                                 AND (named.is_species = 1 OR named.type = 'taxonomy')
+                                 AND listed.name = pr.species COLLATE NOCASE
+                           ) OR sh.species = COALESCE(
                                (
                                    -- Root-first, exact spelling:
                                    -- mirror ``resolve_species_display``'s
@@ -367,7 +376,7 @@ _HIGHLIGHT_PREDICTION_MATCH = f"""
                                    LIMIT 1
                                ),
                                pr.species
-                           ) COLLATE NOCASE
+                           ) COLLATE NOCASE)
                      )"""
 _HIGHLIGHT_ELIGIBILITY_FILTER = f"""
                  AND COALESCE(p.flag, 'none') != 'rejected'

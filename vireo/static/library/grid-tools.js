@@ -1,4 +1,4 @@
-import {button,dialog,failure,modal,node,panel,panelSignal,select} from './controls.js';
+import {button,dialog,dismissMenu,el,failure,modal,node,panel,panelSignal,select} from './controls.js';
 import {auditLegend,markAudit,openRuleEditor,request} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
@@ -172,4 +172,24 @@ function reviewLocations(id,time) {
   try { sessionStorage.setItem('vireoLocationReviewReturn',location.href); }
   catch { /* Location review still uses the collection from the URL. */ }
   location.assign('/locations/review?collection_id=' + id + (time ? '&mode=time' : ''));
+}
+
+// Keep one set of inputs, including their persisted values and listeners.
+// Only Browse needs the full row. In a preview grid the task comes first.
+const options = /** @type {HTMLDetailsElement} */ (el('gridOptions'));
+dismissMenu(options);
+/** @param {string} tool @param {boolean} photos */
+export function gridControls(tool,photos) {
+  const settings = el('gridSettings');
+  const size = el('sizeLabel');
+  const order = [el('viewSort'),el('viewGroup'),el('stackLabel')];
+  const browse = tool === 'browse';
+  if (browse && settings.contains(size)) {
+    el('saveView').before(size);
+    options.before(...order);
+  } else if (!browse && !settings.contains(size)) settings.append(size,...order);
+  size.hidden = !photos && tool !== 'keywords';
+  for (const field of order) field.hidden = !photos;
+  options.hidden = browse || size.hidden;
+  if (options.hidden) options.open = false;
 }

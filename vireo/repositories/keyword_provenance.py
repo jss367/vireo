@@ -102,7 +102,7 @@ _MERGE_KEYWORD_ID_ACTIONS = (
 def _read_merge_rows(conn, src_id, dst_id):
     """Return the ``(src, dst)`` keyword rows the merge reads; either may be None."""
     src = conn.execute(
-        "SELECT name, type, is_species, latitude, longitude, accuracy_m, taxon_id, "
+        "SELECT name, type, type_chosen, is_species, latitude, longitude, accuracy_m, taxon_id, "
         "source_taxon_id, place_id FROM keywords WHERE id = ?",
         (src_id,),
     ).fetchone()
@@ -204,9 +204,10 @@ def _fold_keyword_metadata(conn, src, dst, dst_id):
                    latitude          = COALESCE(latitude, ?),
                    longitude         = COALESCE(longitude, ?),
                    taxon_id          = NULL,
-                   source_taxon_id   = NULL
+                   source_taxon_id   = NULL,
+                   type_chosen       = MAX(type_chosen, ?)
                WHERE id = ?""",
-            (src["accuracy_m"], src["latitude"], src["longitude"], dst_id),
+            (src["accuracy_m"], src["latitude"], src["longitude"], src["type_chosen"], dst_id),
         )
     else:
         # Fold ``source_taxon_id`` alongside ``taxon_id``: a
@@ -225,10 +226,11 @@ def _fold_keyword_metadata(conn, src, dst, dst_id):
                    latitude          = COALESCE(latitude, ?),
                    longitude         = COALESCE(longitude, ?),
                    taxon_id          = COALESCE(taxon_id, ?),
-                   source_taxon_id   = COALESCE(source_taxon_id, ?)
+                   source_taxon_id   = COALESCE(source_taxon_id, ?),
+                   type_chosen       = MAX(type_chosen, ?)
                WHERE id = ?""",
             (src["is_species"], src["accuracy_m"], src["latitude"], src["longitude"],
-             src["taxon_id"], src["source_taxon_id"], dst_id),
+             src["taxon_id"], src["source_taxon_id"], src["type_chosen"], dst_id),
         )
 
 
