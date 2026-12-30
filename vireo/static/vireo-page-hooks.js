@@ -40,8 +40,6 @@
     // What the native menu and lightbox act on.
     'getActiveSelection',
     'getGroupModalSelection',
-    'getSelectedPhotoId',
-    'getPhotos',
     'getDetailPhotoId',
     'getPredictions',
     'getSelectedJobId',
@@ -56,7 +54,6 @@
     'stagesPhotoFlags',
     'setFlagFor',
     'setReviewFlag',
-    'setColorLabelFor',
     'setWildlifeExcludedFor',
     'openExportModal',
     'openPhotoExportModal',

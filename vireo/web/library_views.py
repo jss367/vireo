@@ -85,6 +85,26 @@ def _body() -> JsonDict:
     return data
 
 
+def _filter_choices(db: Database, resolved: ResolvedView, facet: object) -> ResponseReturnValue:
+    """Collect scoped suggestions, including clips for the mixed-media species picker."""
+    if not isinstance(facet, dict) or not isinstance(facet.get("field"), str) or facet["field"] not in SUGGEST_FIELDS:
+        raise ValueError("Unknown filter field")
+    query = facet.get("q")
+    if query is not None and not isinstance(query, str):
+        raise ValueError("Expected a filter search term")
+    limit = positive(facet.get("limit", 20))
+    mixed = facet["field"] == "species" and facet.get("videos") is True
+    clips = library_videos.species_counts(resolved) if mixed else []
+    values = db.library.source().get_filter_field_values(
+        facet["field"], rules=resolved.rules, folder_id=resolved.folder,
+        q=query, limit=limit, include_offline_folders=True,
+        include_species=(clip["value"] for clip in clips),
+    )
+    if mixed:
+        return jsonify(values=values, videos=clips)
+    return jsonify(values=values)
+
+
 def create_library_blueprint(
     get_db: GetDb, config: AppConfig, visual: VisualScope, cache: CatalogReadCache, render_cache: RenderCache,
     *, suggest_edits: SuggestEdits,
@@ -241,23 +261,7 @@ def create_library_blueprint(
                     return jsonify(rules=rules, preparation_token=library_actions.preparation_token(db, ids))
                 return jsonify(rules=rules)
             if "facet" in body:
-                facet = body["facet"]
-                if not isinstance(facet, dict) or not isinstance(facet.get("field"), str) or facet["field"] not in SUGGEST_FIELDS:
-                    raise ValueError("Unknown filter field")
-                query = facet.get("q")
-                if query is not None and not isinstance(query, str):
-                    raise ValueError("Expected a filter search term")
-                limit = positive(facet.get("limit", 20))
-                mixed = facet["field"] == "species" and facet.get("videos") is True
-                clips = library_videos.species_counts(resolved) if mixed else []
-                values = db.library.source().get_filter_field_values(
-                    facet["field"], rules=resolved.rules, folder_id=resolved.folder,
-                    q=query, limit=limit, include_offline_folders=True,
-                    include_species=(clip["value"] for clip in clips),
-                )
-                if mixed:
-                    return jsonify(values=values, videos=clips)
-                return jsonify(values=values)
+                return _filter_choices(db, resolved, body["facet"])
             if "photo_id" in body:
                 return jsonify(photo_detail(db, resolved, positive(body["photo_id"])))
             if body.get("ids_only") is True:

@@ -11,24 +11,21 @@ import pytest
 
 _HISTORY = {"beforeHistoryChange", "afterHistoryChange"}
 # The export modal's shared controllers (vireo-export-presets.js,
-# vireo-export-collisions.js) call back into Browse and the Photo Editor.
+# vireo-export-collisions.js) call back into Library and the Photo Editor.
 _EXPORT_MODAL = {
     "applyExportPreset", "markExportCustom", "updateExportFormatControls",
     "updateExportPreview", "selectedExportMetadataFields", "buildExportPreflightRequest",
 }
 
 EXPECTED_HOOKS = {
-    "/library": {
-        "getPhotoMenuOptions", "getActiveSelection", "getSelectedPhotoId", "getPhotos", "getDetailPhotoId",
-        "openBrowseShortcutPhoto", "moveBrowseSelection", "batchSetRating",
-        "batchSetFlag", "setRatingFor", "setFlagFor", "setColorLabelFor",
-        "setWildlifeExcludedFor", "openExportModal", "openPhotoExportModal",
-        "revealPhoto", "copyPhotoPaths", "openBrowseCompare", "openBestBatchForIds",
-        "openSelectedInBurstReview", "batchAddKeyword",
-        "addToCollection", "openCaptureTimeModal", "batchDelete",
-        "removeDeletedLightboxPhoto", "getLightboxListPosition",
-        "afterHistoryChange", "runSync",
-    } | _EXPORT_MODAL,
+    "/library": _HISTORY | {
+        "getPhotoMenuOptions", "getActiveSelection", "getDetailPhotoId", "openLibraryTool", "runSync",
+        "openBrowseShortcutPhoto", "moveBrowseSelection", "batchSetRating", "batchSetFlag",
+        "openExportModal", "openPhotoExportModal", "openBrowseCompare", "openBestBatchForIds",
+        "openSelectedInBurstReview", "batchAddKeyword", "addToCollection", "openCaptureTimeModal",
+        "batchDelete", "removeDeletedLightboxPhoto", "getLightboxListPosition", "getLightboxOpenOptions",
+        "applyExportPreset", "markExportCustom", "selectedExportMetadataFields", "updateExportFormatControls",
+    },
     "/misses": {
         "getActiveSelection", "openBrowseShortcutPhoto", "afterHistoryChange",
         "batchDelete", "loadMisses",

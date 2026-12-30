@@ -18,10 +18,10 @@
 import { buildPhotoMenu } from './navbar-photo-menu.js';
 import { requestRemoval } from './navbar-offline-removal.js';
 import { navbarState } from './navbar-state.js';
-import { closeCommandPalette, vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
+import { vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
 import { vireoEditNav } from './navbar-edit-nav.js';
 import {
-  closeContextMenu, closeReportModal, coerceSelectionOnContext, openContextMenu, openInBrowse,
+  closeContextMenu, coerceSelectionOnContext, openContextMenu, openInBrowse,
 } from './navbar-report-context-menu.js';
 import { vireoRefreshNavigationHrefs } from './navbar-tabs.js';
 import { openSubjectBox } from './lightbox/subject-box.js';
@@ -29,34 +29,28 @@ import { lbState } from './lightbox/shared-state.js';
 import { setLightboxReadOnlyMode, vireoLightboxSession } from './lightbox/state.js';
 import { buildSpeciesHighlightMenuItems, buildSpeciesRepresentativeMenuItems } from './lightbox/curation.js';
 import {
-  _vireoPairKnownByPhoto, _vireoPairSource, vireoPhotoHasOrientationEdit, vireoPhotoIsRawJpegPair,
+  _vireoPairSource, vireoPhotoHasOrientationEdit, vireoPhotoIsRawJpegPair,
   vireoPreviewUrl, vireoRememberPhotoEditRecipe, vireoRememberPhotoPair, vireoThumbnailUrl,
   vireoTogglePairSource, vireoUpdatePairSourceControls,
 } from './lightbox/edits.js';
 import { clearLightboxProvisionalFlags, setLightboxProvisionalFlag } from './lightbox/flags.js';
 import { _lbRecipeHasGeometricEdit } from './lightbox/overlays.js';
 import {
-  exitLightboxFullscreen, lightboxNav, openLightbox, requestLightboxFullscreen,
+  lightboxNav, openLightbox, requestLightboxFullscreen,
   vireoRefreshEditRecipeCache,
 } from './lightbox/navigation.js';
 import { closeLightbox } from './lightbox/controls.js';
 import { refreshLightboxCounter } from './lightbox/open-image.js';
 import { showDeleteDialog } from './lightbox/delete.js';
-import { closeInatModal, submitToInat, submitToInatBatch } from './lightbox/inat.js';
+import { closeInatModal, submitToInat } from './lightbox/inat.js';
 import { defaultsFor } from './shortcuts/labels.js';
 import { formatShortcut, matchesShortcut, parseShortcut } from './lightbox/keyboard.js';
-import { openPipeline } from './navbar-pipeline-inspector.js';
-import { findSimilar } from './navbar-similar-photos.js';
 import {
   buildOpenInEditorMenuItems, doRedo, doUndo, formatDuration, formatJobType,
   getThemeList, handleNativeMenuCommand, invalidateEditorsCache, isAdvancedMode,
   nativeMenuActivePhotoIds, openExternalLink, preferredScrollBehavior, renderHistoryControls,
   safeEventSource, setTheme, showRevealFeedback, showToast, vireoHistoryBusy,
 } from './navbar-shared-helpers.js';
-import {
-  _reconcileMissingFoldersInitSnapshot, markMissingFoldersReconciliationPending, missingFolders,
-} from './navbar-folder-banners.js';
-
 /* ---------- Helpers every page uses ---------- */
 Object.assign(window, {
   requestRemoval: requestRemoval,
@@ -78,7 +72,6 @@ Object.assign(window, {
 Object.assign(window, {
   handleNativeMenuCommand: handleNativeMenuCommand,
   nativeMenuActivePhotoIds: nativeMenuActivePhotoIds,
-  closeCommandPalette: closeCommandPalette,
   vireoSetNumberedNavigationMode: vireoSetNumberedNavigationMode,
   vireoRefreshNavigationHrefs: vireoRefreshNavigationHrefs,
   vireoEditNav: vireoEditNav,
@@ -86,10 +79,7 @@ Object.assign(window, {
   buildPhotoMenu: buildPhotoMenu,
   closeContextMenu: closeContextMenu,
   coerceSelectionOnContext: coerceSelectionOnContext,
-  closeReportModal: closeReportModal,
   openInBrowse: openInBrowse,
-  findSimilar: findSimilar,
-  openPipeline: openPipeline,
 });
 
 /* ---------- Undo/redo ---------- */
@@ -116,14 +106,12 @@ Object.assign(window, {
   lightboxNav: lightboxNav,
   refreshLightboxCounter: refreshLightboxCounter,
   requestLightboxFullscreen: requestLightboxFullscreen,
-  exitLightboxFullscreen: exitLightboxFullscreen,
   setLightboxReadOnlyMode: setLightboxReadOnlyMode,
   setLightboxProvisionalFlag: setLightboxProvisionalFlag,
   clearLightboxProvisionalFlags: clearLightboxProvisionalFlags,
   showDeleteDialog: showDeleteDialog,
   closeInatModal: closeInatModal,
   submitToInat: submitToInat,
-  submitToInatBatch: submitToInatBatch,
   buildSpeciesHighlightMenuItems: buildSpeciesHighlightMenuItems,
   buildSpeciesRepresentativeMenuItems: buildSpeciesRepresentativeMenuItems,
   _lbRecipeHasGeometricEdit: _lbRecipeHasGeometricEdit,
@@ -141,13 +129,6 @@ Object.assign(window, {
   vireoUpdatePairSourceControls: vireoUpdatePairSourceControls,
   vireoTogglePairSource: vireoTogglePairSource,
   _vireoPairSource: _vireoPairSource,
-  _vireoPairKnownByPhoto: _vireoPairKnownByPhoto,
-});
-
-/* ---------- Missing-folder banner state Browse reconciles with ---------- */
-Object.assign(window, {
-  _reconcileMissingFoldersInitSnapshot: _reconcileMissingFoldersInitSnapshot,
-  markMissingFoldersReconciliationPending: markMissingFoldersReconciliationPending,
 });
 
 /* ---------- Live state, as read-only accessors ---------- */
@@ -155,14 +136,9 @@ Object.assign(window, {
 function publishReadOnly(name, get) {
   Object.defineProperty(window, name, {get: get, configurable: true, enumerable: true});
 }
-// The lightbox's session (pages ask it which photo is open), the list the open
-// lightbox navigates (Browse, Highlights and the sync panel replace or compare
-// it), whether the lightbox is open, and the banner's snapshot version Browse
-// compares against its own init snapshot.
+// Pages read the current lightbox session and its navigation list.
 publishReadOnly('vireoLightboxSession', function() { return vireoLightboxSession; });
 publishReadOnly('_lightboxPhotoList', function() { return lbState.photoList; });
-publishReadOnly('_lbEscToken', function() { return lbState.escToken; });
-publishReadOnly('_missingFoldersSnapshotVersion', function() { return missingFolders.snapshotVersion; });
 
 /* ---------- Shared state pages also write ---------- */
 /**

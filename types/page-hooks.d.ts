@@ -6,11 +6,6 @@
 // Every hook is optional: shared code asks for one with Vireo.pageHook(name)
 // and falls back (or reports the command as unavailable) when it is null.
 
-interface VireoHookPhoto {
-  id: number;
-  filename?: string;
-}
-
 type VireoHookFlag = 'flagged' | 'rejected' | 'none';
 type VireoHistoryOperation = 'undo' | 'redo';
 
@@ -27,10 +22,6 @@ interface VireoPageHooks {
   getActiveSelection?(): number[];
   /** The photos selected in an open Group Review modal, or [] when none is. */
   getGroupModalSelection?(): number[];
-  /** The single photo the page has focused, when it tracks one. */
-  getSelectedPhotoId?(): number | null;
-  /** The page's loaded photo list, for opening a selected photo in the lightbox. */
-  getPhotos?(): VireoHookPhoto[];
   /** The photo whose detail panel is showing, whose image the lightbox refreshes after edits. */
   getDetailPhotoId?(): number | null;
   /** Switch tools within the current library view without reloading the page. */
@@ -60,7 +51,6 @@ interface VireoPageHooks {
   stagesPhotoFlags?(photoId: number): boolean;
   setFlagFor?(photoId: number, flag: VireoHookFlag): Promise<unknown>;
   setReviewFlag?(photoId: number, flag: VireoHookFlag): Promise<unknown>;
-  setColorLabelFor?(photoId: number, color: string | null): unknown;
   /** Resolves false when the change was refused. */
   setWildlifeExcludedFor?(photoId: number, excluded: boolean): Promise<boolean | void>;
   openExportModal?(): unknown;

@@ -45,32 +45,15 @@ export const missingFolders = {
   mutationGen: 0,
   mutationInFlight: 0,
   mutationEpoch: 0,
-  // When Browse abandons its short-term retry loop after a folder-health event
-  // (``/api/folders`` stayed down through every retry), the pre-transition
-  // grid/tree is still on screen but ``missingFolders.lastIds`` has already
-  // advanced to the post-transition IDs. The normal 10-minute poll then sees
-  // unchanged IDs and never re-emits, so the page stays stale until an
-  // unrelated health flip or a reload. This flag
-  // tells the next successful poll to dispatch a synthetic reconciliation
-  // event regardless of the ID diff, so Browse can retry the refresh once the
-  // endpoint recovers.
-  reconciliationPending: false,
-  // Incremented whenever a GET, POST, or Browse init snapshot becomes the
-  // client-side baseline. Browse captures this immediately before requesting
-  // /api/browse/init, which lets it distinguish a baseline that was already
-  // applied (init is newer) from one that landed while init was in flight
-  // (the later observation remains authoritative).
+  // Incremented whenever a poll or a manual health check updates the baseline.
   snapshotVersion: 0,
   // Monotonic SQLite-backed observation marker returned by every server
   // endpoint that can establish the missing-folder baseline. Unlike client
   // request generations, this orders responses even when an older server read
-  // is delivered before a newer init response is applied.
+  // finishes after a newer observation has been applied.
   /** @type {number | null} */
   serverVersion: null,
 };
-export function markMissingFoldersReconciliationPending() {
-  missingFolders.reconciliationPending = true;
-}
 
 /** @param {unknown} value */
 function _parseFolderHealthVersion(value) {
@@ -130,52 +113,6 @@ function _updateMissingFoldersBanner(folders) {
     banner.style.display = 'none';
     _missingBannerDismissedCount = 0;
   }
-}
-
-// Reconcile the missing-folder IDs bundled into /api/browse/init with the
-// navbar poll/POST baseline. If the baseline version has not changed since
-// the init request began, init is known to be the newer observation: adopt
-// it and update the banner without dispatching a backwards transition. If
-// the version changed in flight, keep that later observation and dispatch
-// init→current so Browse discards its stale init payload.
-/** @param {number[]} initIds @param {number} snapshotVersionAtStart @param {string} source @param {unknown} [initServerVersion] */
-export function _reconcileMissingFoldersInitSnapshot(
-  initIds, snapshotVersionAtStart, source, initServerVersion
-) {
-  const currentIds = initIds.slice().sort((a, b) => a - b);
-  const serverVersion = _parseFolderHealthVersion(initServerVersion);
-  let initIsNewer;
-  if (missingFolders.serverVersion === null || serverVersion === null) {
-    initIsNewer = missingFolders.lastIds === null ||
-      snapshotVersionAtStart === missingFolders.snapshotVersion;
-  } else if (serverVersion !== missingFolders.serverVersion) {
-    initIsNewer = serverVersion > missingFolders.serverVersion;
-  } else {
-    initIsNewer = missingFolders.lastIds === null ||
-      snapshotVersionAtStart === missingFolders.snapshotVersion;
-  }
-  if (initIsNewer) {
-    missingFolders.lastIds = currentIds;
-    if (serverVersion !== null) missingFolders.serverVersion = serverVersion;
-    missingFolders.snapshotVersion++;
-    _updateMissingFoldersBanner(currentIds.map(id => ({ id })));
-    return false;
-  }
-  const dispatched = _dispatchFolderHealthChangeFromIds(
-    currentIds, missingFolders.lastIds || [], source);
-  if (dispatched) return true;
-  // A higher server version proves the init payload is stale even when the
-  // missing-ID set is unchanged (for example a healthy folder was linked,
-  // unlinked, inserted, or deleted). Force the conservative no-ID refresh so
-  // bootstrap does not render the obsolete folder tree/photo grid.
-  if (serverVersion !== null && missingFolders.serverVersion !== null &&
-      serverVersion < missingFolders.serverVersion) {
-    document.dispatchEvent(new CustomEvent('vireo:folder-health-changed', {
-      detail: { restored: [], wentMissing: [], source },
-    }));
-    return true;
-  }
-  return false;
 }
 
 // Wait for every in-flight POST mutation to settle, then run one
@@ -251,21 +188,7 @@ export async function checkMissingFolders() {
       return;
     }
     const currentIds = folders.map(f => f.id).sort((a, b) => a - b);
-    const dispatched = _dispatchFolderHealthChangeFromIds(
-      missingFolders.lastIds, currentIds, 'poll');
-    // Browse abandoned an earlier refresh because ``/api/folders`` stayed
-    // down through every retry; ``missingFolders.lastIds`` was already
-    // advanced then, so this poll's diff can be empty even though the page
-    // is still on pre-transition data. Force a synthetic reconciliation so
-    // Browse re-attempts the refresh now that the endpoint is answering
-    // again. Empty restored/wentMissing routes through the conservative
-    // reload path in ``folderHealthTouchesActiveScope``.
-    if (!dispatched && missingFolders.reconciliationPending) {
-      document.dispatchEvent(new CustomEvent('vireo:folder-health-changed', {
-        detail: { restored: [], wentMissing: [], source: 'poll-reconcile' },
-      }));
-    }
-    missingFolders.reconciliationPending = false;
+    _dispatchFolderHealthChangeFromIds(missingFolders.lastIds, currentIds, 'poll');
     missingFolders.lastIds = currentIds;
     if (serverVersion !== null) missingFolders.serverVersion = serverVersion;
     missingFolders.snapshotVersion++;
