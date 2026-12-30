@@ -259,6 +259,10 @@ class KeywordRepository:
         If a keyword with the same name but different casing exists, reuses
         the existing one rather than creating a duplicate.
 
+        A confirmed species whose name no keyword holds reuses the name the
+        catalog already has for that species ("Eurasian Kestrel" finds
+        "Common kestrel"), so one species does not get two keywords.
+
         For new species keywords, auto-detects the user's casing convention
         from existing keywords and applies it (unless overridden by config).
 
@@ -327,6 +331,10 @@ class KeywordRepository:
             self._promote_candidate_type(existing, is_species, kw_type)
             return existing["id"]
 
+        if is_species and parent_id is None:
+            in_use = self._taxa.species_name_in_use(name)
+            if in_use is not None:
+                return self.add(in_use, is_species=True)
         name, kw_type, taxon_id = self._new_keyword_name_and_type(
             name, parent_id, is_species, kw_type,
         )

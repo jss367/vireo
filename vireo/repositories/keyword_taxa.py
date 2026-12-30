@@ -214,6 +214,9 @@ class KeywordTaxonRepository:
         hierarchy buckets and species curation on the same root key while the
         photo itself retains the hierarchy-bearing keyword association.
 
+        A name no keyword holds resolves to the name the catalog already uses
+        for the same species (``species_name_in_use``), before case 4.
+
         Pass ``apply_case_convention=False`` to skip case 4 and return the
         caller's own spelling when nothing is stored. Callers that *display*
         the result want "the spelling some row actually holds, or the name I
@@ -248,6 +251,9 @@ class KeywordTaxonRepository:
         linked_display = self._linked_taxon_display(name)
         if linked_display is not None:
             return linked_display
+        in_use = self.species_name_in_use(name)
+        if in_use is not None:
+            return in_use
         if not apply_case_convention:
             return name
         convention = (
@@ -258,6 +264,45 @@ class KeywordTaxonRepository:
         if convention:
             return apply_species_case_convention(name, convention)
         return name
+
+
+    def species_name_in_use(self, name: str) -> str | None:
+        """The name the catalog already uses for the species ``name`` lists, if any.
+
+        A species has several common names, and models and field guides pick
+        different ones: a "Eurasian Kestrel" is the "Common kestrel" the
+        catalog already has. None when a species keyword holds ``name``
+        itself, when the taxonomy lists ``name`` for no species or for more
+        than one, and when the catalog has only a more specific label of the
+        species (Audubon's Warbler for Yellow-rumped Warbler), which the
+        taxonomy does not list as one of its names. Of several names in use,
+        the species' preferred common name comes first, then a root keyword.
+        """
+        if self.conn.execute(
+            "SELECT 1 FROM keywords WHERE name = ? COLLATE NOCASE "
+            "AND (is_species = 1 OR type = 'taxonomy') LIMIT 1",
+            (name,),
+        ).fetchone():
+            return None
+        taxa: set[int] = set()
+        for variant in taxon_lookup_variants(name):
+            taxa.update(row[0] for row in self.conn.execute(
+                "SELECT t.id FROM taxa_common_names n JOIN taxa t ON t.id = n.taxon_id "
+                "WHERE n.name = ? COLLATE NOCASE AND t.rank = 'species'",
+                (variant,),
+            ))
+        if len(taxa) != 1:
+            return None
+        row = self.conn.execute(
+            """SELECT k.name FROM keywords k JOIN taxa t ON t.id = k.taxon_id
+               WHERE k.taxon_id = ? AND (k.is_species = 1 OR k.type = 'taxonomy')
+                 AND EXISTS (SELECT 1 FROM taxa_common_names n
+                             WHERE n.taxon_id = t.id AND n.name = k.name COLLATE NOCASE)
+               ORDER BY (k.name = t.common_name COLLATE NOCASE) DESC, (k.parent_id IS NOT NULL), k.id
+               LIMIT 1""",
+            tuple(taxa),
+        ).fetchone()
+        return row["name"] if row else None
 
 
     def _linked_taxon_display(self, name: str) -> str | None:
