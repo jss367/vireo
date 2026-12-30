@@ -2,6 +2,7 @@
 // ES module.
 
 import { markChanged } from './crop.js';
+import { ensureLocalMask, rebuildLocalSection } from './local-adjustments.js';
 import { previewRecipeFor, recipeKey, syncControls } from './recipe.js';
 import { safeFetch, showToast } from './shared.js';
 import { cloneRecipe, editorErrorMessage, setAutoToneStatus, state } from './state.js';
@@ -75,17 +76,31 @@ function autoToneButtons() {
     // applying it would overwrite newer edits.
     var startKey = recipeKey(state.recipe);
     var analysed = previewRecipeFor(state.recipe, true);
-    delete analysed.local;
+    // The server recognizes its own unmodified range when changing styles.
+    // Local settings never enter the global fit.
+    const maskSeq = state.localMaskUpdateSeq;
+    const current = () => state.photoId === photoId && state.loadSeq === loadSeq &&
+      state.localMaskUpdateSeq === maskSeq && recipeKey(state.recipe) === startKey;
     /** @type {EditorAutoTone} */ var result = await safeFetch('/api/photos/' + photoId + '/auto-tone?style=' + style +
       '&recipe=' + encodeURIComponent(JSON.stringify(analysed)), {}, {toast: false});
-    if (state.photoId !== photoId || state.loadSeq !== loadSeq ||
-        recipeKey(state.recipe) !== startKey) return;
+    if (!current()) return;
+    const localOff = state.recipe.disabledSections?.includes('local') || (state.recipe.local && !analysed.local);
+    const ranges = localOff ? undefined : result.subject_ranges;
+    const addingLift = ranges && !state.recipe.local?.ranges?.length && ranges.length > 0;
+    if (addingLift) {
+      // Freeze the mask just as for a hand-made range. A stale response or a
+      // failed snapshot must never leave half of the fit in the recipe.
+      const snapshot = await ensureLocalMask().catch(() => null);
+      if (!snapshot || !current() || snapshot !== state.localMask) return;
+      if (!state.recipe.local) state.localDraft.feather = 6;
+    }
+    if (ranges) rebuildLocalSection(ranges);
     var auto = result.adjustments || {};
 
     // Replace the fitted controls; keep every other choice (white balance,
     // presence, detail, curves, HSL, grading, denoise mode) as it was.
     var adj = cloneRecipe(state.recipe.adjustments || {});
-    var changedControls = false;
+    var changedControls = !!ranges;
     AUTO_TONE_KEYS.forEach(function(k) {
       var value = Number(auto[k] || 0);
       if (Math.abs(Number(adj[k] || 0) - value) > 0.000001) changedControls = true;
@@ -98,7 +113,8 @@ function autoToneButtons() {
     syncControls();
     markChanged(true);
     message = meteringMessage(style, result);
-    if (!changedControls) message += ' · No change';
+    if (addingLift) message += ' · Lifted subject shadows';
+    else if (!changedControls) message += ' · No change';
     else if (!AUTO_TONE_KEYS.some(k => adj[k])) message += ' · Tone reset';
   } catch (e) {
     if (state.photoId !== photoId || state.loadSeq !== loadSeq) return;

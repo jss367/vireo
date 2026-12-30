@@ -30,8 +30,9 @@ Three styles share that fit:
   subject   exposes for the subject the way a photographer does for a bird
             against a bright sky: meters the subject alone and lets the
             background go bright, but stops before a toned sky turns white
-            and lifts a still-dark subject with Shadows instead. Without a
-            subject it is the same as balanced.
+            and lifts a still-dark subject with Shadows. A mask lets the
+            editor open up dark plumage separately when Shadows runs out.
+            Without a subject it is the same as balanced.
   gentle    balanced at half strength, for a photo whose mood is already
             right: every fitted control moves half as far.
 
@@ -162,7 +163,7 @@ MIN_COLOURED_SHARE = 0.15
 
 # Subject style: the subject is metered all the way to mid-grey, up to this
 # many stops, and brightening stops before the background turns white
-# (``_sky_guard``) or the subject's 80th percentile passes HIGHLIGHT_GUARD. Not a higher percentile: a refined detection box
+# (``_sky_guard``) or the subject's 80th percentile passes HIGHLIGHT_GUARD. A refined detection box
 # still holds a fringe of bright backdrop, which would stop a dark bird
 # against the sky after a stop or so.
 SUBJECT_STYLE_EXPOSURE_LIMIT = 4.0
@@ -178,6 +179,12 @@ SKY_PALE_ALLOWANCE = 0.05
 # level, and never past the limit, where a dark bird turns grey and noisy.
 SUBJECT_STYLE_LIFT_TARGET = 0.32
 SUBJECT_STYLE_SHADOWS_LIMIT = 60.0
+
+# The breast can dominate the median while a shaded face disappears. Look
+# at the lower tenth after blacks and contrast. Avoid outlining tiny birds.
+SUBJECT_DARK_DETAIL = 0.22
+MIN_LIFT_COVERAGE = 0.005
+
 
 STYLES = ("balanced", "subject", "gentle")
 
@@ -441,15 +448,14 @@ def _fit_exposure(fitter, rgb, weights, *, input_linear, white_balance, expose_f
         ))
     ev = _round_toward(ev, 0.1)
     if ev > 0:
-        if expose_for_subject:
-            sky_kept = _sky_guard(base)
+        sky_kept = _sky_guard(base) if expose_for_subject else None
 
-            def guarded(amount):
-                r = fitter.render({"exposure": amount})
-                return r.subject(SUBJECT_STYLE_GUARD_QUANTILE) <= HIGHLIGHT_GUARD and sky_kept(r)
-        else:
-            def guarded(amount):
-                return fitter.render({"exposure": amount}).frame(0.99) <= HIGHLIGHT_GUARD
+        def guarded(amount):
+            r = fitter.render({"exposure": amount})
+            if sky_kept is None:
+                return r.frame(0.99) <= HIGHLIGHT_GUARD
+            return r.subject(SUBJECT_STYLE_GUARD_QUANTILE) <= HIGHLIGHT_GUARD and sky_kept(r)
+
         ev = _largest(ev, guarded, step=0.1)
     return ev, low_key
 
@@ -636,7 +642,7 @@ def _fit_colour(fitter, adj):
 
 def fit(
     rgb, *, input_linear=False, range_sigma=0.0, subject=None,
-    white_balance=None, presence=None, presence_scale=1.0, style="balanced",
+    white_balance=None, presence=None, presence_scale=1.0, style="balanced", allow_local=False,
 ):
     """Fit Auto Tone to a pre-tone RGB buffer.
 
@@ -649,13 +655,15 @@ def fit(
         white_balance, presence: the photo's current white balance and
             texture/clarity/dehaze, rendered during the fit but not changed.
         presence_scale: output pixels per native pixel, for presence radii.
+        allow_local: the caller has a real subject mask for a local lift.
         style: one of ``STYLES`` (see the module docstring).
 
     Returns:
         ``{"adjustments": {...}, "metering": "subject"|"frame",
         "style": style, "notes": [...]}`` where ``adjustments`` holds the
         eight fitted controls (zeros included) and ``notes`` lists, in plain
-        words, what the fit changed and why.
+        words, what the fit changed and why. With a mask, optional
+        ``subject_ranges`` supplies the local lift for a shaded subject.
     """
     if style not in STYLES:
         raise ValueError(f"unknown Auto Tone style: {style!r}")
@@ -722,18 +730,40 @@ def fit(
     adj["saturation"] = 0.0
     _fit_colour(fitter, adj)
 
+    return _fit_result(fitter, adj, style, allow_local)
+
+
+def _subject_lift():
+    # Match the publication lift's fade on bright bills and gaps in the mask.
+    return {
+        "name": "Auto: Subject shadows", "region": "subject", "mode": "intersect",
+        "low": 0, "high": 40, "softness": 18, "adjustments": {"exposure": 0.55},
+    }
+
+
+def _fit_result(fitter, adj, style, allow_local):
+    weights = fitter.subject
+    has_subject = weights is not None
     adjustments = {k: (float(v) + 0.0) for k, v in adj.items()}
     if style == "gentle":
         adjustments = gentle_adjustments(adjustments)
     notes = _describe(adjustments)
     if style == "subject" and not has_subject:
         notes.insert(0, "no subject found, so metered the whole frame as Balanced does")
-    return {
+    result = {
         "adjustments": adjustments,
         "metering": "subject" if has_subject else "frame",
         "style": style,
         "notes": notes,
     }
+    if (
+        allow_local and style == "subject" and weights is not None
+        and adjustments["shadows"] == SUBJECT_STYLE_SHADOWS_LIMIT
+        and weights.mean() >= MIN_LIFT_COVERAGE
+        and fitter.render(adjustments).subject(0.10) < SUBJECT_DARK_DETAIL
+    ):
+        result["subject_ranges"] = [_subject_lift()]
+    return result
 
 
 def _subject_image(size, mask=None, box=None):
@@ -805,7 +835,9 @@ def fit_loaded_image(
     active SAM mask, 'L') or ``box`` (primary detection, normalized) marks
     the subject in source space; ``style`` is passed to :func:`fit`. The
     result of :func:`fit` gains
-    ``subject_source``: "mask", "detection", or None.
+    ``subject_source``: "mask", "detection", or None. When present,
+    ``subject_ranges`` replaces only the local ranges, retaining the snapshot,
+    regions and denoising. An empty list clears a previous automatic lift.
     """
     from PIL import Image
 
@@ -872,7 +904,22 @@ def fit_loaded_image(
         white_balance=adjustments.get("white_balance"),
         presence={k: adjustments.get(k) for k in _PRESENCE_KEYS},
         presence_scale=scale,
-        style=style,
+        style=style, allow_local=subject_source == "mask",
     )
     result["subject_source"] = subject_source if result["metering"] == "subject" else None
+    _preserve_local_edits(result, normalized.get("local", {}))
     return result
+
+
+def _preserve_local_edits(result, local):
+    # A range the photographer adjusted belongs to them. Never stack a
+    # second lift, change their ranges or replace a manual subject tone.
+    ranges = local.get("ranges", [])
+    if "subject_ranges" not in result:
+        if _subject_lift() in ranges:
+            result["subject_ranges"] = [r for r in ranges if r != _subject_lift()]
+    elif ranges or any(
+        r["region"] == "subject" and {"exposure", "highlights", "shadows", "contrast"} & r["adjustments"].keys()
+        for r in local.get("regions", [])
+    ):
+        del result["subject_ranges"]

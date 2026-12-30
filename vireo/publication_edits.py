@@ -231,7 +231,15 @@ def tone_options(plan, original, photo, directory, owner):
         and (original.glare > 0.03 or original.middle < 85 or reduction)
     ):
         try:
-            options.append(_local_recipe(photo, directory, owner, original, tone, reduction))
+            local = _local_recipe(photo, directory, owner, original, tone, reduction)
+            options.append(local)
+            if plan.subject_ranges and plan.subject is not None:
+                # Compare the fitted lift independently of the other local
+                # option. Combining their subject adjustments doubles the lift.
+                options.append({
+                    "adjustments": {**plan.subject, **detail},
+                    "local": {"mask": local["local"]["mask"], "ranges": plan.subject_ranges},
+                })
         except OSError, ValueError:
             log.warning("Local publication edit unavailable for photo %d", photo["id"], exc_info=True)
     elif original.middle < 48 and plan.subject is not None:
