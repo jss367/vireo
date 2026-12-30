@@ -383,7 +383,7 @@ def test_pipeline_review_encounter_time_range_includes_capture_date(
         has_text=("Aug 15, 2026 · 10:12:03 AM–10:15:47 AM" if time_format == "12h"
                   else "Aug 15, 2026 · 10:12:03–10:15:47"),
     )
-    expect(same_day).to_have_count(2)  # Top header and repeated bottom bar.
+    expect(same_day).to_have_count(1)
 
     page.evaluate(
         """() => {
@@ -399,7 +399,7 @@ def test_pipeline_review_encounter_time_range_includes_capture_date(
         has_text=("Aug 15, 2026 11:59:52 PM – Aug 16, 2026 12:01:14 AM" if time_format == "12h"
                   else "Aug 15, 2026 23:59:52 – Aug 16, 2026 00:01:14"),
     )
-    expect(across_days).to_have_count(2)
+    expect(across_days).to_have_count(1)
 
 
 def test_pipeline_review_can_hide_encounters_without_species_suggestions(
@@ -427,7 +427,7 @@ def test_pipeline_review_can_hide_encounters_without_species_suggestions(
     page.goto(f"{live_server['url']}/pipeline/review")
 
     expect(page.locator(".encounter-card")).to_have_count(3)
-    expect(page.locator(".species-widget .species-name.missing")).to_have_count(2)
+    expect(page.locator(".species-widget .species-name.missing")).to_have_count(1)
 
     hide_missing = page.locator("#hideWithoutSuggestionsBtn")
     hide_missing.click()
@@ -449,7 +449,7 @@ def test_pipeline_review_can_hide_encounters_without_species_suggestions(
 
     hide_missing.click()
     expect(page.locator(".encounter-card")).to_have_count(2)
-    expect(page.locator(".species-widget .species-name.missing")).to_have_count(2)
+    expect(page.locator(".species-widget .species-name.missing")).to_have_count(1)
 
 
 def test_pipeline_review_search_matches_filename_without_species_predictions(

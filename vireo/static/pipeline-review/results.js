@@ -221,7 +221,7 @@ export function renderResults() {
           html += renderSpeciesWidget(enc, ei, 'burst', bi);
         }
         if (!burst.species_override && requireReviewValue(enc).bursts.length > 1) {
-          html += '<span class="burst-species-edit"' + renderedAction('click', 'toggleSpeciesDropdown', {enc: ei, burst: bi, pos: 'top'}) + '>&#9998;</span>';
+          html += '<span class="burst-species-edit"' + renderedAction('click', 'toggleSpeciesDropdown', {enc: ei, burst: bi}) + '>&#9998;</span>';
         }
         html += renderBurstSpeciesConflict(enc, ei, burst, bi, speciesConflictEvidence, inScope);
         html += renderGroupRejectButton('burst', ei, bi, visibleBurstIds, photoMap);
@@ -246,14 +246,6 @@ export function renderResults() {
         html += renderPhotoCard(p, null, null, speciesConflictEvidence[pid]);
       });
     }
-
-    // Bottom bar — same controls as the top header so confirming after
-    // scrolling through a long encounter doesn't require scrolling back up.
-    html += '<div class="encounter-header encounter-footer">';
-    html += renderSpeciesWidget(enc, ei, 'encounter', null, 'bot');
-    html += '<span class="encounter-meta" style="flex:1;">';
-    html += encMeta;
-    html += '</span></div>';
 
     html += '</div></div>';
     cards.push({index: ei, html: html});

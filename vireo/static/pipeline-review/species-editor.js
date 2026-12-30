@@ -38,11 +38,9 @@ function speciesConfirmPendingFor(enc, burstIdx) {
   return !!speciesConfirmInFlight[speciesConfirmPhotoKey(photoIds)];
 }
 
-/** @param {ReviewEncounter} enc @param {number} encIdx @param {string} level @param {number | null} [burstIdx] @param {string} [pos] */
-export function renderSpeciesWidget(enc, encIdx, level, burstIdx, pos) {
+/** @param {ReviewEncounter} enc @param {number} encIdx @param {string} level @param {number | null} [burstIdx] */
+export function renderSpeciesWidget(enc, encIdx, level, burstIdx) {
   // level: 'encounter' or 'burst'
-  // pos:   'top' (default) or 'bot' — disambiguates the duplicated bottom widget
-  pos = pos || 'top';
   var isConfirmed, displayName, candidateSpecies;
   if (level === 'burst') {
     var burst = enc.bursts[burstIdx ?? -1];
@@ -71,33 +69,31 @@ export function renderSpeciesWidget(enc, encIdx, level, burstIdx, pos) {
   var badge = isConfirmed ? '&#10003;' : (hasCandidate ? '?' : '+');
   var widgetCls = level === 'burst' ? 'burst-species-widget' : 'species-widget';
 
-  var idKey = (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
-  var html = '<span class="' + widgetCls + '" data-species-widget="1" data-level="' + level + '" data-enc="' + encIdx + '" data-burst="' + (burstIdx != null ? burstIdx : '') + '" data-pos="' + pos + '">';
+  var idKey = burstIdx != null ? burstIdx : 'enc';
+  var html = '<span class="' + widgetCls + '" data-species-widget="1" data-level="' + level + '" data-enc="' + encIdx + '" data-burst="' + (burstIdx != null ? burstIdx : '') + '">';
   html += '<span class="species-name ' + cls + '" title="' + (isPending ? 'Confirming species...' : (hasCandidate ? 'Change species' : 'Add species')) + '"'
-    + (isPending ? '' : renderedAction('click', 'toggleSpeciesDropdown', {enc: encIdx, burst: burstIdx, pos: pos}))
+    + (isPending ? '' : renderedAction('click', 'toggleSpeciesDropdown', {enc: encIdx, burst: burstIdx}))
     + '>' + escapeHtml(displayName) + '</span>';
   html += '<span class="species-badge ' + cls + '">' + badge + '</span>';
   if (!isConfirmed && hasCandidate) {
     html += '<button class="species-confirm-btn"' + renderedAction('click', 'confirmSpecies', {enc: encIdx, burst: burstIdx}) + ' title="' + (isPending ? 'Confirming species...' : 'Confirm as ' + escapeHtml(displayName)) + '"' + (isPending ? ' disabled aria-busy="true"' : '') + '>&#10003;</button>';
   }
 
-  // Dropdown — bottom-bar widget opens upward to stay inside the card
-  var dropdownCls = 'species-dropdown' + (pos === 'bot' ? ' up' : '');
-  html += '<div class="' + dropdownCls + '" id="spDrop_' + encIdx + '_' + idKey + '"></div>';
+  html += '<div class="species-dropdown" id="spDrop_' + encIdx + '_' + idKey + '"></div>';
   html += '</span>';
   return html;
 }
 
 // A large review can have thousands of species widgets. Build the search
 // controls and prediction rows only for the menu the user actually opens.
-/** @param {ReviewEncounter} enc @param {number} encIdx @param {number | null} [burstIdx] @param {string} [pos] */
-function renderSpeciesDropdownContents(enc, encIdx, burstIdx, pos) {
+/** @param {ReviewEncounter} enc @param {number} encIdx @param {number | null} [burstIdx] */
+function renderSpeciesDropdownContents(enc, encIdx, burstIdx) {
   var level = burstIdx != null ? 'burst' : 'encounter';
   var predictions = level === 'burst'
     ? (requireReviewValue(requireReviewValue(enc.bursts)[burstIdx ?? -1]).species_predictions || []) : (enc.species_predictions || []);
-  var idKey = (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
+  var idKey = burstIdx != null ? burstIdx : 'enc';
   var html = '';
-  html += '<div class="species-dropdown-search"><div class="search-control"><input type="text" placeholder="Search or type a new name..."' + renderedAction('input', 'searchSpecies', {enc: encIdx, burst: burstIdx, pos: pos}) + renderedAction('keydown', 'speciesInputKey') + '>';
+  html += '<div class="species-dropdown-search"><div class="search-control"><input type="text" placeholder="Search or type a new name..."' + renderedAction('input', 'searchSpecies', {enc: encIdx, burst: burstIdx}) + renderedAction('keydown', 'speciesInputKey') + '>';
   html += '<button class="search-option-btn species-dropdown-match-case' + (state.speciesDropdownSearchOptions.matchCase ? ' active' : '') + '" type="button" aria-pressed="' + (state.speciesDropdownSearchOptions.matchCase ? 'true' : 'false') + '"' + renderedAction('click', 'toggleSpeciesDropdownSearchOption', {option: 'match_case'}) + ' title="Match case">Aa</button>';
   html += '<button class="search-option-btn species-dropdown-whole-word' + (state.speciesDropdownSearchOptions.wholeWord ? ' active' : '') + '" type="button" aria-pressed="' + (state.speciesDropdownSearchOptions.wholeWord ? 'true' : 'false') + '"' + renderedAction('click', 'toggleSpeciesDropdownSearchOption', {option: 'whole_word'}) + ' title="Match whole word">ab</button></div></div>';
 
@@ -125,19 +121,18 @@ function renderSpeciesDropdownContents(enc, encIdx, burstIdx, pos) {
   return html;
 }
 
-/** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] @param {string} [pos] */
-export function toggleSpeciesDropdown(event, encIdx, burstIdx, pos) {
+/** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] */
+export function toggleSpeciesDropdown(event, encIdx, burstIdx) {
   event.stopPropagation();
   if (state.pipelineResults && currentReviewResults().encounters && speciesConfirmPendingFor(requireReviewValue(currentReviewResults().encounters[encIdx]), burstIdx)) return;
-  pos = pos || 'top';
-  var id = 'spDrop_' + encIdx + '_' + (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
+  var id = 'spDrop_' + encIdx + '_' + (burstIdx != null ? burstIdx : 'enc');
   var el = /** @type {HTMLElement} */ (document.getElementById(id));
   if (!el) return;
   var isOpen = el.classList.contains('open');
   // Close any open dropdown
   closeAllDropdowns();
   if (!isOpen) {
-    el.innerHTML = renderSpeciesDropdownContents(requireReviewValue(currentReviewResults().encounters[encIdx]), encIdx, burstIdx, pos);
+    el.innerHTML = renderSpeciesDropdownContents(requireReviewValue(currentReviewResults().encounters[encIdx]), encIdx, burstIdx);
     el.classList.add('open');
     activeDropdown = el;
     var input = /** @type {HTMLInputElement} */ (el.querySelector('input'));
@@ -186,11 +181,10 @@ export function toggleSpeciesDropdownSearchOption(event, option) {
   if (input) input.dispatchEvent(new Event('input', {bubbles: true}));
 }
 
-/** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] @param {string} [pos] */
-export function searchSpecies(event, encIdx, burstIdx, pos) {
-  pos = pos || 'top';
+/** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] */
+export function searchSpecies(event, encIdx, burstIdx) {
   var q = /** @type {HTMLInputElement} */ (event.target).value.trim();
-  var targetId = 'spSearch_' + encIdx + '_' + (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
+  var targetId = 'spSearch_' + encIdx + '_' + (burstIdx != null ? burstIdx : 'enc');
   var container = /** @type {HTMLElement} */ (document.getElementById(targetId));
   if (!container) return;
   // Cancel the pending search before the early returns below: typing "ro"
@@ -279,10 +273,9 @@ function replaceSpeciesWidgetNode(node, encIdx, burstIdx) {
   const enc = requireReviewValue(currentReviewResults().encounters[encIdx]);
   if (!enc) return;
   var level = node.getAttribute('data-level') || (burstIdx != null ? 'burst' : 'encounter');
-  var pos = node.getAttribute('data-pos') || 'top';
   var nodeBurst = node.getAttribute('data-burst');
   var targetBurstIdx = nodeBurst === '' || nodeBurst == null ? null : parseInt(nodeBurst, 10);
-  node.outerHTML = renderSpeciesWidget(enc, encIdx, level, targetBurstIdx, pos);
+  node.outerHTML = renderSpeciesWidget(enc, encIdx, level, targetBurstIdx);
 }
 
 /** @param {number} encIdx @param {number | null} [burstIdx] */
