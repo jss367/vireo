@@ -41,9 +41,11 @@ def test_full_suite_label_overrides_path_classification():
 def test_impact_map_requires_success_and_uploads_from_hidden_directory():
     workflow = _read(FULL_TEST_WORKFLOW)
 
-    assert "&& steps.tests.outputs.exit-code == '0'" in workflow
-    assert "steps.tests.outputs.exit-code == '1'" not in workflow
-    condition = "if: ${{ !cancelled() && steps.build-map.outcome == 'success' }}"
+    # ``needs`` alone skips the job unless every Linux shard passed.
+    coverage = yaml.safe_load(workflow)["jobs"]["coverage"]
+    assert coverage["needs"] == "full-suite-linux"
+    assert "if" not in coverage
+    condition = "if: ${{ steps.build-map.outcome == 'success' }}"
     assert workflow.count(condition) == 2
     assert "include-hidden-files: true" in workflow
 

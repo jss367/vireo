@@ -87,6 +87,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1127,7 +1128,7 @@ def build_map(
     map_dir: Path,
     sha: str,
     cwd: Path = ROOT,
-    junit_xml: Path | None = None,
+    junit_xml: Iterable[Path] = (),
 ) -> dict:
     if not coverage_file.is_file():
         raise SystemExit(f"coverage data file not found: {coverage_file}")
@@ -1148,8 +1149,9 @@ def build_map(
             f"{coverage_file} has no per-test contexts; run pytest with --cov-context=test"
         )
     executed = None
-    if junit_xml is not None:
-        executed = executed_tests_from_junit(junit_xml)
+    reports = list(junit_xml)
+    if reports:
+        executed = sum(executed_tests_from_junit(report) for report in reports)
         if impact.context_count < MIN_CONTEXT_FRACTION * executed:
             raise SystemExit(
                 f"map has contexts for {impact.context_count} tests but {executed} ran; "
@@ -1319,7 +1321,7 @@ def cmd_build_map(args: argparse.Namespace) -> int:
         cwd / args.map_dir,
         sha,
         cwd=cwd,
-        junit_xml=Path(args.junit_xml) if args.junit_xml else None,
+        junit_xml=[Path(report) for report in args.junit_xml],
     )
     print(json.dumps(meta, indent=2))
     return 0
@@ -1360,7 +1362,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("--sha", help="commit the coverage run tested (default: HEAD)")
     p_build.add_argument(
         "--junit-xml",
-        help="pytest --junitxml report of the same run; rejects a map that misses >1%% of executed tests",
+        nargs="+",
+        default=[],
+        help="pytest --junitxml reports of the same run, one per shard; rejects a map that misses >1%% of executed tests",
     )
     p_build.set_defaults(func=cmd_build_map)
 

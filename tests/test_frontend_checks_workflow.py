@@ -52,12 +52,15 @@ def test_unneeded_jobs_are_skipped_before_runner_allocation(pr_jobs):
 
 
 def test_windows_shards_share_one_verified_timing_snapshot(pr_jobs):
-    main = yaml.safe_load((ROOT / ".github/workflows/test-main.yml").read_text())["jobs"]["full-suite"]
-    record = next(step for step in main["steps"] if "--record-test-times" in step.get("run", ""))
-    save = next(step for step in main["steps"] if step.get("name") == "Save Windows test times")
-    assert main["steps"].index(record) < main["steps"].index(save)
-    assert "runner.os == 'Windows'" in record["run"] and "runner.os == 'Windows'" in save["if"]
-    assert "github.ref == 'refs/heads/main'" in save["if"]
+    main = yaml.safe_load((ROOT / ".github/workflows/test-main.yml").read_text())["jobs"]
+    suite, publish = main["full-suite-windows"], main["windows-test-times"]
+    record = next(step for step in suite["steps"] if "--record-test-times" in step.get("run", ""))
+    upload = next(step for step in suite["steps"] if step.get("name") == "Upload test times")
+    save = next(step for step in publish["steps"] if step.get("name") == "Save Windows test times")
+    assert suite["steps"].index(record) < suite["steps"].index(upload)
+    assert publish["needs"] == "full-suite-windows"
+    assert publish["if"] == upload["if"]
+    assert "github.ref == 'refs/heads/main'" in publish["if"]
 
     changes = pr_jobs["changes"]
     lookup = next(step for step in changes["steps"] if step.get("id") == "times")
@@ -74,6 +77,10 @@ def test_windows_shards_share_one_verified_timing_snapshot(pr_jobs):
     assert "steps.timings.outputs.cache-hit != 'true'" in verify["if"]
     assert restore["if"] in run["run"] and restore["if"] in verify["if"]
     path = save["with"]["path"]
+    assert upload["with"]["path"] == path
+    download, merge = publish["steps"][:2]
+    assert upload["with"]["name"] == download["with"]["pattern"].replace("*", "${{ matrix.shard }}")
+    assert f"add {download['with']['path']}/*/{path} > {path}" in merge["run"]
     for step in (save, lookup, restore):
         assert step["with"]["path"] == path and step["with"]["enableCrossOsArchive"] is True
     assert f"hashFiles('{path}')" in save["with"]["key"] and f"hashFiles('{path}')" in verify["if"]

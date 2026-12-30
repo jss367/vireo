@@ -4,9 +4,9 @@ name: Full tests
 # every PR push. PRs (test.yml) run only the tests their diff can affect,
 # selected from the per-test coverage map this workflow records on Linux.
 #
-# Why post-merge: the three OS legs take 11-23 minutes and most PR runs used
-# to be cancelled by the next push before finishing. Moving the full matrix
-# here keeps the platform coverage without making every push wait for it.
+# Why post-merge: the suite takes 40-65 minutes of test time per platform.
+# Running it here keeps the platform coverage without making every push to a
+# PR wait for it. Linux and Windows each split it across two runners.
 #
 # The weekly schedule keeps the impact-map cache warm through quiet weeks
 # (Actions evicts caches untouched for 7 days) so PRs never silently fall
@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 # Runs on main are never cancelled. With cancellation, back-to-back merges
-# killed most runs before the ~45-minute Windows leg finished, so main went
+# killed most runs before the slowest platform finished, so main went
 # unverified for hours. GitHub keeps only the newest pending run in a group,
 # so a burst of merges still collapses to one queued run behind the active
 # one, and every completed run is reported by main-health.yml.
@@ -61,13 +61,25 @@ jobs:
       - name: Lint JavaScript and check frontend types
         run: npm run check:frontend
 
-  full-suite:
+  # Every platform caps xdist at 2 workers: with ``-n auto`` several heavy
+  # ML/pipeline tests can load models on parallel workers at once, spike
+  # memory, and trip the Linux OOM killer. That takes out the runner agent and
+  # surfaces as an intermittent ``The runner has received a shutdown signal``
+  # cancellation rather than a test failure.
+
+  # Linux is the canonical full run: together its shards enforce the coverage
+  # threshold and record per-test contexts for the PR test selector. ``tests/``
+  # and ``scripts/`` are measured too so every test owns at least one recorded
+  # line (its own body) and the map validator can demand a context per executed
+  # test; ``[tool.coverage.report] omit`` keeps them out of the percentage.
+  full-suite-linux:
+    name: full-suite (ubuntu-latest, ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v5
@@ -78,17 +90,49 @@ jobs:
         with:
           hf-token: ${{ secrets.HF_TOKEN }}
 
-      # Linux is the canonical full run: it enforces the coverage threshold
-      # and records per-test contexts for the PR test selector. ``tests/``
-      # and ``scripts/`` are measured too so every test owns at least one
-      # recorded line (its own body) and the map validator can demand a
-      # context per executed test; ``[tool.coverage.report] omit`` keeps
-      # them out of the percentage, so the threshold basis is unchanged.
-      # Cap xdist workers at 2: with ``-n auto`` several heavy ML/pipeline
-      # tests can load models on parallel workers at once, spike memory, and
-      # trip the Linux OOM killer — which takes out the runner agent and
-      # surfaces as an intermittent ``The runner has received a shutdown
-      # signal`` cancellation rather than a test failure.
+      - name: Run half of the tests with coverage
+        run: |
+          python -m pytest tests/ vireo/tests/ --shard ${{ matrix.shard }}/2 \
+            -n 2 -v --tb=short --timeout=120 --timeout-method=thread \
+            --cov=vireo --cov=tests --cov=scripts --cov-context=test --cov-report= \
+            --junitxml=pytest-report.xml
+
+      # Uploaded only when every test passed. A failed test can exit before it
+      # exercises all of its usual production lines; counting test contexts
+      # cannot detect that incomplete coverage, so a map from a failed run is
+      # not safe for later selection.
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v6
+        with:
+          name: full-suite-linux-${{ matrix.shard }}
+          path: |
+            .coverage
+            pytest-report.xml
+          overwrite: true
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: error
+
+  # Neither half can judge coverage alone. This job runs only when both passed.
+  coverage:
+    needs: full-suite-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-ci-python
+
+      - name: Install coverage
+        run: uv pip install --no-config coverage
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: full-suite-linux-*
+          path: linux-results
+
       # Coverage is ratcheted to the measured 2026-10-25 baseline of production
       # code: 91.20% (88,464 statements, 7,789 missed) on main's Full tests run
       # for c716a8a66, with test files and the ``vireo/testing`` harness omitted
@@ -97,71 +141,10 @@ jobs:
       # red; 91 would have left only ~180 statements of slack.
       # Raise this number when coverage improves; do not replace it with a low
       # evergreen floor.
-      #
-      # The exit code is captured so the map is published only after a fully
-      # successful test run. A failed test can exit before it exercises all of
-      # its usual production lines; counting test contexts cannot detect that
-      # incomplete coverage, so an exit-1 map is not safe for later selection.
-      - name: Run tests with coverage (Linux)
-        id: tests
-        if: runner.os == 'Linux'
-        shell: bash
+      - name: Combine both halves and check the coverage threshold
         run: |
-          set +e
-          python -m pytest tests/ vireo/tests/ -n 2 -v --tb=short --timeout=120 --timeout-method=thread \
-            --cov=vireo --cov=tests --cov=scripts --cov-context=test --cov-report=term-missing --cov-fail-under=90 \
-            --junitxml=pytest-report.xml
-          code=$?
-          echo "exit-code=$code" >> "$GITHUB_OUTPUT"
-          exit "$code"
-
-      # macOS/Windows verify platform-specific code paths. The coverage gate is
-      # skipped here because POSIX-only tests don't run on Windows, which would
-      # otherwise push coverage below the threshold for reasons unrelated to
-      # the change. These runners are smaller/slower, so cap xdist workers at
-      # 2 to avoid OOM worker crashes on the heavier ML tests.
-      #
-      # Windows gets one bounded rerun per failing test. Six of the seven
-      # red runs on main between late September and mid-October 2026 were a
-      # single Windows-only test failing once and passing on the next run
-      # (file timing, path identity, a loaded worker missing a fixed sleep),
-      # and each one opened a main-red issue and fired the fix-main routine.
-      # A test that fails twice in a row still fails the job; a test that
-      # passed only on its rerun is surfaced by the step below. Linux keeps
-      # no reruns because its run records the per-test coverage map.
-      - name: Run tests (macOS / Windows)
-        if: runner.os != 'Linux'
-        shell: bash
-        run: >-
-          python -m pytest tests/ vireo/tests/ -n 2 -v --tb=short --timeout=120 --timeout-method=thread
-          ${{ runner.os == 'Windows' && '--reruns 1 --reruns-delay 2 --record-test-times windows-test-times.json' || '' }}
-          2>&1 | tee pytest-output.txt
-
-      # Timings only influence scheduling. Publish a new immutable snapshot
-      # after a successful Windows run, never from a PR or a release tag.
-      - name: Save Windows test times
-        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && !inputs.skip_impact_map
-        continue-on-error: true
-        uses: actions/cache/save@v5
-        with:
-          path: windows-test-times.json
-          key: windows-unit-times-v1-${{ github.sha }}-${{ hashFiles('windows-test-times.json') }}
-          enableCrossOsArchive: true
-
-      # A test that only passed on its rerun keeps the job green but must not
-      # disappear: list each one as a warning annotation so the run summary
-      # shows what flaked. Tests that failed again are left to the FAILED
-      # lines main-health.yml already parses; a fixture that errored on both
-      # attempts ends as ERROR rather than FAILED, so that is excluded too.
-      - name: Surface tests that passed only on rerun
-        if: runner.os == 'Windows' && !cancelled()
-        shell: bash
-        run: |
-          grep -oE 'RERUN [^ ]+::[^ ]+' pytest-output.txt | sed 's/^RERUN //' | sort -u > reruns.txt || true
-          grep -oE '(FAILED|ERROR) [^ ]+::[^ ]+' pytest-output.txt | sed -E 's/^(FAILED|ERROR) //' | sort -u > failed.txt || true
-          comm -23 reruns.txt failed.txt | while read -r test; do
-            echo "::warning title=Passed only on rerun (Windows)::$test"
-          done
+          coverage combine linux-results/*/.coverage
+          coverage report --show-missing --fail-under=90
 
       # Package the coverage data as the test-impact map. ``build-map``
       # refuses a map whose per-test contexts don't account for the tests
@@ -169,18 +152,15 @@ jobs:
       # that under-selects.
       - name: Build test-impact map
         id: build-map
-        if: >-
-          runner.os == 'Linux' && !cancelled()
-          && steps.tests.outputs.exit-code == '0'
-          && !inputs.skip_impact_map
+        if: ${{ !inputs.skip_impact_map }}
         run: >-
           python scripts/select_tests.py build-map
-          --coverage-file .coverage --junit-xml pytest-report.xml --sha "$GITHUB_SHA"
+          --coverage-file .coverage --junit-xml linux-results/*/pytest-report.xml --sha "$GITHUB_SHA"
 
       # PRs restore the newest ``test-impact-map-*`` entry via restore-keys.
       # Keys are immutable, so every merge publishes a fresh, SHA-suffixed one.
       - name: Publish test-impact map to the Actions cache
-        if: ${{ !cancelled() && steps.build-map.outcome == 'success' }}
+        if: ${{ steps.build-map.outcome == 'success' }}
         uses: actions/cache/save@v5
         with:
           path: .test-impact
@@ -189,7 +169,7 @@ jobs:
       # Same map as a downloadable artifact for local use:
       # ``python scripts/select_tests.py fetch-map``.
       - name: Upload test-impact map
-        if: ${{ !cancelled() && steps.build-map.outcome == 'success' }}
+        if: ${{ steps.build-map.outcome == 'success' }}
         uses: actions/upload-artifact@v6
         with:
           name: test-impact-map
@@ -197,3 +177,109 @@ jobs:
           include-hidden-files: true
           retention-days: 30
           if-no-files-found: error
+
+  # macOS and Windows verify platform-specific code paths. They skip coverage
+  # because POSIX-only tests don't run on Windows, which would push it below
+  # the threshold for reasons unrelated to the change.
+  full-suite-windows:
+    name: full-suite (windows-latest, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-python-tests
+        with:
+          hf-token: ${{ secrets.HF_TOKEN }}
+
+      # Windows gets one bounded rerun per failing test. Six of the seven
+      # red runs on main between late September and mid-October 2026 were a
+      # single Windows-only test failing once and passing on the next run
+      # (file timing, path identity, a loaded worker missing a fixed sleep),
+      # and each one opened a main-red issue and fired the fix-main routine.
+      # A test that fails twice in a row still fails the job; a test that
+      # passed only on its rerun is surfaced by the step below. Linux keeps
+      # no reruns because its run records the per-test coverage map.
+      - name: Run half of the tests
+        shell: bash
+        run: >-
+          python -m pytest tests/ vireo/tests/ --shard ${{ matrix.shard }}/2
+          -n 2 -v --tb=short --timeout=120 --timeout-method=thread
+          --reruns 1 --reruns-delay 2 --record-test-times windows-test-times.json
+          2>&1 | tee pytest-output.txt
+
+      - name: Upload test times
+        if: github.ref == 'refs/heads/main' && !inputs.skip_impact_map
+        uses: actions/upload-artifact@v6
+        with:
+          name: full-suite-windows-times-${{ matrix.shard }}
+          path: windows-test-times.json
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: error
+
+      # A test that only passed on its rerun keeps the job green but must not
+      # disappear: list each one as a warning annotation so the run summary
+      # shows what flaked. Tests that failed again are left to the FAILED
+      # lines main-health.yml already parses; a fixture that errored on both
+      # attempts ends as ERROR rather than FAILED, so that is excluded too.
+      - name: Surface tests that passed only on rerun
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          grep -oE 'RERUN [^ ]+::[^ ]+' pytest-output.txt | sed 's/^RERUN //' | sort -u > reruns.txt || true
+          grep -oE '(FAILED|ERROR) [^ ]+::[^ ]+' pytest-output.txt | sed -E 's/^(FAILED|ERROR) //' | sort -u > failed.txt || true
+          comm -23 reruns.txt failed.txt | while read -r test; do
+            echo "::warning title=Passed only on rerun (Windows)::$test"
+          done
+
+  # Timings only influence scheduling. Publish a new immutable snapshot
+  # after both Windows halves pass, never from a PR or a release tag.
+  windows-test-times:
+    needs: full-suite-windows
+    if: github.ref == 'refs/heads/main' && !inputs.skip_impact_map
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: full-suite-windows-times-*
+          path: windows-results
+      - name: Merge both halves
+        run: jq -cS -s add windows-results/*/windows-test-times.json > windows-test-times.json
+      - name: Save Windows test times
+        uses: actions/cache/save@v5
+        with:
+          path: windows-test-times.json
+          key: windows-unit-times-v1-${{ github.sha }}-${{ hashFiles('windows-test-times.json') }}
+          enableCrossOsArchive: true
+
+  # macOS stays on one runner. GitHub often has none free and cancels a job
+  # that waits about 15 minutes, so every extra job is another chance to lose
+  # the whole run.
+  full-suite-macos:
+    name: full-suite (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 75
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-python-tests
+        with:
+          hf-token: ${{ secrets.HF_TOKEN }}
+
+      - name: Run tests
+        run: >-
+          python -m pytest tests/ vireo/tests/
+          -n 2 -v --tb=short --timeout=120 --timeout-method=thread
