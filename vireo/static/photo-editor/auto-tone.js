@@ -16,7 +16,8 @@ import { cloneRecipe, editorErrorMessage, setAutoToneStatus, state } from './sta
 // as it will look with them.
 //
 // Each style has its own button: Balanced (Auto Tone), Subject (expose for
-// the subject, letting the background go bright) and Gentle (half strength).
+// the subject, letting the background go bright without turning a toned sky
+// white) and Gentle (half strength).
 // The buttons share one request at a time.
 
 /** @type {EditorNumericKey[]} */ var AUTO_TONE_KEYS = ['exposure', 'highlights', 'shadows', 'contrast', 'whites', 'blacks', 'vibrance', 'saturation'];
