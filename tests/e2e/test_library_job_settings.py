@@ -288,9 +288,10 @@ def test_custom_export_restores_applied_fields_and_time_without_date(live_server
         expect(date).not_to_be_checked()
 
 
-def test_export_waits_for_presets_after_failure_and_reopen(live_server, page):
+def test_export_waits_for_presets_after_failure_and_reopen(live_server, page, tmp_path):
+    chosen = str(tmp_path / "chosen")  # Presets need an absolute path on every platform.
     assert page.request.post(live_server["url"] + "/api/export/presets", data={
-        "name": "Main", "settings": {"destination": "/chosen", "quality": 71},
+        "name": "Main", "settings": {"destination": chosen, "quality": 71},
     }).ok
     page.goto(live_server["url"] + "/library")
     page.locator(".lv-card").first.locator("input").check()
@@ -302,7 +303,7 @@ def test_export_waits_for_presets_after_failure_and_reopen(live_server, page):
     _export_checked(page)
     expect(page.locator("#viewDialog #exportSubmitBtn")).to_be_enabled()
     expect(page.locator("#exportPreset")).to_have_value("saved:Main")
-    expect(page.locator("#exportDest")).to_have_value("/chosen")
+    expect(page.locator("#exportDest")).to_have_value(chosen)
     expect(page.locator("#exportQuality")).to_have_value("71")
 
 

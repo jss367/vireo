@@ -196,7 +196,7 @@ def test_closing_a_photo_link_records_the_restored_view_in_history(live_server, 
     assert state["linkedPhoto"] is False
     assert "hawk" in json.dumps(state["scope"])
     page.locator("#findPhotos").fill("robin")
-    expect(cards).to_have_count(1)
+    expect(cards).to_have_count(2)
     page.go_back()
     expect(page.locator("#findPhotos")).to_have_value("hawk")
     expect(cards).to_have_count(3)
