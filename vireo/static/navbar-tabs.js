@@ -311,13 +311,16 @@ function stripLayout() {
 // A scroll that fitTabs() did not make decides whether the active tab is
 // still followed. While it is, the scroll is judged by its own distance from
 // the last fit: a layout change can land in the same frame, and the tab it
-// pushes out of view was not scrolled away by the user.
+// pushes out of view was not scrolled away by the user. A strip that widens
+// lowers its scroll limit, and the browser pulls a strip resting at its end
+// back with it; that move is judged by where the tab now is.
 function noteScroll() {
   const strip = STRIP();
   const moved = strip.scrollLeft - fittedScroll;
   if (!moved) return;
   fittedScroll = strip.scrollLeft;
-  const margins = followActive && fittedMargins
+  const clamped = moved < 0 && strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 1;
+  const margins = followActive && fittedMargins && !clamped
     ? {left: fittedMargins.left - moved, right: fittedMargins.right + moved}
     : activeMargins();
   if (!margins) return;

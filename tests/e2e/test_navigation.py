@@ -457,6 +457,31 @@ def test_a_page_opens_with_its_own_tab_in_view(live_server, page):
     assert strip.evaluate("el => el.scrollLeft") > 0
 
 
+def test_the_active_tab_stays_in_view_after_the_window_widens_and_narrows(live_server, page):
+    """Widening the window pulls a strip resting at its end back with it. That
+    is not the user scrolling away, so narrowing again still shows the tab."""
+    page.set_viewport_size({"width": 900, "height": 800})
+    page.goto(f"{live_server['url']}/settings")
+    strip = page.locator("#navTabStrip")
+    active = strip.locator(".nav-tab.active")
+    clipped = re.compile(r"\bis-clipped\b")
+    expect(active).to_have_attribute("data-nav-id", "settings")
+    expect(active).not_to_have_class(clipped)
+    assert strip.evaluate("el => el.scrollLeft >= el.scrollWidth - el.clientWidth - 1")
+
+    two_frames = "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    page.set_viewport_size({"width": 1000, "height": 800})
+    page.evaluate(two_frames)
+    assert strip.evaluate("el => el.scrollWidth > el.clientWidth")
+    page.set_viewport_size({"width": 900, "height": 800})
+    page.evaluate(two_frames)
+    expect(active).not_to_have_class(clipped)
+    assert active.evaluate("""tab => {
+      const bounds = tab.parentElement.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+      return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+    }""")
+
+
 def test_a_scroll_past_the_active_tab_holds_when_a_tab_grows_in_the_same_frame(live_server, page):
     """The Jobs count can widen its tab in the frame the user scrolls in. The
     strip stays where the user put it and does not snap back to the active tab."""
