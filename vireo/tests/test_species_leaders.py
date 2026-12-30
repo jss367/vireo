@@ -1,6 +1,7 @@
 """New picks say which species they now lead in place of an older photo."""
 
 import pytest
+from services import keyword_tagging
 from services.species_choices import choose_best
 from test_library_rivals import finches as finches
 
@@ -28,6 +29,28 @@ def test_a_rejected_photo_turned_into_a_pick_is_reported(finches):
     better, restored = add("2025-04-01T08:00:00", 0.9), add("2026-12-27T08:00:00", 0.3, flag="rejected")
     change, = _pick(client, restored)["leader_changes"]
     assert (change["before"]["id"], change["now"]["id"]) == (better, restored)
+
+
+def test_a_source_linked_keyword_counts_for_the_species_it_ranks_under(finches):
+    """An alias whose iNaturalist id disagrees with its local taxon follows the id."""
+    client, db, add = finches
+    taxa = {}
+    for name, inat_id in (("Haemorhous mexicanus", 199840), ("Haemorhous purpureus", 199841)):
+        taxa[inat_id] = db.conn.execute(
+            "INSERT INTO taxa (name, rank, inat_id) VALUES (?, 'species', ?)", (name, inat_id)).lastrowid
+    db.conn.execute("UPDATE keywords SET taxon_id = ? WHERE name = 'House Finch'", (taxa[199840],))
+    purple = db.keywords.add("Purple Finch", is_species=True)
+    db.conn.execute("UPDATE keywords SET taxon_id = ? WHERE id = ?", (taxa[199841], purple))
+    alias = db.conn.execute(
+        "INSERT INTO keywords (name, parent_id, is_species, type, taxon_id, source_taxon_id) "
+        "VALUES ('purple finch', ?, 1, 'taxonomy', ?, 199841)", (db.keywords.add("Finches"), taxa[199840])).lastrowid
+    better, ordinary = add("2025-04-01T08:00:00", 0.9), add("2026-12-27T08:00:00", 0.3)
+    db.conn.execute("DELETE FROM photo_keywords WHERE photo_id IN (?, ?)", (better, ordinary))
+    keyword_tagging.tag_photo(db, better, purple)
+    keyword_tagging.tag_photo(db, ordinary, alias)
+    db.commit()
+    change, = _pick(client, ordinary)["leader_changes"]
+    assert (change["species"], change["before"]["id"], change["now"]["id"]) == ("Purple Finch", better, ordinary)
 
 
 @pytest.mark.parametrize("best_is", ["highlight", "pick", "same photo"])

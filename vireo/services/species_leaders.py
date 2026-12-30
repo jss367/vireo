@@ -10,9 +10,9 @@ both photos, so the reviewer can compare them.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-from highlights_payload import ranked_confirmed_species
+from highlights_payload import confirmed_species_names, ranked_confirmed_species
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -21,27 +21,29 @@ if TYPE_CHECKING:
     from services.service_types import JsonDict
 
 
-def species_on(db: Database, photo_ids: Iterable[int]) -> list[str]:
-    """The confirmed species on the photos, each once, by name.
+class Leader(NamedTuple):
+    """The photo that leads a species, None without one."""
 
-    A rejected photo counts: turning it into a pick can make it the leader.
+    species: str
+    photo: JsonDict | None
+
+
+def species_on(db: Database, photo_ids: Iterable[int]) -> dict[Any, str]:
+    """The confirmed species on the photos, as ``{identity: name}``.
+
+    Read with the ranking's own query, so both agree on what a keyword
+    stands for. A rejected photo counts: turning it into a pick can make it
+    the leader.
     """
-    curation = db.species_curation
-    return sorted({
-        db.keyword_taxa.resolve_species_display(name)
-        for photo_id in photo_ids
-        for name in curation.get_photo_life_list_species(photo_id, include_rejected=True)
-    })
+    return confirmed_species_names(
+        db, db.species_curation.get_life_list_candidates(photo_ids=photo_ids, include_rejected=True))
 
 
-def _leader(db: Database, species: str) -> JsonDict | None:
-    rows = db.species_curation.get_life_list_candidates(species)
+def _leading_photo(db: Database, identity: Any, name: str) -> JsonDict | None:
+    rows = db.species_curation.get_life_list_candidates(name)
+    # Photos can carry other species too, and two species can share a name.
     buckets: dict[Any, dict[str, Any]] = ranked_confirmed_species(db, rows)
-    if not buckets:
-        return None
-    # A photo tagged with two species brings the other one along; the species
-    # asked for is the one holding every row's photo.
-    photos = max(buckets.values(), key=lambda entry: len(entry["photos"]))["photos"]
+    photos = buckets.get(identity, {}).get("photos")
     if not photos:
         return None
     photo = photos[0]
@@ -51,21 +53,22 @@ def _leader(db: Database, species: str) -> JsonDict | None:
     }
 
 
-def leaders_of(db: Database, species: Iterable[str]) -> dict[str, JsonDict | None]:
-    """The photo that leads each species in the whole library, None without one."""
-    return {name: _leader(db, name) for name in species}
+def leaders_of(db: Database, species: Mapping[Any, str]) -> dict[Any, Leader]:
+    """The photo that leads each species in the whole library."""
+    return {identity: Leader(name, _leading_photo(db, identity, name)) for identity, name in species.items()}
 
 
-def leader_changes(db: Database, before: Mapping[str, JsonDict | None]) -> list[JsonDict]:
-    """The species whose leading photo is no longer the one in ``before``.
+def leader_changes(db: Database, before: Mapping[Any, Leader]) -> list[JsonDict]:
+    """The species whose leading photo is no longer the one in ``before``, by name.
 
     Call it after new picks were saved. A pick never passes a highlight, so a
     species a highlight led is not read again.
     """
-    open_to_picks = {name: leader for name, leader in before.items() if leader and not leader["is_highlighted"]}
-    after = leaders_of(db, open_to_picks)
-    return [
-        {"species": name, "before": leader, "now": now}
-        for name, leader in open_to_picks.items()
-        if (now := after[name]) is not None and now["id"] != leader["id"]
-    ]
+    changes: list[JsonDict] = []
+    for identity, (name, leader) in sorted(before.items(), key=lambda item: item[1].species):
+        if leader is None or leader["is_highlighted"]:
+            continue
+        now = _leading_photo(db, identity, name)
+        if now is not None and now["id"] != leader["id"]:
+            changes.append({"species": name, "before": leader, "now": now})
+    return changes

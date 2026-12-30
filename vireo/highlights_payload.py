@@ -2257,6 +2257,12 @@ def ranked_confirmed_species(
     return buckets
 
 
+def confirmed_species_names(db, rows):
+    """``{identity: name}`` of the species ``ranked_confirmed_species`` files ``rows`` under."""
+    identities = _LifeListIdentities(db)
+    return {(key := identities.key(row)): identities.names.get(key, row["species"]) for row in rows}
+
+
 def confirmed_species_choices(db, buckets):
     """What ``ranked_confirmed_species`` ordered the highlights of ``buckets`` by.
 

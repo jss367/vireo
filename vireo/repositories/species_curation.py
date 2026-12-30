@@ -912,6 +912,7 @@ class SpeciesCurationRepository:
 
     def get_life_list_candidates(
         self, species=None, *, trip=None, photo_ids=None, include_offline_folders=False,
+        include_rejected=False,
     ):
         """Return (photo x accepted-identification-keyword) life-list rows.
 
@@ -936,7 +937,8 @@ class SpeciesCurationRepository:
         Pass photo_ids to intersect a Library view or page with eligible
         sightings before scoring. Unscored photos are eligible. Photos in
         folders that are not reachable are left out unless
-        ``include_offline_folders`` is set.
+        ``include_offline_folders`` is set, and rejected photos unless
+        ``include_rejected`` is, for a caller about to change their flag.
 
         When ``species`` is provided, return the bucket for that species.
         A photo's surviving hierarchy leaf can have a different stored
@@ -989,7 +991,7 @@ class SpeciesCurationRepository:
                 AND {_folder_reachability(include_offline_folders)}
                {ACTIVE_MASK_JOIN}
                LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
-               WHERE COALESCE(p.flag, 'none') != 'rejected'
+               WHERE {"1 = 1" if include_rejected else "COALESCE(p.flag, 'none') != 'rejected'"}
                  {species_filter}
                  {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
                ORDER BY k.name, p.timestamp""",
@@ -1271,24 +1273,7 @@ class SpeciesCurationRepository:
         ).fetchone()
         return dict(row) if row else None
 
-    def _root_names(self, taxon_ids):
-        """Return {taxon id: stored name of its first top-level identification}."""
-        names = {}
-        for chunk in chunks(list(taxon_ids)):
-            placeholders = ",".join("?" for _ in chunk)
-            rows = self.conn.execute(
-                f"""SELECT taxon_id, name FROM keywords
-                    WHERE taxon_id IN ({placeholders})
-                      AND parent_id IS NULL
-                      AND (is_species = 1 OR type = 'taxonomy')
-                    ORDER BY id""",
-                list(chunk),
-            ).fetchall()
-            for row in rows:
-                names.setdefault(row["taxon_id"], row["name"])
-        return names
-
-    def get_photo_life_list_species(self, photo_id, *, include_rejected=False):
+    def get_photo_life_list_species(self, photo_id):
         """Return this photo's lifelist-eligible identification names in the
         library, ordered by name.
 
@@ -1303,9 +1288,6 @@ class SpeciesCurationRepository:
         higher-rank identification exposes the shared representative row and
         can complete ``POST /api/photo-preferences`` for the entry it
         actually appears under on the Life List.
-
-        ``include_rejected`` names a rejected photo's identifications too,
-        for a caller that is about to change the flag.
 
         Ancestor suppression mirrors :meth:`get_life_list_candidates`: a
         linked higher-rank taxonomy keyword on the photo is hidden when
@@ -1347,7 +1329,7 @@ class SpeciesCurationRepository:
                JOIN keywords k ON k.id = pk.keyword_id
                 AND (k.is_species = 1 OR k.type = 'taxonomy')
                JOIN photos p ON p.id = pk.photo_id
-                AND (? OR COALESCE(p.flag, 'none') != 'rejected')
+                AND COALESCE(p.flag, 'none') != 'rejected'
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                 AND wf.workspace_id = ?
                JOIN folders f ON f.id = p.folder_id
@@ -1356,12 +1338,25 @@ class SpeciesCurationRepository:
                  {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
                ORDER BY CASE WHEN k.parent_id IS NULL THEN 1 ELSE 0 END,
                         k.id""",
-            (include_rejected, ws, photo_id),
+            (ws, photo_id),
         ).fetchall()
         if not rows:
             return []
         taxon_ids = {r["taxon_id"] for r in rows if r["taxon_id"] is not None}
-        canonical_roots = self._root_names(taxon_ids)
+        canonical_roots = {}
+        if taxon_ids:
+            for chunk in chunks(list(taxon_ids)):
+                placeholders = ",".join("?" for _ in chunk)
+                root_rows = self.conn.execute(
+                    f"""SELECT taxon_id, name FROM keywords
+                        WHERE taxon_id IN ({placeholders})
+                          AND parent_id IS NULL
+                          AND (is_species = 1 OR type = 'taxonomy')
+                        ORDER BY id""",
+                    list(chunk),
+                ).fetchall()
+                for row in root_rows:
+                    canonical_roots.setdefault(row["taxon_id"], row["name"])
         chosen = {}
         for r in rows:
             if r["taxon_id"] is not None:
