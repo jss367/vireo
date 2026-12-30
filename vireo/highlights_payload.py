@@ -2456,9 +2456,9 @@ def selected_species_photos(db, query, count, *, settle=None, other_limit=None, 
     """
     ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
 
-    def selected(row, photos=None):
+    def selected(row, photos=None, *, limit=count):
         if photos is None:
-            photos = _limit_moments(row["photos"], count)
+            photos = _limit_moments(row["photos"], limit)
         photos = _with_always(photos, row["photos"], always)
         return {**row, "photos": photos, "loaded_count": len(photos), "has_more": False}
 
@@ -2471,7 +2471,7 @@ def selected_species_photos(db, query, count, *, settle=None, other_limit=None, 
     # These rows appear only in the gallery. Apply its limit per row before
     # combining the photos, even when the checklist requests more.
     other = [p for row in [*ranked["undecided"], ranked["unidentified"]]
-             for p in _limit_moments(row["photos"], other_limit or count)]
+             for p in selected(row, limit=other_limit or count)["photos"]]
     return buckets, other
 
 

@@ -2676,11 +2676,26 @@ def test_gallery_limit_applies_to_each_unconfirmed_row(monkeypatch):
     monkeypatch.setattr(payload, "with_undecided_split", lambda data: data)
     _, other = payload.selected_species_photos(None, None, None, other_limit=1)
     assert [p["id"] for p in other] == [1, 3]
+    _, other = payload.selected_species_photos(None, None, None, other_limit=1, always={1, 2, 4})
+    assert [p["id"] for p in other] == [1, 2, 3, 4]
 
 
 def _collection(db, name, ids, visual=None):
     with db.transaction():
         return db.collections.add(name, json.dumps([{"field": "photo_ids", "value": ids}]), visual)
+
+
+@pytest.mark.parametrize("checklist,gallery", [(1, 3), (3, 1), (0, 1), (1, 0)])
+def test_front_page_additions_survive_separate_section_limits(tmp_path, monkeypatch, checklist, gallery):
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    favorites = _collection(db, "Favorites", [1])
+    body = dict(library_source=source, species_preset="life", photos_per_species=checklist,
+                limit_per_bucket=gallery, include_life_list=True, include_highlights=True,
+                front_page_collection=favorites)
+    plan = client.post("/api/jobs/publish-site/preflight", json=body).json
+    assert plan["front_page"]["shown"] == 1
+    assert plan["checklist_photos"] == plan["gallery_photos"] == plan["image_count"] == 2
+    db.close()
 
 
 def test_front_page_shows_a_collection_beside_the_photos_per_species(tmp_path, monkeypatch):
