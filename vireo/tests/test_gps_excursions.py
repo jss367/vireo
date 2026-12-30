@@ -125,6 +125,15 @@ def test_second_walk_can_start_where_the_first_had_a_wrong_reading(app_and_db):
     assert [f["ids"] for f in _findings(app)] == [groups[3]]
 
 
+def test_second_walk_can_pass_through_the_firsts_wrong_reading(app_and_db):
+    """The same slow detour is flagged within one walk, but a later walk can really go there."""
+    app, db = app_and_db
+    wrong = LAT + 0.04
+    second = [(27 + 6 * i, wrong + 0.002 * (i - 3), LON) for i in range(8)]
+    groups = _add_walk(db, [*_with_wrong((3, wrong)), *second])
+    assert [f["ids"] for f in _findings(app)] == [groups[3]]
+
+
 def test_drive_with_stops_is_not_judged_as_a_walk(app_and_db):
     """Out and back along a road, a kilometer or more between stops."""
     app, db = app_and_db

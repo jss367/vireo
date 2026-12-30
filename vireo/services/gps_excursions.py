@@ -249,26 +249,42 @@ def _neighbor(before: int, index: int, after: int, trusted: Sequence[int], stays
     return first if earlier else last
 
 
-def _off_route(route: Sequence[int], walks: dict[int, int], stays: Sequence[Stay]) -> list[int]:
-    """Stays the route leaves out within a walk, well away from the stays it goes between."""
-    found = []
+def _off_route(route: Sequence[int], walks: dict[int, int], stays: Sequence[Stay]) -> dict[int, int]:
+    """Stays the route leaves out within a walk, well away from the stays it goes between.
+
+    Maps each one to its walk's number.
+    """
+    found: dict[int, int] = {}
     for before, after in pairwise(route):
         if before not in walks or walks[before] != walks.get(after):
             continue
         first, last = stays[before].frames[-1], stays[after].frames[0]
         least = max(MIN_METERS, meters_between(first, last))
-        found.extend(index for index in range(before + 1, after)
+        found.update((index, walks[before]) for index in range(before + 1, after)
                      if min(meters_between(first, stays[index].frames[0]),
                             meters_between(stays[index].frames[-1], last)) >= least)
+    return found
+
+
+def _repeats(missed: dict[int, int], walks: dict[int, int], stays: Sequence[Stay]) -> dict[int, ClockFrame]:
+    """Stays on the route at a spot that the same walk already shows is wrong, with that spot's first frame.
+
+    Another walk's wrong position is no evidence: the camera can really be there later.
+    """
+    found: dict[int, ClockFrame] = {}
+    for index, walk in walks.items():
+        for wrong, number in missed.items():
+            spot = stays[wrong].frames[0]
+            if number == walk and meters_between(spot, stays[index].frames[0]) <= REPEAT_METERS:
+                found[index] = spot
+                break
     return found
 
 
 def _excursions(route: Sequence[int], walks: dict[int, int], stays: Sequence[Stay],
                 legs: _Legs) -> Iterator[Excursion]:
     missed = _off_route(route, walks, stays)
-    wrong = [stays[index].frames[0] for index in missed]
-    spots = {index: spot for index in route
-             if (spot := next((w for w in wrong if meters_between(w, stays[index].frames[0]) <= REPEAT_METERS), None))}
+    spots = _repeats(missed, walks, stays)
     trusted = [index for index in route if index not in spots]
     for index in sorted([*missed, *spots]):
         before = max((i for i in trusted if i < index), default=None)
