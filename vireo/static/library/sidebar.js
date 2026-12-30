@@ -45,12 +45,17 @@ observer.observe(sidebar);
 
 /** @param {()=>void} refreshInspector */
 export function bindPanels(refreshInspector) {
+  // Map has its own photo list. Opening its sidebar must not change the
+  // layout of the grid when the user goes back to Browse.
+  let map = false;
+  const leftKey = () => map ? 'vireo.library.mapSidebarOpen' : sidebarKey;
   let leftOpen = true;
   let rightOpen = false;
   let restore = {left:true, right:false};
 
   function preferences() {
-    leftOpen = !sideBySide.matches || localStorage.getItem(sidebarKey) !== 'false';
+    leftOpen = map ? sideBySide.matches && localStorage.getItem(leftKey()) === 'true'
+      : !sideBySide.matches || localStorage.getItem(leftKey()) !== 'false';
     rightOpen = wide.matches && localStorage.getItem(inspectorKey) !== 'false';
     restore = {left:true, right:wide.matches};
   }
@@ -63,8 +68,13 @@ export function bindPanels(refreshInspector) {
     layoutPanels();
   }
 
-  /** @param {boolean} browse */
-  function sync(browse) {
+  /** @param {string} tool */
+  function sync(tool) {
+    const browse = tool === 'browse';
+    if (map !== (tool === 'map')) {
+      map = tool === 'map';
+      preferences();
+    }
     rightToggle.hidden = !browse;
     inspector.hidden = rightDivider.hidden = !browse || !rightOpen;
     rightToggle.setAttribute('aria-expanded',String(!inspector.hidden));
@@ -73,7 +83,7 @@ export function bindPanels(refreshInspector) {
 
   leftToggle.addEventListener('click',() => {
     leftOpen = !leftOpen;
-    if (sideBySide.matches) localStorage.setItem(sidebarKey,String(leftOpen));
+    if (sideBySide.matches) localStorage.setItem(leftKey(),String(leftOpen));
     // Leave the Inspector's in-progress form and requests alone.
     keepPosition(syncSidebar);
     if (leftOpen && !sideBySide.matches) library.scrollTop = 0;

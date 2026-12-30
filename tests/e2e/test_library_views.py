@@ -1369,7 +1369,11 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(place).to_be_hidden()
     expect(missing_preset).to_have_attribute("hidden", "")
     expect(place_preset).to_have_attribute("hidden", "")
-    expect(bar.get_by_role("button", name="⚑ Picked")).to_be_visible()
+    expect(bar).to_be_hidden()
+    expect(page.locator("#sizeLabel")).to_be_hidden()
+    page.locator(".vf-filters-btn").click()
+    expect(presets.locator('[data-preset="Picked"]')).to_be_visible()
+    page.locator(".vf-done").click()
     expect(presets.locator('[data-preset="With GPS"]')).not_to_have_attribute("hidden", "")
 
     page.get_by_test_id("nav-browse").click()
@@ -1378,11 +1382,13 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     missing.click()
     expect(missing).to_have_attribute("aria-pressed", "true")
 
-    # A filter already on keeps its button and says what it does here.
+    # An active filter keeps its removable chip and an explanation here.
     _open_species_checklist(page)
     expect(summary).to_contain_text("“Missing species” is on")
-    expect(missing).to_have_attribute("aria-pressed", "true")
-    missing.click()
+    expect(page.locator(".vf-chips")).to_contain_text("Missing species")
+    page.locator(".vf-filters-btn").click()
+    expect(missing_preset).to_have_attribute("aria-pressed", "true")
+    missing_preset.click()
     expect(missing).to_be_hidden()
     expect(missing_preset).to_have_attribute("hidden", "")
     expect(summary).to_contain_text("confirmed species")

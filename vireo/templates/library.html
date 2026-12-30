@@ -90,6 +90,10 @@
           </select>
           <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
           <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
+          <details id="gridOptions" hidden>
+            <summary>Grid</summary>
+            <div id="gridSettings"></div>
+          </details>
           <button type="button" id="actionMenu" aria-haspopup="menu" aria-expanded="false">Actions <span aria-hidden="true">▾</span><span id="selectedCount" aria-hidden="true" hidden></span></button>
           <button type="button" id="clearSelection" title="Clear selection (Esc)" disabled hidden>Clear selection</button>
         </div>

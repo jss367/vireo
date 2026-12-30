@@ -748,3 +748,23 @@ def test_every_stored_spelling_of_a_preset_reads_and_edits_as_that_preset(live_s
                 assert form not in got["replaced"]["rules"], where
                 assert got["replaceUndo"] == prior, where
                 assert got["neither"] == rest, where
+
+
+@pytest.mark.parametrize("tool", ["map", "dashboard", "inaturalist", "keywords", "process", "export", "cull"])
+def test_specialist_tools_keep_shortcuts_inside_filters(live_server, page, tool):
+    _open(live_server, page, "/library?tool=" + tool)
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
+    expect(page.locator("#vireoFilterBar > .vf-shortcuts")).to_have_count(0)
+    expect(page.locator("#sizeLabel")).to_be_hidden()
+    expect(page.locator("#viewSort")).to_be_hidden()
+    page.locator(".vf-filters-btn").click()
+    panel = page.locator("#vireoFilterPopover")
+    for label in ["Missing species", "Missing place tag"]:
+        expect(panel.get_by_role("button", name=label, exact=True)).to_be_visible()
+    page.locator(".vf-done").click()
+    if tool in ("keywords", "process", "export", "cull"):
+        page.locator("#gridOptions summary").click()
+        expect(page.locator("#viewSize")).to_be_visible()
+        expect(page.locator("#viewSort")).to_be_visible(visible=tool != "keywords")
+    else:
+        expect(page.locator("#gridOptions")).to_be_hidden()
