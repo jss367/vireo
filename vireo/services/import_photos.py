@@ -13,6 +13,7 @@ import volume_reachability
 from app_paths import media_root
 from config import config_value
 from db import Database
+from disk_space_watch import DiskSpaceWatch
 from import_job.part_plan import ImportPart
 from import_job.remote_view import DestinationUnavailable
 from job_contract import progress_event
@@ -27,6 +28,7 @@ from video_import import VideoArchive
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from import_job import ImportParams
     from import_job.remote_view import RemoteDestination
     from jobs import JobRunner
     from services.imports import ImportService
@@ -1482,7 +1484,7 @@ class _ImportPhotosJob:
         self.active_ws = cast("int", request.active_ws)
 
     def work(self, job: JobDict) -> JsonDict:
-        from import_job import ImportParams, run_import_job
+        from import_job import ImportParams
 
         service = self.service
         runner = self.runner
@@ -1525,9 +1527,7 @@ class _ImportPhotosJob:
             recover_landed_files=parent_resume["landed_files"] if parent_resume else None,
         )
         try:
-            result = run_import_job(job, runner, service.db_path, self.active_ws, params)
-            if self.include_videos and not result.get("cancelled"):
-                self._copy_videos(job, result, import_destination)
+            result = self._import_watching_disk(job, params)
             if self.managed_staging:
                 result["local_processing"] = True
                 result["final_destination"] = self.destination
@@ -1580,6 +1580,21 @@ class _ImportPhotosJob:
                     "Failed to invalidate missing-originals cache "
                     "after import-photos job",
                 )
+
+    def _import_watching_disk(self, job: JobDict, params: ImportParams) -> JsonDict:
+        """Copy the photos and videos, warning on the job while a disk they go to is nearly full."""
+        from import_job import run_import_job
+
+        db_path = self.service.db_path
+        written = [self.vireo_dir, os.path.dirname(db_path)]
+        if params.remote_target is None:
+            # An SSH import never reads its mounted folder, which may be offline.
+            written.append(params.destination)
+        with DiskSpaceWatch(self.runner, job, written, pauses=False):
+            result = run_import_job(job, self.runner, db_path, self.active_ws, params)
+            if self.include_videos and not result.get("cancelled"):
+                self._copy_videos(job, result, params.destination)
+            return result
 
     def _capture_archive(self, destination: str, mounts: dict[str, bool]) -> None:
         self.video_archive = VideoArchive(destination, mounts)

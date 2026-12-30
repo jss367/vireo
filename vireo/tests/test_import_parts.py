@@ -11,6 +11,8 @@ import local_processing
 import move
 import pipeline_job
 import pytest
+from disk_space_watch import DiskReading
+from local_processing import GIB
 from PIL import Image
 from services import import_parts, import_parts_run
 from testing.waits import synchronization_timeout
@@ -337,6 +339,47 @@ def test_cancel_during_processing_lets_the_part_finish(rig):
     for move_id in processed["result"]["move_job_ids"]:
         assert rig.finish(move_id)["status"] == "completed"
     assert len(rig.archived()) == 2
+
+
+def test_processing_paused_for_disk_space_keeps_the_import_waiting(rig, monkeypatch):
+    paused = threading.Event()
+
+    def short_of_space(job, runner, *_args, **_kwargs):
+        if not paused.is_set():
+            assert runner.pause_job(job["id"])
+            runner.push_event(job["id"], "progress", {"pause_reason": "Paused: only 1.0 GB free"})
+            paused.set()
+            assert not runner.wait_if_paused(job["id"], publish_paused=True)
+        return {"ok": True}
+
+    monkeypatch.setattr(pipeline_job, "run_pipeline_job", short_of_space)
+    job_id = rig.start()
+    assert paused.wait(synchronization_timeout(20))
+    runner = rig.app._job_runner
+    _wait_until(lambda: "only 1.0 GB free" in runner.get(job_id)["progress"]["phase"])
+    assert runner.get(job_id)["status"] == "running"
+    process_id = next(job["id"] for job in runner.list_jobs() if job["type"] == "pipeline")
+    assert rig.client.post(f"/api/jobs/{process_id}/resume").status_code == 200
+    assert rig.finish(job_id)["status"] == "completed"
+    assert len(rig.archived()) == 6
+
+
+def test_a_running_split_import_warns_about_low_space(rig, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def hold(_params):
+        entered.set()
+        assert release.wait(synchronization_timeout(20))
+        return {"ok": True}
+
+    rig.on_process = hold
+    monkeypatch.setattr(import_parts_run, "read_disks", lambda paths: [DiskReading(paths[0], 5 * GIB, 1000 * GIB)])
+    job_id = rig.start()
+    assert entered.wait(synchronization_timeout(20))
+    progress = rig.app._job_runner.get(job_id)["progress"]
+    release.set()
+    assert "5.0 GB free" in progress["space_warning"]
+    assert rig.finish(job_id)["status"] == "completed"
 
 
 def test_parts_do_not_block_their_own_transfer_and_follow_the_import(rig):

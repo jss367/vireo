@@ -34,6 +34,18 @@ not a checkpoint that survives restarting the application.
 | Publish a website | During preparation, before the final replacement of published files |
 | Scan folders, repair metadata, import in place, import photos, process pipelines | Existing coordinated checkpoints |
 
+## Low disk space
+
+A Process run pauses itself when less than 2 GB is free (2% on a disk smaller
+than 100 GB) where it writes, and continues once twice that is free. The Jobs
+page says how much is free and when the run continues. Resuming it by hand
+keeps it running until space has recovered. A pause the user asked for is never
+resumed automatically. A split import waits for its paused Process run.
+Process, imports and split imports warn while less than 10 GB is free (5% on a
+disk smaller than 200 GB). `vireo/disk_space_watch.py` holds the rules.
+
+## Cancel and completion
+
 Cancelling a paused job wakes it so it can exit and perform its normal cleanup.
 Completed work remains subject to the job's usual cancellation behavior.
 An accepted pause during the final item is honored before the runner publishes

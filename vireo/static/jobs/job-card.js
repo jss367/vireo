@@ -225,13 +225,16 @@ function jobElapsed(job, isLive) {
   html += renderPartsRecovery(job);
 
   // Pause reason banner: when classify (or any pipeline stage) parks the
-  // job on an outage it can't recover from on its own — a dropped share,
-  // missing volume — it publishes ``pause_reason`` on job.progress. Without
+  // job on an outage — a dropped share, a missing volume, a disk that is
+  // nearly full — it publishes ``pause_reason`` on job.progress. Without
   // this banner the user only sees a generic "paused" pill and can't tell
   // what to fix before pressing Resume.
   var pauseReason = job.progress && job.progress.pause_reason;
   if (pauseReason && (job.status === 'pausing' || job.status === 'paused')) {
     html += '<div class="job-pause-banner">' + escapeHtml(pauseReason) + '</div>';
+  }
+  if (isLive && job.progress && job.progress.space_warning) {
+    html += '<div class="job-pause-banner">' + escapeHtml(job.progress.space_warning) + '</div>';
   }
 
   // Steps

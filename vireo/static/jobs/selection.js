@@ -36,7 +36,8 @@ import { fetchHistory, fetchJobs } from './polling.js';
     var data = JSON.parse(e.data);
     var job = state.activeJobs.find(function(j) { return j.id === jobId; });
     if (job) {
-      job.progress = data;
+      // The server merges each event into the job's progress; so must this copy.
+      job.progress = Object.assign({}, job.progress, data);
       if (data.steps) job.steps = data.steps;
       if (state.selectedJobId === jobId) renderDetail(job);
       updateList();

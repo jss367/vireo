@@ -386,6 +386,27 @@ def test_import_runs_without_flask_context(import_service, tmp_path, method):
     service.invalidate_missing_originals.assert_called()
 
 
+def test_an_import_watches_the_disk_it_copies_to(import_service, tmp_path, monkeypatch):
+    import disk_space_watch
+
+    service, db, runner = import_service
+    watched = []
+
+    class Watch(disk_space_watch.DiskSpaceWatch):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            watched.extend(self._paths)
+
+    monkeypatch.setattr("services.import_photos.DiskSpaceWatch", Watch)
+    body = _source_body(tmp_path, "import_photos", None)
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    response = service.import_photos(db, body)
+    assert isinstance(response, dict)
+    wait_for_job_via_runner(runner, response["job_id"], wait_for_history=True)
+    assert str(archive) in watched
+
+
 def test_snapshot_replay_without_flask_context(import_service, tmp_path):
     service, db, runner = import_service
     source = tmp_path / "registered"
