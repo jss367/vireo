@@ -37,8 +37,8 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-#gridContainer.has-videos :is(#welcomeState, #emptyState),
-#gridContainer[data-media="videos"] :is(#welcomeState, #emptyState, #scrollSentinel, #loadPreviousPhotosBanner),
+#gridContainer.has-videos :is(#welcomeState, #offlineState, #emptyState),
+#gridContainer[data-media="videos"] :is(#welcomeState, #offlineState, #emptyState, #scrollSentinel, #loadPreviousPhotosBanner),
 #gridContainer[data-media="videos"] #grid > :not(.browse-video-card),
 .content-area:has(#gridContainer[data-media="videos"]) #filterSummary,
 #noVideos[hidden] { display: none !important; }

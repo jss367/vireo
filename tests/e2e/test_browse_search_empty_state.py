@@ -160,6 +160,33 @@ def test_a_library_with_every_photo_offline_is_not_greeted_as_empty(live_server,
     expect(page.locator("#emptyState")).to_be_hidden()
 
 
+def test_offline_photos_message_stays_hidden_beside_playable_videos(live_server, page):
+    """Video cards make the grid nonempty, so the offline panel must not
+    offer recovery next to them, in the mixed grid or the videos-only view."""
+    db = live_server["db"]
+    db.conn.execute("UPDATE folders SET status = 'missing'")
+    db.conn.commit()
+    clips = [{"id": 1, "path": "/connected/clips/1.mov", "name": "1.mov", "flag": "none",
+              "version": "abc", "rating": 0, "keywords": [], "warning": "No preview"}]
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+
+    page.goto(f"{live_server['url']}/browse")
+
+    videos = page.locator("#grid > .browse-video-card")
+    expect(videos).to_have_count(1)
+    expect(videos).to_be_visible()
+    expect(page.locator(".grid-card")).to_have_count(0)
+    expect(page.locator("#offlineState")).to_be_hidden()
+    expect(page.locator("#welcomeState")).to_be_hidden()
+
+    page.wait_for_function("VireoFilter.isReady()")
+    page.locator(".vf-filters-btn").click()
+    page.locator("#vireoFilterPopover").get_by_label("Media type").select_option("videos")
+    page.locator(".vf-done").click()
+    expect(videos).to_be_visible()
+    expect(page.locator("#offlineState")).to_be_hidden()
+
+
 def test_folders_going_offline_replace_the_grid_with_the_offline_message(live_server, page):
     """The count of offline photos arrives with the folder tree. A health
     change that empties an open grid shows the offline message whichever of
