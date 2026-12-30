@@ -128,7 +128,8 @@ def test_offline_collection_members_survive_filters_and_reconnection(live_server
     assert targets(page) == [ids[0]]
 
 
-def test_flag_union_and_removing_the_selected_photos_flag(live_server, page):
+@pytest.mark.parametrize("delayed", [False, True])
+def test_flag_union_and_removing_the_selected_photos_flag(live_server, page, delayed):
     with live_server["db"].transaction():
         live_server["db"].conn.execute("UPDATE photos SET flag='flagged' WHERE rating=4")
     cards = _home(live_server, page)
@@ -138,8 +139,17 @@ def test_flag_union_and_removing_the_selected_photos_flag(live_server, page):
     expect(cards).to_have_count(5)
     expect(page.locator(".vf-chips")).to_contain_text("Picked")
     expect(page.locator(".vf-chips")).to_contain_text("Unflagged")
-    cards.last.locator("input").check()
-    add_filter(page, "Picked")
+    picked = cards.filter(has_text="hawk1.jpg")
+    picked.locator("input").check()
+    assert targets(page) == [card_id(picked)]
+    if delayed:
+        # The scroll anchor can be a different photo when the filter panel closes first.
+        cards.first.locator("input").focus()
+        with hold(page, READ, "page") as pending:
+            add_filter(page, "Picked")
+        pending[0].continue_()
+    else:
+        add_filter(page, "Picked")
     expect(cards).to_have_count(4)
     assert not targets(page)
     expect(cards.locator("input:checked")).to_have_count(0)

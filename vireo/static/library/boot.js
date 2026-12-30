@@ -1507,7 +1507,10 @@ function reconcileChecks(ids, anchor) {
     window.showToast?.(selected.size.toLocaleString() + ' of ' + before.toLocaleString() +
       ' selected photos still match this view.', 'warning');
   }
-  if (!wasChecked || selected.has(anchor) || !selected.size) return anchor;
+  // Restoring focus to the scroll anchor would make it an edit target
+  // when none of the checked photos survived the filter.
+  if (!selected.size) return 0;
+  if (!wasChecked || selected.has(anchor)) return anchor;
   const stack = result?.photos?.find(/** @param {Data} row */ row => row.id === anchor || row.members?.includes(anchor));
   return stack?.members?.find(/** @param {number} id */ id => selected.has(id)) || anchor;
 }
