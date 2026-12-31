@@ -89,3 +89,27 @@ def detector_run_is_current(input_fingerprint, photo_sha256, detector_model, foc
     if input_fingerprint == catalog_detector_input(photo_sha256, detector_model, focus_area)[1]:
         return True
     return bool(reviewed) and input_fingerprint == detector_input(photo_sha256, None)[1]
+
+
+def corrected_detector_input(input_fingerprint, photo_sha256, corrections, detector_model, focus_area):
+    """The current stamp for a run made before a metadata-only correction, or None.
+
+    ``corrections`` are ``(before_hash, after_hash)`` pairs from corrections
+    whose image data Vireo verified. Following them back from the photo's
+    current hash gives every earlier hash of the same picture, and a run
+    stamped on one of those still describes it. A pair recorded for a
+    companion file never joins that chain. The new stamp keeps the run's own
+    recipe, with or without the camera focus area.
+    """
+    if not is_sha256(photo_sha256):
+        return None
+    focus = json.loads(focus_area) if focus_area and detector_model == "megadetector-v6" else None
+    chain = [photo_sha256]
+    for known in chain:
+        chain.extend({before for before, after in corrections
+                      if after == known and before not in chain and is_sha256(before)})
+    for earlier in chain[1:]:
+        for recipe_focus in (focus, None):
+            if input_fingerprint == detector_input(earlier, recipe_focus)[1]:
+                return detector_input(photo_sha256, recipe_focus)[1]
+    return None

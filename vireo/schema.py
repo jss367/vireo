@@ -1196,6 +1196,12 @@ def _version_audits(conn):
     create_versioned_audits(conn)
 
 
+def _carry_corrected_detector_inputs(conn):
+    from repositories.model_runs import ModelRunsRepository
+
+    ModelRunsRepository(conn, auto_match_review_marker="").carry_all_corrected_inputs()
+
+
 MIGRATIONS = (
     Migration(
         13, "companion_identities_file_mtime",
@@ -1335,6 +1341,7 @@ MIGRATIONS = (
     Migration(91, "versioned_audits", _version_audits),
     Migration(92, "keyword_type_chosen", _add_keyword_type_chosen),
     Migration(93, "highlight_common_names", partial(create_highlight_ranking_triggers, replace=True)),
+    Migration(94, "corrected_detector_inputs", _carry_corrected_detector_inputs),
 )
 
 

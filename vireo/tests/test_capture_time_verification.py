@@ -10,6 +10,8 @@ import capture_time
 import capture_time_verification as verification
 import metadata
 import pytest
+import schema
+from cache_identity import detector_input
 from job_summaries import describe_result
 from PIL import Image
 from services import photo_ingest, workspace_folders
@@ -269,3 +271,63 @@ def test_interrupted_place_review_keeps_completed_copy_and_skips_pending_writes(
     assert result["updated"] == result["failed"] == 1
     assert len(batch.written) == 1 and backup(batch.written[0]).exists()
     assert "Review" in result["failures"][0]["error"]
+
+
+FOCUS = [0.5, 0.5, 0.1, 0.1]
+
+
+def stamp(db, pid, file_hash, focus=None):
+    db.model_runs.record_detector_run(
+        pid, "megadetector-v6", 0, runtime_fingerprint="rt",
+        input_fingerprint=detector_input(file_hash, focus)[1],
+    )
+
+
+def stamps(db):
+    return dict(db.conn.execute("SELECT photo_id, input_fingerprint FROM detector_runs").fetchall())
+
+
+@pytest.mark.parametrize("focus", [None, FOCUS], ids=["without focus", "with focus"])
+def test_corrected_photo_keeps_its_detector_run(batch, monkeypatch, focus):
+    monkeypatch.setattr("focus_point.focus_area_json", lambda exif: json.dumps(FOCUS) if exif else None)
+    for pid, path in zip(batch.ids, batch.paths, strict=True):
+        stamp(batch.db, pid, digest(path), focus)
+    assert correct(batch.db, batch.ids)["updated"] == 2
+    assert stamps(batch.db) == {
+        pid: detector_input(digest(path), focus)[1] for pid, path in zip(batch.ids, batch.paths, strict=True)
+    }
+
+
+def test_correction_leaves_an_already_stale_run_stale(batch):
+    stamp(batch.db, batch.ids[0], "c" * 64)
+    assert correct(batch.db, batch.ids[:1])["updated"] == 1
+    assert stamps(batch.db) == {batch.ids[0]: detector_input("c" * 64, None)[1]}
+    assert batch.db.model_runs.stale_detector_input_ids(batch.ids[:1]) == {batch.ids[0]}
+
+
+def test_failed_correction_leaves_the_detector_run_alone(batch):
+    batch.overrides[batch.paths[0], True] = {"File:ImageDataHash": "b" * 64}
+    before = digest(batch.paths[0])
+    stamp(batch.db, batch.ids[0], before)
+    assert correct(batch.db, batch.ids[:1])["failed"] == 1
+    assert stamps(batch.db) == {batch.ids[0]: detector_input(before, None)[1]}
+
+
+def test_upgrade_recovers_runs_from_earlier_corrections(batch):
+    """Follow two corrections back, and ignore a companion file's correction."""
+    db, (twice, companion) = batch.db, batch.ids
+    current = digest(batch.paths[0])
+    stamp(db, twice, "a" * 64)
+    stamp(db, companion, "d" * 64)
+    with db.transaction():
+        for pid, name, before, after in (
+            (twice, "first.nef", "a" * 64, "b" * 64), (twice, "first.nef", "b" * 64, current),
+            (companion, "second.jpg", "d" * 64, "e" * 64),
+        ):
+            db.photos.record_capture_time(pid, "2026-12-31", name, BEFORE, "-08:00", AFTER, "-03:00", before, after)
+    db.conn.execute("PRAGMA user_version=93")
+    schema._apply_pending(db.conn)
+    assert stamps(db) == {
+        twice: detector_input(current, None)[1], companion: detector_input("d" * 64, None)[1],
+    }
+    assert db.model_runs.stale_detector_input_ids(batch.ids) == {companion}
