@@ -25,16 +25,15 @@ def test_worker_request_follows_selection_and_uses_the_same_merge_as_lint(workfl
     assert fallback["name"] == "Check for a matching Linux result at ${{ github.sha }}"
 
 
-def test_only_four_shard_plans_share_slots_across_prs(workflow):
-    unit = workflow["jobs"]["unit"]
-    assert unit["concurrency"] == {
-        "group": "pr-unit-${{ matrix.os }}-${{ matrix.shard }}-${{ needs.changes.outputs.shards == '4' && (matrix.os == 'windows-latest' && needs.changes.outputs.windows_queue || needs.changes.outputs.large_queue || 'large') || github.run_id }}",
-        "queue": "max",
+def test_only_newer_runs_of_the_same_pr_cancel_earlier_runs(workflow):
+    assert workflow["concurrency"] == {
+        "group": "tests-${{ github.workflow }}-${{ github.event.pull_request.number }}",
+        "cancel-in-progress": True,
     }
-    for queue in ("large_queue", "windows_queue"):
-        assert workflow["jobs"]["changes"]["outputs"][queue] == "${{ steps.filter.outputs." + queue + " }}"
-    assert workflow["concurrency"]["cancel-in-progress"] is True
-    assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
+
+
+def test_unit_and_final_checks_do_not_queue_behind_other_prs(workflow):
+    assert "concurrency" not in workflow["jobs"]["unit"]
     assert "concurrency" not in workflow["jobs"]["test"]
 
 
