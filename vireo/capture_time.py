@@ -438,6 +438,7 @@ def _write_capture_time(db, cmd, photo, paths, catalog_paths, minutes, target):
                 check.before_time, check.before_offset, check.after_time, check.after_offset,
                 check.original.digest, check.corrected_hash,
             )
+        db.model_runs.carry_corrected_inputs([photo["id"]])
     return checks
 
 

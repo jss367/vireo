@@ -353,6 +353,52 @@ class ModelRunsRepository:
                 changed.add(row["photo_id"])
         return changed - self.pinned_detector_photo_ids(changed, "megadetector-v6")
 
+    def carry_corrected_inputs(self, photo_ids: Collection[int]) -> int:
+        """Restamp detector runs made before a verified capture-time correction (no commit).
+
+        Correcting the time rewrites the file, so its hash changes while its
+        picture does not: ``capture_time_verification`` compares the image
+        data before the catalog accepts the correction, and
+        ``capture_time_history`` keeps both hashes. A run stamped on an
+        earlier hash of the photo is moved to the current one, so detection
+        does not run again. Returns the number of runs moved.
+        """
+        from cache_identity import corrected_detector_input
+        from focus_point import focus_area_json
+
+        moved = 0
+        for ids in chunked(sorted(photo_ids)):
+            placeholders = ",".join("?" * len(ids))
+            corrections: dict[int, list[tuple[str, str]]] = {}
+            for photo_id, before, after in self.conn.execute(
+                f"""SELECT photo_id, before_hash, after_hash FROM capture_time_history
+                    WHERE photo_id IN ({placeholders})""", ids,
+            ):
+                corrections.setdefault(photo_id, []).append((before, after))
+            runs = self.conn.execute(
+                f"""SELECT dr.photo_id, dr.detector_model, dr.input_fingerprint, p.file_hash, p.exif_data
+                    FROM detector_runs dr JOIN photos p ON p.id = dr.photo_id
+                    WHERE length(dr.input_fingerprint) = 64
+                      AND dr.photo_id IN ({placeholders})""", ids,
+            ).fetchall()
+            for photo_id, model, stamp, file_hash, exif_data in runs:
+                current = corrected_detector_input(
+                    stamp, file_hash, corrections.get(photo_id, []), model, focus_area_json(exif_data),
+                )
+                if current is not None:
+                    self.conn.execute(
+                        "UPDATE detector_runs SET input_fingerprint=? WHERE photo_id=? AND detector_model=?",
+                        (current, photo_id, model),
+                    )
+                    moved += 1
+        return moved
+
+    def carry_all_corrected_inputs(self) -> int:
+        """``carry_corrected_inputs`` for every photo with a recorded correction (no commit)."""
+        return self.carry_corrected_inputs({
+            photo_id for photo_id, in self.conn.execute("SELECT DISTINCT photo_id FROM capture_time_history")
+        })
+
     def get_detector_run_photo_ids(
         self, detector_model: str, runtime_fingerprint: str | None = None,
         *, photo_ids: Collection[int] | None = None,
