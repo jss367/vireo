@@ -240,6 +240,25 @@ class TaxaRepository:
             (json.dumps(list(dict.fromkeys(inat_ids))), json.dumps(list(dict.fromkeys(names)))),
         ).fetchall()
 
+    def ancestor_inat_ids(self, inat_id: int) -> set[int]:
+        """The iNat ids above one taxon, empty when the catalog does not have it.
+
+        The depth bound stops a chain that loops.
+        """
+        rows = self.conn.execute(
+            """WITH RECURSIVE chain(id, depth) AS (
+                   SELECT parent_id, 1 FROM taxa WHERE inat_id = ?
+                   UNION ALL
+                   SELECT t.parent_id, chain.depth + 1
+                   FROM chain JOIN taxa t ON t.id = chain.id
+                   WHERE t.parent_id IS NOT NULL AND chain.depth < 64
+               )
+               SELECT DISTINCT t.inat_id FROM chain JOIN taxa t ON t.id = chain.id
+               WHERE t.inat_id IS NOT NULL""",
+            (inat_id,),
+        ).fetchall()
+        return {row["inat_id"] for row in rows}
+
     # -- taxa_common_names ------------------------------------------------
 
     def clear_english_common_names(self) -> None:

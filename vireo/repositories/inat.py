@@ -6,6 +6,7 @@ repository per access, see ``Database.inat``); there are no forwarding
 wrappers on ``Database``.
 """
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from typing import Any
@@ -46,6 +47,23 @@ class InatRepository:
                 if r["photo_id"] not in result:
                     result[r["photo_id"]] = dict(r)
         return result
+
+    def sent_photos(self, observation_ids: Iterable[int], start: str, end: str) -> list[dict[str, Any]]:
+        """Photos sent with these observations, or captured from ``start`` to ``end`` and sent with any.
+
+        ``start`` and ``end`` are capture times as the catalog stores them.
+        Submissions belong to the catalog, so photos outside the current
+        view count.
+        """
+        rows = self.conn.execute(
+            """SELECT s.observation_id, s.observation_url, p.id AS photo_id, p.filename, p.timestamp
+               FROM inat_submissions s JOIN photos p ON p.id = s.photo_id
+               WHERE s.observation_id IN (SELECT value FROM json_each(?))
+                  OR p.timestamp BETWEEN ? AND ?
+               ORDER BY s.observation_id, p.timestamp, p.id""",
+            (json.dumps(list(observation_ids)), start, end),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def _chunks(self, values):
         values = list(values)

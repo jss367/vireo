@@ -4,7 +4,8 @@
 validates and saves a token, ``/api/inat/review`` uploads only a photo, ``/api/inat/submit`` and
 ``/api/inat/submit-batch`` upload observations (rendering the photo's edit
 recipe first), and ``/api/inat/export`` writes edited JPEGs carrying only
-the metadata the user ticked.
+the metadata the user ticked. ``/api/inat/possible-duplicates`` compares
+observations under review with those the account already has.
 """
 
 from __future__ import annotations
@@ -576,6 +577,23 @@ def _observation_defaults(
     return taxon, observed_on, photo_lat, photo_lng, radius
 
 
+def _duplicate_check_items(items: object) -> tuple[list[JsonDict], str | None]:
+    """The observations to compare with existing ones, or why they cannot be."""
+    if (not isinstance(items, list) or not 0 < len(items) <= MAX_SELECTION_PHOTOS
+            or not all(isinstance(item, dict) for item in items)):
+        return [], "Choose observations to check."
+    for item in items:
+        extra = item.get("additional_photo_ids", [])
+        ids = [item.get("photo_id"), *(extra if isinstance(extra, list) else [None])]
+        if len(ids) > 20 or any(type(pid) is not int or not 0 < pid < 2**63 for pid in ids):
+            return [], "Choose up to 20 photos for each observation."
+        if not all(isinstance(item.get(key, ""), str) for key in ("taxon_name", "observed_on")):
+            return [], "Enter the species and date as text."
+        if item.get("taxon_id") is not None and type(item["taxon_id"]) is not int:
+            return [], "Invalid iNaturalist taxon."
+    return items, None
+
+
 class InatTokenGeneration:
     """Per-app counter that lets only the newest token write win.
 
@@ -683,6 +701,63 @@ def create_inat_blueprint(
         except ValueError as exc:
             return json_error(str(exc))
         return jsonify(views=suggest(db, os.path.dirname(db_path), ids, set(exclude), trip or {}))
+
+    def search_account() -> tuple[str, str | None]:
+        """The account to search for duplicates, and its token when Vireo has a working one.
+
+        Without a token the search still reads what the account shows publicly.
+        """
+        import config as cfg
+        import inat
+
+        account = oauth.account()
+        if account.login:
+            try:
+                return account.login, oauth.token(account)
+            except OAuthError as exc:
+                log.warning("Searching public observations only: %s", exc)
+                return account.login, None
+        user_cfg = cfg.load()
+        saved = user_cfg.get("inat_token")
+        user = inat.validate_token(saved) if saved else None
+        if user and user.get("login"):
+            return user["login"], saved
+        return user_cfg.get("inat_login") or "", None
+
+    @blueprint.post("/api/inat/possible-duplicates")
+    def api_inat_possible_duplicates() -> ResponseReturnValue:
+        """Compare reviewed observations with those the account already has. Writes nothing."""
+        import inat
+        from services.inat_duplicates import DuplicateCheck, coverage
+
+        items, invalid = _duplicate_check_items((request.get_json(silent=True) or {}).get("observations"))
+        if invalid:
+            return json_error(invalid)
+        db = get_db()
+        ids = {pid for item in items for pid in (item["photo_id"], *item.get("additional_photo_ids", []))}
+        if not all(db.workspace_folders.photo_in_workspace(pid, db.catalog_key) for pid in ids):
+            return json_error("Photo not found in the library.", 404)
+        failed = False
+        try:
+            login, token = search_account()
+            if login:
+                check = DuplicateCheck(db, lambda start, end: inat.observations_between(login, start, end, token))
+                return jsonify(retry=False, results=[
+                    {"photo_id": found["photo_id"], "matches": found["matches"], "checked": bool(found["start"]),
+                     "coverage": coverage(found, login, public_only=token is None)}
+                    for found in map(check.find, items)
+                ])
+        except inat.InatApiError as exc:
+            log.warning("Duplicate search failed: %s", exc)
+            failed = True
+        # Vireo's own uploads can still be compared without the account.
+        check = DuplicateCheck(db, None)
+        reason = "Vireo could not search iNaturalist" if failed else "No iNaturalist account is set up"
+        note = reason + ", so only observations sent from Vireo were compared."
+        return jsonify(retry=failed, results=[
+            {"photo_id": item["photo_id"], "matches": check.find(item)["matches"], "checked": False, "coverage": note}
+            for item in items
+        ])
 
     @blueprint.post("/api/jobs/prepare-inat")
     @background_job

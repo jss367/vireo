@@ -180,6 +180,8 @@ To send several photos of the same animal as one observation, such as its front,
 
 Photo keywords start crossed out. Click a tag to include it, or type a new tag and press Enter. Click a checked tag to leave it out. These choices apply only to the submission. When exporting for browser upload, Vireo writes selected tags to the JPEG.
 
+Before you send, Vireo looks for possible duplicates among your iNaturalist observations and the photos it has already sent. It lists an observation of the same species within 10 minutes and about 1 km, or any observation with the same capture time. Observations with a vaguer identification, or none, must be within two minutes. When iNaturalist has only a date for an observation, Vireo lists it if the species, day and place match. Each result links to the observation and says why it matched. The line below says which observations were checked. You can still send the photo. Change the species, date, location or photos and Vireo checks again. If you use the upload page without a token, Vireo can only read public details of the username saved on the **iNaturalist** page.
+
 Uncheck **Include coordinates** to withhold the location. **Obscured** and **Private** still send the exact coordinates to iNaturalist. Geoprivacy does not hide place names you include in tags or notes.
 
 ## Publish a view
