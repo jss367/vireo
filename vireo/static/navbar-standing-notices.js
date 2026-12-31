@@ -77,3 +77,25 @@ if (container) {
   });
   report();
 }
+
+const suggestions = document.getElementById('representativeNotice');
+if (suggestions) {
+  let generation = 0;
+  async function refresh() {
+    if (document.hidden || !suggestions) return;
+    const ticket = ++generation;
+    try {
+      const response = await fetch('/api/representatives?count=1');
+      if (!response.ok) return;
+      const {count,species} = await response.json();
+      if (ticket !== generation) return;
+      const text = suggestions.querySelector('span');
+      if (text) text.textContent = count === 1 && species ? 'New photo suggested for ' + species : count + ' suggested species photo changes';
+      suggestions.style.display = count ? 'flex' : 'none';
+    } catch { /* Retry on the next check when the app reconnects. */ }
+  }
+  document.addEventListener('visibilitychange',refresh);
+  document.addEventListener('representatives:changed',refresh);
+  setInterval(refresh,45000);
+  void refresh();
+}

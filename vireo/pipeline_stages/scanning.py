@@ -757,6 +757,7 @@ class _ScanPass:
         # from this run must not be rescanned or have their metadata
         # rewritten as a side effect of repair.
         in_scope_photos = self.hooks.filter_excluded(coll_photos)
+        self.collected_photo_ids[:] = [p["id"] for p in in_scope_photos]
         broken = self.hooks.find_broken_metadata_folders(
             self._db(), [p["id"] for p in in_scope_photos],
         )

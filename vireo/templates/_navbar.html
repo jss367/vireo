@@ -51,6 +51,10 @@
        A page partial adds its own row by marking it data-standing-notice. -->
   <h3 class="notification-heading" id="standingNoticesHeading">Needs attention</h3>
   <div id="standingNotices" class="standing-notices" aria-labelledby="standingNoticesHeading">
+    <div class="standing-notice" id="representativeNotice" style="display:none;">
+      <span class="standing-notice-text" data-notice-text></span>
+      <a href="/library?panel=representatives">Review photos</a>
+    </div>
     <div class="standing-notice" id="updateReadyNotice" style="display:none;">
       <span class="standing-notice-text" id="updateReadyMsg" data-notice-text></span>
       <button type="button" class="banner-cta" id="updateReadyRestart" data-navbar-on="click:restartToUpdate">Restart to Update</button>

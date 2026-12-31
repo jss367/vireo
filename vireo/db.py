@@ -496,6 +496,7 @@ class Database:
         # don't cross-read cached results when their catalog keys coincide.
         # Path-like inputs share the same cache key as their string form.
         self._db_path = os.fspath(db_path)
+        self.review_tagged_ids: set[int] | None = None
         self._species_provenance_before: dict[tuple[int, int], dict[str, Any] | None] = {}
         # ``conn`` exists only while the connection is open: ``close`` deletes
         # it, so its type is the connection, never ``None``. ``close`` and

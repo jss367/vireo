@@ -18,7 +18,10 @@
   ``X-Vireo-Config-Recovery`` header on every successful response when the
   previous read fell back to defaults (``_include_config_recovery_notice``),
   so a user who edits settings via any blueprint still learns their
-  configuration was replaced.
+  configuration was replaced; and, when automatic species photo review is
+  on, scheduling that review for photos whose species tags this successful
+  request committed (``_review_confirmed_species``). Scheduling never fails
+  the response.
 * ``errorhandler(Exception)``: ``_handle_error``, which answers a search
   interrupted by ``claim_search_lane`` with a quiet 409, and a read whose
   client disconnected with a quiet 499.
@@ -601,6 +604,14 @@ def register_app_hooks(
 
     app.teardown_appcontext(close_request_db)
 
+    @app.after_request
+    def _review_confirmed_species(response: Response) -> Response:
+        db = g.get("db")
+        if response.status_code < 400 and db and getattr(db, "review_tagged_ids", None):
+            from representative_jobs import follow
+            follow(get_runner(), db._db_path, db.catalog_key, app.config["THUMB_CACHE_DIR"], db.review_tagged_ids)
+        return response
+
     @app.before_request
     def _enforce_api_v1_token() -> ErrorResponse | None:
         if not request.path.startswith("/api/v1/"):
@@ -628,6 +639,8 @@ def register_app_hooks(
         if request.endpoint in reservation_exempt_endpoints or _read_only_burst_evidence_request():
             return None
         g.nas_transfer_active = False
+        if get_db().meta.get("representatives.v1.automatic") == "true":
+            get_db().review_tagged_ids = set()
         with contextlib.ExitStack() as reservation:
             transferring = reservation.enter_context(get_runner().workspace_mutation(
                     get_db().catalog_key,

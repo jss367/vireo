@@ -5,6 +5,7 @@ considering pause is an error, rather than a silently missing control.
 """
 
 PAUSABLE_JOBS = frozenset({
+    "representatives", "website-updates",
     "hdr", "focus-stack", "pipeline", "scan", "thumbnails", "duplicate-scan", "verify-hashes", "audit",
     "capture-time", "verify-models", "sharpness", "cull", "regroup",
     "visual-index", "precompute-embeddings", "fetch-labels", "metadata-repair", "previews",

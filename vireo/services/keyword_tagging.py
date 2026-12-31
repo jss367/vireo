@@ -79,6 +79,11 @@ def tag_photo(
     )
     if provenance is not None:
         db.species_provenance.set(photo_id, keyword_id, provenance)
+    targets = getattr(db, "review_tagged_ids", None)
+    if targets is not None:
+        identity = db.keywords.species_assignment_identity(keyword_id)
+        if identity and (identity["is_species"] or identity["type"] == "taxonomy"):
+            db.after_commit(lambda: targets.add(photo_id))
 
 
 def untag_photo(

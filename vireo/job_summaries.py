@@ -788,6 +788,30 @@ def _video_analysis(result: dict, config: dict) -> tuple[str, list[str]]:
     return f"{moments} in {_n(result.get('samples'), 'frame')} checked", _error_details(result)
 
 
+def _representatives(result: dict, config: dict) -> tuple[str, list[str]]:
+    if "species" not in result:
+        return "", _error_details(result)
+    species = _int(result, "species")
+    if not species:
+        return "No confirmed species to compare", _error_details(result)
+    suggested = _int(result, "suggested")
+    summary = _n(species, "species", "species") + " checked, " + (
+        _n(suggested, "better photo") + " to review" if suggested else "no changes suggested"
+    )
+    details = [_n(result.get("compared"), "finalist") + " compared"]
+    if unavailable := _int(result, "unavailable"):
+        details.append(_n(unavailable, "photo") + " unavailable or inconclusive")
+    return summary, details + _error_details(result)
+
+
+def _website_updates(result: dict, config: dict) -> tuple[str, list[str]]:
+    if "count" not in result:
+        return "", _error_details(result)
+    path = _text(result.get("path"))
+    summary = _n(result.get("count"), "replacement") + " staged for the website"
+    return summary, ([f"Saved to {path}"] if path else []) + _error_details(result)
+
+
 def _video_frame(result: dict, config: dict) -> tuple[str, list[str]]:
     path = _text(result.get("path"))
     return ("Video frame saved as a photo" if path else ""), ([path] if path else _error_details(result))
@@ -1392,6 +1416,8 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "video-analysis": _video_analysis,
     "video-proxy": _video_proxy,
     "video-frame": _video_frame,
+    "representatives": _representatives,
+    "website-updates": _website_updates,
     "download-model": _download,
     "capture-time": _capture_time,
     "publish-site": _publish_site,

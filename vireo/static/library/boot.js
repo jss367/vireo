@@ -1,3 +1,4 @@
+import {bindRepresentatives} from './representatives.js';
 import {calendar,drawDetections,gridControls,smartCollections} from './grid-tools.js';
 import {cardBadges,evidence,reviewLocations,editPhoto,createCopy,bindComposites,composites} from './photo-tools.js';
 import {folderMenu} from './folder-menu.js';
@@ -2144,6 +2145,7 @@ const playVideo = bindVideos(query, () => Number(scope?.view.choices.folders?.id
   });
 });
 void checkPendingSync();
+bindRepresentatives();
 // Links from other pages open one of these on arrival. Neither needs the grid.
 const arrival = {videos:'openVideos', sync:'syncBannerReviewButton'}[query.get('panel') || ''];
 if (arrival) el(arrival).click();

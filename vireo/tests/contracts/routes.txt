@@ -177,6 +177,8 @@ GET          /api/redo/status
 GET          /api/remote-setup/disk-free
 GET          /api/remote-setup/mounts
 GET          /api/remote-targets
+GET          /api/representatives
+GET          /api/representatives/<key>/<token>/<role>
 GET          /api/review/groups
 GET          /api/review/imports
 GET          /api/review/imports/queue
@@ -567,6 +569,10 @@ POST         /api/remote-setup/locate-share
 POST         /api/remote-setup/ssh-check
 POST         /api/remote-targets/test
 POST         /api/report-issue
+POST         /api/representatives/automatic
+POST         /api/representatives/decide
+POST         /api/representatives/review
+POST         /api/representatives/stage
 POST         /api/review/imports
 POST         /api/review/imports/activity
 POST         /api/review/imports/apply

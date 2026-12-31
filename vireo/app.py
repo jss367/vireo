@@ -96,6 +96,7 @@ from web.photos import create_photos_blueprint
 from web.pipeline import create_pipeline_blueprint
 from web.predictions import create_predictions_blueprint
 from web.remote_setup import create_remote_setup_blueprint
+from web.representatives import create_representatives_blueprint
 from web.responses import json_error, photo_not_found_error
 from web.review_snapshots import create_review_snapshots_blueprint
 from web.settings import create_settings_blueprint
@@ -1121,6 +1122,9 @@ def _register_core_blueprints(app, w):
         _get_db, json_error, w.visual_scope, app._highlight_rankings,
         get_runner=lambda: app._job_runner, config=app.config,
         suggest_edits=w.suggestion_jobs.start_for_new_choice,
+    ))
+    app.register_blueprint(create_representatives_blueprint(
+        _get_db, lambda: app._job_runner, db_path, app.config["THUMB_CACHE_DIR"],
     ))
     app.register_blueprint(create_species_best_blueprint(
         _get_db, json_error, suggest_edits=w.suggestion_jobs.start_for_new_choice,

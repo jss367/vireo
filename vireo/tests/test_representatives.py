@@ -1,0 +1,323 @@
+"""A later import can improve a representative without changing it behind the user's back."""
+
+import base64
+import hashlib
+import io
+import json
+from pathlib import Path
+
+import pytest
+import representative_jobs
+import representative_quality as quality
+import representative_review as review
+import representative_updates as updates
+from PIL import Image, ImageFilter
+from publication import Publication
+from services import keyword_tagging
+from services.species_choices import choose_best
+from wait import wait_for_job_via_client
+
+NAME = "Northern Shoveler"
+URL = "/api/representatives"
+BOX = dict(x=0.25, y=0.25, w=0.5, h=0.5)
+
+
+def _features(value):
+    return dict.fromkeys(quality.WEIGHTS, value)
+
+
+@pytest.fixture
+def flock(app_and_db, tmp_path, monkeypatch):
+    app, db = app_and_db
+    folder = db.conn.execute(
+        "INSERT INTO folders (path,name,status) VALUES (?, 'birds', 'ok')", (str(tmp_path),)
+    ).lastrowid
+    db.conn.execute("INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)", (db.catalog_key, folder))
+    keyword = db.keywords.add(NAME, is_species=True)
+
+    def photo(num, date):
+        filename = f"frame-{num}.jpg"
+        exif = Image.Exif()
+        exif[270] = "Private"
+        Image.effect_noise((360, 240), 15).convert("RGB").save(tmp_path / filename, exif=exif)
+        pid = db.conn.execute(
+            "INSERT INTO photos (folder_id, filename, timestamp, width, height) VALUES (?, ?, ?, 360, 240)",
+            (folder, filename, date),
+        ).lastrowid
+        keyword_tagging.tag_photo(db, pid, keyword)
+        return pid
+
+    with db.transaction():
+        old = photo(2175, "2026-03-09T12:00:00")
+        for i in range(9):
+            challenger = photo(2565 + i, f"2025-12-13T12:00:00.{i}")
+        choose_best(db, NAME, old)
+
+    def inspect(run, candidate, taxon_class):
+        value = 0.9 if candidate.pid == challenger else 0.5
+        return dict(
+            id=candidate.pid,
+            pixels=100000,
+            features=_features(value),
+            usable=True,
+            measured=True,
+            recipe=None,
+            automatic=False,
+            eye=None,
+            center=[0.5, 0.5],
+            date=candidate.photo["timestamp"],
+            filename=candidate.photo["filename"],
+        )
+
+    monkeypatch.setattr(Publication, "_sample", lambda self, row, boxes: (0.5, BOX, True))
+    monkeypatch.setattr(review, "inspect_frame", inspect)
+    return app.test_client(), db, app.config["THUMB_CACHE_DIR"], old, challenger
+
+
+def _check(client):
+    result = client.post(URL + "/review", json={"species": NAME})
+    job = wait_for_job_via_client(client, result.json["job_id"])
+    assert job["status"] == "completed", job
+    result = client.get(URL).json
+    assert len(result["pending"]) == 1, result
+    return result["pending"][0]
+
+
+def _scan(db, cache, **opts):
+    return review.review(db, cache, lambda: None, lambda *args: None, **opts)
+
+
+def test_historical_burst_review_and_website_approval(flock):
+    client, db, cache, old, new = flock
+    pair = _check(client)
+    assert pair["current"]["id"] == old and pair["proposed"]["id"] == new
+    assert client.get(URL + "?count=1").json == {"count": 1, "species": NAME}
+    assert client.get(URL).json["approved"] == []
+    assert not updates.destination(cache).exists()
+    assert next(iter(review.entries(db).values()))["photos"][0]["id"] == old
+    ref = {k: pair[k] for k in ("key", "token")}
+    preview = client.get(f"{URL}/{pair['key']}/{pair['token']}/proposed")
+    assert preview.status_code == 200
+    assert client.post(URL + "/stage", json={"items": [ref]}).status_code == 409
+    response = client.post(URL + "/decide", json={**ref, "action": "use"})
+    assert response.status_code == 200, response.json
+    assert next(iter(review.entries(db).values()))["photos"][0]["id"] == new
+    assert not updates.destination(cache).exists()
+    assert client.post(URL + "/decide", json={**ref, "action": "keep"}).status_code == 409
+    assert client.post(URL + "/stage", json={"items": [ref, ref]}).status_code == 400
+    response = client.post(URL + "/stage", json={"items": [ref]})
+    job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["status"] == "completed", job
+    status = client.get(URL).json
+    assert status["pending"] == status["approved"] == []
+    path = Path(status["staged"]["path"])
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == path.stem
+    payload = json.loads(path.read_text())
+    assert payload["format"] == "vireo-replacements-1"
+    (item,) = payload["changes"]
+    data = base64.b64decode(item.pop("jpeg"))
+    assert item == dict(species=NAME, previous=old, photo=new)
+    assert data == preview.data
+    with Image.open(io.BytesIO(data)) as image:
+        assert not image.getexif()
+
+
+def test_keep_remembers_pair_and_only_revisits_affected_species(flock):
+    client, db, cache, old, new = flock
+    assert review.entries(db, species=NAME.lower())
+    assert _scan(db, cache, touched=[])["species"] == 0
+    assert _scan(db, cache, touched=[new])["suggested"] == 1
+    (pair,) = review.records(db, "pending")
+    review.decide(db, cache, pair["key"], pair["token"], False)
+    assert _scan(db, cache)["suggested"] == 0
+    assert len(review.read(db, "examples")) == 1
+    assert not review.records(db, "approved")
+    assert next(iter(review.entries(db).values()))["photos"][0]["id"] == old
+
+
+def test_changed_original_blocks_acceptance(flock, tmp_path):
+    client, db, cache, old, new = flock
+    pair = _check(client)
+    (tmp_path / pair["proposed"]["filename"]).unlink()
+    assert client.post(URL + "/decide", json={**pair, "action": "use"}).status_code == 409
+    assert not review.records(db, "approved")
+    assert client.post(URL + "/decide", json={**pair, "action": "dismiss"}).status_code == 200
+    assert not review.records(db, "pending")
+    assert not review.read(db, "examples")
+
+
+def test_reverted_choice_or_interrupted_batch_is_never_staged(flock):
+    client, db, cache, old, new = flock
+    pair = _check(client)
+    items = [(pair["key"], pair["token"])]
+    review.decide(db, cache, *items[0], True)
+
+    def interrupt():
+        raise InterruptedError()
+
+    with pytest.raises(InterruptedError):
+        updates.stage(db, cache, items, lambda: None, interrupt)
+    with db.transaction():
+        choose_best(db, NAME, old)
+    with pytest.raises(ValueError, match="changed"):
+        updates.stage(db, cache, items, lambda: None, lambda: None)
+    assert not updates.destination(cache).exists()
+    assert review.records(db, "approved")
+
+
+def test_remembered_leader_that_no_longer_qualifies_is_replaced(flock, monkeypatch):
+    client, db, cache, old, new = flock
+    real = review.entries
+    background = set()
+
+    def algorithmic(*args, **kwargs):
+        buckets = real(*args, **kwargs)
+        for entry in buckets.values():
+            entry["photos"] = [
+                {**p, "is_highlighted": False, "scored_region_is_background": p["id"] in background}
+                for p in entry["photos"]
+            ]
+        return buckets
+
+    monkeypatch.setattr(review, "entries", algorithmic)
+    (key,) = review.entries(db)
+    assert _scan(db, cache)["compared"] > 0
+    assert review.read(db, "leader." + key) == old
+    # New subject measurements show the remembered leader is only background.
+    background.add(old)
+    stats = _scan(db, cache)
+    assert stats["compared"] > 0
+    leader = review.read(db, "leader." + key)
+    assert leader != old
+    assert leader in {p["id"] for p in review.entries(db)[key]["photos"] if review.eligible(p)}
+
+
+def test_follow_only_when_enabled(flock, monkeypatch):
+    client, db, cache, _, new = flock
+    args = (None, db._db_path, db.catalog_key, cache, [new])
+    monkeypatch.setattr(representative_jobs, "start", lambda *a, **kw: kw["touched"])
+    assert representative_jobs.follow(*args) is None
+    assert client.post(URL + "/automatic", json={"enabled": True}).status_code == 200
+    assert representative_jobs.follow(*args) == {new}
+    assert representative_jobs.follow(*args[:-1], []) is None
+
+
+def test_missing_eye_and_marginal_gains_do_not_prompt():
+    old = dict(features=_features(0.5), measured=False, eye=None)
+    proposed = dict(
+        features={**_features(0.53), "focus": 1.0, "face": 1.0},
+        usable=True,
+        stamp="candidate",
+        measured=True,
+        eye=[0.5, 0.5],
+        pixels=100,
+    )
+    assert not review.decide_pair(old, [proposed], quality.WEIGHTS, [])
+    old.update(measured=True, eye=[0.5, 0.5])
+    assert review.decide_pair(old, [proposed], quality.WEIGHTS, [])
+    assert not review.decide_pair(old, [proposed], quality.WEIGHTS, ["candidate"])
+
+
+def test_measure_focus_and_preference_learning():
+    image = Image.effect_noise((1200, 1200), 42)
+    blurred = image.filter(ImageFilter.GaussianBlur(4))
+    assert quality.eye_detail(image, [0.5, 0.5], BOX) > quality.eye_detail(blurred, [0.5, 0.5], BOX)
+    weights = quality.personalized([{**_features(0.0), "background": 0.6}] * 250)
+    assert quality.WEIGHTS["background"] < weights["background"] < 0.3
+    assert sum(weights.values()) == pytest.approx(1.0)
+
+
+def test_species_confirmation_follows_committed_edits_only(flock, monkeypatch):
+    client, db, _, _, _ = flock
+    calls = []
+    monkeypatch.setattr(representative_jobs, "follow", lambda *args: calls.append(set(args[4])))
+    client.post(URL + "/automatic", json={"enabled": True})
+    assert client.post("/api/photos/1/keywords", json={"name": "Lake", "type": "location"}).status_code == 200
+    assert not calls
+    response = client.post("/api/encounters/species", json={"species": NAME, "photo_ids": [1, 2], "add": True})
+    assert response.status_code == 200, response.json
+    assert calls == [{1, 2}]
+    db.review_tagged_ids = set()
+    with pytest.raises(InterruptedError), db.transaction():
+        keyword_tagging.tag_photo(db, 3, db.keywords.add("New species", is_species=True))
+        raise InterruptedError()
+    assert not db.review_tagged_ids
+
+
+def test_alternatives_are_distinct_bursts_and_can_be_approved_individually(flock, monkeypatch):
+    client, db, cache, old, new = flock
+    # Create an independent earlier encounter, plus a similar frame in the winning burst.
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2024-02-04T09:00:00' WHERE id=?", (new - 8,))
+    inspect = review.inspect_frame
+
+    def stronger(run, candidate, taxon_class):
+        evidence = inspect(run, candidate, taxon_class)
+        if candidate.pid in (new - 1, new - 8):
+            evidence["features"] = _features(0.8)
+        return evidence
+
+    monkeypatch.setattr(review, "inspect_frame", stronger)
+    _scan(db, cache)
+    first, second = client.get(URL).json["pending"]
+    assert client.get(URL + "?count=1").json == {"count": 1, "species": NAME}
+    assert first["proposed"]["id"] == new and second["proposed"]["id"] == new - 8
+    assert client.post(URL + "/decide", json={**second, "action": "use"}).status_code == 200
+    assert client.post(URL + "/decide", json={**first, "action": "use"}).status_code == 409
+    (approved,) = client.get(URL).json["approved"]
+    assert approved["proposed"]["id"] == new - 8 and approved["current"]["id"] == old
+
+
+def test_composition_uses_visible_bill_and_secondary_subjects():
+    clear = dict(bill=[0.73, 0.5], eye=[0.6, 0.5], breast=[0.58, 0.56])
+    turned = {**clear, "breast": [0.71, 0.55]}
+    assert quality.profile(quality.Pose.CLEAR_HEAD, clear, BOX) > quality.profile(quality.Pose.CLEAR_HEAD, turned, BOX)
+    assert quality.distractions(BOX, [BOX]) == 0.0
+    assert quality.distractions(BOX, [BOX, dict(x=0.0, y=0.6, w=0.2, h=0.3)]) > 0.0
+
+
+def test_shoveler_prefers_a_clear_eye_and_profile_over_sharp_feathers():
+    """Rounded measurements from four original files, without private images."""
+
+    def evidence(pid, detail, light, background, focus, face, pose):
+        return dict(
+            id=pid,
+            stamp=str(pid),
+            usable=True,
+            measured=True,
+            pixels=3000000,
+            eye=[0.5, 0.5],
+            features=dict(
+                detail=detail,
+                resolution=1.0,
+                exposure=light,
+                background=background,
+                framing=1.0,
+                focus=focus,
+                face=face,
+                pose=pose,
+            ),
+        )
+
+    standing = evidence(1, 0.71, 0.38, 0.50, 0.21, 0.32, 0.54)
+    swimming = evidence(2, 0.54, 0.92, 0.91, 1.0, 0.91, 0.99)
+    turned = evidence(3, 0.72, 0.87, 0.86, 1.0, 1.0, 0.73)
+    backlit = evidence(4, 0.71, 0.96, 0.87, 0.06, 0.52, 0.84)
+    pair = review.decide_pair(standing, [turned, backlit, swimming], quality.WEIGHTS, [], {3: 1, 4: 1})
+    assert pair["proposed"] == swimming
+    assert [p["proposed"] for p in pair["alternatives"]] == [turned]
+    assert quality.REASONS["focus"] in pair["reasons"]
+    assert quality.REASONS["detail"] in pair["tradeoffs"]
+
+
+def test_concurrent_dismissal_survives_a_background_pass(flock):
+    client, db, cache, _, _ = flock
+    row = _check(client)
+
+    def dismiss_while_checking(done, total, name):
+        if name:
+            review.dismiss(db, row["key"], row["token"])
+
+    review.review(db, cache, lambda: None, dismiss_while_checking)
+    assert not review.records(db, "pending")
+    assert not review.read(db, "examples")
