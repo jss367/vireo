@@ -3529,7 +3529,7 @@ requires-dist = [
     { name = "send2trash", specifier = ">=1.8.0" },
     { name = "tifffile", specifier = ">=2026.1.28" },
     { name = "timm", marker = "extra == 'export'", specifier = ">=1.0" },
-    { name = "tokenizers", specifier = ">=0.21.0" },
+    { name = "tokenizers", specifier = ">=0.21.0,<1" },
     { name = "torch", marker = "extra == 'export'", specifier = ">=2.6" },
     { name = "torchvision", marker = "extra == 'export'", specifier = ">=0.21" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2025.2" },
