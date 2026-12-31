@@ -345,3 +345,83 @@ def test_fallback_preview_and_apply_preserve_review_semantics(app_and_db):
     assert client.post(url + "apply", json={**body, "token": result["token"],
                                             "selected": [ids[0]]}).json == {"applied": 1}
     assert db.locations.get_effective([ids[0]])[ids[0]]["longitude"] == 179
+
+
+RECORDER_NS = "https://github.com/jss367/simple-gps-recorder/gpx/1"
+
+
+def with_radii(track, first, second):
+    track = track.replace("<gpx ", f'<gpx xmlns:r="{RECORDER_NS}" ', 1)
+    for suffix, value in [("59Z", first), ("01Z", second)]:
+        if value is not None:
+            extension = f"<extensions><r:horizontalAccuracyMeters>{value}</r:horizontalAccuracyMeters></extensions>"
+            track = track.replace(suffix + "</time>", suffix + "</time>" + extension)
+    return track
+
+
+@pytest.mark.parametrize("value", ["", "NaN", "Infinity", "-1", "1e999", "1_000", "<r:nested/>"])
+def test_invalid_reported_accuracy_leaves_position_valid(value):
+    track = gpx.Track(with_radii(TRACK, value, None))
+    t = datetime.fromisoformat("2024-01-15T17:59:59Z").timestamp()
+    assert track.position(t, 2) == ((1, 179), "exact")
+    assert track.accuracy_evidence(t, "exact") == [None]
+
+
+def test_accuracy_extension_namespace_duplicates_and_gap():
+    track = gpx.Track(with_radii(TRACK, "0", "12.5"))
+    t = datetime.fromisoformat("2024-01-15T18:00:00Z").timestamp()
+    assert track.accuracy_evidence(t - 1, "exact") == [0]
+    assert track.accuracy_evidence(t, "interpolated") == [0, 12.5]
+    assert track.accuracy_evidence(t + 1, "exact") == [12.5]
+    assert track.accuracy_evidence(t, track.position(t, 1)[1]) == []
+    assert track.accuracy_evidence(t + 5, track.position(t + 5, 9999)[1]) == []
+    wrong = gpx.Track(with_radii(TRACK, "4", "5").replace(RECORDER_NS, "https://other.example"))
+    assert wrong.accuracy_evidence(t, "interpolated") == [None, None]
+    missing = gpx.Track(with_radii(TRACK, None, "5"))
+    assert missing.accuracy_evidence(t, "interpolated") == [None, 5]
+    marker = '<r:horizontalAccuracyMeters>4</r:horizontalAccuracyMeters>'
+    multiple = gpx.Track(with_radii(TRACK, "4", None).replace(marker, marker + marker))
+    assert multiple.accuracy_evidence(t - 1, "exact") == [None]
+
+
+def test_duplicate_fix_accuracy_conflicts_are_unknown():
+    xml = with_radii(TRACK, "3", "4")
+    first = xml.split("<trkseg>", 1)[1].split("</trkpt>", 1)[0].strip() + "</trkpt>"
+    t = datetime.fromisoformat("2024-01-15T17:59:59Z").timestamp()
+    same = gpx.Track(xml.replace(first, first + first))
+    conflict = gpx.Track(xml.replace(first, first + first.replace(">3</r:", ">8</r:")))
+    missing = gpx.Track(xml.replace(first, first + first.split("<extensions>")[0] + "</trkpt>"))
+    for track in (same, conflict, missing):
+        assert track.position(t, 2) == ((1, 179), "exact")
+    assert same.accuracy_evidence(t, "exact") == [3]
+    assert conflict.accuracy_evidence(t, "exact") == [None]
+    assert missing.accuracy_evidence(t, "exact") == [None]
+
+
+def test_accuracy_preview_is_review_only_and_tracks_adjusted_time(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    ids = [row[0] for row in db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 3")]
+    for pid, seconds in zip(ids, ["17:59:58", "17:59:59", "18:00:00"], strict=True):
+        db.conn.execute("UPDATE photos SET timestamp=?, latitude=NULL, longitude=NULL WHERE id=?",
+                        ("2024-01-15T" + seconds + "Z", pid))
+    db.commit()
+    xml = with_radii(TRACK, "4.5", None).replace("59Z</time>", "59Z</time><src>Wi-Fi and cell towers</src>")
+    body = dict(track=xml, photo_ids=ids, clock_shift_seconds=1)
+    url = "/api/location-review/gpx/"
+    result = client.post(url + "preview", json=body).json
+    matches = {m["id"]: m for m in result["matches"]}
+    assert matches[ids[0]]["reported_accuracy_meters"] == 4.5
+    assert matches[ids[0]]["approximate_source"]
+    assert matches[ids[1]]["endpoint_accuracy_meters"] == [4.5, None]
+    assert matches[ids[1]]["approximate_source"]
+    assert "reported_accuracy_meters" not in matches[ids[1]]
+    assert "reported_accuracy_meters" not in matches[ids[2]]
+    assert "endpoint_accuracy_meters" not in matches[ids[2]]
+    assert not db.locations.get_effective(ids)
+    changed = xml.replace(">4.5</r:", ">6</r:")
+    assert client.post(url + "apply", json={**body, "track": changed, "token": result["token"],
+                                            "selected": [ids[0]]}).status_code == 409
+    assert client.post(url + "apply", json={**body, "token": result["token"],
+                                            "selected": [ids[0]]}).json == {"applied": 1}
+    assert db.locations.get_effective([ids[0]])[ids[0]]["longitude"] == 179
