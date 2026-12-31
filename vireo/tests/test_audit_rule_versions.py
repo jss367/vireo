@@ -33,7 +33,7 @@ REVIEWED = {
     "orphans": (1, "2fa7d1fd98c5baf2"),
     "subjects": (2, "dabb091a7bdcf274"),
     "clocks": (1, "b972c670c2b7b5ba"),
-    "gps": (3, "99962b1f117f9770"),
+    "gps": (3, "48a283009923f605"),
 }
 
 

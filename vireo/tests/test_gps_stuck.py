@@ -166,6 +166,25 @@ def test_photos_without_a_recorded_offset_count_from_the_first_photo(app_and_db)
     assert finding["ids"] == ids[1:]
 
 
+def test_times_with_and_without_an_offset_are_not_compared(app_and_db):
+    """A local time next to a UTC one looks eight hours away."""
+    app, db = app_and_db
+
+    def drop_offset(pid):
+        db.conn.execute("UPDATE photos SET exif_data=json_remove(exif_data, '$.EXIF.OffsetTimeOriginal') WHERE id=?",
+                        (pid,))
+        db.commit()
+
+    for dropped in (0, 1):
+        _folder, ids = _add_shoot(db, [(1, 0, OLD), (2, 0, OLD)], name=f"fresh{dropped}")
+        drop_offset(ids[dropped])
+    assert _findings(app) == []
+    _folder, ids = _add_shoot(db, [*STUCK, (111, 0, OLD)])
+    drop_offset(ids[1])
+    [finding] = _findings(app)
+    assert finding["ids"] == [ids[0], *ids[2:]]
+
+
 def test_choose_and_restore_a_location(app_and_db):
     app, db = app_and_db
     folder, ids = _add_shoot(db, STUCK)

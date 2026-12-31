@@ -137,7 +137,9 @@ def _between_resets(sequence: Sequence[ClockFrame]) -> Iterator[list[ClockFrame]
 def find_stuck(sequence: Sequence[ClockFrame]) -> Iterator[StuckReading]:
     """Reused positions in one camera's frames, which are in shot order."""
     for stretch in _between_resets(sequence):
-        yield from _stuck_in([frame for frame in stretch if _located(frame)])
+        # Without a recorded offset a time is local. It can't be compared with UTC times.
+        for local in (False, True):
+            yield from _stuck_in([f for f in stretch if _located(f) and (f.offset_minutes is None) == local])
 
 
 def _stuck_in(located: Sequence[ClockFrame]) -> Iterator[StuckReading]:
