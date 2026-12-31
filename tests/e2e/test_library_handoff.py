@@ -376,6 +376,8 @@ def test_library_mode_ends_only_when_classic_navigation_is_asked_for(live_server
     _in_library_mode(page)
     page.locator("#navLibrary").click()
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.goto(url + "/library?classic=1")
-    expect(page).to_have_url(url + "/library?classic=1")
+    # Old Browse bookmarks open Library, which normalizes the URL as it loads.
+    page.goto(url + "/browse?classic=1")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page).to_have_url(url + "/library")
     expect(page.locator("#navLibrary")).to_be_hidden()

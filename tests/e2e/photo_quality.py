@@ -88,6 +88,10 @@ def capture(page, server, pid, reference, folder, *, baseline=False):
         else:
             route = "/library" if view == "browse" else "/highlights?classic=1"
             page.goto(server["url"] + route)
+            if view == "highlights":
+                # These fixtures have no suggested edit. The status response
+                # redraws their cards, replacing the first image on screen.
+                expect(page.locator("#suggestionMissing")).to_be_visible()
             card = page.locator(selector).first
             photo = card.locator("img").first
         expect(photo).to_be_visible()
