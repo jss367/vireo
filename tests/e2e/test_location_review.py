@@ -2103,6 +2103,31 @@ def test_gpx_track_preview_and_save(live_server, page):
     assert db.locations.get_effective([pid])[pid]['latitude'] == 12
 
 
+
+def test_gpx_fallback_source_warning(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"][:3]
+    for pid, second in zip(ids, range(3), strict=True):
+        db.conn.execute("UPDATE photos SET latitude=NULL, longitude=NULL, timestamp=? WHERE id=?",
+                        (f"2024-05-01T09:00:0{second}+00:00", pid))
+    db.commit()
+    page.goto(f"{live_server['url']}/locations/review")
+    page.locator("#gpxOpen").click()
+    track = b"""<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>
+    <trkpt lat="12" lon="34"><time>2024-05-01T09:00:00Z</time><src>Wi-Fi and cell towers</src></trkpt>
+    <trkpt lat="14" lon="36"><time>2024-05-01T09:00:02Z</time></trkpt>
+    </trkseg></trk></gpx>"""
+    page.locator("#gpxFile").set_input_files(dict(name="walk.gpx", mimeType="application/gpx+xml", buffer=track))
+    page.locator("#gpxPreview").click()
+    rows = page.locator("#gpxMatches .gpx-match")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text("Approximate location · Wi-Fi and cell towers (exact time match)")
+    expect(rows.nth(1)).to_contain_text("Approximate location · interpolation uses Wi-Fi/cell fallback")
+    expect(rows.nth(2).locator(".gpx-source-warning")).to_have_count(0)
+    expect(page.locator("#gpxSelection")).to_have_text("3 of 3 selected")
+    page.locator("#gpxApply").click()
+    expect(page.locator("#gpxStatus")).to_contain_text("Saved coordinates for 3 photos.")
+
 def test_gpx_place_comparison_requires_selection_and_keeps_place(live_server, page):
     db = live_server["db"]
     first, second = live_server["data"]["photos"][:2]

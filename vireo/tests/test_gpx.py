@@ -298,3 +298,50 @@ def test_clock_shift_must_be_bounded_whole_seconds(app_and_db, shift):
     response = app.test_client().post("/api/location-review/gpx/preview",
                                       json=dict(track=TRACK, scope="all", clock_shift_seconds=shift))
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize("marked", ["59Z", "01Z"])
+def test_fallback_flag_exact_and_interpolated(marked):
+    track = gpx.Track(TRACK.replace(marked + "</time>", marked + "</time><src>Wi-Fi and cell towers</src>"))
+    t = datetime.fromisoformat("2024-01-15T18:00:00Z").timestamp()
+    assert track.uses_approximate_source(t, track.position(t, 2)[1])
+    for instant, suffix in [(t - 1, "59Z"), (t + 1, "01Z")]:
+        assert track.uses_approximate_source(instant, "exact") == (marked == suffix)
+    assert not track.uses_approximate_source(t, track.position(t, 1)[1])
+    assert not track.uses_approximate_source(t + 5, track.position(t + 5, 9999)[1])
+
+
+def test_duplicate_fix_retains_fallback_without_changing_route():
+    first = '<trkpt lat="1" lon="179"><time>2024-01-15T17:59:59Z</time></trkpt>'
+    duplicate = first.replace("</trkpt>", "<src>Wi-Fi and cell towers</src></trkpt>")
+    track = gpx.Track(TRACK.replace(first, first + duplicate))
+    t = datetime.fromisoformat("2024-01-15T17:59:59Z").timestamp()
+    assert track.position(t, 1) == ((1, 179), "exact")
+    assert track.uses_approximate_source(t, "exact")
+    assert track.paths(2) == gpx.Track(TRACK).paths(2)
+
+
+def test_fallback_preview_and_apply_preserve_review_semantics(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    ids = [row[0] for row in db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 3")]
+    for pid, seconds in zip(ids, ["17:59:59", "18:00:00", "18:00:01"], strict=True):
+        db.conn.execute("UPDATE photos SET timestamp=?, latitude=NULL, longitude=NULL WHERE id=?",
+                        ("2024-01-15T" + seconds + "Z", pid))
+    db.commit()
+    track = TRACK.replace("59Z</time>", "59Z</time><src>Wi-Fi and cell towers</src>").replace(
+        "01Z</time>", "01Z</time><src>Other recorder</src>")
+    body = dict(track=track, photo_ids=ids)
+    url = "/api/location-review/gpx/"
+    result = client.post(url + "preview", json=body).json
+    matches = {m["id"]: m for m in result["matches"]}
+    assert matches[ids[0]]["method"] == "exact" and matches[ids[0]]["approximate_source"]
+    assert matches[ids[1]]["method"] == "interpolated" and matches[ids[1]]["approximate_source"]
+    assert "approximate_source" not in matches[ids[2]]
+    assert not db.locations.get_effective(ids)
+    changed = track.replace("Wi-Fi and cell towers", "Other recorder")
+    assert client.post(url + "apply", json={**body, "track": changed, "token": result["token"],
+                                            "selected": [ids[0]]}).status_code == 409
+    assert client.post(url + "apply", json={**body, "token": result["token"],
+                                            "selected": [ids[0]]}).json == {"applied": 1}
+    assert db.locations.get_effective([ids[0]])[ids[0]]["longitude"] == 179
