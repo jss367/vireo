@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from services import gps_excursions, gps_jumps, photo_ingest, workspace_folders
+from services import gps_excursions, gps_jumps, gps_stuck, photo_ingest, workspace_folders
 
 
 def _add_outing(db, name, fixes):
@@ -115,3 +115,5 @@ def test_audit_page_states_the_thresholds_the_check_uses():
     assert "within five minutes" in page and gps_jumps.EXCURSION_MAX_SECONDS == 300
     assert f"at {gps_jumps.EXCURSION_MIN_SPEED * 3.6:.0f} km/h or more" in page
     assert f"above {gps_jumps.JUMP_MIN_SPEED * 3.6:,.0f} km/h" in page
+    assert f"more than {gps_stuck.STUCK_SECONDS // 60} minutes after their position was recorded" in page
+    assert "still there within the hour" in page and gps_stuck.STILL_THERE_SECONDS == 3600

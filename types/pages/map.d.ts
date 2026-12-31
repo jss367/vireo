@@ -52,7 +52,7 @@ interface MapState {
 
 declare namespace L {
   type LatLngTuple = [number, number];
-  interface LatLng { lat: number; lng: number }
+  interface LatLng { lat: number; lng: number; wrap(): LatLng }
   interface Point { x: number; y: number }
   interface LatLngBounds {}
   interface Layer {}
@@ -84,7 +84,9 @@ declare namespace L {
     addLayer(layer: Layer): this;
     getZoom(): number;
     latLngToContainerPoint(point: LatLng): Point;
-    fitBounds(bounds: LatLngBounds, options: {padding: LatLngTuple}): this;
+    fitBounds(bounds: LatLngBounds, options: {padding: LatLngTuple; maxZoom?: number}): this;
+    removeLayer(layer: Layer): this;
+    on(event: 'click', handler: (event: {latlng: LatLng}) => void): this;
     invalidateSize(options: {pan: boolean; debounceMoveend: boolean}): this;
   }
   interface Control { addTo(map: Map): this }

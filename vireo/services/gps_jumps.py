@@ -2,22 +2,25 @@
 
 An outing on foot is judged as a whole by ``services.gps_excursions``. The
 speed rules below cover the rest: drives, flights, and outings with too few
-positions to show a walk.
+positions to show a walk. ``services.gps_stuck`` finds the opposite problem, a
+position that never changes because the camera kept repeating an old one.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterator
+from datetime import timedelta
 from itertools import groupby, pairwise
 from typing import TYPE_CHECKING
 
 from camera_clock import ClockFrame, shot_sequences
 from location_review import distance_meters, has_usable_coordinates
 from services.camera_clocks import frame_from_row
-from services.gps_excursions import find_excursions, outings
+from services.gps_excursions import find_excursions, meters_between, outings
+from services.gps_stuck import StuckReading, find_stuck
 
 if TYPE_CHECKING:
     from db import Database
@@ -131,6 +134,38 @@ def _walk_findings(sequence: list[ClockFrame], folder: str, reviews: dict[Hashab
             )
 
 
+def _stuck(found: StuckReading, folder: str, reviews: dict[Hashable, str | None]) -> JsonDict:
+    """The report entry for photos that repeat an old position. Only the user knows the right one."""
+    first, last, after = found.frames[0], found.frames[-1], found.after
+    ids = [frame.ref for frame in found.frames]
+    original = _point(first)
+    key = hashlib.sha256(json.dumps(["stuck", folder, original, str(first.gps_utc), ids]).encode()).hexdigest()
+    previous_reviews = {reviews.get(pid) for pid in ids}
+    return dict(
+        kind="stuck",
+        key=key,
+        ids=ids,
+        filenames=[frame.filename for frame in found.frames],
+        folder=folder,
+        first=first.filename,
+        last=last.filename,
+        camera=first.camera,
+        measured=(first.captured - timedelta(seconds=found.first_age)).isoformat(timespec="seconds"),
+        start=first.captured.isoformat(timespec="seconds"),
+        end=last.captured.isoformat(timespec="seconds"),
+        first_age=round(found.first_age),
+        last_age=round(found.last_age),
+        after=after.filename if after else None,
+        after_id=after.ref if after else None,
+        after_point=_point(after) if after else None,
+        after_distance=round(meters_between(last, after)) if after else None,
+        original=original,
+        suggested=None,
+        reviewed=previous_reviews == {key},
+        conflict=previous_reviews not in ({None}, {key}),
+    )
+
+
 def _sequence_findings(sequence: list[ClockFrame], folder: str,
                        reviews: dict[Hashable, str | None]) -> Iterator[JsonDict]:
     judged: set[Hashable] = set()
@@ -145,6 +180,11 @@ def _sequence_findings(sequence: list[ClockFrame], folder: str,
         if runs[i][0].ref not in judged and _too_fast(runs[i - 1][-1], runs[i], runs[i + 1][0]):
             wrong.update(frame.ref for frame in runs[i])
             yield _excursion(runs[i - 1][-1], runs[i], runs[i + 1][0], folder, reviews)
+    for stuck in find_stuck(sequence):
+        # An excursion already covers these photos and suggests where they belong.
+        if wrong.isdisjoint(frame.ref for frame in stuck.frames):
+            wrong.update(frame.ref for frame in stuck.frames)
+            yield _stuck(stuck, folder, reviews)
     for left, right in pairwise(runs):
         before, after = left[-1], right[0]
         start, end = _point(before), _point(after)
@@ -199,10 +239,14 @@ def check_gps_jumps(
     current = {f.get("key") for f in findings if f["reviewed"]}
     saved = db.audit.saved_gps_reviews(folder_id, targeted=targeted)
     for (fid, key), items in groupby(saved, lambda row: (row["folder_id"], row["evidence"])):
-        if key in current:
-            continue
         rows = list(items)
         first = rows[0]
+        if key in current:
+            for finding in findings:
+                if finding["kind"] == "stuck" and finding["key"] == key:
+                    # The chosen position is only saved with the correction.
+                    finding["suggested"] = {"latitude": first["latitude"], "longitude": first["longitude"]}
+            continue
         findings.append(
             dict(
                 kind="saved",
@@ -220,3 +264,28 @@ def check_gps_jumps(
     if progress:
         progress(len(groups), len(groups), "", "Checking GPS jumps")
     return findings
+
+
+def correction_point(finding: JsonDict, choice: JsonDict) -> JsonDict | None:
+    """Where a correction puts the photos: the suggestion, or for a stuck position the point the user chose."""
+    if finding["kind"] != "stuck":
+        return finding["suggested"]
+    point = {}
+    for axis, limit in (("latitude", 90), ("longitude", 180)):
+        value = choice.get(axis)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not -limit <= value <= limit:
+            return None
+        point[axis] = float(value)
+    return point
+
+
+def assigned_places(db: Database, photo_ids: list[int]) -> list[JsonDict]:
+    """The photos' location tags, most used first. A tag without a map point has null coordinates."""
+    leaves = db.locations.get_photo_leaves(photo_ids).values()
+    counts = Counter(leaf["id"] for leaf in leaves)
+    places = {leaf["id"]: leaf for leaf in leaves}
+    return [
+        dict(id=key, name=places[key]["name"], photos=count, latitude=places[key]["latitude"],
+             longitude=places[key]["longitude"])
+        for key, count in counts.most_common()
+    ]

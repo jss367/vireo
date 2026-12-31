@@ -27,6 +27,9 @@ as deferred classic scripts, then one entry module:
 | `selection.js` | Selection mode (`?source=selection`): reading the Browse selection, its scope label, and the POST request for it |
 | `status.js` | `mapStatusHtml`: the status line's text for a `/api/photos/geo` response |
 | `gps-review.js` | GPS jump comparison and correction for a saved Audit finding |
+| `gps-stuck.js` | Choosing a location for photos that repeat an old position: a tagged place, typed coordinates or a click |
+| `gps-correction.js` | Saving or restoring a correction, then following the finding into a new report |
+| `gps-pins.js` | The labeled pins both GPS reviews draw |
 | `focus.js` | The notice for a `?photo_id=` deep link to a photo the map cannot place |
 | `loading.js` | `loadPhotos()`: the request, then markers, sidebar, legend and status line |
 | `boot.js` | The entry module: reads the URL, builds the map and legend, binds the listeners, and starts the filter bar |

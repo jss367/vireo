@@ -1,39 +1,15 @@
 // Read the exact saved report. A regular photo query would substitute catalog
 // corrections for camera positions and could filter out the neighboring frames.
+import { checkCorrectable, report, saveCorrection } from './gps-correction.js';
+import { photoPopup, pin, position, same } from './gps-pins.js';
+import { openStuckReview } from './gps-stuck.js';
 import { mapView } from './leaflet-map.js';
-import { escapeAttr, escapeHtml, failure, followOperation, leaflet, photoThumbnailUrl, safeFetch } from './shared.js';
+import { escapeHtml, leaflet } from './shared.js';
 import { renderSidebar, setActiveCard } from './sidebar.js';
 
 /** @param {string} id */
 function element(id) {
   return /** @type {HTMLElement} */ (document.getElementById(id));
-}
-
-/** @param {GpsPoint} point @returns {L.LatLngTuple} */
-function position(point) {
-  return [point.latitude, point.longitude];
-}
-
-/** @param {GpsPoint} a @param {GpsPoint} b */
-function same(a, b) {
-  return a.latitude === b.latitude && a.longitude === b.longitude;
-}
-
-/** @param {string} filename @param {number} [id] */
-function photoPopup(filename, id) {
-  if (!id) return escapeHtml(filename);
-  return '<div class="photo-popup"><img data-if-broken="collapse" alt="" src="' +
-    escapeAttr(photoThumbnailUrl({id})) + '"><div class="popup-title">' + escapeHtml(filename) + '</div></div>';
-}
-
-/** @param {GpsPoint} point @param {string} role @param {string} label @param {string} popup @param {boolean} [below] */
-function pin(point, role, label, popup, below = false) {
-  const L = leaflet();
-  const icon = L.divIcon({
-    className: 'gps-pin gps-' + role + (below ? ' gps-below' : ''), html: '<span>' + escapeHtml(label) + '</span>',
-    iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -10],
-  });
-  return L.marker(position(point), {icon}).addTo(mapView()).bindPopup(popup);
 }
 
 /** @param {GpsExcursion | GpsJump} f */
@@ -129,58 +105,13 @@ function describe(f) {
   }
 }
 
-/** @param {string} jobId @returns {Promise<GpsFinding[]>} */
-function report(jobId) {
-  return safeFetch('/api/audit/reports/' + encodeURIComponent(jobId) + '/gps', {}, {toast:false});
-}
-
-/** @param {string} jobId @param {string | null} review */
-async function checkCurrent(jobId, review) {
-  const index = /** @type {AuditReportIndex} */ (await safeFetch('/api/audit/reports', {}, {toast:false}));
-  if (index.review !== review || index.reports.gps?.job_id !== jobId) {
-    throw new Error('Open the latest GPS Jumps report to make changes.');
-  }
-  if (index.active) throw new Error('An audit is running. Reopen GPS Jumps when it finishes.');
-}
-
-/** @template T @param {string} url @param {object} body @returns {Promise<T>} */
-function post(url, body) {
-  return safeFetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}, {toast:false});
-}
-
 /** @param {GpsExcursion} f @param {string} jobId @param {string | null} review */
 async function enableCorrection(f, jobId, review) {
-  if (f.conflict) throw new Error('These photos have a conflicting GPS review.');
-  await checkCurrent(jobId, review);
+  await checkCorrectable(f, jobId, review);
   const action = /** @type {HTMLButtonElement} */ (element('gpsAction'));
   action.textContent = f.reviewed ? 'Restore camera GPS' : 'Use suggested location';
   action.hidden = false;
-  action.addEventListener('click', async () => {
-    action.disabled = true;
-    const message = element('gpsMessage');
-    let saved = false;
-    try {
-      await checkCurrent(jobId, review);
-      await post('/api/audit/gps-jumps', {folder_id:f.folder_id, key:f.key, action:f.reviewed ? 'restore' : 'apply'});
-      saved = true;
-      message.textContent = 'Saved. Refreshing GPS Jumps…';
-      const started = /** @type {{job_id:string}} */ (await post('/api/jobs/audit', {check:'gps', review}));
-      const job = await followOperation(started.job_id);
-      if (job.status !== 'completed') throw failure(job);
-      // Reports can change order. Only follow the same evidence into a new report.
-      const next = (await report(started.job_id)).findIndex(item => item.kind === 'excursion' && item.key === f.key);
-      if (next < 0) throw new Error('The sequence changed. Open the latest GPS Jumps report.');
-      const url = new URL(location.href);
-      url.searchParams.delete('job');
-      url.searchParams.set('gps_job', started.job_id);
-      url.searchParams.set('jump', String(next));
-      location.replace(url);
-    } catch (error) {
-      message.textContent = (saved ? 'Saved. Could not refresh GPS Jumps. ' : '') +
-        (error instanceof Error ? error.message : String(error));
-      action.disabled = saved;
-    }
-  });
+  action.addEventListener('click', () => saveCorrection(f, jobId, review, [action]));
 }
 
 /** @param {URLSearchParams} params */
@@ -197,9 +128,13 @@ export async function openGpsReview(params) {
     if (!jobId || !index || !/^\d+$/.test(index)) throw new Error('Open a GPS jump from Audit.');
     const f = (await report(jobId))[Number(index)];
     if (!f || f.kind === 'saved') throw new Error('This GPS jump is unavailable. Open GPS Jumps again.');
+    element('mapStatus').textContent = f.camera + ' · ' + f.folder;
+    if (f.kind === 'stuck') {
+      await openStuckReview(f, jobId, params.get('library_review'));
+      return;
+    }
     describe(f);
     photos(f, plot(f));
-    element('mapStatus').textContent = f.camera + ' · ' + f.folder;
     if (f.kind === 'excursion') await enableCorrection(f, jobId, params.get('library_review'));
   } catch (error) {
     element('gpsMessage').textContent = error instanceof Error ? error.message : String(error);

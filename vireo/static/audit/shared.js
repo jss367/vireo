@@ -13,6 +13,11 @@ export const timeAgo = window.timeAgo;
 export const photoThumbnailUrl = window.photoThumbnailUrl;
 export const formatBytes = window.formatBytes;
 
+/** A capture time in the user's time format (vireo-time.js). @param {string} value */
+export function captureDateTime(value) {
+  return window.VireoTime.captureDateTime(value);
+}
+
 /** @param {AuditClockPhoto} photo @param {AuditClockPhoto[]} pair */
 export function openClockPhoto(photo, pair) {
   window.openLightbox(photo.id, photo.filename, pair, {readOnly:true});
