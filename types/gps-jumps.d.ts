@@ -23,5 +23,16 @@ interface GpsExcursion extends GpsMove, GpsCorrection {
   before_id?: number; after_id?: number;
   filenames?: string[]; before_point?: GpsPoint; after_point?: GpsPoint;
 }
+// Photos that repeat a position the camera received long before they were taken.
+interface GpsStuck extends Omit<GpsCorrection, 'suggested'> {
+  kind: 'stuck'; camera: string; filenames: string[]; original: GpsPoint;
+  // Capture-clock times of the reading and of the first and last photo.
+  measured: string; start: string; end: string; first_age: number; last_age: number;
+  // The next different position the camera recorded, if any.
+  after: string | null; after_id: number | null; after_point: GpsPoint | null; after_distance: number | null;
+  // The location in use once the user has chosen one.
+  suggested: GpsPoint | null;
+}
+interface GpsPlace {id: number; name: string; photos: number; latitude: number | null; longitude: number | null}
 interface SavedGpsCorrection extends GpsCorrection {kind: 'saved'}
-type GpsFinding = GpsJump | GpsExcursion | SavedGpsCorrection;
+type GpsFinding = GpsJump | GpsExcursion | GpsStuck | SavedGpsCorrection;

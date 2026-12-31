@@ -20,7 +20,8 @@ RULES = {
                  "Check the animal the species models agree on instead of scenery they cannot name."),
     "clocks": ("Compare camera times, time zones and location evidence across shoots.",),
     "gps": ("Look for implausible changes in position between shots.",
-            "Compare each position in an outing on foot with the walk as a whole."),
+            "Compare each position in an outing on foot with the walk as a whole.",
+            "Look for a position the camera kept repeating long after it was recorded."),
 }
 # The only checks documented by unversioned batch dates. A newly added
 # check has never run on those photos, even when they have a legacy date.

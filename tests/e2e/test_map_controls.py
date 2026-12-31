@@ -264,6 +264,68 @@ def test_one_way_gps_jump_has_no_correction(live_server, page):
     expect(page.locator("#gpsAction")).to_be_hidden()
 
 
+def _seed_stuck_position(live_server):
+    """Three photos over an hour that repeat one reading, tagged with a pinned and an unpinned place."""
+    db = live_server["db"]
+    ids = live_server["data"]["photos"][:3]
+    for i, pid in enumerate(ids):
+        exif = {"EXIF": {"DateTimeOriginal": f"2026:01:01 10:{20 * i:02}:00", "Model": "Camera",
+                         "OffsetTimeOriginal": "-08:00"},
+                "MakerNotes": {"ShutterCount": 100 + i},
+                "Composite": {"GPSLatitude": 32.86, "GPSLongitude": -117.2, "GPSDateTime": "2026:01:01 17:30:00Z"}}
+        db.conn.execute("UPDATE photos SET exif_data=?, latitude=32.86, longitude=-117.2 WHERE id=?",
+                        (json.dumps(exif), pid))
+    park = db.conn.execute("INSERT INTO keywords(name, type, latitude, longitude) "
+                           "VALUES ('Island Park', 'location', 32.77, -117.21)").lastrowid
+    bare = db.conn.execute("INSERT INTO keywords(name, type) VALUES ('Old Trail', 'location')").lastrowid
+    db.conn.execute("DELETE FROM photo_keywords WHERE photo_id IN (?, ?, ?)", ids)
+    db.conn.executemany("INSERT INTO photo_keywords(photo_id, keyword_id) VALUES (?, ?)",
+                        [(ids[0], park), (ids[1], park), (ids[2], bare)])
+    db.commit()
+    return ids, bare
+
+
+def test_stuck_position_is_replaced_by_a_chosen_location(live_server, page):
+    _use_leaflet(page)
+    ids, bare = _seed_stuck_position(live_server)
+    db = live_server["db"]
+    page.goto(live_server["url"] + "/audit#gps")
+    page.locator("#btnGps").click()
+    row = page.locator("#gpsContent .clock-finding")
+    expect(row).to_contain_text("The camera kept repeating it")
+    row.get_by_role("link", name="Review on map").click()
+    expect(page.locator("#gpsHeading")).to_have_text("Stuck GPS position")
+    expect(page.locator(".sidebar-card")).to_have_count(3)
+    use = page.locator("#gpsAction")
+    expect(use).to_have_text("Use for 3 photos")
+    expect(use).to_be_disabled()
+    expect(use).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role("link", name="Link it to a place")).to_have_attribute("href", f"/keywords?link_place={bare}")
+
+    page.locator("#map").click(position={"x": 60, "y": 200})
+    expect(page.locator(".gps-pin.gps-suggested")).to_have_text("Chosen")
+    expect(use).to_be_enabled()
+    page.locator("#gpsPoint").fill("95, 10")
+    expect(page.locator(".gps-pin.gps-suggested")).to_have_count(0)
+    expect(use).to_be_disabled()
+    page.get_by_role("button", name="Island Park · 2 photos").click()
+    expect(page.locator("#gpsPoint")).to_have_value("32.770000, -117.210000")
+    expect(page.locator(".gps-pin.gps-suggested")).to_be_in_viewport()
+    use.click()
+
+    restore = page.get_by_role("button", name="Restore camera GPS")
+    expect(restore).to_be_visible(timeout=15000)
+    expect(page.locator(".gps-pin.gps-suggested")).to_have_text("In use")
+    expect(page.locator("#gpsChoose")).to_be_hidden()
+    assert {p["latitude"] for p in db.locations.get_effective(ids).values()} == {32.77}
+    restore.click()
+    page.get_by_role("button", name="Keep camera position").click(timeout=15000)
+    expect(page.locator("#gpsEvidence")).to_contain_text("You kept the camera position.", timeout=15000)
+    page.locator("#gpsBack").click()
+    expect(page.locator("#gpsBadge")).to_have_text("0")
+    expect(row).to_contain_text("You kept the camera position.")
+
+
 def test_saved_gps_report_without_neighbors_stays_scoped_to_the_finding(live_server, page):
     """Reports saved before the map link have just the two comparison positions."""
     _use_leaflet(page)

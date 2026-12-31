@@ -64,6 +64,10 @@
 #gpsReview summary { cursor: pointer; color: var(--text-secondary); }
 #gpsReview details { font-size: 12px; margin: 10px 0; }
 #gpsReview button[hidden] { display: none; }
+#gpsReview:has(#gpsChoose:not([hidden])) { max-height: 82%; }
+#gpsPlaces .btn { display: block; width: 100%; margin: 6px 0; text-align: left; white-space: normal; }
+#gpsPoint { display: block; width: 100%; box-sizing: border-box; margin: 4px 0 10px; padding: 6px 8px;
+  color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border); border-radius: 4px; }
 .gps-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%;
   margin-right: 6px; background: var(--point); }
 .gps-before, .gps-after { --point: #2463c1; }
@@ -340,10 +344,16 @@
     <div class="map-sidebar">
       <section id="gpsReview" hidden>
         <a id="gpsBack" href="/audit#gps">← Back to GPS Jumps</a>
-        <h2>GPS jump</h2>
+        <h2 id="gpsHeading">GPS jump</h2>
         <div id="gpsEvidence"></div>
+        <div id="gpsChoose" hidden>
+          <p>Choose where these photos were taken. Click the map, enter coordinates or use a tagged place. One location applies to all of them.</p>
+          <div id="gpsPlaces"></div>
+          <label>Latitude, longitude <input id="gpsPoint" autocomplete="off" spellcheck="false" placeholder="32.7713, -117.2160"></label>
+        </div>
         <p id="gpsMessage" role="status"></p>
         <button type="button" id="gpsAction" class="btn btn-primary" hidden></button>
+        <button type="button" id="gpsKeep" class="btn" hidden>Keep camera position</button>
       </section>
       <div class="sidebar-header" id="sidebarHeader">0 photos</div>
       <div class="sidebar-list" id="sidebarList"></div>

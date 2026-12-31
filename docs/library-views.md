@@ -308,6 +308,16 @@ before you apply one. Choose **Use suggested location** to update the affected p
 catalog, or **Restore camera GPS** to undo the correction. A jump without a
 return shows both positions for comparison only.
 
+A camera can also lose its phone or GPS signal and keep writing the last position it
+received. **GPS Jumps** lists photos taken more than 15 minutes after their
+position was recorded. It leaves them out when the next position shows the
+camera was still there within the hour. The recorded position may still be
+right, so check it on the map. To move the photos, choose a tagged place that
+has a map point, enter coordinates or click the map. Then choose **Use for … photos**.
+One location applies to every photo listed. If you recorded a GPX track, import
+it instead to place each photo separately. Choose **Keep camera position** when
+the position is right. **Restore camera GPS** undoes either choice.
+
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 

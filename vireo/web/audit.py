@@ -298,9 +298,23 @@ def create_audit_blueprint(
         record_check(db, "gps", sum(not f["reviewed"] for f in findings))
         return jsonify(findings)
 
+    @blueprint.get("/api/audit/gps-jumps/places")
+    def api_gps_jump_places() -> ResponseReturnValue:
+        """The places assigned to a finding's photos, as points to choose from."""
+        from services.gps_jumps import assigned_places, check_gps_jumps
+
+        folder_id = request.args.get("folder_id", type=int)
+        if folder_id is None:
+            return json_error("Choose a finding from the GPS audit.", 400)
+        db = get_db()
+        finding = next((f for f in check_gps_jumps(db, folder_id) if f.get("key") == request.args.get("key")), None)
+        if finding is None:
+            return json_error("The GPS evidence changed. Check again.", 409)
+        return jsonify(assigned_places(db, finding["ids"]))
+
     @blueprint.post("/api/audit/gps-jumps")
     def api_review_gps_jump() -> ResponseReturnValue:
-        from services.gps_jumps import check_gps_jumps
+        from services.gps_jumps import check_gps_jumps, correction_point
 
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or body.get("action") not in ("apply", "restore"):
@@ -310,18 +324,21 @@ def create_audit_blueprint(
         db = get_db()
         with db.transaction(immediate=True):
             findings = check_gps_jumps(db, body["folder_id"])
-            finding = next((f for f in findings if f.get("key") == body["key"]
-                            and f["reviewed"] == (body["action"] == "restore")), None)
-            if finding is None and body["action"] == "apply" and any(
-                f.get("key") == body["key"] and f["reviewed"] for f in findings
-            ):
-                return jsonify({"ok": True})
-            if finding is None or finding["conflict"]:
-                return json_error("The GPS evidence changed. Check again.", 409)
+            current = next((f for f in findings if f.get("key") == body["key"]), None)
             if body["action"] == "restore":
-                db.audit.remove_gps_review(finding["ids"], finding["key"])
-            elif not finding["reviewed"]:
-                db.audit.apply_gps_review(finding["ids"], finding["key"], **finding["suggested"])
+                if current is None or not current["reviewed"] or current["conflict"]:
+                    return json_error("The GPS evidence changed. Check again.", 409)
+                db.audit.remove_gps_review(current["ids"], current["key"])
+                return jsonify({"ok": True})
+            if current is None or current["conflict"]:
+                return json_error("The GPS evidence changed. Check again.", 409)
+            point = correction_point(current, body)
+            if point is None:
+                return json_error("Choose where these photos were taken.", 400)
+            if not current["reviewed"]:
+                db.audit.apply_gps_review(current["ids"], current["key"], **point)
+            elif point != current["suggested"]:
+                return json_error("These photos already have a chosen location. Restore the camera GPS first.", 409)
         return jsonify({"ok": True})
 
     @blueprint.route("/api/audit/accept-hash", methods=["POST"])

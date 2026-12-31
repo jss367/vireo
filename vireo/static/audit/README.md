@@ -19,7 +19,7 @@ conventions). The template loads one entry module after the shared navbar:
 | `orphans.js` | Catalog entries whose file is gone |
 | `untracked.js` | Files the catalog does not know: import, or send their folders to Process |
 | `sidecars.js` | Stray `.xmp` files, moved to the Trash |
-| `gps.js` | GPS excursions in shot order and reversible catalog coordinate corrections |
+| `gps.js` | GPS excursions and stuck positions in shot order, with reversible catalog coordinate corrections |
 | `clocks.js` | Camera Clocks shows shot order, GPS, place and daylight evidence, including review-only warnings. Suggested time zone changes show an example and use the capture-time job with preview and in-page confirmation. |
 | `clock-pairs.js` | Camera Clocks photo comparisons, recorded offsets, GPS evidence and a read-only lightbox for each pair |
 | `subjects.js` | Subject evidence counts and paired frame and crop sheets for Highlights suggestions and reference photos |

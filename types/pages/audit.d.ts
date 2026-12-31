@@ -1,5 +1,6 @@
 /// <reference path="../gps-jumps.d.ts" />
 /// <reference path="../eta.d.ts" />
+/// <reference path="../time.d.ts" />
 // The Audit page (vireo/static/audit/): the /api/audit/* payloads it renders
 // and the shared globals its shared.js reads.
 interface AuditDrift {
