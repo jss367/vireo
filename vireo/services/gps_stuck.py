@@ -21,8 +21,16 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 
-from camera_clock import CLOCK_ERROR_MIN_MINUTES, GPS_MIN_FIXES, ClockFrame, estimate_clock_error, find_jumps
+from camera_clock import (
+    CLOCK_ERROR_MIN_MINUTES,
+    GPS_MIN_FIXES,
+    GPS_SNAP_MINUTES,
+    ClockFrame,
+    estimate_clock_error,
+    find_jumps,
+)
 from location_review import has_usable_coordinates
 from services.gps_excursions import MIN_METERS, frame_time, meters_between
 
@@ -30,6 +38,8 @@ from services.gps_excursions import MIN_METERS, frame_time, meters_between
 STUCK_SECONDS = 900
 # A later reading at the same spot vouches for the stuck one within this time.
 STILL_THERE_SECONDS = 3600
+HOUR = timedelta(hours=1)
+SNAP = timedelta(minutes=GPS_SNAP_MINUTES)
 
 
 @dataclass(frozen=True)
@@ -48,15 +58,35 @@ def _located(frame: ClockFrame) -> bool:
     return has_usable_coordinates({"latitude": frame.latitude, "longitude": frame.longitude})
 
 
+def _measured_error(runs: Sequence[list[ClockFrame]]) -> timedelta | None:
+    estimate = estimate_clock_error(frame for run in runs for frame in run)
+    if estimate is None:
+        return None
+    # An error under the Camera Clocks floor is the usual delay before a photo.
+    return timedelta(minutes=estimate[0] if abs(estimate[0]) >= CLOCK_ERROR_MIN_MINUTES else 0)
+
+
+def _in_force(frames: Sequence[ClockFrame], error: timedelta, before: timedelta | None) -> bool:
+    """Whether a clock error measured after these frames can already apply to the last of them.
+
+    The clock was either that far off from the first frame on, or it was moved
+    forward in a gap between two frames that is long enough to hold the change.
+    """
+    reading = frames[0].gps_utc
+    if reading is None:
+        return False
+    times = [frame_time(frame) for frame in frames]
+    first_age = times[0] - reading
+    widest = max((second - first for first, second in pairwise(times)), default=timedelta())
+    return first_age >= error - SNAP or widest >= error - (first_age if before is None else before) - SNAP
+
+
 def _clock_error(runs: Sequence[list[ClockFrame]], index: int) -> timedelta | None:
-    """How far ahead the clock was at one reading, by the readings just after it, or else just before."""
+    """How far ahead the clock was by the last frame with one reading, measured from the readings around it."""
     near = 2 * GPS_MIN_FIXES
-    for group in (runs[index + 1:index + 1 + near], runs[max(0, index - near):index]):
-        estimate = estimate_clock_error(frame for run in group for frame in run)
-        if estimate:
-            # An error under the Camera Clocks floor is the usual delay before a photo.
-            return timedelta(minutes=estimate[0] if abs(estimate[0]) >= CLOCK_ERROR_MIN_MINUTES else 0)
-    return None
+    before = _measured_error(runs[max(0, index - near):index])
+    after = _measured_error(runs[index + 1:index + 1 + near])
+    return after if after is not None and _in_force(runs[index], after, before) else before
 
 
 def _measured_at(frames: Sequence[ClockFrame], error: timedelta | None) -> datetime:
@@ -65,8 +95,14 @@ def _measured_at(frames: Sequence[ClockFrame], error: timedelta | None) -> datet
     reading = frames[0].gps_utc
     if reading is None or any(frame.instant() is None for frame in frames):
         return first
+    if error is None:
+        # Nothing measures the clock. A whole hour is more likely a time-zone
+        # or daylight-saving slip than the age of the reading.
+        hours = round((first - reading) / HOUR)
+        slipped = hours > 0 and abs(first - reading - hours * HOUR) <= SNAP
+        error = hours * HOUR if slipped else timedelta()
     # A photo can't predate its position. If it seems to, the clock is behind.
-    return min(first, reading + (error or timedelta()))
+    return min(first, reading + error)
 
 
 def _reused_seconds(frames: Sequence[ClockFrame], error: timedelta | None) -> float:

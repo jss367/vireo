@@ -124,6 +124,23 @@ def test_clock_changed_while_a_reading_was_in_use_is_not_a_stuck_position(app_an
     assert [f for f in _findings(app) if f["kind"] == "stuck"] == []
 
 
+def test_clock_changed_later_does_not_hide_an_earlier_stuck_position(app_and_db):
+    app, db = app_and_db
+    stuck = [(31, 30, OLD), (35, 30, OLD), (70, 30, OLD)]
+    _folder, ids = _add_shoot(db, _moved_forward([*_walk(0, 5), *stuck, *_walk(80, 5)], 8), name="after-readings")
+    _folder, first = _add_shoot(db, _moved_forward([*stuck, *_walk(80, 5)], 3), name="first-reading")
+    found = {f["folder"]: f["ids"] for f in _findings(app) if f["kind"] == "stuck"}
+    assert found == {"/gps/after-readings": ids[7:8], "/gps/first-reading": first[2:3]}
+
+
+def test_unmeasured_clock_an_hour_ahead_lists_only_the_reused_photos(app_and_db):
+    """The first photo's reading looks an hour old, as after a missed daylight-saving change."""
+    app, db = app_and_db
+    _folder, ids = _add_shoot(db, [(1, 0, OLD), (10, 0, OLD), (50, 0, OLD)], clock=60)
+    [finding] = _findings(app)
+    assert finding["ids"] == ids[2:]
+
+
 def test_stuck_position_is_dated_by_the_clock_in_force(app_and_db):
     """After the clock moved forward, only the photos taken long after the reading are listed."""
     app, db = app_and_db
