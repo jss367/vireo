@@ -3838,7 +3838,7 @@ wheels = [
 
 [[package]]
 name = "vireo"
-version = "0.95.0"
+version = "0.95.1"
 source = { editable = "." }
 dependencies = [
     { name = "certifi" },
