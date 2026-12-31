@@ -26,13 +26,23 @@ For a pull request, the `changes` job selects tests once and uploads `test-selec
 
 Each platform uses one shard for up to 250 estimated tests, two for 251 through 1,000, and four for larger selections and full runs. The estimate counts individual tests plus the last known number of tests in each whole file, allowing 100 for a new file. This changes only how pytest splits the work with `--shard K/N`. Every selected whole file still runs in full, including cases specific to Windows.
 
-Four-shard runs share a fixed number of slots per shard: two on Linux and three on Windows, where the tests take longest. Workflow run numbers rotate through the queues, so consecutive large runs can overlap. A rerun keeps its queue. Two large runs assigned to the same queue still wait for each other, even if another queue is idle. Up to eight large unit jobs can run on Linux and twelve on Windows, subject to runner availability. Smaller selections and final verification stay independent. Pushing a new commit cancels the previous run for that PR.
-
 The hosted unit and browser jobs install the versions in `uv.lock` with `scripts/install_locked.sh`, as release builds do. They fail if `uv.lock` does not match `pyproject.toml`; run `uv lock` and commit the result. The type checking, native filter and performance jobs use `uv pip install`, which takes the newest allowed versions. All of them use the Python selected by `actions/setup-python`. The full suite on pushes to `main` saves a dependency cache per platform, Python version and `uv.lock`. PRs restore that cache and fetch any missing dependencies. The initial test tools installed before the model download bypass the cache and project configuration.
 
 The map comes from Linux, so Windows-only branches can escape selection. Every push to `main` runs the full suite on Linux, macOS and Windows. Linux splits it across two runners and Windows across three with `--shard K/N`, and macOS uses one. When both Linux halves pass, the `coverage` job combines their data, enforces the coverage threshold and publishes a fresh map. Use the `ci-full-suite` label to force the hosted full suite on a pull request.
 
 The Windows legs of both workflows run with `--reruns 1`: a test that fails once and passes on retry keeps the job green and is listed as a "Passed only on rerun" warning annotation on the run, so a flake is visible without opening a `main-red` incident. A test that fails twice still fails the job. The rerun is a backstop, not a fix: a test that shows up in those annotations has a timing or path-identity assumption to remove (sync on an observable event or `synchronization_timeout`, never a fixed `time.sleep`; read a file that another process may replace inside a `FileNotFoundError` guard).
+
+### Scheduling pull request tests
+
+On December 31, 2026, we removed the shared queues for Linux and Windows unit tests. Once test selection finishes, GitHub schedules all shards subject to its own concurrency limits and runner availability. A new push still cancels the previous run for the same pull request.
+
+**Why we tried queues.** A large run submits eight unit jobs. Several together can crowd out small changes, lint, browser tests and final verification. [PR #3074](https://github.com/jss367/vireo/pull/3074) gave each shard one queue per platform. Long waits led us to [double that](https://github.com/jss367/vireo/pull/3106) and then [add a third Windows queue](https://github.com/jss367/vireo/pull/3161). The peak we observed was 20 simultaneous jobs. We could not confirm the account limit. If it was 20, the eight Linux and twelve Windows unit jobs we allowed could still occupy every runner.
+
+**Why we removed them.** The workflow run number assigned each shard to a fixed queue. A retry could sit behind several other pull requests even when another queue was empty. On December 30, eight pull request runs started within 27 seconds of each other and requested 48 Windows jobs. The [Windows retry on #3244](https://github.com/jss367/vireo/actions/runs/52781745920/job/163424460403) waited 65 minutes and started 29 seconds after the [preceding job in its group](https://github.com/jss367/vireo/actions/runs/52792745456/job/163418568255) finished. That wait includes any time spent waiting for a runner. Removing the queues eliminates one source of delay without changing which tests run.
+
+**When to reconsider.** Compare several similarly busy periods before and after this change. Separate one- and two-shard runs from four-shard runs and retries from first attempts. Exclude canceled runs and jobs carried over from earlier attempts. Compare the 90th percentile of job wait time (`started_at - created_at`) for unit, lint, browser and final checks. Also compare time from push to the last required result.
+
+Revisit limits if large runs repeatedly delay smaller changes or final checks enough to outweigh the improvement for large runs. Before restoring fixed queues, verify the account limit and record the measurements here, including how much capacity the proposed limit would leave for other checks.
 
 ### Template changes
 
