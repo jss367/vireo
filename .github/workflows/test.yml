@@ -356,7 +356,7 @@ jobs:
         if: >-
           runner.os == 'Linux' && needs.changes.outputs.local == 'true' &&
           steps.worker.outputs.status_id == '' && needs.changes.outputs.mode != 'none'
-        run: bash scripts/install_locked.sh
+        run: bash scripts/install_locked.sh dev
 
       # Cap xdist workers at 2 for the same reason as the post-merge run:
       # several heavy ML/pipeline tests loading models on parallel workers

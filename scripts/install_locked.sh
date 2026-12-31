@@ -14,7 +14,8 @@ for extra in "$@"; do
 done
 
 command -v uv >/dev/null || python -m pip install --quiet "uv==0.13.9"
-python_path=$(python -c "import sys; print(sys.executable)")
+# Windows Python ends the line with CRLF, and $(...) strips only the LF.
+python_path=$(python -c "import sys; print(sys.executable)" | tr -d '\r')
 requirements=$(mktemp)
 trap 'rm -f "$requirements"' EXIT
 

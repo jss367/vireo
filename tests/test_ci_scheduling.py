@@ -59,7 +59,7 @@ def test_model_download_precedes_editable_install_and_ignores_cached_packages():
     assert "uv pip install --no-config --no-cache" in before
     assert " -e " not in before
     assert download["env"]["PYTHONSAFEPATH"] == "1"
-    assert steps[-1]["run"] == "bash scripts/install_locked.sh"
+    assert steps[-1]["run"] == "bash scripts/install_locked.sh dev"
 
 
 @pytest.mark.parametrize("job", ["e2e-smoke", "native-detail", "typecheck", "performance"])

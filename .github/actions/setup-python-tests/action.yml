@@ -108,4 +108,4 @@ runs:
     - name: Install package
       if: inputs.defer-package != 'true'
       shell: bash
-      run: bash scripts/install_locked.sh
+      run: bash scripts/install_locked.sh dev
