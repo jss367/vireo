@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import math
+import re
 from bisect import bisect_left
 from collections import Counter
 from datetime import UTC, datetime, timedelta, timezone
@@ -13,6 +15,19 @@ from services.camera_clocks import camera_name
 
 MAX_TRACK_BYTES = 8 * 1024 * 1024
 MAX_CLOCK_SHIFT_SECONDS = 7 * 86400
+RECORDER_ACCURACY = "{https://github.com/jss367/simple-gps-recorder/gpx/1}horizontalAccuracyMeters"
+
+
+def reported_accuracy(node, namespace):
+    """Read only the recorder's documented 68% horizontal accuracy radius."""
+    values = node.findall(f"{namespace}extensions/{RECORDER_ACCURACY}")
+    if len(values) != 1 or len(values[0]):
+        return None
+    text = (values[0].text or "").strip()
+    if not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", text):
+        return None
+    value = float(text)
+    return value if math.isfinite(value) and value >= 0 else None
 
 
 class Track:
@@ -33,6 +48,7 @@ class Track:
             raise ValueError("Choose a GPX track file.")
         segments = []
         self.approximate_times = set()
+        self.accuracy_by_time = {}
         start = end = None
         for segment in root.findall(f"{namespace}trk/{namespace}trkseg"):
             points = []
@@ -51,8 +67,13 @@ class Track:
                 source = (node.findtext(f"{namespace}src") or "").strip().casefold()
                 if source == "wi-fi and cell towers":
                     self.approximate_times.add(point[0])
+                accuracy = reported_accuracy(node, namespace)
                 if points and point == points[-1]:
+                    # Conflicting or incomplete duplicate reports cannot establish a radius.
+                    if self.accuracy_by_time[point[0]] != accuracy:
+                        self.accuracy_by_time[point[0]] = None
                     continue
+                self.accuracy_by_time[point[0]] = accuracy
                 if points and point[0] <= points[-1][0]:
                     raise ValueError("Track point times must increase within each segment.")
                 points.append(point)
@@ -99,6 +120,15 @@ class Track:
             return (self.times[i - 1] in self.approximate_times
                     or self.times[i] in self.approximate_times)
         return False
+
+    def accuracy_evidence(self, instant, method):
+        """Return reported fix radii, never an interpolated position's uncertainty."""
+        if method == "exact":
+            return [self.accuracy_by_time.get(instant)]
+        if method == "interpolated":
+            i = bisect_left(self.times, instant)
+            return [self.accuracy_by_time.get(self.times[j]) for j in (i - 1, i)]
+        return []
 
     def capture_windows(self, shift):
         """Bound the stored capture times that can match this track.
@@ -147,6 +177,8 @@ class Match(TypedDict):
     longitude: float
     method: str
     approximate_source: NotRequired[bool]
+    reported_accuracy_meters: NotRequired[float]
+    endpoint_accuracy_meters: NotRequired[list[float | None]]
     before_shift: NotRequired[Point | None]
     assigned_place: NotRequired[AssignedPlace]
     camera_point: NotRequired[Point]
@@ -200,6 +232,11 @@ def preview(rows, track, max_gap, fallback, workspace_id, *, get_places, get_cam
                       method=method, camera=None)
         if track.uses_approximate_source(adjusted.timestamp(), method):
             match["approximate_source"] = True
+        radii = track.accuracy_evidence(adjusted.timestamp(), method)
+        if method == "exact" and radii[0] is not None:
+            match["reported_accuracy_meters"] = radii[0]
+        elif method == "interpolated" and any(radius is not None for radius in radii):
+            match["endpoint_accuracy_meters"] = radii
         if row["latitude"] is not None and row["longitude"] is not None:
             match["camera_point"] = Point(latitude=row["latitude"], longitude=row["longitude"])
         if shift:

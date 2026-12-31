@@ -56,6 +56,23 @@ function appendTimes(details, match) {
   details.append('Camera · ' + captured, br(), 'Match · ' + displayTime(match.matched_at), br(), result, br());
 }
 
+/** @param {number|null|undefined} meters */
+function reportedRadius(meters) {
+  return meters == null ? 'not reported' : meters.toLocaleString(undefined, {maximumSignificantDigits: 3}) + ' m';
+}
+
+/** @param {GpxMatch} match */
+function accuracyText(match) {
+  if (match.method === 'exact') {
+    return match.reported_accuracy_meters === undefined
+      ? 'Horizontal accuracy not reported'
+      : 'Reported horizontal radius · ' + reportedRadius(match.reported_accuracy_meters) + ' (68% confidence, not a bound)';
+  }
+  const radii = match.endpoint_accuracy_meters || [null, null];
+  return 'Interpolated accuracy unknown · endpoint radii: ' + reportedRadius(radii[0]) +
+    ' / ' + reportedRadius(radii[1]) + ' (68% per reported fix)';
+}
+
 /** @param {GpxMatch} match @param {boolean} selected @param {() => void} locate */
 function matchRow(match, selected, locate) {
   const row = document.createElement('div');
@@ -85,6 +102,10 @@ function matchRow(match, selected, locate) {
       : 'Approximate location · interpolation uses Wi-Fi/cell fallback';
     details.append(document.createElement('br'), warning);
   }
+  const accuracy = document.createElement('span');
+  accuracy.className = 'gpx-accuracy-evidence';
+  accuracy.textContent = accuracyText(match);
+  details.append(document.createElement('br'), accuracy);
   if (match.camera_point) {
     const meters = cameraDistance(match);
     details.append(document.createElement('br'), 'Camera GPS · ' +
