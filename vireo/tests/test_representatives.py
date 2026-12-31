@@ -165,6 +165,33 @@ def test_reverted_choice_or_interrupted_batch_is_never_staged(flock):
     assert review.records(db, "approved")
 
 
+def test_remembered_leader_that_no_longer_qualifies_is_replaced(flock, monkeypatch):
+    client, db, cache, old, new = flock
+    real = review.entries
+    background = set()
+
+    def algorithmic(*args, **kwargs):
+        buckets = real(*args, **kwargs)
+        for entry in buckets.values():
+            entry["photos"] = [
+                {**p, "is_highlighted": False, "scored_region_is_background": p["id"] in background}
+                for p in entry["photos"]
+            ]
+        return buckets
+
+    monkeypatch.setattr(review, "entries", algorithmic)
+    (key,) = review.entries(db)
+    assert _scan(db, cache)["compared"] > 0
+    assert review.read(db, "leader." + key) == old
+    # New subject measurements show the remembered leader is only background.
+    background.add(old)
+    stats = _scan(db, cache)
+    assert stats["compared"] > 0
+    leader = review.read(db, "leader." + key)
+    assert leader != old
+    assert leader in {p["id"] for p in review.entries(db)[key]["photos"] if review.eligible(p)}
+
+
 def test_follow_only_when_enabled(flock, monkeypatch):
     client, db, cache, _, new = flock
     args = (None, db._db_path, db.catalog_key, cache, [new])

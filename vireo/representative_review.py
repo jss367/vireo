@@ -187,15 +187,17 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
     photos = entry["photos"]
     first = photos[0]
     old_id = first["id"]
+    field = [p for p in photos if eligible(p)]
     if not first.get("is_highlighted"):
         # A new arrival can already have overtaken an algorithmic leader.
+        # A remembered leader that no longer qualifies (for example, it is now
+        # measured as background) must not keep the species from being compared.
         previous = read(db, "leader." + key)
-        available = {p["id"] for p in photos}
+        available = {p["id"] for p in field}
         if previous in available:
             old_id = previous
-        elif old_id in touched:
-            old_id = next((p["id"] for p in photos if p["id"] not in touched), old_id)
-    field = [p for p in photos if eligible(p)]
+        elif field and (old_id in touched or old_id not in available):
+            old_id = next((p["id"] for p in field if p["id"] not in touched), field[0]["id"])
     if len(field) < 2 or not any(p["id"] == old_id for p in field):
         return None, old_id, 0, 0
     run = publication(db, cache, checkpoint)
