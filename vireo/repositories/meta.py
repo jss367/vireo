@@ -24,3 +24,18 @@ class MetaRepository:
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, str(value)),
         )
+
+    def prefixed(self, prefix):
+        """Read a family of catalog markers without matching other namespaces."""
+        return {row["key"]: row["value"] for row in self.conn.execute(
+            "SELECT key, value FROM db_meta WHERE key >= ? AND key < ? ORDER BY key",
+            (prefix, prefix + chr(0x10ffff)),
+        )}
+
+    def count_prefixed(self, prefix):
+        return self.conn.execute(
+            "SELECT count(*) FROM db_meta WHERE key >= ? AND key < ?", (prefix, prefix + chr(0x10ffff)),
+        ).fetchone()[0]
+
+    def unset(self, key):
+        self.conn.execute("DELETE FROM db_meta WHERE key = ?", (key,))

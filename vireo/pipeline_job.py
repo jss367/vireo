@@ -2524,6 +2524,16 @@ def _finish_pipeline_result(job, result, stages, errors, run, control):
     return result
 
 
+def _review_processed_photos(run, outcome, shared, cache, control):
+    if outcome["ok"] and not control.cancellation_requested():
+        from representative_jobs import follow
+        review_job = follow(run.runner, run.db_path, run.workspace_id, cache,
+                            shared.collected_photo_ids, run.job["id"])
+        if review_job:
+            outcome["representative_review_job_id"] = review_job
+    return outcome
+
+
 def _pipeline_database_factory(workspace_id, params):
     targets = getattr(params, "library_targets", None)
     if targets is None:
@@ -2634,7 +2644,8 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
             _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage)
         cancel_watcher_stop.set()
 
-        return _finish_pipeline_result(job, result, stages, errors, run, control)
+        outcome = _finish_pipeline_result(job, result, stages, errors, run, control)
+        return _review_processed_photos(run, outcome, shared, effective_thumb_cache_dir, control)
     finally:
         if archive_destination_reserved:
             release_archive_destination(final_destination)

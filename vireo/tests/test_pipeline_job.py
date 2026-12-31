@@ -802,7 +802,7 @@ def test_pipeline_abort_on_nonexistent_source(tmp_path):
     # failure creeps in — the pipeline now raises, which also fails the test.
 
 
-def test_pipeline_scan_thumbnail_collection_stages(tmp_path):
+def test_pipeline_scan_thumbnail_collection_stages(tmp_path, monkeypatch):
     """Pipeline should scan photos, generate thumbnails, and create collection."""
     from db import Database
     from PIL import Image
@@ -826,6 +826,14 @@ def test_pipeline_scan_thumbnail_collection_stages(tmp_path):
     runner = FakeRunner()
     job = _make_job()
 
+    import representative_jobs
+    reviewed = []
+
+    def follow(runner, path, catalog, cache, ids, parent):
+        reviewed.append((set(ids), parent))
+        return "review-job"
+
+    monkeypatch.setattr(representative_jobs, "follow", follow)
     result = run_pipeline_job(job, runner, db_path, ws_id, params)
 
     assert isinstance(result, dict)
@@ -844,6 +852,8 @@ def test_pipeline_scan_thumbnail_collection_stages(tmp_path):
     db2 = Database(db_path)
     db2.verify_catalog_key(ws_id)
     photos = db2.collections.get_photos(result["collection_id"], per_page=999999)
+    assert result["representative_review_job_id"] == "review-job"
+    assert reviewed == [({photo["id"] for photo in photos}, job["id"])]
     assert len(photos) == 3
 
 

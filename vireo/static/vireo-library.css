@@ -532,3 +532,17 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 .li-preview img[hidden] { display: none; }
 .li-preview button { width: 100%; }
 #availabilityLabel { white-space: nowrap; }
+
+.rep-review { display:grid; gap:10px; overflow-wrap:anywhere; }
+.rep-review h3, .rep-review figure { margin:0; min-width:0; }
+.rep-review small, .rep-review figcaption span { color:var(--text-secondary); }
+.rep-review label { display:flex; align-items:center; gap:7px; }
+.rep-review figcaption { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
+.rep-review figcaption span { font-size:12px; overflow-wrap:anywhere; }
+.rep-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.rep-frame { aspect-ratio:3/2; overflow:hidden; background:var(--bg-primary); border-radius:8px; }
+.rep-frame img { display:block; width:100%; height:100%; object-fit:contain; }
+.rep-focus img { object-fit:none; }
+.rep-website { border-top:1px solid var(--border-secondary); margin-top:10px; padding-top:16px; }
+@media (max-width:640px) { .rep-pair { grid-template-columns:1fr; } }
+.rep-review [aria-pressed=true] { outline:2px solid currentColor; }

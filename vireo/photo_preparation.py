@@ -212,6 +212,13 @@ class PreparationCache:
         self.complete = True
         self.records = _read(self.path).get("photos", {}) if self.path else {}
 
+    def begin_review(self, entry):
+        """Keep private review measurements independent of destination selections."""
+        self.begin(entry)
+        self.path = self.root / ("review-" + self.path.name)
+        self.records = _read(self.path).get("photos", {})
+        self._pending()["groups"]["review"] = {"ids": [p["id"] for p in entry["photos"]]}
+
     def begin_selection(self, entries):
         """Reuse and keep the edits of exact photos chosen across species.
 

@@ -413,3 +413,19 @@ Open **Process** to see the source, target count and stages together. You can al
 After import, **Browse this import** opens the batch if Vireo created an import collection. Choose **Save view** to give those photos a name. To control which folders Vireo checks for new files, open **Library folders** from Import.
 
 A selection can span previous photo sets. You can rate, flag, export, process or open a fixed collection from the current view. Photos in a **Work Locally** folder work like any others once the copy finishes. While Vireo copies the folder or syncs it back, you can rate, tag and edit its photos. Process, Export and capture time changes use the files themselves, so they are unavailable until the copy or sync finishes. Photos from an import that is waiting for **Send to NAS** work like any others: choose **Review photos** in the transfer panel to open them in Browse. While the transfer runs, you can still rate and flag photos anywhere in the library. Vireo refuses other changes until it finishes. Import, backup, storage and recovery continue to use their own destinations and scope.
+
+## Review species photographs
+
+Open **Library tools → Species photo review**. Enter a confirmed species name and choose **Check species**, or choose **Check whole library** for an initial review. The check uses the whole catalog, independent of the current trip, date and view filters. Originals should be online. You can close the dialog and follow the job in **Jobs**. A large library can take hours.
+
+Turn on **Compare affected species after Process and identification** to repeat the review after successful processing or when you confirm species. This is off initially because full-resolution comparisons can be expensive. The capture date does not determine eligibility. Each affected species competes against earlier work across the library. The bell collects suggestions in a single notice.
+
+Vireo starts with confirmed subjects, skips rejected photos and known conflicts, and can measure photos that have no score yet. It shortlists strong days, bursts, recent additions and edited photos. It tries nondestructive crops and tonal adjustments using the website renderer. It compares detail at display size, original subject pixels, exposure, room around the subject, clutter and other animals. Installed eye models can add original-resolution focus, facial detail and pose even if eye detection was disabled during bulk processing. Eye locations are estimates. Missing landmarks do not count against a photo. Vireo can miss a better frame or mistake feather detail for a sharp eye.
+
+Close calls stay out of the inbox. For each suggested species, compare the top choice and up to two alternatives from different moments. **Website** shows the proposed render, **Original** shows the unedited frame, and **Focus** shows original pixels around the estimated eye or subject center. Use the zoom slider and move the pointer over either image to inspect the same relative area in both.
+
+- **Keep current** remembers that comparison. A changed edit or a different challenger can come up later.
+- **Use new photo** updates the first Highlight and adds that rendering to the local website queue. It leaves the original and saved edits intact.
+- The last 200 decisions from this dialog adjust future ranking weights within limits. Automated rankings and prior agent selections are excluded.
+
+For the public website, select up to 25 changes and choose **Prepare selected website changes**. This writes a local batch containing the species names, old and new catalog IDs and rendered JPEGs without embedded metadata. It leaves normal photo export presets unchanged. The website importer must be configured separately. A connected importer can open a pull request after verification. Publication still requires merging the website change. If the old photo or species name on the site differs, reconcile the gallery before retrying the batch.
