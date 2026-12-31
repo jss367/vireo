@@ -186,6 +186,7 @@ def main():
         # os.path.dirname(__file__) which is _MEIPASS for the entry script.
         "--add-data", f"{os.path.join(vireo_dir, 'templates')}{sep}templates",
         "--add-data", f"{os.path.join(vireo_dir, 'static')}{sep}static",
+        "--add-data", f"{os.path.join(vireo_dir, 'site_render', 'guide_assets')}{sep}site_render/guide_assets",
         # Packaged data (taxonomy scientific-name synonyms) — taxonomy.py
         # resolves it relative to os.path.dirname(__file__) too.
         "--add-data", f"{os.path.join(vireo_dir, 'data')}{sep}data",

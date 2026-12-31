@@ -8,6 +8,7 @@ replace a generated file without it (``foreign_files``), so a site the
 user built by hand in the same folder is never overwritten.
 """
 
+from .guide import GUIDE_PATHS, FamilyGuide
 from .pages import (
     GENERATOR_MARKER,
     FrontPage,
@@ -19,6 +20,8 @@ from .pages import (
 
 __all__ = [
     "GENERATOR_MARKER",
+    "GUIDE_PATHS",
+    "FamilyGuide",
     "FrontPage",
     "SitePage",
     "build_pages",

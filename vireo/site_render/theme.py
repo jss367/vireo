@@ -85,9 +85,8 @@ _MACROS = """{% macro gallery(items, prefix, portfolio=false) %}
 {% endfor %}
 {% endmacro %}
 
-{% macro card(item, first_genus=false) %}
-<a class="card" href="{{ item.href }}" {% if first_genus %}id="genus-{{ item.genus.id }}"{% endif %}
-   data-search="{{ item.search }}" data-name="{{ item.name }}" data-number="{{ item.number or 999999999 }}"
+{% macro card(item) %}
+<a class="card" href="{{ item.href }}"    data-search="{{ item.search }}" data-name="{{ item.name }}" data-number="{{ item.number or 999999999 }}"
    data-taxonomy="{{ item.taxonomy }}">
   {% if item.cover %}
   <img src="{{ item.cover.thumb }}" alt="{{ item.name }}" loading="lazy">
@@ -228,86 +227,16 @@ filterCards();
 {% endblock %}
 """
 
-_FAMILIES = """{% extends "base.html" %}
-{% block main %}
-<h1>Families</h1>
-<div class="tools">
-  <p class="muted" id="count" role="status">{{ count }} {{ "family" if count == 1 else "families" }}</p>
-  <input type="search" id="find" hidden aria-label="Search families" placeholder="Search families">
-  <select id="group" hidden aria-label="Filter by class or order">
-    <option value="">All classes and orders</option>
-    {% for (cls, order), families in groups %}
-    {% if cls and loop.changed(cls.id) %}<option value="class-{{ cls.id }}">{{ cls.label }}</option>{% endif %}
-    {% if order %}<option value="order-{{ order.id }}"> {{ order.label }}</option>{% endif %}
-    {% endfor %}
-  </select>
-</div>
-<div class="cards">
-{% for (cls, order), families in groups %}
-  {% for item in families %}
-    <a class="card" href="{{ item.family.path }}"
-       data-class="{% if cls %}class-{{ cls.id }}{% endif %}" data-order="{% if order %}order-{{ order.id }}{% endif %}"
-       data-ancestors="{% if cls %}{{ cls.label }} {{ cls.name }}{% endif %} {% if order %}{{ order.label }} {{ order.name }}{% endif %}">
-      {% if item.cover %}<img loading="lazy" src="{{ item.cover.thumb or item.cover.image }}" alt="">{% else %}<span class="card-empty">No photo published</span>{% endif %}
-      <span class="card-body">
-        <span class="card-title">{{ item.family.label }}</span>
-        <span class="card-sub"><i>{{ item.family.name }}</i> · {{ item.count }} species</span>
-        {% if order %}<span class="card-sub">{{ order.name }}</span>{% endif %}
-      </span>
-    </a>
-  {% endfor %}
-{% endfor %}
-</div>
-<script type="text/javascript">
-const find = document.getElementById('find');
-const group = document.getElementById('group');
-find.hidden = group.hidden = false;
-function filterFamilies() {
-  const term = find.value.trim().toLowerCase();
-  let count = 0;
-  for (const card of document.querySelectorAll('.card')) {
-    const inGroup = !group.value || [card.dataset.class, card.dataset.order].includes(group.value);
-    card.hidden = !inGroup || !(card.dataset.ancestors + ' ' + card.textContent).toLowerCase().includes(term);
-    if (!card.hidden) count++;
-  }
-  document.getElementById('count').textContent = count ? count + (count === 1 ? ' family' : ' families') : 'No matching families';
-}
-function readGroup() {
-  group.value = location.hash.slice(1);
-  if (!group.value) group.value = '';
-  filterFamilies();
-}
-find.addEventListener('input', filterFamilies);
-group.addEventListener('change', () => { location.hash = group.value; filterFamilies(); });
-window.addEventListener('hashchange', readGroup);
-readGroup();
-</script>
-{% endblock %}
-"""
-
 _TAXON = """{% extends "base.html" %}
 {% from "macros.html" import branch, card, lineage_nav %}
 {% block main %}
 {{ lineage_nav(ancestors, node.rank == "genus") }}
 <h1>{{ node.label }}</h1>
 <p class="scientific">{{ node.rank|capitalize }}{% if node.common_name %} · <i>{{ node.name }}</i>{% endif %} · {{ count }} species</p>
-{% if all_species %}
-<div id="genera">
-  <p><a href="{{ node.path.split('/')[-1] }}">Show all species</a></p>
-{% endif %}
 <div class="cards">
   {% for item in branches %}{{ branch(item, "../") }}{% endfor %}
   {% for item in leaves %}{{ card(item) }}{% endfor %}
 </div>
-{% if all_species %}
-</div>
-<div class="all-species">
-  <p><a href="#genera">Browse by genus</a></p>
-  <div class="cards">
-    {% for item in all_species %}{{ card(item, item.genus and loop.changed(item.genus.id)) }}{% endfor %}
-  </div>
-</div>
-{% endif %}
 {% endblock %}
 """
 
@@ -418,7 +347,6 @@ TEMPLATES = {
     "base.html": _BASE,
     "macros.html": _MACROS,
     "index.html": _INDEX,
-    "families.html": _FAMILIES,
     "taxon.html": _TAXON,
     "map.html": _MAP,
     "life_list.html": _LIFE_LIST,
@@ -440,8 +368,6 @@ STYLESHEET = """/* """ + GENERATOR_MARKER + """ */
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 body { overflow-wrap: anywhere; }
-#genera:not(:target), #genera:target + .all-species { display: none; }
-#genera { scroll-margin-top: 16rem; }
 h1, h2, .site-title, .section-card span { font-family: Georgia, serif; font-weight: normal; }
 :target.card { outline: 2px solid var(--accent); }
 html { background: var(--bg); }

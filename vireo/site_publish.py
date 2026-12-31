@@ -27,13 +27,13 @@ from export import (
     save_publication_jpeg,
     used_camera_jpeg,
 )
-from site_render import build_pages, foreign_files, plan_page_paths
+from site_render import GUIDE_PATHS, FamilyGuide, build_pages, foreign_files, plan_page_paths
 from website_renders import WebsiteRender, WebsiteRenders
 
 log = logging.getLogger(__name__)
 
 # Pages a publish writes only when asked, removed from the site otherwise.
-_OPTIONAL_PAGES = ("map.html", "highlights.html")
+_OPTIONAL_PAGES = ("map.html", "highlights.html", "families.html", *GUIDE_PATHS)
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 # Local filesystem details: a published site must never reveal where the
 # originals live on the user's disk.
@@ -244,7 +244,7 @@ def publish_site(db, vireo_dir, destination, life_list, highlights=None, options
         life_list: payload matching ``/api/life-list``.
         highlights: payload matching ``/api/highlights``.
         options: max_size, quality, working_copy_max_size,
-            include_locations, include_map, cover_id, front_page (a
+            include_locations, include_map, cover_id, family_home, front_page (a
             ``site_render.FrontPage``), include_pages (default true: write the HTML
             pages, scripts and stylesheet as well as the data) and site_title.
         progress_cb: optional callback(current, total, current_file).
@@ -379,6 +379,7 @@ def _write_pages(staging_path, published_life_list, published_highlights,
         published_life_list, published_highlights,
         title=site_title, generated_at=generated_at, points=points,
         cover_id=options.get("cover_id"), front_page=options.get("front_page"),
+        family_guide=FamilyGuide(home=bool(options.get("family_home"))),
     )
     for page in pages:
         out_path = staging_path / page.path

@@ -96,6 +96,7 @@ vireo = [
     "data/native-detail/*.txt",
     "templates/**/*.html",
     "static/**/*",
+    "site_render/guide_assets/**/*",
 ]
 
 [tool.pytest.ini_options]
