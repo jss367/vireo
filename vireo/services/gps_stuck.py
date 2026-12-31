@@ -6,9 +6,10 @@ outing sits at the spot where the phone was last heard from. Nothing jumps, so
 comparing positions between shots finds nothing. The reading's own time does
 show it: every frame repeats the same one while the camera's clock moves on.
 
-The clock can be wrong too. When enough readings measure its error, the age of
-a reading allows for it. Otherwise only the time that passed between photos
-sharing the reading counts as proof that it was reused.
+The clock can be wrong too, or be changed partway through a folder. So an old
+reading alone proves nothing: photos sharing it must also be that far apart.
+When the readings around it agree on the clock's error, its age allows for
+that error, which also explains a gap left by moving the clock forward.
 
 An old reading can still be right, for example at a blind where nobody moved.
 If the next reading shows the camera still there, nothing is reported.
@@ -21,7 +22,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from camera_clock import CLOCK_ERROR_MIN_MINUTES, ClockFrame, estimate_clock_error
+from camera_clock import CLOCK_ERROR_MIN_MINUTES, GPS_MIN_FIXES, ClockFrame, estimate_clock_error, find_jumps
 from location_review import has_usable_coordinates
 from services.gps_excursions import MIN_METERS, frame_time, meters_between
 
@@ -47,14 +48,34 @@ def _located(frame: ClockFrame) -> bool:
     return has_usable_coordinates({"latitude": frame.latitude, "longitude": frame.longitude})
 
 
-def _measured_at(frames: Sequence[ClockFrame], error: timedelta) -> datetime:
+def _clock_error(runs: Sequence[list[ClockFrame]], index: int) -> timedelta | None:
+    """How far ahead the clock was at one reading, by the readings just after it, or else just before."""
+    near = 2 * GPS_MIN_FIXES
+    for group in (runs[index + 1:index + 1 + near], runs[max(0, index - near):index]):
+        estimate = estimate_clock_error(frame for run in group for frame in run)
+        if estimate:
+            # An error under the Camera Clocks floor is the usual delay before a photo.
+            return timedelta(minutes=estimate[0] if abs(estimate[0]) >= CLOCK_ERROR_MIN_MINUTES else 0)
+    return None
+
+
+def _measured_at(frames: Sequence[ClockFrame], error: timedelta | None) -> datetime:
     """When the frames' shared reading was taken, by the camera's clock."""
     first = min(map(frame_time, frames))
     reading = frames[0].gps_utc
     if reading is None or any(frame.instant() is None for frame in frames):
         return first
     # A photo can't predate its position. If it seems to, the clock is behind.
-    return min(first, reading + error)
+    return min(first, reading + (error or timedelta()))
+
+
+def _reused_seconds(frames: Sequence[ClockFrame], error: timedelta | None) -> float:
+    """How long the camera provably kept using the frames' shared reading."""
+    last, reading = frame_time(frames[-1]), frames[0].gps_utc
+    reused = last - frame_time(frames[0])
+    if error is not None and reading is not None and frames[-1].instant() is not None:
+        reused = min(reused, last - (reading + error))
+    return reused.total_seconds()
 
 
 def _still_there(last: ClockFrame, after: ClockFrame | None, measured: datetime | None) -> bool:
@@ -65,29 +86,48 @@ def _still_there(last: ClockFrame, after: ClockFrame | None, measured: datetime 
     return fresh and 0 <= (frame_time(after) - frame_time(last)).total_seconds() <= STILL_THERE_SECONDS
 
 
+def _between_resets(sequence: Sequence[ClockFrame]) -> Iterator[list[ClockFrame]]:
+    """Split frames in shot order wherever the clock was set back."""
+    starts = {jump.after.ref for jump in find_jumps(sequence) if jump.kind == "reset"}
+    current: list[ClockFrame] = []
+    for frame in sequence:
+        if frame.ref in starts:
+            yield current
+            current = []
+        current.append(frame)
+    yield current
+
+
 def find_stuck(sequence: Sequence[ClockFrame]) -> Iterator[StuckReading]:
     """Reused positions in one camera's frames, which are in shot order."""
+    for stretch in _between_resets(sequence):
+        yield from _stuck_in([frame for frame in stretch if _located(frame)])
+
+
+def _stuck_in(located: Sequence[ClockFrame]) -> Iterator[StuckReading]:
     readings: dict[tuple[datetime, float | None, float | None], list[ClockFrame]] = defaultdict(list)
-    located = [frame for frame in sequence if _located(frame)]
     for frame in located:
         if frame.gps_utc is not None:
             readings[frame.gps_utc, frame.latitude, frame.longitude].append(frame)
-    estimate = estimate_clock_error(located)
-    # An error under the Camera Clocks floor is the usual delay before a photo.
-    minutes = estimate[0] if estimate and abs(estimate[0]) >= CLOCK_ERROR_MIN_MINUTES else 0
-    error = timedelta(minutes=minutes)
-    measured = {key: _measured_at(frames, error) for key, frames in readings.items()}
+    runs = list(readings.values())
     order = {frame.ref: index for index, frame in enumerate(located)}
+    position = {key: index for index, key in enumerate(readings)}
+
+    def measured(key: tuple[datetime, float | None, float | None]) -> datetime:
+        return _measured_at(readings[key], _clock_error(runs, position[key]))
+
     for key, frames in readings.items():
-        times = [frame_time(frame) for frame in frames]
-        reused = max(times) - (measured[key] if estimate else min(times))
-        if reused.total_seconds() <= STUCK_SECONDS:
+        # Compare the photos first: few readings last this long, and measuring the clock is slower.
+        if _reused_seconds(frames, None) <= STUCK_SECONDS:
             continue
-        ages = {frame.ref: (frame_time(frame) - measured[key]).total_seconds() for frame in frames}
+        if _reused_seconds(frames, _clock_error(runs, position[key])) <= STUCK_SECONDS:
+            continue
+        start = measured(key)
+        ages = {frame.ref: (frame_time(frame) - start).total_seconds() for frame in frames}
         stale = [frame for frame in frames if ages[frame.ref] > STUCK_SECONDS]
         rest = located[order[stale[-1].ref] + 1:]
         after = next((f for f in rest if (f.gps_utc, f.latitude, f.longitude) != key), None)
-        fix = None if after is None or after.gps_utc is None else measured[
-            after.gps_utc, after.latitude, after.longitude]
+        fix = None if after is None or after.gps_utc is None else measured(
+            (after.gps_utc, after.latitude, after.longitude))
         if not _still_there(stale[-1], after, fix):
             yield StuckReading(stale, min(ages[f.ref] for f in stale), max(ages[f.ref] for f in stale), after)

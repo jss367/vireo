@@ -23,7 +23,7 @@ SOURCES = {
                 missing_originals._present_names_via_scandir, missing_originals.get_missing_photos),
     "subjects": (subject_audit, AuditRepository.subject_findings),
     "clocks": (camera_clocks, camera_clock, AuditRepository.camera_clock_rows),
-    "gps": (gps_jumps, gps_excursions, gps_stuck, camera_clock.estimate_clock_error, camera_clocks.frame_from_row, camera_clocks.camera_name,
+    "gps": (gps_jumps, gps_excursions, gps_stuck, camera_clock.estimate_clock_error, camera_clock.find_jumps, camera_clocks.frame_from_row, camera_clocks.camera_name,
             camera_clock.shot_sequences, AuditRepository.camera_clock_rows),
 }
 
@@ -33,7 +33,7 @@ REVIEWED = {
     "orphans": (1, "2fa7d1fd98c5baf2"),
     "subjects": (2, "dabb091a7bdcf274"),
     "clocks": (1, "b972c670c2b7b5ba"),
-    "gps": (3, "c507b36ffbc602fe"),
+    "gps": (3, "d3f430697b1cea3a"),
 }
 
 

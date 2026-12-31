@@ -99,6 +99,41 @@ def test_wrong_camera_clock_does_not_make_readings_look_old(app_and_db):
     assert _findings(app) == []
 
 
+def _moved_forward(shots, start):
+    """The same shots after the clock is set an hour ahead at shot ``start``: (minute, reading, position)."""
+    return [(minute + 60 * (number >= start), fixed, point) for number, (minute, fixed, point) in enumerate(shots)]
+
+
+def _walk(start, count, step=3):
+    return [(start + step * i + 1, start + step * i, (32 + i / 10_000, -117)) for i in range(count)]
+
+
+def test_clock_moved_forward_between_readings_is_not_a_stuck_position(app_and_db):
+    app, db = app_and_db
+    _add_shoot(db, _moved_forward(_walk(0, 6), 3))
+    assert _findings(app) == []
+
+
+def test_clock_changed_while_a_reading_was_in_use_is_not_a_stuck_position(app_and_db):
+    """The readings that follow show that the clock moved, forward or back."""
+    app, db = app_and_db
+    shots = [(1, 0, OLD), (2, 0, OLD), (3, 0, OLD), *_walk(5, 5)]
+    _add_shoot(db, _moved_forward(shots, 1), name="forward")
+    _add_shoot(db, [(minute - 120 * (number >= 1), fixed, point)
+                    for number, (minute, fixed, point) in enumerate(shots)], name="back", clock=60)
+    assert [f for f in _findings(app) if f["kind"] == "stuck"] == []
+
+
+def test_stuck_position_is_dated_by_the_clock_in_force(app_and_db):
+    """After the clock moved forward, only the photos taken long after the reading are listed."""
+    app, db = app_and_db
+    shots = [*_walk(0, 5), (31, 30, OLD), (35, 30, OLD), (70, 30, OLD), *_walk(80, 5)]
+    _folder, ids = _add_shoot(db, _moved_forward(shots, 3))
+    [finding] = _findings(app)
+    assert finding["ids"] == ids[7:8]
+    assert finding["last_age"] == 40 * 60
+
+
 def test_clock_behind_gps_still_shows_a_reused_reading(app_and_db):
     app, db = app_and_db
     _folder, ids = _add_shoot(db, [(1, 0, OLD), (10, 0, OLD), (50, 0, OLD)], clock=-60)
