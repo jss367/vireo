@@ -1,5 +1,7 @@
 """The published site's pages, built from Life List and Highlights payloads."""
 
+import json
+
 import site_render
 
 
@@ -229,8 +231,52 @@ def test_taxonomy_skips_missing_ranks_and_keeps_species_without_a_genus():
     assert 'href="../families/hirundinidae-2.html#genera"' in birds_page
     assert 'href="../species/other-bird.html"' in birds_page
     family = pages["families/hirundinidae-2.html"]
-    genera, species = family.split('<div class="all-species">')
-    assert 'href="../taxonomy/genus-3.html"' in genera
-    assert 'href="../species/swallow.html"' in genera and 'href="../species/swallow.html"' in species
+    assert 'href="../taxonomy/genus-3.html"' in family
+    assert 'id="genus-3"' in family and 'id="unassigned"' in family
+    assert family.count('href="../species/swallow.html"') == 1
+    assert family.count('href="../species/martin.html#photo-1"') == 1
     assert 'href="../species/martin.html"' in pages["taxonomy/genus-3.html"]
     assert "assets/family-2.js" not in pages
+
+
+def test_family_home_renders_species_and_uses_only_published_photos():
+    lineage = {
+        "family": {"id": 20, "name": "Ramphastidae", "common_name": "Toucans"},
+        "genus": {"id": 21, "name": "Ramphastos"},
+    }
+    life = _life_list(
+        _entry("Egret", 1, [_photo(1, "Egret")], lineage={"family": {"id": 10, "name": "Ardeidae"}}),
+        _entry("Toco Toucan", 2, [_photo(2, "Toco Toucan")], lineage=lineage),
+        _entry("Keel-billed Toucan", 3, [_photo(3, "Keel-billed Toucan"), _photo(4, "Keel-billed Toucan")],
+               lineage=lineage, scientific_name="Ramphastos sulfuratus"),
+        _entry("Unknown family", 4, [_photo(5, "Unknown family")]),
+    )
+    options = site_render.FamilyGuide(home=True, order=("Ramphastidae",),
+                                      cover_species={"Ramphastidae": "keel-billed-toucan"},
+                                      labels={"Ardeidae": "Herons & Egrets"})
+    pages = _pages(life, family_guide=options, cover_id=4,
+                   front_page=site_render.FrontPage("Favorites", (5, 4, 99)))
+    assert list(pages) == site_render.plan_page_paths(life, {})
+    assert all(site_render.GENERATOR_MARKER in text[:4096] for text in pages.values())
+    home = pages["index.html"]
+    assert home.index("Ramphastidae") < home.index("Herons &amp; Egrets")
+    assert 'name="vireo-cover" content="images/photos/p-4.jpg"' in home
+    assert home.index('data-photo-id="5"') < home.index('data-photo-id="4"')
+    assert 'data-photo-id="99"' not in home
+    assert 'src="images/thumbs/p-3.jpg"' in home
+    family = pages["families/ramphastidae-20.html"]
+    assert family.count('class="tile"') == 2 and family.count('>2 species</span>') == 2
+    assert 'id="genus-21"' in family and 'href="../species/keel-billed-toucan.html#photo-3"' in family
+    assert 'src="../assets/guide.js"' in family and '<path d=""' not in family
+    assert "data:font/woff2;base64," in pages["assets/guide.css"]
+    data = pages["assets/guide-data.js"]
+    assert "timestamp" not in data and "locations" not in data
+    catalog = json.loads(data.split("const vireoGuide = ")[1].rstrip(";\n"))
+    species = catalog["families"][0]["genera"][0]["species"]
+    assert [p["id"] for item in species for p in item["photos"]] == ["3", "4", "2"]
+    assert catalog["others"][0]["photos"][0]["id"] == "5"
+
+
+def test_family_home_falls_back_to_the_existing_cover_without_families():
+    life = _life_list(_entry("Egret", 1, [_photo(1, "Egret")]))
+    assert _pages(life, family_guide=site_render.FamilyGuide(home=True)) == _pages(life)

@@ -37,6 +37,7 @@ function restoreOptions(options) {
     if (item.type === 'checkbox') item.checked = options[key];
     else item.value = options[key] ?? '';
   }
+  field('publishFamilyHome').checked = !!options.family_home;
   field('publishSeparate').checked = !!options.species_preset && options.limit_per_bucket != null &&
     options.limit_per_bucket !== options.photos_per_species;
   if (options.photos_per_species != null) restoreCount('publishSpeciesCount',options.photos_per_species);

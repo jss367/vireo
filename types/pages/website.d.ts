@@ -1,7 +1,7 @@
 /// <reference path="../eta.d.ts" />
 // Website publishing and shared browser APIs.
 interface WebsitePhoto {id:number;filename:string;flag?:string;is_species_representative?:boolean}
-interface WebsitePublishOptions {species_preset?:string;selection_token?:string;auto_prepare:boolean;include_map:boolean;cover_id:number|null;front_page_collection:number|null;cover_choices?:boolean;include_life_list:boolean;photos_per_species:number;include_highlights:boolean;limit_per_bucket:number;include_locations:boolean;include_pages:boolean;site_title:string;max_size:string;destination?:string}
+interface WebsitePublishOptions {species_preset?:string;selection_token?:string;auto_prepare:boolean;include_map:boolean;family_home:boolean;cover_id:number|null;front_page_collection:number|null;cover_choices?:boolean;include_life_list:boolean;photos_per_species:number;include_highlights:boolean;limit_per_bucket:number;include_locations:boolean;include_pages:boolean;site_title:string;max_size:string;destination?:string}
 interface WorkspaceExportPreview {source_token?:string;
   photo_count: number; album_count: number; gps_count: number; estimated_jpeg_bytes: number; unknown_dimensions: number;
 }

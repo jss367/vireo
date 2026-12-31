@@ -869,6 +869,9 @@ def create_export_blueprint(
         include_map, error = _publish_site_bool(body, "include_map", False)
         if error:
             return {}, error
+        family_home, error = _publish_site_bool(body, "family_home", False)
+        if error:
+            return {}, error
         cover_id = body.get("cover_id")
         if cover_id is not None and (type(cover_id) is not int or cover_id < 1):
             return {}, "cover_id must be a positive photo ID"
@@ -898,6 +901,7 @@ def create_export_blueprint(
             "include_pages": include_pages,
             "site_title": site_title,
             "include_map": include_map and include_pages,
+            "family_home": family_home and include_pages and include_life_list,
             "cover_id": cover_id,
             "front_page_collection": body.get("front_page_collection"),
             **image_options,

@@ -31,7 +31,7 @@ PYPROJECT = os.path.join(REPO_ROOT, "pyproject.toml")
 
 # Directories under vireo/ that hold shipped non-Python assets. Anything here
 # is needed at runtime, so package-data has to cover all of it.
-ASSET_DIRS = ("data", "templates", "static")
+ASSET_DIRS = ("data", "templates", "static", "site_render/guide_assets")
 
 
 def _declared_patterns():

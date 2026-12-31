@@ -42,6 +42,7 @@ def test_sidecar_bundles_synchronized_release_manifest(monkeypatch, tmp_path, pl
     data = [command[i + 1] for i, arg in enumerate(command) if arg == "--add-data"]
     manifest, = [item for item in data if "pyproject.toml" in item]
     assert f"{stamp}{separator}." in data
+    assert any(item.endswith(f"{separator}site_render/guide_assets") for item in data)
     source, destination = manifest.rsplit(separator, 1)
     assert destination == "."  # sys._MEIPASS, regardless of platform
     source = Path(source)

@@ -33,7 +33,8 @@ function speciesCount() {
     ...(legacy ? {} : {species_preset:preset.value}),
     auto_prepare: /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked,
     include_map: pages && /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).checked,
-    cover_id: pages && cover.value ? Number(cover.value) : null,
+    family_home: pages && /** @type {HTMLInputElement} */ (document.getElementById('publishFamilyHome')).checked,
+    cover_id: pages && !cover.disabled && cover.value ? Number(cover.value) : null,
     front_page_collection: pages && !legacy && frontPage.value ? Number(frontPage.value) : null,
     include_life_list: /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked,
     photos_per_species: legacy ? Number(preset.dataset.checklist) : count,
@@ -202,7 +203,10 @@ export async function refreshPublishPreflight() {
 export function publishSettingsChanged() {
   var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
   /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).disabled = !pages;
-  /** @type {HTMLSelectElement} */ (document.getElementById('publishCover')).disabled = !pages;
+  const familyHome = /** @type {HTMLInputElement} */ (document.getElementById('publishFamilyHome'));
+  familyHome.disabled = !pages || !/** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked;
+  /** @type {HTMLSelectElement} */ (document.getElementById('publishCover')).disabled =
+    !pages || (!familyHome.disabled && familyHome.checked);
   /** @type {HTMLSelectElement} */ (document.getElementById('publishFrontPage')).disabled = !pages;
   const auto = /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked;
   /** @type {HTMLElement} */ (document.getElementById('publishPrepareHint')).hidden = !auto;

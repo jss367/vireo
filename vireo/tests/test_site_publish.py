@@ -1183,11 +1183,16 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
         assert "Backyard" not in content
         if path.suffix == ".html":
             assert all(target.is_file() for target in _site_links(path, dest))
-    publish(include_map=False, include_locations=True)
+    publish(include_map=False, include_locations=True, family_home=True)
+    assert 'data-family="Cardinalidae"' in (dest / "index.html").read_text(encoding="utf-8")
+    catalog = dest / "assets/guide-data.js"
+    assert "Cardinalidae" in catalog.read_text(encoding="utf-8")
+    assert "32.123456" not in catalog.read_text(encoding="utf-8")
     assert not (dest / "map.html").exists()
     assert "map.html" not in (dest / "index.html").read_text(encoding="utf-8")
     (dest / "map.html").write_text("my custom map", encoding="utf-8")
-    publish(include_map=False)
+    publish(include_map=False, include_life_list=False)
+    assert not catalog.exists() and not (dest / "families.html").exists()
     assert (dest / "map.html").read_text(encoding="utf-8") == "my custom map"
     db.close()
 

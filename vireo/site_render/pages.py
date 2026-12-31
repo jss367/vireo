@@ -11,6 +11,7 @@ from typing import Any
 
 from jinja2 import DictLoader, Environment, select_autoescape
 
+from .guide import GUIDE_PATHS, FamilyGuide, Guide
 from .theme import GENERATOR_MARKER, STYLESHEET, TEMPLATES
 from .viewer import VIEWER
 
@@ -265,7 +266,6 @@ def _species_card(species: _Species, root: str) -> dict[str, Any]:
         "taxonomy": " / ".join(species.taxonomy),
         "search": " ".join([species.name, species.scientific_name or "",
                             *(f"{node.name} {node.label}" for node in species.lineage.values())]),
-        "genus": species.lineage.get("genus"),
         "family": species.lineage.get("family") if not root else None,
         "first_seen": _format_date(species.first_seen),
         "photo_count": len(species.photos),
@@ -275,7 +275,8 @@ def _species_card(species: _Species, root: str) -> dict[str, Any]:
 
 class _Renderer:
     def __init__(self, model: _SiteModel, title: str, generated_at: str, cover_id: int | None,
-                 front_page: FrontPage | None) -> None:
+                 front_page: FrontPage | None, family_guide: FamilyGuide) -> None:
+        self.guide = Guide(model, family_guide) if model.families else None
         self.cover_id = cover_id
         self.front_page = front_page
         self.model = model
@@ -300,7 +301,27 @@ class _Renderer:
         )
         return SitePage(path, html)
 
+    def guide_page(self, path: str) -> SitePage:
+        assert self.guide
+        model = self.model
+        featured = []
+        if self.front_page and self.guide.home:
+            for pid in self.front_page.photo_ids:
+                if item := self.guide.photos.get(str(pid)):
+                    featured.append(item)
+        cover = model.photos.get(self.cover_id) if self.cover_id else None
+        content = self.guide.render(
+            path, title=self.title, updated=self.updated, has_highlights=model.has_highlights,
+            has_map=bool(model.places), roots=self.branches(None) if path not in self.guide.positions else [],
+            featured=featured,
+            featured_title=self.front_page.title if self.front_page else "",
+            cover=cover[1]["image"] if cover else "",
+        )
+        return SitePage(path, content)
+
     def index(self) -> SitePage:
+        if self.guide and self.guide.home:
+            return self.guide_page("index.html")
         model = self.model
         chosen = [model.photos[pid] for pid in self.front_page.photo_ids
                   if pid in model.photos] if self.front_page else []
@@ -349,20 +370,6 @@ class _Renderer:
             groups=groups, species_count=len(self.model.life_list),
         )
 
-    def families(self) -> SitePage:
-        groups = []
-        for family, members in self.model.families.items():
-            lineage = members[0].lineage
-            key = (lineage.get("class"), lineage.get("order"))
-            if not groups or groups[-1][0] != key:
-                groups.append((key, []))
-            groups[-1][1].append({
-                "family": family, "count": len(members),
-                "cover": next((s.cover for s in members if s.cover), None),
-            })
-        return self._page("families.html", "families.html", "Families",
-                          groups=groups, count=len(self.model.families))
-
     def branches(self, parent: _Taxon | None) -> list[dict[str, Any]]:
         cards = []
         for node in self.model.children.get(parent, {}):
@@ -375,15 +382,14 @@ class _Renderer:
         return cards
 
     def taxon(self, node: _Taxon, members: list[_Species]) -> SitePage:
+        if node.rank == "family":
+            return self.guide_page(node.path)
         lineage = members[0].ancestors
         branches = self.branches(node)
         return self._page(
             node.path, "taxon.html", node.label, node=node, count=len(members),
             ancestors=lineage[:lineage.index(node)], branches=branches,
             leaves=[_species_card(s, "../") for s in self.model.leaves.get(node, [])],
-            # Direct family links always open the complete species grid.
-            all_species=[_species_card(s, "../") for s in members]
-            if node.rank == "family" and branches else [],
         )
 
     def album(self, family: _Taxon, path: str) -> SitePage:
@@ -430,10 +436,11 @@ class _Renderer:
 
     def species(self, species: _Species) -> SitePage:
         root = "../"
+        family = species.lineage.get("family")
         return self._page(
             f"species/{species.slug}.html", "species.html", species.name,
             species=species,
-            album=self.model.albums.get(species.lineage.get("family")),
+            album=self.model.albums.get(family) if family else None,
             first_seen=_format_date(species.first_seen),
             last_seen=_format_date(species.last_seen),
             photos=[_gallery_item(p, species, root) for p in species.photos],
@@ -449,17 +456,19 @@ def build_pages(
     points: dict[int, tuple[float, float]] | None = None,
     cover_id: int | None = None,
     front_page: FrontPage | None = None,
+    family_guide: FamilyGuide | None = None,
 ) -> list[SitePage]:
     """Every page, stylesheet and script, in a stable order."""
     model = _SiteModel(life_list, highlights, points)
-    renderer = _Renderer(model, title, generated_at, cover_id, front_page)
+    renderer = _Renderer(model, title, generated_at, cover_id, front_page, family_guide or FamilyGuide())
     pages = [renderer.index()]
     if model.has_life_list:
         pages.append(renderer.life_list())
     if model.has_highlights:
         pages.append(renderer.highlights())
-    if model.families:
-        pages.append(renderer.families())
+    if renderer.guide:
+        pages.append(renderer.guide_page("families.html"))
+        pages.extend(SitePage(path, content) for path, content in zip(GUIDE_PATHS, renderer.guide.assets(), strict=True))
     pages.extend(renderer.taxon(n, members) for n, members in model.groups.items())
     pages.extend(renderer.album(n, path) for n, path in model.albums.items())
     if model.places:
@@ -486,6 +495,7 @@ def plan_page_paths(life_list: dict[str, Any], highlights: dict[str, Any], *,
         paths.append("highlights.html")
     if model.families:
         paths.append("families.html")
+        paths.extend(GUIDE_PATHS)
     paths.extend(n.path for n in model.groups)
     paths.extend(model.albums.values())
     if model.places:

@@ -1,0 +1,187 @@
+{% macro icon(name) -%}
+<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ icons[name] }}"/></svg>
+{%- endmacro %}
+{% macro label(f) -%}
+<span class="common">{{ f.name }}</span>
+<i>{% if f.name != f.scientific %}{{ f.scientific }}{% endif %}</i>
+<span class="count">{{ f.count }} species</span>
+{%- endmacro %}
+{% macro photo_tile(name, scientific, href, photo) %}
+<a class="tile" href="{{ root }}{{ href }}{% if photo and photo.id.isdigit() %}#photo-{{ photo.id }}{% endif %}"{% if photo %} data-photo-id="{{ photo.id }}"{% endif %}>
+  <span class="print">
+    {% if photo %}<img src="{{ root }}{{ photo.thumb }}" alt="{{ name }}" loading="lazy">{% else %}No photo published{% endif %}
+    <span class="badge" hidden>✓</span>
+  </span>
+  <span>{{ name }}</span>{% if scientific %}<i>{{ scientific }}</i>{% endif %}
+</a>
+{% endmacro %}
+{% macro step(direction, sibling, text) %}
+{% if sibling %}<a class="round" data-step="{{ direction }}" href="{{ root }}{{ sibling.href }}" aria-label="{{ text }} family, {{ sibling.name }}">{{ icon(direction) }}</a>
+{% else %}<button class="round" disabled aria-label="{{ text }} family">{{ icon(direction) }}</button>{% endif %}
+{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- {{ marker }} -->
+  <meta name="generator" content="{{ marker }}">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if family %}{{ family.name }} · {% elif not guide.home %}Families · {% endif %}{{ title }}</title>
+  {% set preview = family.image if family else cover %}
+  {% if preview %}
+  <meta name="vireo-cover" content="{{ root }}{{ preview }}">
+  {% endif %}
+  <link rel="stylesheet" href="{{ root }}assets/guide.css">
+  <script defer src="{{ root }}assets/guide-data.js"></script>
+  <script defer src="{{ root }}assets/guide.js"></script>
+</head>
+<body data-root="{{ root }}">
+  <header id="genera">
+    <a class="site-title" href="{{ root }}index.html">{{ title }}</a>
+    <nav class="site-nav">
+      {% if featured %}
+      <a href="{{ root }}index.html#featured">{{ featured_title }}</a>
+      {% endif %}
+      {% if has_highlights %}
+      <a href="{{ root }}highlights.html">Highlights</a>
+      {% endif %}
+      <a href="{{ root }}index.html#taxonomy">Taxonomy</a>
+      <a href="{{ root }}life-list.html">Life List</a>
+      {% if has_map %}<a href="{{ root }}map.html">Map</a>{% endif %}
+    </nav>
+    <div class="tour" hidden><span></span><button id="start"></button></div>
+  </header>
+  <main>
+    <div class="tools">
+      <h1>Families<sup>{{ families|length }}</sup></h1>
+      <div class="filters" hidden>
+        <label class="search">{{ icon("search") }}
+          <input id="find" type="search" placeholder="Search names" aria-label="Search families, genera and species">
+        </label>
+        <select id="group" aria-label="Filter by class or order">
+          <option value="">All wildlife</option>
+          {% for id, name in guide.groups.items() %}
+          <option value="{{ id }}">{% if id.startswith("order-") %} {% endif %}{{ name }}</option>
+          {% endfor %}
+        </select>
+        <select id="sort" aria-label="Sort families">
+          <option value="guide">Guide order</option>
+          <option value="name">A to Z</option>
+          <option value="size">Most species</option>
+          <option value="taxonomy">Taxonomy</option>
+        </select>
+        <div class="layouts" role="group" aria-label="Family layout">
+          <button data-covers>{{ icon("covers") }} Covers</button>
+          <button id="split">{{ icon("split") }} Split view</button>
+        </div>
+      </div>
+    </div>
+    <div class="results" hidden><span role="status"></span><button id="clear">Clear filters {{ icon("close") }}</button></div>
+    <p id="missing" role="status" hidden>This photo is no longer available here.</p>
+    <div id="browser"{% if family %} class="split"{% endif %}>
+      <nav class="families" aria-label="Families"{% if family %} hidden{% endif %}>
+        {% if not family %}
+        {% for f in families %}
+        <a class="card" href="{{ f.href }}" data-family="{{ f.scientific }}" data-class="{{ f.group }}" data-order="{{ f.order }}">
+          <span class="cover">{% if f.cover %}<img src="{{ f.cover }}" alt=""{% if loop.index > 4 %} loading="lazy"{% endif %}>{% else %}No photo published{% endif %}<span class="badge" hidden></span></span>
+          <span class="label">{{ label(f) }}{{ icon("open") }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+      </nav>
+      {% if family %}
+      <article data-family-path="{{ family.href }}">
+        <nav class="sequence" aria-label="Family navigation">
+          <a href="../families.html" data-covers>{{ icon('left') }} All families</a>
+          <span>{{ position + 1 }} / {{ families|length }}</span>
+          {{ step('left', families[position - 1] if position else none, 'Previous') }}
+          {{ step('right', families[position + 1], 'Next') }}
+        </nav>
+        <div class="heading">
+          <h2>{{ label(family) }}</h2>
+          <button id="play-family" hidden>{{ icon('expand') }} View photos</button>
+        </div>
+        <div class="genera{% if family.genera|length == 1 %} single{% endif %}">
+          {% for genus in family.genera %}
+          <section id="{{ genus.id }}" class="genus size-{{ [genus.species|length, 3]|min }}">
+            <h3>
+              {% if genus.name %}<a href="../taxonomy/{{ genus.id }}.html"><small>Genus</small> <i>{{ genus.name }}</i></a>
+              {% else %}<small>Genus unknown</small>{% endif %}
+              <span class="count">{{ genus.species|length }} species</span>
+            </h3>
+            <div class="species">
+              {% for s in genus.species %}{{ photo_tile(s.name, s.scientific, s.href, s.photos|first) }}{% endfor %}
+            </div>
+          </section>
+          {% endfor %}
+        </div>
+        <div class="onward">
+          <nav aria-label="Taxonomy">
+            {% for id in [family.group, family.order] if id %}
+            {% if not loop.first %} / {% endif %}<a href="../taxonomy/{{ id }}.html">{{ guide.groups[id] }}</a>
+            {% endfor %}
+          </nav>
+          {% set next = families[position + 1] %}
+          <a href="{% if next %}../{{ next.href }}{% else %}../families.html{% endif %}">
+            <span>{% if next %}<small>Next family</small>{{ next.name }}{% else %}All families{% endif %}</span>{{ icon('right') }}
+          </a>
+        </div>
+      </article>
+      {% endif %}
+      <p class="empty" hidden>No families found. Try a different name or animal group.</p>
+    </div>
+    {% if guide.home and not family %}
+    <div id="collections">
+      {% if featured %}
+      <section id="featured"><h2>{{ featured_title }}</h2>
+        <div class="gallery">
+        {% for s, p in featured %}{{ photo_tile(s.name, s.scientific, s.href, p) }}{% endfor %}
+        </div>
+      </section>
+      {% endif %}
+      <section id="taxonomy"><h2>Browse by taxonomy</h2>
+        <div class="classes">
+          {% for item in roots %}
+          <a href="{{ item.node.path }}">
+            {% if item.cover %}<img src="{{ item.cover.thumb }}" alt="" loading="lazy">{% endif %}
+            <span>{{ item.node.label }}{% if item.node.common_name %}<i>{{ item.node.name }}</i>{% endif %}</span>
+          </a>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+    {% endif %}
+  </main>
+  <footer class="site-footer">
+    <span>{{ guide.species_count }} species · {{ guide.photo_count }} photo{{ '' if guide.photo_count == 1 else 's' }} · {{ families|length }} {{ 'family' if families|length == 1 else 'families' }}</span>
+    <span>{% if updated %}Updated {{ updated }} · {% endif %}Made with <a href="https://vireo.photo/">Vireo</a></span>
+  </footer>
+  <template id="arrow">{{ icon("right") }}</template>
+  <dialog aria-label="Photo viewer">
+    <div class="stage">
+      <div class="viewer-nav">
+        <button class="close" autofocus>{{ icon("left") }} Back</button>
+        <span class="position"></span>
+        <div class="share">
+          <button aria-live="polite">Copy link</button>
+          <input type="text" readonly hidden aria-label="Photo link">
+        </div>
+        <a class="family"></a>
+      </div>
+      <progress aria-label="Position in gallery"></progress>
+      <div class="frame">
+        <button class="round prev" aria-label="Previous photo">{{ icon('left') }}</button>
+        <button class="picture" aria-label="Toggle full screen"><img alt=""></button>
+        <button class="round next" aria-label="Next photo">{{ icon('right') }}</button>
+      </div>
+      <div class="caption">
+        <div aria-live="polite"><a class="species-link"></a><i></i></div>
+        <div class="genus-caption">Genus <i></i><span></span></div>
+        <button class="expand" aria-label="Full screen" title="Full screen (F)">{{ icon('expand') }}</button>
+      </div>
+      <div class="strip"></div>
+      <div class="viewer-end"><span></span><button class="ahead"></button></div>
+    </div>
+  </dialog>
+</body>
+</html>

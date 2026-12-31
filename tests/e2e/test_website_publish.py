@@ -442,6 +442,10 @@ def test_published_field_guide_from_disk(live_server, page, tmp_path):
     cover = page.locator("#publishCover")
     choice = cover.locator("option").filter(has_text="Red-tailed Hawk").first.get_attribute("value")
     cover.select_option(choice)
+    family_home = page.get_by_label("Open on family covers")
+    family_home.check()
+    expect(cover).to_be_disabled()
+    family_home.uncheck()
     expect(page.locator("#publishCoverPreview")).to_be_visible()
     page.locator("#publishSubmitBtn").click()
     expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=60_000)
@@ -452,13 +456,22 @@ def test_published_field_guide_from_disk(live_server, page, tmp_path):
     page.locator(".site-nav").get_by_text("Families").click()
     page.locator("#find").fill("Accipitridae")
     page.locator(".card").filter(has_text="Hawks").click()
-    page.locator(".card").filter(has_text="Red-tailed Hawk").click()
+    expect(page.locator("article .genus h3")).to_contain_text("Buteo")
+    expect(page.locator("article .genus .count")).to_have_text("1 species")
+    page.locator("article .tile").filter(has_text="Red-tailed Hawk").click()
+    page.locator("dialog .species-link").click()
+    page.keyboard.press("Escape")
     expect(page.locator(".portfolio img").first).to_be_visible()
     page.locator(".crumbs").get_by_text("Birds").click()
     expect(page.locator("h1")).to_have_text("Birds")
-    for label in ("Hawks and Allies", "Hawks", "Buteo", "Red-tailed Hawk"):
-        page.locator(".card:visible").filter(has_text=label).click()
-        expect(page.locator("h1")).to_have_text(label)
+    page.locator(".card:visible").filter(has_text="Hawks and Allies").click()
+    page.locator(".card:visible").filter(has_text="Hawks").click()
+    expect(page.locator("article h2")).to_contain_text("Hawks")
+    expect(page.locator("article .tile")).to_contain_text("Red-tailed Hawk")
+    page.locator("article h3 a").click()
+    expect(page.locator("h1")).to_have_text("Buteo")
+    page.locator(".card:visible").filter(has_text="Red-tailed Hawk").click()
+    expect(page.locator("h1")).to_have_text("Red-tailed Hawk")
     page.locator(".site-nav").get_by_text("Life List").click()
     page.locator("#find").fill("Buteo")
     expect(page.locator(".card:visible")).to_have_count(1)
@@ -542,6 +555,11 @@ def test_published_family_viewer_from_disk(page, tmp_path):
     page.goto((tmp_path / "families.html").as_uri())
     page.get_by_text("Swallows and Martins").click()
     page.get_by_text("Barn Swallow").click()
+    expect(page.locator(".picture img")).to_have_attribute("alt", "Barn Swallow")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".picture img")).to_have_attribute("src", "../2.jpg")
+    page.keyboard.press("ArrowLeft")
+    page.locator("dialog .species-link").click()
     expect(page.locator(".site-footer a")).to_have_attribute("href", "https://vireo.photo/")
     viewer = page.get_by_role("dialog")
     page.keyboard.press("ArrowRight")
@@ -762,3 +780,70 @@ def test_website_sidebar_filters_the_site_without_changing_browse(live_server, p
     page.get_by_test_id("nav-browse").click()
     expect(page.locator(".lv-card")).to_have_count(5)
     expect(page.locator("#navPhotoView option:checked")).to_have_text("All sightings")
+
+
+def test_family_home_search_and_continuous_viewer_from_disk(page, tmp_path):
+    from site_render import FamilyGuide, FrontPage, build_pages
+
+    family = {"id": 1, "name": "Ramphastidae", "common_name": "Toucans"}
+    egret = {"id": 2, "name": "Ardeidae", "common_name": "Herons"}
+    entries = []
+    for name, group, genus, ids in [
+        ("Keel-billed Toucan", family, "Ramphastos", [1, 2]),
+        ("Toco Toucan", family, "Ramphastos", [3]),
+        ("Snowy Egret", egret, "Egretta", [4]),
+    ]:
+        photos = []
+        for pid in ids:
+            image = tmp_path / f"{pid}.jpg"
+            Image.new("RGB", (300, 200), color="blue").save(image)
+            photos.append({"id": pid, "image": image.name})
+        entries.append({
+            "species": name, "photos": photos,
+            "lineage": {"family": group, "genus": {"id": group["id"] + 10, "name": genus}},
+        })
+    files = build_pages(
+        {"species": entries}, {}, family_guide=FamilyGuide(home=True, order=("Ramphastidae",)),
+        front_page=FrontPage("Favorites", (4, 2)),
+    )
+    for file in files:
+        target = tmp_path / file.path
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(file.content, encoding="utf-8")
+
+    page.goto((tmp_path / "index.html").as_uri())
+    expect(page.locator(".card .common")).to_have_text(["Toucans", "Herons"])
+    page.locator("#sort").select_option("name")
+    expect(page.locator(".card .common")).to_have_text(["Herons", "Toucans"])
+    page.locator("#find").fill("Keel billed")
+    expect(page.locator(".card")).to_have_count(1)
+    page.locator("#split").click()
+    expect(page.locator("#find")).to_have_value("Keel billed")
+    expect(page.locator("article .genus")).to_have_count(1)
+    expect(page.locator("article .tile")).to_have_count(2)
+    page.locator("article .tile").first.click()
+    expect(page.locator(".position")).to_have_text("1 of 3")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".picture img")).to_have_attribute("src", "../2.jpg")
+    page.go_back()
+    expect(page.get_by_role("dialog")).not_to_be_visible()
+    expect(page.locator("#find")).to_have_value("Keel billed")
+    page.locator("#clear").click()
+    page.locator("#sort").select_option("guide")
+    page.locator("#start").click()
+    expect(page.locator(".position")).to_have_text("3 of 4")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".species-link")).to_have_text("Snowy Egret")
+    expect(page.locator(".next")).to_be_disabled()
+    page.keyboard.press("Escape")
+    page.get_by_role("link", name="Favorites").click()
+    page.locator("#featured .tile").first.click()
+    page.reload()
+    expect(page.locator(".position")).to_have_text("1 of 2")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".picture img")).to_have_attribute("src", "2.jpg")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).not_to_be_visible()
+    page.locator("#find").fill("missing")
+    expect(page.locator(".empty")).to_be_visible()
+    expect(page.locator("#split")).to_be_disabled()
