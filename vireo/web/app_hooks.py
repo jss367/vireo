@@ -82,6 +82,7 @@ READ_ONLY_POST_ENDPOINTS = frozenset({
     "life_list.api_life_list_export",
     "export.api_job_export_site_preflight", "export.api_job_publish_site_preflight",
     "google_photos.preview",
+    "inat.api_inat_possible_duplicates",
     "pipeline.api_pipeline_plan",
     "edit_suggestions.api_edit_suggestions_status",
 })

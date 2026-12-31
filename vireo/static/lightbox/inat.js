@@ -1,6 +1,7 @@
 import { _lbGuardReadOnly, _lbPageBrowseDisabledHint } from './state.js';
 import {bindCoordinates, bindPreview, bindTags, chooseObservation, choosePhoto, directFields, photoPreview, validRadius} from './inat-review.js';
 import {addCopies, copySettings, showCopies} from './inat-copies.js';
+import {refreshDuplicateChecks, startDuplicateChecks, stopDuplicateChecks} from './inat-duplicates.js';
 import {bindViews, orderedViews} from './inat-views.js';
 import { editInatReview, takeInatReview } from '../navbar-edit-nav.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
@@ -380,6 +381,7 @@ function previewToken(item, idx) {
 /** @param {string} title @param {string} [sendLabel] */
 function showInatDialog(title, sendLabel = '') {
   _inatModalGeneration++;
+  stopDuplicateChecks();
   _closeInatExportStream();
   if (_inatEscToken) Keymap.popEsc(_inatEscToken);
   _inatEscToken = Keymap.pushEsc(() => {
@@ -920,6 +922,7 @@ function observationCard(item, quick, failures) {
     ${photoPreview(item)}
     <div class="inat-card-fields">
       ${_inatAlreadySubmittedWarning(item)}
+      <div class="inat-duplicates" id="inatDuplicates${idx}" role="status"></div>
       ${_inatSpeciesChoiceHtml(item, idx)}
       ${_inatLocationPickHtml(item, idx)}
       ${quick ? _inatQuickOptions(item, idx) : directFields(item)}
@@ -932,6 +935,7 @@ function observationCard(item, quick, failures) {
       const count = inatQueue.reduce((n, entry) => n + orderedViews(entry).length, 0);
       if (button) button.textContent = count === 1 ? 'Export JPEG…' : 'Export ' + count + ' JPEGs…';
     } else updateInatReview();
+    refreshDuplicateChecks();
   });
   bindTags(card, item, quick);
   bindCoordinates(card, item, quick);
@@ -1011,6 +1015,20 @@ function refreshObservations(quick, current) {
     strip.append(tabs, remove);
   }
   selectObservation(current);
+  refreshDuplicateChecks();
+}
+
+/** What the dialog now says about one observation. @param {InatQueueItem} item */
+function duplicateDetails(item) {
+  const quick = !document.getElementById('inatTaxon' + item.cardIndex);
+  const {taxon_name, taxon_id, observed_on, latitude, longitude, positional_accuracy} = quick
+    ? {...item, taxon_id: undefined} : readInatSubmission(item);
+  // Coordinates left out of the submission still help here. The search sends
+  // iNaturalist only the account and the date.
+  const located = usableInatCoordinates({latitude, longitude});
+  return {photo_id: item.photo_id, additional_photo_ids: [...item.additional_photo_ids], taxon_name, taxon_id, observed_on,
+    latitude: located ? Number(latitude) : null, longitude: located ? Number(longitude) : null,
+    positional_accuracy: located ? positional_accuracy : undefined};
 }
 
 /** @param {HTMLElement} cards @param {boolean} quick @param {InatPreparationFailure[]} failures */
@@ -1030,6 +1048,11 @@ function reviewObservations(cards, quick, failures) {
   }
   inatQueue.forEach(render);
   refreshObservations(quick, 0);
+  startDuplicateChecks(() => inatQueue.filter(item => !item.submitted), duplicateDetails);
+  if (!cards.dataset.inatDuplicatesBound) {
+    cards.dataset.inatDuplicatesBound = 'true';
+    for (const type of ['input', 'change']) cards.addEventListener(type, refreshDuplicateChecks);
+  }
   const add = /** @type {HTMLButtonElement} */ (document.getElementById('inatAdd'));
   add.hidden = false;
   add.onclick = () => chooseObservation(add, inatQueue, async photoId => {
@@ -1049,6 +1072,7 @@ function reviewObservations(cards, quick, failures) {
 
 export function closeInatModal() {
   preparationRequest++;
+  stopDuplicateChecks();
   _inatModalGeneration++;
   document.getElementById('inatTokenSetup')?.remove();
   document.getElementById('inatPicker')?.remove();

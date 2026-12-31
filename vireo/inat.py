@@ -9,6 +9,7 @@ INAT_API = "https://api.inaturalist.org/v1"
 INAT_RAILS = "https://www.inaturalist.org"
 INAT_TIMEOUT = 30  # seconds, for API calls
 INAT_UPLOAD_TIMEOUT = (10, 120)  # (connect, read) for photo uploads
+OBSERVATION_PAGES = 5  # of 200 observations, for one search by date
 
 
 class InatAuthError(Exception):
@@ -202,15 +203,42 @@ def submit_observation(token, photo_path, taxon_name=None, observed_on=None,
     return obs_id, obs_url
 
 
-def _public_page(path, params=None):
+def _public_page(path, params=None, token=None):
     try:
-        response = requests.get(f"{INAT_API}/{path}", params=params, timeout=INAT_TIMEOUT)
-        if response.status_code == 404:
+        response = requests.get(f"{INAT_API}/{path}", params=params, timeout=INAT_TIMEOUT,
+                                headers=_headers(token) if token else None)
+        # The observation search answers 422 for a username it does not know.
+        if response.status_code in (404, 422):
             raise InatApiError("iNaturalist could not find that account.")
         response.raise_for_status()
         return response.json()
     except (requests.RequestException, ValueError) as exc:
         raise InatApiError(f"Could not read observations from iNaturalist: {exc}") from exc
+
+
+def observations_between(login, start, end, token=None):
+    """Return ``(observations, total)`` for one account's observation dates ``start`` to ``end``.
+
+    Reads at most ``OBSERVATION_PAGES`` pages, so ``total`` can exceed the
+    rows returned. With the account's own token iNaturalist adds the exact
+    point of a private or obscured observation as ``private_location``. It
+    treats an expired token as no token, without an error.
+    """
+    params = {"user_id": login, "d1": start, "d2": end, "order_by": "id", "order": "desc",
+              "per_page": 200, "page": 1}
+    rows = {}
+    try:
+        while True:
+            data = _public_page("observations", params, token)
+            total = data["total_results"]
+            rows.update((row["id"], row) for row in data["results"])
+            if not data["results"] or params["page"] * params["per_page"] >= total:
+                return list(rows.values()), len(rows)
+            if params["page"] == OBSERVATION_PAGES:
+                return list(rows.values()), total
+            params["page"] += 1
+    except (KeyError, TypeError) as exc:
+        raise InatApiError("iNaturalist returned incomplete observation data.") from exc
 
 
 def _read_species_counts(user_id, area=None):
