@@ -207,6 +207,8 @@ def _compare(sighting: Sighting, other: Existing) -> tuple[float, list[str]] | N
         reasons.append("different species")
     elif relation == "broader":
         reasons.append("less specific identification")
+    elif relation == "unknown" and other.taxa:
+        reasons.append("species not compared")
     return (gap if gap is not None else SAME_SPECIES).total_seconds(), reasons
 
 

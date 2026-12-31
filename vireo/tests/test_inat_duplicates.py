@@ -100,6 +100,13 @@ def test_leaves_out_other_sightings(catalog, row):
     assert _find(catalog, _item(_photo(catalog)), row) == []
 
 
+def test_a_name_the_catalog_cannot_resolve_is_said_to_be_uncompared(catalog):
+    row = _row(time="2024-06-01T10:01:00-07:00")
+    for name in ("", "Red thing"):
+        match, = _find(catalog, _item(_photo(catalog, name + ".jpg"), taxon_name=name), row)
+        assert match["reasons"] == ["1 minute apart", "0 m away", "species not compared"]
+
+
 def test_any_view_of_the_observation_can_match(catalog):
     lead, side = _photo(catalog), _photo(catalog, "side.jpg", "2024-06-01T10:20:00")
     row = _row(time="2024-06-01T10:20:00-07:00")

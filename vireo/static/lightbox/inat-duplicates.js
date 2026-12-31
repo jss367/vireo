@@ -119,7 +119,6 @@ function message(item, text) {
   const box = host(item);
   if (!box) return;
   const line = document.createElement('div');
-  line.className = 'inat-hint';
   line.textContent = text;
   box.replaceChildren(line);
 }
