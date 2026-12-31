@@ -216,8 +216,8 @@ export function savedSpeciesConflict(photoIds, photoMap) {
   return common && !common.size ? 'Review conflicting saved species: ' + Array.from(names.values()).join(', ') : '';
 }
 
-/** @param {Record<number,ReviewPhoto>} [photoMap] */
-export function buildSpeciesConflictEvidence(photoMap) {
+/** @param {Record<number,ReviewPhoto>} [photoMap] @param {ReviewEncounter[]} [encounters] */
+export function buildSpeciesConflictEvidence(photoMap, encounters = currentReviewResults().encounters || []) {
   /** @type {ReviewConflictEvidence} */ var evidence = {};
   // The same species names recur across predictions, models and photos.
   // Locale-aware normalization is expensive in WebKit; do it once per name
@@ -227,7 +227,7 @@ export function buildSpeciesConflictEvidence(photoMap) {
     if (!normalizedNames.has(name)) normalizedNames.set(name, normalizedSpeciesName(name));
     return normalizedNames.get(name) || '';
   }
-  (currentReviewResults().encounters || []).forEach(function(enc) {
+  encounters.forEach(function(enc) {
     if (enc.bursts && enc.bursts.length > 0) {
       enc.bursts.forEach(function(burst) {
         if (reviewUnitSpeciesConfirmed(enc, burst)) return;

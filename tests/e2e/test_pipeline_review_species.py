@@ -2378,6 +2378,53 @@ def test_pipeline_review_confirming_a_species_clears_its_conflict_warnings(
     expect(page.locator("#countSpeciesConflict")).to_have_text(" (0)")
 
 
+def test_pipeline_review_partial_species_replace_restores_conflict_warnings(live_server, page):
+    photo_ids = live_server["data"]["photos"][:3]
+    _write_species_conflict_pipeline_cache(live_server, photo_ids)
+    db = live_server["db"]
+    path = os.path.join(
+        os.path.dirname(db._db_path), f"pipeline_results_ws{db.catalog_key}.json",
+    )
+    with open(path) as f:
+        cache = json.load(f)
+    encounter = cache["encounters"][0]
+    encounter["bursts"] = [{"photo_ids": photo_ids, "species_predictions": [], "species_override": None}]
+    encounter["burst_count"] = cache["summary"]["burst_count"] = 1
+    with open(path, "w") as f:
+        json.dump(cache, f)
+
+    page.goto(f"{live_server['url']}/pipeline/review")
+    species = page.locator('[data-species-widget="1"][data-level="encounter"] .species-name').first
+    expect(species).to_have_text("Mute Swan")
+    page.locator('[data-species-widget="1"][data-level="encounter"] .species-confirm-btn').click()
+    page.locator("#speciesConfirmationPreview .species-preview-apply").click()
+    expect(species).to_have_class(re.compile(r"\bconfirmed\b"))
+    expect(page.locator("#countSpeciesConflict")).to_have_text(" (0)")
+
+    # Keep the burst intact but replace the species on just one frame. The
+    # burst no longer shares a confirmed species, so classifier conflicts
+    # must become visible immediately, even though the old card had no badge.
+    species.click()
+    field = page.locator(".species-dropdown.open input").first
+    field.fill("Little Grebe")
+    field.press("Enter")
+    preview = page.locator("#speciesConfirmationPreview")
+    expect(preview.locator(".species-preview-apply")).to_be_enabled()
+    preview.locator(".species-preview-from").fill("2")
+    preview.locator(".species-preview-through").fill("2")
+    preview.locator(".species-preview-range").click()
+    preview.locator(".species-preview-mode").select_option("replace")
+    preview.locator(".species-preview-previous").select_option("Mute Swan")
+    expect(preview.locator(".species-preview-summary")).to_contain_text("1 of 3 photos")
+    preview.locator(".species-preview-apply").click()
+    expect(species).not_to_have_class(re.compile(r"\bconfirmed\b"))
+    expect(page.locator(".encounter-card")).to_have_count(1)
+    expect(page.locator(".burst-strip")).to_have_count(1)
+    expect(page.locator("[data-species-conflict]")).to_have_count(1)
+    expect(page.locator(".encounter-species-conflict")).to_contain_text("1 species conflict")
+    expect(page.locator("#countSpeciesConflict")).to_have_text(" (1)")
+
+
 def test_pipeline_review_conflicting_burst_can_split_and_undo(live_server, page):
     photo_ids = live_server["data"]["photos"][:3]
     _write_species_conflict_pipeline_cache(live_server, photo_ids)

@@ -12,6 +12,7 @@ import {
   checkPendingSync, escapeHtml, registerPageHooks, safeFetch, showToast, VireoTextSearch,
 } from './shared.js';
 import { reviewEncounterSpecies } from './species-preview.js';
+import { buildSpeciesConflictEvidence } from './species-conflicts.js';
 import { currentReviewResults, requireReviewValue, state } from './state.js';
 import { refreshLocalSummaryCounts, updateSummaryBar } from './summary.js';
 import { speciesNameArg } from './view-controls.js';
@@ -310,10 +311,20 @@ function rerenderSpeciesWidgets(encIdx, burstIdx) {
 /** @param {number} encIdx */
 function speciesConfirmNeedsFullRender(encIdx) {
   if (state.hideConfirmed || state.speciesFilter) return true;
-  // A confirmed species ends the conflict warnings on its photos, and with
-  // them the encounter's tally and the Species conflicts count.
+  // Reconcile both disappearing and newly introduced warnings. A partial
+  // edit can make a previously confirmed burst unconfirmed, so the rendered
+  // card alone cannot tell us whether its conflict tally needs updating.
   var rendered = pipelineReviewRenderedCards.get(encIdx);
-  return !!(rendered && rendered.node.querySelector('.species-conflict-badge'));
+  if (rendered && rendered.node.querySelector('.species-conflict-badge')) return true;
+  var results = currentReviewResults();
+  var enc = results.encounters[encIdx];
+  if (!enc) return true;
+  var ids = new Set(enc.photo_ids);
+  /** @type {Record<number,ReviewPhoto>} */ var photoMap = {};
+  results.photos.forEach(function(photo) {
+    if (ids.has(photo.id)) photoMap[photo.id] = photo;
+  });
+  return Object.values(buildSpeciesConflictEvidence(photoMap, [enc])).some(issue => !!issue?.severity);
 }
 
 /** @param {number} encIdx @param {number | null} [burstIdx] @param {boolean} [forceFullRender] */
