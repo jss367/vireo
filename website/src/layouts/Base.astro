@@ -13,7 +13,7 @@ interface Props {
 
 const { title, description = 'Vireo is a free, open-source app for sorting and editing wildlife photos on your computer.' } = Astro.props;
 const base = import.meta.env.BASE_URL;
-const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
+const pageUrl = new URL(`${Astro.url.pathname.replace(/\/+$/, '')}/`, Astro.site).href;
 const socialImageUrl = new URL(`${base}images/vireo-social-preview.png`, Astro.site).href;
 const cloudflareAnalyticsToken = import.meta.env.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN;
 const cloudflareBeaconConfig = cloudflareAnalyticsToken
@@ -35,6 +35,7 @@ const cloudflareBeaconConfig = cloudflareAnalyticsToken
   <meta name="description" content={description} />
   <meta name="theme-color" content="#171410" />
 
+  <link rel="canonical" href={pageUrl} />
   <link rel="icon" type="image/png" href={`${base}favicon.png`} />
   <link rel="apple-touch-icon" href={`${base}apple-touch-icon.png`} />
 
