@@ -71,8 +71,8 @@ rerun **all** jobs before merging to get fresh hosted checks.
 ```
 
 Before changing any versions, `--publish` creates or reuses
-`.cache/release-venv`, installs Vireo with its development dependencies,
-and installs the matching Chromium for Playwright. Local builds without
+`.cache/release-venv`, installs Vireo and its development dependencies at the
+versions in `uv.lock`, and installs the matching Chromium for Playwright. Local builds without
 `--publish` use your active Python environment and its custom RAW decoder.
 
 This script:
@@ -110,9 +110,23 @@ This produces `.dmg` (macOS ARM), signed `.exe` and `.msi` installers
 public GitHub Release. Windows signing configuration is documented
 in `.signpath/README.md`.
 
+## Updating Python dependencies
+
+Release builds and the unit and browser suites install the versions in
+`uv.lock` with `scripts/install_locked.sh`. A new version of a library reaches
+a release only through a commit that updates the lock file:
+
+```bash
+uv lock --upgrade                    # everything, within pyproject.toml's limits
+uv lock --upgrade-package onnxruntime
+```
+
+After you edit the dependencies in `pyproject.toml`, run `uv lock` and commit
+`uv.lock` with it. The installs fail while the two disagree.
+
 ## Version Management
 
-The version lives in 4 files, kept in sync by `scripts/sync_version.py`:
+The version lives in 5 files, kept in sync by `scripts/sync_version.py`:
 
 | File                        | Field                |
 | --------------------------- | -------------------- |
@@ -120,6 +134,7 @@ The version lives in 4 files, kept in sync by `scripts/sync_version.py`:
 | `src-tauri/tauri.conf.json` | `"version": "X.Y.Z"` |
 | `src-tauri/Cargo.toml`      | `version = "X.Y.Z"`  |
 | `package.json`              | `"version": "X.Y.Z"` |
+| `uv.lock`                   | the `vireo` package  |
 
 Users see the version on the Settings page (About section) via `GET /api/version`.
 

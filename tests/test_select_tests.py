@@ -932,6 +932,8 @@ def test_e2e_changes_are_ignored_for_unit_selection(repo):
         "tests/conftest.py",
         "conftest.py",
         "pyproject.toml",
+        "uv.lock",
+        "scripts/install_locked.sh",
         ".github/workflows/test.yml",
         ".github/workflows/test-main.yml",
         ".github/workflows/main-health.yml",

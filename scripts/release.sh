@@ -173,7 +173,7 @@ if $PUBLISH; then
     unset PYTHONPATH
     python -m venv .cache/release-venv
     source .cache/release-venv/bin/activate
-    python -m pip install --quiet -e ".[dev]"
+    bash scripts/install_locked.sh dev
     PLAYWRIGHT_SKIP_BROWSER_GC=1 python -m playwright install chromium
     echo ""
 fi
@@ -186,7 +186,7 @@ if [[ "$NEW_VERSION" == */* ]]; then
     exit 1
 fi
 release_files=(
-    pyproject.toml package.json package-lock.json
+    pyproject.toml uv.lock package.json package-lock.json
     src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
     "vireo/tests/fixtures/release_catalogs/v$NEW_VERSION.db.gz"
     "vireo/tests/fixtures/release_catalogs/v$NEW_VERSION.json"

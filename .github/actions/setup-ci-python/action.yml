@@ -22,7 +22,7 @@ runs:
         # The full suite on main seeds one shared cache per platform. PR
         # merge refs cannot share new entries with other pull requests.
         save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        cache-dependency-glob: pyproject.toml
+        cache-dependency-glob: uv.lock
         cache-suffix: python-${{ inputs.python-version }}
 
     - name: Target the same interpreter used by python and pytest

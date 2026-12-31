@@ -113,10 +113,8 @@ jobs:
           fi
 
       - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install "pyinstaller>=6.15"
-          pip install -e ".[dev]"
+        shell: bash
+        run: bash scripts/install_locked.sh dev build
 
       - name: Install Nikon RAW decoder
         uses: ./.github/actions/build-raw-decoder

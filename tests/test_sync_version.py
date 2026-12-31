@@ -42,6 +42,11 @@ def version_files(tmp_path):
     pyproject = tmp_path / "pyproject.toml"
     pyproject.write_text('[project]\nname = "vireo"\nversion = "0.0.0"\n')
 
+    (tmp_path / "uv.lock").write_text(
+        'version = 1\n\n[[package]]\nname = "numpy"\nversion = "2.6.0"\n\n'
+        '[[package]]\nname = "vireo"\nversion = "0.0.0"\nsource = { editable = "." }\n'
+    )
+
     download_astro = tmp_path / "website" / "src" / "pages" / "download.astro"
     download_astro.parent.mkdir(parents=True)
     download_astro.write_text("---\nconst version = '0.0.0'\n---\n<html></html>\n")
@@ -75,6 +80,11 @@ def test_sync_version_updates_all_files(version_files, monkeypatch):
 
     pyproject = (version_files / "pyproject.toml").read_text()
     assert 'version = "1.2.3"' in pyproject
+
+    uv_lock = (version_files / "uv.lock").read_text()
+    assert uv_lock.startswith("version = 1\n")
+    assert 'name = "numpy"\nversion = "2.6.0"' in uv_lock
+    assert 'name = "vireo"\nversion = "1.2.3"' in uv_lock
 
 
 @pytest.mark.parametrize("version", ["1.2.3", "v2.0.0-beta.1"])

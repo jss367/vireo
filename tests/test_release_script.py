@@ -27,6 +27,7 @@ REPO_ROOT = Path(__file__).parent.parent
 RELEASE_SH = REPO_ROOT / "scripts" / "release.sh"
 CARGO_LOCK = REPO_ROOT / "src-tauri" / "Cargo.lock"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
+UV_LOCK = REPO_ROOT / "uv.lock"
 
 LOCKFILE_SYNC = r"^\s*\(cd src-tauri && cargo update --workspace\)"
 DEPENDENCY_CHECK = r"^\s*\(cd src-tauri && cargo check --locked\)"
@@ -214,6 +215,13 @@ def test_cargo_lock_version_matches_pyproject():
     )
 
 
+def test_uv_lock_version_matches_pyproject():
+    """scripts/install_locked.sh refuses a lock whose version is out of date."""
+    expected = tomllib.loads(PYPROJECT.read_text())["project"]["version"]
+    packages = tomllib.loads(UV_LOCK.read_text(encoding="utf-8"))["package"]
+    assert [p["version"] for p in packages if p["name"] == "vireo"] == [expected], "Run `uv lock`."
+
+
 def test_release_keeps_the_mac_awake_through_e2e():
     """A sleep during the 15-20 minute E2E run fails a page load with
     net::ERR_NETWORK_IO_SUSPENDED and aborts the release."""
@@ -266,8 +274,14 @@ def release_repo(tmp_path):
     scripts.mkdir()
     shutil.copyfile(RELEASE_SH, scripts / "release.sh")
     shutil.copyfile(REPO_ROOT / "scripts/sync_version.py", scripts / "sync_version.py")
+    (scripts / "install_locked.sh").write_text(
+        '[[ "$(command -v python)" == "$PWD/.cache/release-venv/bin/python" ]] || exit 91\n'
+        'echo "install_locked $*" >> "$GATES_LOG"\n'
+        '[[ "${FAIL_SETUP:-}" != "install_locked" ]]\n'
+    )
     (repo / "src-tauri").mkdir()
     (repo / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
+    (repo / "uv.lock").write_text('version = 1\n\n[[package]]\nname = "vireo"\nversion = "1.2.3"\n')
     for path in ["package.json", "src-tauri/tauri.conf.json"]:
         (repo / path).write_text('{"version": "1.2.3"}\n')
     (repo / "package-lock.json").write_text(json.dumps({
@@ -309,7 +323,7 @@ def release_repo(tmp_path):
             'fi\n'
             'if [[ "$1" == "-m" ]]; then\n'
             '    [[ "$0" == "$PWD/.cache/release-venv/bin/python" ]] || exit 91\n'
-            '    if [[ "$2" == "pip" || "$2" == "playwright" ]]; then\n'
+            '    if [[ "$2" == "playwright" ]]; then\n'
             '        echo "$*" >> "$GATES_LOG"\n'
             '        if [[ "$2" == "${FAIL_SETUP:-}" ]]; then exit 1; fi\n'
             '        exit 0\n'
@@ -399,7 +413,7 @@ def test_release_syncs_remote_source_before_testing_and_publishes_both_refs(rele
     assert result.returncode == 0, result.stderr
     assert (repo / "new-source.txt").is_file()
     assert gates.read_text().splitlines() == [
-        "exiftool --check", "-m pip install --quiet -e .[dev]", "-m playwright install chromium",
+        "exiftool --check", "install_locked dev", "-m playwright install chromium",
         "cargo update --workspace",
         "release catalog make --current", "cargo check --locked", "pytest",
     ]
@@ -410,6 +424,7 @@ def test_release_syncs_remote_source_before_testing_and_publishes_both_refs(rele
     lock = json.loads(_git(remote, "show", "v1.2.4:package-lock.json"))
     assert lock["version"] == "1.2.4"
     assert lock["packages"][""]["version"] == "1.2.4"
+    assert 'version = "1.2.4"' in _git(remote, "show", "v1.2.4:uv.lock")
     assert _git(repo, "status", "--porcelain") == ""
     assert "Tag pushed." in result.stdout
 
@@ -454,15 +469,18 @@ def test_release_preflight_rejects_unsafe_state_before_version_writes(release_re
     assert "Tag pushed." not in result.stdout
 
 
-@pytest.mark.parametrize("stage", ["pip", "playwright"])
-def test_release_stops_before_version_writes_if_test_setup_fails(release_repo, stage):
+@pytest.mark.parametrize(
+    "stage,command",
+    [("install_locked", "install_locked dev"), ("playwright", "-m playwright install chromium")],
+)
+def test_release_stops_before_version_writes_if_test_setup_fails(release_repo, stage, command):
     repo, remote, _, gates, _ = release_repo
     remote_before = _git(remote, "show-ref")
 
     result = _run_release(release_repo, FAIL_SETUP=stage)
 
     assert result.returncode != 0
-    assert gates.read_text().splitlines()[-1].startswith(f"-m {stage} install ")
+    assert gates.read_text().splitlines()[-1] == command
     assert "Syncing version..." not in result.stdout
     assert _git(repo, "status", "--porcelain") == ""
     assert _git(remote, "show-ref") == remote_before

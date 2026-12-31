@@ -39,7 +39,7 @@ jobs:
           cache: pip
       - name: Install Vireo and Chromium
         run: |
-          pip install -e ".[dev]"
+          bash scripts/install_locked.sh dev
           python -m playwright install --with-deps chromium
       - name: Run this quarter of the complete Playwright suite
         # These browser tests are timing-sensitive and occasionally flake under
@@ -68,7 +68,7 @@ jobs:
           cache: pip
       - name: Install Vireo and WebKit
         run: |
-          pip install -e ".[dev]"
+          bash scripts/install_locked.sh dev
           python -m playwright install webkit
       - name: Compare camera pixels and browser screenshots
         id: photos

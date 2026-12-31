@@ -45,7 +45,7 @@ def test_cache_is_seeded_only_by_main_and_install_targets_setup_python():
     assert uv["uses"].startswith("astral-sh/setup-uv@")
     assert uv["with"]["enable-cache"] is True
     assert uv["with"]["save-cache"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
-    assert uv["with"]["cache-dependency-glob"] == "pyproject.toml"
+    assert uv["with"]["cache-dependency-glob"] == "uv.lock"
     assert target["env"]["PYTHON_PATH"] == "${{ steps." + python["id"] + ".outputs.python-path }}"
     assert "UV_PYTHON=$PYTHON_PATH" in target["run"]
 
@@ -59,13 +59,28 @@ def test_model_download_precedes_editable_install_and_ignores_cached_packages():
     assert "uv pip install --no-config --no-cache" in before
     assert " -e " not in before
     assert download["env"]["PYTHONSAFEPATH"] == "1"
-    assert steps[-1]["run"] == "uv pip install --no-config -e ."
+    assert steps[-1]["run"] == "bash scripts/install_locked.sh dev"
 
 
 @pytest.mark.parametrize("job", ["e2e-smoke", "native-detail", "typecheck", "performance"])
 def test_hosted_installs_use_the_shared_setup(workflow, job):
     steps = workflow["jobs"][job]["steps"]
     setup = next(step for step in steps if step.get("uses") == SETUP)
-    install = next(step for step in steps if "uv pip install --no-config" in step.get("run", ""))
+    install = next(step for step in steps if any(
+        command in step.get("run", "") for command in ("uv pip install --no-config", "scripts/install_locked.sh")
+    ))
     assert steps.index(setup) < steps.index(install)
     assert setup.get("if") == install.get("if")
+
+
+def test_releases_ship_the_locked_versions_their_tests_used():
+    """An unlocked install picks up whatever was published before the build."""
+    def runs(path):
+        jobs = yaml.safe_load((GITHUB / path).read_text())["jobs"]
+        return [step.get("run", "") for job in jobs.values() for step in job.get("steps", [])]
+
+    build = runs("workflows/build-release.yml")
+    assert "bash scripts/install_locked.sh dev build" in build
+    browser = [run for run in runs("workflows/e2e-full.yml") if "playwright install" in run]
+    assert browser and all("bash scripts/install_locked.sh dev" in run for run in browser)
+    assert not [run for run in build + browser if "pip install -e" in run]
