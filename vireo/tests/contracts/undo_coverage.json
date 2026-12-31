@@ -81,7 +81,8 @@
       "POST /api/jobs/import-parts/<job_id>/continue",
       "POST /api/jobs/import-photos",
       "POST /api/jobs/recompute-misses",
-      "POST /api/misses/recompute"
+      "POST /api/misses/recompute",
+      "POST /api/representatives/decide"
     ]
   },
   "gap": {
@@ -147,6 +148,7 @@
       "POST /api/pipeline/save-grouping-defaults",
       "POST /api/processes",
       "POST /api/recent-destinations",
+      "POST /api/representatives/automatic",
       "POST /api/settings/import",
       "POST /api/setup/complete",
       "POST /api/sync/discard",
@@ -344,6 +346,8 @@
       "POST /api/preview-cache/clear",
       "POST /api/remote-setup/install-key",
       "POST /api/report-issue",
+      "POST /api/representatives/review",
+      "POST /api/representatives/stage",
       "POST /api/storage/cleanup",
       "POST /api/storage/clear",
       "POST /api/storage/clear-safe",

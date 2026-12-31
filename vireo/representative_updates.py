@@ -32,8 +32,12 @@ def _check(db, cache, pair):
         raise ValueError(f"{pair['species']} has changed. Review the current representative first.")
 
 
-def stage(db, cache, items, checkpoint, commit):
-    """Publish one complete batch by rename. Interrupted work leaves the queue intact."""
+def stage(db, cache, items, checkpoint, begin_publish):
+    """Publish one complete batch by rename. Interrupted work leaves the queue intact.
+
+    ``begin_publish`` runs once every render is ready, just before the batch is
+    written; it may raise to cancel. It never controls the database transaction.
+    """
     pairs = [pending(db, key, token, "approved") for key, token in items]
     changes = []
     for pair in pairs:
@@ -53,7 +57,7 @@ def stage(db, cache, items, checkpoint, commit):
     encoded = json.dumps(payload, separators=(",", ":")).encode()
     path = destination(cache) / (hashlib.sha256(encoded).hexdigest() + ".json")
     checkpoint()
-    commit()
+    begin_publish()
     with db.transaction(immediate=True):
         for pair in pairs:
             _check(db, cache, pair)

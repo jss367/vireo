@@ -336,6 +336,18 @@ def test_folder_preparation_counts_photos_without_disclosing_preview_tokens():
     assert "private-token" not in str(out)
 
 
+def test_species_photo_review_and_website_staging_read_as_prose():
+    out = describe_result("representatives", {"species": 12, "suggested": 2, "compared": 40, "unavailable": 3})
+    assert out["summary"] == "12 species checked, 2 better photos to review"
+    assert out["details"] == ["40 finalists compared", "3 photos unavailable or inconclusive"]
+    out = describe_result("representatives", {"species": 1, "suggested": 0, "compared": 4, "unavailable": 0})
+    assert out["summary"] == "1 species checked, no changes suggested"
+    assert describe_result("representatives", {"species": 0})["summary"] == "No confirmed species to compare"
+    out = describe_result("website-updates", {"path": "/media/website-updates/abc.json", "count": 3})
+    assert out["summary"] == "3 replacements staged for the website"
+    assert out["details"] == ["Saved to /media/website-updates/abc.json"]
+
+
 def test_every_job_has_a_result_describer_or_writes_its_own_summary():
     from job_summaries import _COVERAGE_DESCRIBERS, _DESCRIBERS
     from job_type_names import JOB_TYPE_NAMES

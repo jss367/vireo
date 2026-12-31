@@ -120,12 +120,12 @@ def create_representatives_blueprint(get_db: GetDb, get_runner: GetRunner, path:
             review.pending(get_db(), key, token, "approved")
 
         def work(job: JobDict) -> JsonDict:
-            def commit() -> None:
+            def begin_publish() -> None:
                 if not ctx.runner.begin_uncancellable(job["id"]):
                     raise JobCancelled("Website update canceled")
 
             with closing(ctx.thread_db()) as db:
-                return updates.stage(db, cache, selected, lambda: ctx.checkpoint(job), commit)
+                return updates.stage(db, cache, selected, lambda: ctx.checkpoint(job), begin_publish)
 
         return ctx.start("website-updates", work)
 

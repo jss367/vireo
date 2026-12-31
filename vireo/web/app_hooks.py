@@ -18,7 +18,10 @@
   ``X-Vireo-Config-Recovery`` header on every successful response when the
   previous read fell back to defaults (``_include_config_recovery_notice``),
   so a user who edits settings via any blueprint still learns their
-  configuration was replaced.
+  configuration was replaced; and, when automatic species photo review is
+  on, scheduling that review for photos whose species tags this successful
+  request committed (``_review_confirmed_species``). Scheduling never fails
+  the response.
 * ``errorhandler(Exception)``: ``_handle_error``, which answers a search
   interrupted by ``claim_search_lane`` with a quiet 409, and a read whose
   client disconnected with a quiet 499.
