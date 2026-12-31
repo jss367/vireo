@@ -113,6 +113,7 @@ FULL_SUITE_PATHS = frozenset(
     {
         "pyproject.toml",
         "uv.lock",
+        "scripts/install_locked.sh",
         "conftest.py",
         "tests/conftest.py",
         "vireo/tests/conftest.py",

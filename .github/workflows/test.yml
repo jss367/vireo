@@ -78,6 +78,7 @@ jobs:
               path.startsWith("native/detail/") ||
               path.startsWith("tests/") ||
               path === "scripts/browser_smoke.sh" ||
+              path === "scripts/install_locked.sh" ||
               path.startsWith(".basedpyright/") ||
               path.startsWith(".github/actions/") ||
               path === ".github/workflows/build-release.yml" ||
@@ -118,7 +119,8 @@ jobs:
             // Only the owner's same-repository PRs are eligible. Keep explicit
             // full-suite runs and dependency changes entirely on GitHub.
             const local = python && !full && pr.user.login === "jss367" &&
-              pr.head.repo?.full_name === "jss367/vireo" && !paths.includes("pyproject.toml");
+              pr.head.repo?.full_name === "jss367/vireo" &&
+              !paths.includes("pyproject.toml") && !paths.includes("uv.lock");
             // Rotate consecutive workflow runs. Reruns keep the same number.
             core.setOutput("large_queue", context.runNumber % 2 === 0 ? "large" : "large-2");
             core.setOutput("windows_queue", ["large", "large-2", "large-3"][context.runNumber % 3]);
@@ -354,7 +356,7 @@ jobs:
         if: >-
           runner.os == 'Linux' && needs.changes.outputs.local == 'true' &&
           steps.worker.outputs.status_id == '' && needs.changes.outputs.mode != 'none'
-        run: uv pip install --no-config -e .
+        run: bash scripts/install_locked.sh
 
       # Cap xdist workers at 2 for the same reason as the post-merge run:
       # several heavy ML/pipeline tests loading models on parallel workers
@@ -634,7 +636,7 @@ jobs:
         if: steps.worker.outputs.status_id == ''
         shell: bash
         run: |
-          uv pip install --no-config -e ".[dev]"
+          bash scripts/install_locked.sh dev
           if [ "$RUNNER_OS" = "Linux" ]; then
             # Playwright downloads Chromium itself. The runner's unrelated
             # Chrome apt source can have inconsistent metadata during updates.

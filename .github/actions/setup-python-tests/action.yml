@@ -108,4 +108,4 @@ runs:
     - name: Install package
       if: inputs.defer-package != 'true'
       shell: bash
-      run: uv pip install --no-config -e .
+      run: bash scripts/install_locked.sh

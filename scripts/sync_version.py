@@ -100,6 +100,25 @@ def update_toml_file(path, version):
     print(f"  {path}: updated to {version}")
 
 
+def update_uv_lock(path, version):
+    """Update Vireo's own version in uv.lock, leaving every dependency as locked."""
+    with open(path) as f:
+        content = f.read()
+    new_content, count = re.subn(
+        r'^(name = "vireo"\nversion = )"[^"]*"',
+        rf'\g<1>"{version}"',
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if count == 0:
+        print(f"  {path}: WARNING - no vireo package found")
+        return
+    with open(path, "w") as f:
+        f.write(new_content)
+    print(f"  {path}: updated to {version}")
+
+
 def main():
     # Parse --platform values before stripping flags
     platform_flags = []
@@ -141,6 +160,7 @@ def main():
     update_json_file("package-lock.json", version, root_package=True)
     update_toml_file("src-tauri/Cargo.toml", version)
     update_toml_file("pyproject.toml", version)
+    update_uv_lock("uv.lock", version)
 
     # Deployment sets the download links from the Stable channel.
     if "--include-website" in sys.argv:

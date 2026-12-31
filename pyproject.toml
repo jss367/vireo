@@ -51,6 +51,9 @@ export = [
     # Pose model exporters have incompatible NumPy requirements. Install
     # their standalone environments from scripts/model-export/ instead.
 ]
+build = [
+    "pyinstaller>=6.15",
+]
 dev = [
     "pytest>=9.0",
     "pytest-cov>=6.0",

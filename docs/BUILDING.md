@@ -6,7 +6,7 @@
 - Rust toolchain (`rustup`)
 - Node.js 20+
 - Tauri CLI: `cargo install tauri-cli@2`
-- PyInstaller: `pip install "pyinstaller>=6.15"`
+- PyInstaller: `pip install -e ".[build]"`, or `bash scripts/install_locked.sh dev build` for the exact versions a release uses
 
 ## Development
 
@@ -117,7 +117,7 @@ catalog, runtime credentials and full desktop logs out of artifacts.
 ### With a version bump
 
 ```bash
-python scripts/sync_version.py 0.2.0   # Patches tauri.conf.json, package.json, Cargo.toml, pyproject.toml
+python scripts/sync_version.py 0.2.0   # Patches tauri.conf.json, package.json, Cargo.toml, pyproject.toml, uv.lock
 python scripts/build_sidecar.py
 cargo tauri build
 ```
