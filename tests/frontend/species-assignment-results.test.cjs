@@ -179,3 +179,31 @@ for (const navigation of ['scope', 'workspace']) {
     assert.equal(h.results.encounters, old);
   });
 }
+
+test('species changes render new conflicts even when the old card has no warning', () => {
+  const target = {photo_ids: [1], species: ['Mute Swan', 0.8],
+    bursts: [{photo_ids: [1], species_override: {species: 'Mute Swan', confirmed: true}}]};
+  const unrelated = {photo_ids: [2], species: ['Mute Swan', 0.8]};
+  const photos = [1, 2].map(id => ({id, species_top5: [['Little Grebe', 0.96, 'Bird model']]}));
+  const results = {photos, encounters: [target, unrelated]};
+  let oldBadge = false;
+  const ctx = vm.createContext({
+    currentReviewResults: () => results, requireReviewValue: value => value,
+    pipelineReviewRenderedCards: new Map([[0, {node: {querySelector: () => oldBadge}}]]),
+    state: {hideConfirmed: false, speciesFilter: '', pipelineResults: results},
+  });
+  const conflictSource = readFileSync('vireo/static/pipeline-review/species-conflicts.js', 'utf8');
+  vm.runInContext(conflictSource.slice(conflictSource.indexOf('var SPECIES_CONFLICT_THRESHOLDS'),
+    conflictSource.indexOf('export function formatSpeciesConfidence')).replace(/export function/g, 'function'), ctx);
+  vm.runInContext(declarations('vireo/static/pipeline-review/species-editor.js', ['speciesConfirmNeedsFullRender']), ctx);
+
+  assert.equal(ctx.speciesConfirmNeedsFullRender(0), false, 'a confirmed unit ignores conflicts elsewhere');
+  target.bursts[0].species_override = {species: null, confirmed: false};
+  assert.equal(ctx.speciesConfirmNeedsFullRender(0), true, 'new evidence triggers a full render');
+  target.bursts[0].species_override = {species: 'Mute Swan', confirmed: true};
+  oldBadge = true;
+  assert.equal(ctx.speciesConfirmNeedsFullRender(0), true, 'old warning must disappear');
+  oldBadge = false;
+  ctx.state.hideConfirmed = true;
+  assert.equal(ctx.speciesConfirmNeedsFullRender(0), true, 'active filters still trigger a full render');
+});
