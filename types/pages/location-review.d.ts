@@ -19,6 +19,7 @@ interface GpxMatch {
   latitude: number;
   longitude: number;
   method: 'exact' | 'interpolated';
+  approximate_source?: boolean;
   assigned_place?: {id: number; name: string; latitude: number; longitude: number};
   camera_point?: {latitude: number; longitude: number};
 }

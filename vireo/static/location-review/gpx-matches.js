@@ -77,6 +77,14 @@ function matchRow(match, selected, locate) {
   details.append(title);
   appendTimes(details, match);
   details.append(match.latitude.toFixed(6) + ', ' + match.longitude.toFixed(6) + ' (' + match.method + ')');
+  if (match.approximate_source) {
+    const warning = document.createElement('span');
+    warning.className = 'gpx-source-warning';
+    warning.textContent = match.method === 'exact'
+      ? 'Approximate location · Wi-Fi and cell towers (exact time match)'
+      : 'Approximate location · interpolation uses Wi-Fi/cell fallback';
+    details.append(document.createElement('br'), warning);
+  }
   if (match.camera_point) {
     const meters = cameraDistance(match);
     details.append(document.createElement('br'), 'Camera GPS · ' +

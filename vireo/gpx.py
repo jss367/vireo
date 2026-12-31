@@ -32,6 +32,7 @@ class Track:
                             "{http://www.topografix.com/GPX/1/1}gpx"}:
             raise ValueError("Choose a GPX track file.")
         segments = []
+        self.approximate_times = set()
         start = end = None
         for segment in root.findall(f"{namespace}trk/{namespace}trkseg"):
             points = []
@@ -45,6 +46,11 @@ class Track:
                     point = (utc.timestamp(), lat, lon)
                 except (KeyError, ValueError, OverflowError) as exc:
                     raise ValueError("Each track point needs valid coordinates and a time with a UTC offset.") from exc
+                # Simple GPS Recorder marks fallback fixes with this GPX source.
+                # Missing or other sources do not establish spatial accuracy.
+                source = (node.findtext(f"{namespace}src") or "").strip().casefold()
+                if source == "wi-fi and cell towers":
+                    self.approximate_times.add(point[0])
                 if points and point == points[-1]:
                     continue
                 if points and point[0] <= points[-1][0]:
@@ -83,6 +89,16 @@ class Track:
         fraction = (instant - t0) / (t1 - t0)
         longitude_delta = (lon1 - lon0 + 180) % 360 - 180
         return (lat0 + fraction * (lat1 - lat0), (lon0 + fraction * longitude_delta + 180) % 360 - 180), "interpolated"
+
+    def uses_approximate_source(self, instant, method):
+        """A successful match uses fallback evidence if any contributing fix does."""
+        i = bisect_left(self.times, instant)
+        if method == "exact":
+            return instant in self.approximate_times
+        if method == "interpolated":
+            return (self.times[i - 1] in self.approximate_times
+                    or self.times[i] in self.approximate_times)
+        return False
 
     def capture_windows(self, shift):
         """Bound the stored capture times that can match this track.
@@ -130,6 +146,7 @@ class Match(TypedDict):
     latitude: float
     longitude: float
     method: str
+    approximate_source: NotRequired[bool]
     before_shift: NotRequired[Point | None]
     assigned_place: NotRequired[AssignedPlace]
     camera_point: NotRequired[Point]
@@ -181,6 +198,8 @@ def preview(rows, track, max_gap, fallback, workspace_id, *, get_places, get_cam
         match = Match(id=row["id"], filename=row["filename"], captured=capture.isoformat(),
                       matched_at=adjusted.isoformat(), latitude=coords[0], longitude=coords[1],
                       method=method, camera=None)
+        if track.uses_approximate_source(adjusted.timestamp(), method):
+            match["approximate_source"] = True
         if row["latitude"] is not None and row["longitude"] is not None:
             match["camera_point"] = Point(latitude=row["latitude"], longitude=row["longitude"])
         if shift:
