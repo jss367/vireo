@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://vireo.photo/sitemap-index.xml
