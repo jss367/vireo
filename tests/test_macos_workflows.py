@@ -219,7 +219,21 @@ def test_trash_check_rejects_unexpected_mount_and_detaches_only_its_device(tmp_p
     )
     with pytest.raises(RuntimeError, match="fresh disk image"), disposable.test_volume(tmp_path):
         pytest.fail("Must not use an existing volume")
-    assert commands[-1] == ["hdiutil", "detach", "/dev/disk99"]
+    assert commands[-1] == ["hdiutil", "detach", "-force", "/dev/disk99"]
+
+
+@pytest.mark.parametrize(
+    ("front", "title", "showing"),
+    [(True, "Photos test", True), (True, "Photos", False), (False, "Photos test", False)],
+)
+def test_finder_check_requires_the_named_folder_in_front(monkeypatch, tmp_path, front, title, showing):
+    finder = SimpleNamespace(processIdentifier=lambda: 1)
+    running = SimpleNamespace(runningApplicationsWithBundleIdentifier_=lambda bundle: [finder])
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSRunningApplication=running))
+    app = {"Frontmost": front, "FocusedWindow": {"Title": title}}
+    monkeypatch.setitem(sys.modules, "ApplicationServices", SimpleNamespace(AXUIElementCreateApplication=lambda pid: app))
+    monkeypatch.setitem(sys.modules, "macos_accessibility", SimpleNamespace(attr=dict.get))
+    assert disposable.finder_showing(tmp_path / "Photos test") is showing
 
 
 def test_recovery_requires_exact_bytes_and_an_empty_destination(tmp_path):

@@ -5,7 +5,6 @@ import plistlib
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 
 @contextmanager
@@ -22,20 +21,30 @@ def test_volume(root):
             raise RuntimeError("Refusing to test Trash outside the fresh disk image")
         yield volume
     finally:
-        subprocess.run(["hdiutil", "detach", entities[0]["dev-entry"]], check=True)
+        # Finder can still have a window open on this image.
+        subprocess.run(["hdiutil", "detach", "-force", entities[0]["dev-entry"]], check=True)
+
+
+def photo_folder(volume):
+    return volume / f"Photos {volume.name}"
 
 
 def finder_showing(directory):
+    """Whether Finder is in front with this folder, which needs a unique name.
+
+    Finder does not give Accessibility the path of its window, only the title.
+    """
     import AppKit
     import ApplicationServices as ax
     from macos_accessibility import attr
 
-    finder = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
-    if not finder or finder.bundleIdentifier() != "com.apple.finder":
-        return False
-    app = ax.AXUIElementCreateApplication(finder.processIdentifier())
-    url = attr(attr(app, "FocusedWindow"), "Document")
-    return url and Path(unquote(urlsplit(url).path)).resolve() == directory.resolve()
+    # NSWorkspace keeps its first answer about the front app in a process
+    # without an event loop, so ask Finder itself.
+    for finder in AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.finder"):
+        app = ax.AXUIElementCreateApplication(finder.processIdentifier())
+        if attr(app, "Frontmost") and attr(attr(app, "FocusedWindow"), "Title") == directory.name:
+            return True
+    return False
 
 
 def recover(trashed, original, expected):
@@ -57,7 +66,7 @@ def check_system_actions(ui, volume, original):
     from macos_accessibility import press
     from macos_workflows import delete_option, library_browse, photo_menu
 
-    if not volume.is_mount() or original.resolve().parent != volume / "Photos":
+    if not volume.is_mount() or original.resolve().parent != photo_folder(volume):
         raise RuntimeError("Refusing to remove a file outside the dedicated test volume")
     expected = original.read_bytes()
     library_browse(ui, original.name)
