@@ -69,6 +69,12 @@ window.addEventListener('error', function(event) {
 });
 window.addEventListener('unhandledrejection', function(event) {
   var reason = event.reason;
+  // WebKit rejects a page's open requests with "Load failed" when the user
+  // leaves it. Nothing went wrong, so the log does not call it an error.
+  if (reason instanceof TypeError && reason.message === 'Load failed' && window.Vireo?.api?.isLeavingPage?.()) {
+    logInfo('Request cancelled by leaving the page');
+    return;
+  }
   var msg = (reason && (reason.stack || reason.message)) || String(reason);
   tauriLog('error', 'Unhandled promise rejection: ' + msg);
 });

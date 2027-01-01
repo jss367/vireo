@@ -14,6 +14,7 @@ interface Window { vireoThumbnailUrl?(photo: {id: number}): string; }
 interface VireoApi {
   fetch: typeof fetch;
   nativeFetch: typeof fetch;
+  isLeavingPage(): boolean;
   json<T = unknown>(input: RequestInfo | URL, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   searchLaneHeaders(loader: string, seq: number): Record<string, string>;
   trackHistoryRequest?(input: RequestInfo | URL, init: RequestInit | undefined,

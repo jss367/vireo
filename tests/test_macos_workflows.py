@@ -55,42 +55,57 @@ def test_menu_waits_for_webkit_to_load_before_pressing_controls(desktop, monkeyp
 
 
 @pytest.mark.parametrize("lookup", ["named", "control", "text"])
-def test_a_control_missing_from_a_stale_webkit_tree_is_found_after_moving_focus(desktop, monkeypatch, lookup):
+def test_a_page_missing_a_control_is_loaded_again_a_few_times(desktop, monkeypatch, lookup):
     ui, _ = desktop
     ui.process.poll = lambda: None
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr("time.monotonic", lambda: clock.now)
     monkeypatch.setattr("time.sleep", lambda seconds: setattr(clock, "now", clock.now + seconds))
-    page = {"AXRole": "AXWebArea", "AXChildren": []}
-    ui.window = lambda: page
     button = {"AXRole": "AXButton", "AXTitle": "Manage models", "AXDOMIdentifier": "Manage models", "AXEnabled": True}
     label = {"AXRole": "AXStaticText", "AXValue": "Manage models"}
-    refreshed = []
+    page = {"AXRole": "AXWebArea", "AXChildren": []}
+    ui.window = lambda: page
+    loads = []
 
-    def refresh_focus():
-        refreshed.append(clock.now)
-        page["AXChildren"] = [button, label]
+    def menu(name, bar):
+        loads.append((bar, name))
+        page["AXChildren"] = [button, label] if len(loads) == listed_on_load else []
 
-    ui.refresh_focus = refresh_focus
+    ui.menu = menu
     find = {"named": lambda: ui.named("Manage models", within=None),
             "control": lambda: ui.control("Manage models"),
             "text": lambda: ui.text("Manage models")}[lookup]
-    assert find() in (button, label)
-    assert len(refreshed) == 1
 
-    # A control already in the tree is returned without touching focus.
-    assert find() in (button, label)
-    assert len(refreshed) == 1
+    listed_on_load = 3
+    assert ui.on_page("Settings...", find, "Vireo") in (button, label)
+    assert loads == [("Vireo", "Settings...")] * 3
 
-    # A control that never appears still fails, and other waits never move focus.
-    page["AXChildren"] = []
-    ui.refresh_focus = lambda: refreshed.append(clock.now)
-    with pytest.raises(TimeoutError):
-        find()
-    count = len(refreshed)
-    with pytest.raises(TimeoutError):
-        ui.wait("a file", lambda: None)
-    assert len(refreshed) == count > 1
+    # A control that is missing on every load still fails.
+    loads.clear()
+    listed_on_load = 4
+    with pytest.raises(TimeoutError, match="Manage models"):
+        ui.on_page("Settings...", find, "Vireo")
+    assert len(loads) == 3
+
+    # A wrong result is not retried.
+    loads.clear()
+    with pytest.raises(TimeoutError, match="the chosen path"):
+        ui.on_page("Settings...", lambda: ui.wait("the chosen path", lambda: None), "Vireo")
+    assert len(loads) == 1
+
+
+def test_the_cull_audit_finds_the_button_without_its_unlisted_row(monkeypatch):
+    accessibility = SimpleNamespace(attr=dict.get, descendants=iter, matches_path=None, press=None)
+    monkeypatch.setitem(sys.modules, "macos_accessibility", accessibility)
+    cull_button = runpy.run_path(str(SCRIPTS / "macos_button_audit.py"))["cull_button"]
+    rows = [{"Role": "AXLink", "Title": "Review photos"}, {"Role": "AXButton", "Title": "Review import"}]
+    ui = SimpleNamespace(window=lambda: rows)
+    assert cull_button(ui) is None
+    for title in ("Review this photo in Cull", "Review the 1 selected photo in Cull", "Continue review of May", "Open Cull"):
+        button = {"Role": "AXButton", "Title": title}
+        rows.append(button)
+        assert cull_button(ui) is button
+        rows.pop()
 
 
 @pytest.mark.parametrize("children", [[], [{"AXRole": "AXSheet", "AXIdentifier": "other-panel"}]])
@@ -169,11 +184,11 @@ def test_restore_must_revert_the_rating_on_the_right_photo(monkeypatch):
 
     ui = SimpleNamespace(
         wait=wait,
+        find=wait,
         find_id=lambda name: rows,
         window=lambda: notice,
-        menu=lambda *args: None,
+        on_page=lambda name, steps, bar: steps(),
         click=lambda *args: None,
-        refresh_focus=lambda: None,
     )
     with pytest.raises(TimeoutError, match="original ratings"):
         workflows["verify_restore"](ui, smoke.PHOTO)

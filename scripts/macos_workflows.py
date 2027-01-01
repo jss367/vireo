@@ -88,10 +88,12 @@ def run(ui, root, home, *, disposable):
     prepare_restore(ui)
 
 
-def settings(ui, section):
-    ui.menu("Settings...", "Vireo")
-    ui.click(section, "AXLink")
-    ui.refresh_focus()
+def settings(ui, section, steps):
+    def open_section():
+        ui.click(section, "AXLink")
+        steps()
+
+    ui.on_page("Settings...", open_section, "Vireo")
 
 
 def pick_field(ui, trigger, field, path, label):
@@ -100,27 +102,32 @@ def pick_field(ui, trigger, field, path, label):
 
 
 def settings_pickers(ui, root):
-    settings(ui, "Identification")
-    ui.expand("Manage models")
-    pick_field(ui, ui.named("Browse…", within=None), "customModelPath", root, "Custom model")
-    ui.click("Storage & Backups", "AXLink")
-    ui.refresh_focus()
-    pick_field(ui, ui.control("browseSecondary"), "secondaryFolder", root, "Secondary backup")
-    ui.click("Import & Files", "AXLink")
-    ui.refresh_focus()
-    ui.click("+ Add manually")
-    for name in ("Local mount path", "Local archive root (chained moves)"):
-        ui.pick(ui.named("Browse for " + name, within=None), root, name)
-        ui.selected_path(ui.named(name, "AXTextField", None), root)
+    def custom_model():
+        ui.expand("Manage models")
+        pick_field(ui, ui.named("Browse…", within=None), "customModelPath", root, "Custom model")
+
+    def secondary_backup():
+        pick_field(ui, ui.control("browseSecondary"), "secondaryFolder", root, "Secondary backup")
+
+    def remote_target():
+        ui.click("+ Add manually")
+        for name in ("Local mount path", "Local archive root (chained moves)"):
+            ui.pick(ui.named("Browse for " + name, within=None), root, name)
+            ui.selected_path(ui.named(name, "AXTextField", None), root)
+
+    settings(ui, "Identification", custom_model)
+    settings(ui, "Storage & Backups", secondary_backup)
+    settings(ui, "Import & Files", remote_target)
 
 
 def other_pickers(ui, card, root):
-    ui.menu("Card cleanup")
-    pick_field(ui, ui.control("card-cleanup-browse-btn"), "card-cleanup-source", card, "Card Cleanup")
+    def pick_on_page(page, button, field, path, label):
+        ui.on_page(page, lambda: pick_field(ui, ui.control(button), field, path, label))
+
+    pick_on_page("Card cleanup", "card-cleanup-browse-btn", "card-cleanup-source", card, "Card Cleanup")
     catalog = root / "Test catalog.lrcat"
     catalog.touch()
-    ui.menu("Lightroom")
-    pick_field(ui, ui.control("lrBrowseBtn"), "catalogInput", catalog, "Lightroom catalog")
+    pick_on_page("Lightroom", "lrBrowseBtn", "catalogInput", catalog, "Lightroom catalog")
     website_and_local(ui, root)
 
 
@@ -270,9 +277,12 @@ def manual_backup_button(ui):
 
 def prepare_restore(ui):
     print("Back up the test catalog, change the rating and prepare a restore")
-    settings(ui, "Storage & Backups")
-    press(ui.control("catalogBackupNowBtn"))
-    ui.wait("manual catalog backup", lambda: manual_backup_button(ui), timeout=60)
+
+    def back_up():
+        press(ui.control("catalogBackupNowBtn"))
+        ui.find("manual catalog backup", lambda: manual_backup_button(ui), timeout=60)
+
+    settings(ui, "Storage & Backups", back_up)
     ui.click("Vireo", "AXLink")
 
     def picked():
@@ -290,9 +300,12 @@ def prepare_restore(ui):
     ui.shortcut(19)  # 2
     ui.wait("Pick and two stars in the viewer", lambda: viewer_rated(ui, 2))
     press(ui.control("closeViewDialog"))
-    settings(ui, "Storage & Backups")
-    press(ui.wait("manual Restore button", lambda: manual_backup_button(ui)))
-    ui.click("Prepare restore")
+
+    def choose_restore():
+        press(ui.find("manual Restore button", lambda: manual_backup_button(ui)))
+        ui.click("Prepare restore")
+
+    settings(ui, "Storage & Backups", choose_restore)
     ui.named("Cancel restore", within=None)
 
 
@@ -312,8 +325,7 @@ def verify_restore(ui, filename):
         )
 
     ui.wait("original ratings and both photos after restore", restored, timeout=45)
-    settings(ui, "Storage & Backups")
-    ui.wait(
+    settings(ui, "Storage & Backups", lambda: ui.find(
         "successful restore notice",
         lambda: any("Restored the backup from" in str(attr(e, "Value")) for e in descendants(ui.window())),
-    )
+    ))

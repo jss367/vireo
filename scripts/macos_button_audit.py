@@ -13,27 +13,36 @@ def toggle(ui, control):
         ui.value(button, expected)
 
 
+def cull_button(ui):
+    """The button above the photos that opens them in Cull."""
+    # Search the whole window: the row that holds it has no accessibility
+    # role, so WebKit never lists the row itself.
+    for item in descendants(ui.window()):
+        title = attr(item, "Title") or ""
+        if attr(item, "Role") == "AXButton" and (
+            title == "Open Cull"
+            or title.startswith("Continue review of ")
+            or (title.startswith("Review ") and title.endswith(" in Cull"))
+        ):
+            return item
+    return None
+
+
 def visit(ui, page, control):
     print(f"Check View → {page}")
-    ui.menu(page)
+    ui.on_page(page, lambda: open_control(ui, page, control))
+
+
+def open_control(ui, page, control):
     if page in ("Keywords", "Cull", "Dashboard"):
-        ui.wait(page, lambda: ui.find_id(control) or ui.find_id("libraryMaintenance"), refresh=True)
+        ui.find(page, lambda: ui.find_id(control) or ui.find_id("libraryMaintenance"))
         if not ui.find_id(control):
             if page == "Keywords":
-                ui.click("Manage keywords", within="toolSummary")
+                ui.click("Manage keywords")
             elif page == "Dashboard":
                 control = "saveView"
             else:
-                # Open the disposable catalog's fixed selection in Cull.
-                def start_review():
-                    return next(
-                        (item for item in descendants(ui.find_id("toolSummary"))
-                         if attr(item, "Role") == "AXButton" and
-                         (attr(item, "Title") or "").startswith(("Review ", "Continue review of "))),
-                        None,
-                    )
-
-                press(ui.wait("Cull review", start_review, refresh=True))
+                press(ui.find("Cull review", lambda: cull_button(ui)))
     ui.control(control)
 
 
