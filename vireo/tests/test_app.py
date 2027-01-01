@@ -656,6 +656,16 @@ def test_logs_recent(app_and_db):
     assert isinstance(data, list)
 
 
+def test_recent_errors_filter_before_limiting(app_and_db):
+    import logging
+
+    app, _ = app_and_db
+    for level in (logging.ERROR, logging.WARNING, logging.INFO):
+        app._log_broadcaster.emit(logging.LogRecord("test", level, "", 0, "feature failure", (), None))
+    data = app.test_client().get("/api/logs/recent?count=1&minimum=ERROR").get_json()
+    assert [(r["level"], r["message"]) for r in data] == [("ERROR", "feature failure")]
+
+
 def test_logs_page(app_and_db):
     """GET /logs returns 200."""
     app, _ = app_and_db

@@ -343,3 +343,33 @@ test('a live job shows why it paused for disk space, or that space is low', () =
   assert.match(card({status: 'running', progress: {space_warning: 'Low disk space: 9 GB free'}}), /job-pause-banner">Low disk space: 9 GB free/);
   assert.doesNotMatch(card({status: 'completed', progress: {space_warning: 'Low disk space: 9 GB free'}}), /Low disk space/);
 });
+
+test('ERROR+ recovers earlier errors, ignores routine traffic and rejects a stale filter response', async () => {
+  const loads = [];
+  const filter = {value:'WARNING'};
+  const lines = {replaceChildren(...items) { this.items = items; }};
+  const context = vm.createContext({
+    document: {getElementById: id => ({lpLevelFilter:filter, lpContent:lines, lpAutoScroll:{}})[id]},
+    fetch(url) { return new Promise(resolve => loads.push({url, resolve})); },
+    LEVEL_ORDER:{DEBUG:0, INFO:1, WARNING:2, ERROR:3, CRITICAL:4},
+    lpLines:[], _lpPending:[], logLoadGeneration:0, logThreshold:0, lpMaxLines:200,
+    _lpMakeLineEl: record => record.message, updateLogPanelCount() {}, showToast:assert.fail,
+  });
+  for (const name of ['refreshLogLines', 'acceptLogLine', 'logMinimum', '_lpMinOrder', 'addLpLine']) {
+    vm.runInContext(functionSource('vireo/static/navbar-shared-helpers.js', name), context);
+  }
+  const first = context.refreshLogLines();
+  filter.value = 'ERROR';
+  const second = context.refreshLogLines();
+  assert.match(loads[1].url, /minimum=ERROR/);
+  const older = {time:1, level:'ERROR', message:'mask failed'};
+  const live = {time:2, level:'CRITICAL', message:'drive disconnected'};
+  context._lpPending.push(live);
+  for (let i = 0; i < 300; i++) context.addLpLine({time:i + 3, level:'INFO', message:'poll'});
+  loads[1].resolve({ok:true, json:async () => [older, live]});
+  await second;
+  loads[0].resolve({ok:true, json:async () => []});
+  await first;
+  assert.deepEqual(lines.items, ['mask failed','drive disconnected']);
+  assert.equal(context._lpPending.length, 0);
+});

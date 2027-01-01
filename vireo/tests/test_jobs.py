@@ -1869,6 +1869,32 @@ def test_step_label_source_is_kept_and_persisted(tmp_path):
     )
 
 
+def test_live_photo_issues_survive_the_terminal_update_and_history(tmp_path):
+    from db import Database
+    from jobs import JobRunner
+    from pipeline_stages.outcomes import PhotoIssues
+
+    db = Database(str(tmp_path / "test.db"))
+    runner = JobRunner(db=db)
+    issues = PhotoIssues()
+    for photo_id in range(1, 151):
+        issues.record("unreadable", "Check the file.", photo_id, f"{photo_id}.jpg")
+
+    def work(job):
+        runner.set_steps(job["id"], [{"id": "extract_masks", "label": "Extract features"}])
+        runner.update_step(job["id"], "extract_masks", status="running", error_count=150,
+                           photo_issues=issues.snapshot())
+        runner.update_step(job["id"], "extract_masks", status="failed", error="Could not read files.")
+        return {}
+
+    job_id = runner.start("pipeline", work, workspace_id=db.catalog_key)
+    wait_for_job_via_runner(runner, job_id, wait_for_history=True)
+    group = runner.get_history(db, limit=1)[0]["tree"][0]["photo_issues"][0]
+    assert group["count"] == 150
+    assert group["photo_ids"] == list(range(1, 101))
+    assert group["filenames"] == ["1.jpg", "2.jpg", "3.jpg"]
+
+
 def test_job_history_persists_steps_tree(tmp_path):
     """Completed jobs persist their step tree to job_history."""
     import json
@@ -2656,3 +2682,19 @@ def test_admission_guard_blocks_terminal_transition_and_allows_registration():
     finally:
         release.set()
         assert runner.shutdown(timeout=5)
+
+
+def test_log_severity_history_survives_routine_messages():
+    import logging
+
+    from jobs import LogBroadcaster
+
+    broadcaster = LogBroadcaster(buffer_size=2)
+    for level in [logging.ERROR, logging.CRITICAL, logging.WARNING, logging.INFO, logging.INFO]:
+        broadcaster.emit(logging.LogRecord("test", level, "", 0, "photo", (), None))
+    assert [r["level"] for r in broadcaster.recent_with_issues(2)] == [
+        "ERROR", "CRITICAL", "WARNING", "INFO", "INFO",
+    ]
+    assert [r["level"] for r in broadcaster.get_recent()] == ["INFO", "INFO"]
+    assert [r["level"] for r in broadcaster.get_recent(minimum=logging.WARNING)] == ["CRITICAL", "WARNING"]
+    assert [r["level"] for r in broadcaster.get_recent(minimum=logging.ERROR)] == ["ERROR", "CRITICAL"]

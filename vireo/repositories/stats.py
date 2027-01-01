@@ -774,20 +774,28 @@ class StatsRepository:
         """
         ws = self.workspace_id_fn()
         detection_predicate = self._mask_detection_predicate("d", rescue_floors)
+        from detection_id import COMPANION_FRAME_RUNTIME
         from repositories.subject_order import primary_order_sql
 
         # Check the primary for the library and rescue floor. Merely
         # finding the old detection among today's candidates is insufficient.
         primary = detection_predicate.replace("d.", "d2.")
-        answered = f"""{CURRENT_SEGMENTATION_MISS_SQL}
-            AND json_extract(p.segmentation_miss, '$.detection_id') = (
+        selected = f"""(
                 SELECT d2.id FROM detections d2 WHERE d2.photo_id = p.id
                   AND d2.category = 'animal' AND {primary}
                 ORDER BY {primary_order_sql("d2", floor=self._mask_floor("d2", min_conf, rescue_floors))} LIMIT 1)"""
+        answered = f"""{CURRENT_SEGMENTATION_MISS_SQL}
+            AND json_extract(p.segmentation_miss, '$.detection_id') = {selected}"""
+        # Only inspect the primary for a flagged detection. A secondary
+        # box carried over from a JPEG cannot block the selected subject.
+        companion = f"""COUNT(DISTINCT CASE WHEN d.runtime_fingerprint = ?
+            AND COALESCE(p.wildlife_excluded, 0) = 0
+            THEN CASE WHEN d.id = {selected} THEN p.id END END)"""
         if sam2_variant:
             row = self.conn.execute(
                 f"""SELECT
                       COUNT(DISTINCT p.id) AS eligible,
+                      {companion} AS companion_boxes,
                       COUNT(DISTINCT CASE
                         WHEN {answered} AND json_extract(p.segmentation_miss, '$.variant') = ?
                         THEN NULL
@@ -806,12 +814,13 @@ class StatsRepository:
                     LEFT JOIN photo_masks pm
                       ON pm.photo_id = p.id AND pm.variant = ?
                     WHERE 1=1{scope_sql}""",
-                (min_conf, sam2_variant, ws, min_conf, sam2_variant, *scope_params),
+                (COMPANION_FRAME_RUNTIME, min_conf, min_conf, sam2_variant, ws, min_conf, sam2_variant, *scope_params),
             ).fetchone()
         else:
             row = self.conn.execute(
                 f"""SELECT
                       COUNT(DISTINCT p.id) AS eligible,
+                      {companion} AS companion_boxes,
                       COUNT(DISTINCT CASE WHEN {answered} THEN NULL
                                           WHEN p.mask_path IS NULL
                                             OR {EMPTY_ACTIVE_MASK_SQL}
@@ -824,11 +833,12 @@ class StatsRepository:
                       ON d.photo_id = p.id
                      AND {detection_predicate}
                     WHERE 1=1{scope_sql}""",
-                (min_conf, ws, min_conf, *scope_params),
+                (COMPANION_FRAME_RUNTIME, min_conf, min_conf, ws, min_conf, *scope_params),
             ).fetchone()
         return {
             "eligible": row["eligible"] or 0,
             "pending": row["pending"] or 0,
+            **({"companion_boxes": row["companion_boxes"]} if row["companion_boxes"] else {}),
         }
 
     def has_quality_input_recipe(self, scope_sql, scope_params):

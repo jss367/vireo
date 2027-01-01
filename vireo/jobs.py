@@ -1221,6 +1221,10 @@ class LogBroadcaster(logging.Handler):
     def __init__(self, buffer_size=500):
         super().__init__()
         self._buffer = deque(maxlen=buffer_size)
+        # Keep the most recent matches even after long runs of API traffic.
+        self._severity_buffers = {
+            level: deque(maxlen=buffer_size) for level in (logging.WARNING, logging.ERROR)
+        }
         self._subscribers = []
         self._lock = threading.Lock()
         self._installed = False
@@ -1256,17 +1260,30 @@ class LogBroadcaster(logging.Handler):
         }
         with self._lock:
             self._buffer.append(entry)
+            for level, records in self._severity_buffers.items():
+                if record.levelno >= level:
+                    records.append(entry)
             for q in self._subscribers:
                 try:
                     q.put_nowait(entry)
                 except queue.Full:
                     pass
 
-    def get_recent(self, count=100):
-        """Get the most recent log entries from the ring buffer."""
+    def get_recent(self, count=100, *, minimum=None):
+        """Return the tail of all records, warnings and above, or errors and above."""
         with self._lock:
-            items = list(self._buffer)
+            items = list(self._severity_buffers.get(minimum, self._buffer))
         return items[-count:]
+
+    def recent_with_issues(self, count):
+        """Combine the three tails for the searchable Logs page, once per record."""
+        with self._lock:
+            records = {
+                id(record): record
+                for buffer in (self._buffer, *self._severity_buffers.values())
+                for record in list(buffer)[-count:]
+            }
+        return sorted(records.values(), key=lambda entry: entry["time"])
 
     def subscribe(self):
         """Subscribe to the log stream. Returns a queue."""

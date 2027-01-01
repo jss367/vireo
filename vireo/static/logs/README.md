@@ -13,7 +13,7 @@ conventions). The template loads one entry module after the shared navbar:
 | `state.js` | `LEVEL_ORDER` and the `state` object (the line count) |
 | `shared.js` | The boundary with shared code: `safeFetch`, `showToast`, `escapeHtml`, `VireoTextSearch` |
 | `lines.js` | Appending a log record, the level and text filter, and Clear |
-| `boot.js` | The entry module: binds the toolbar (level, filter, match-case and whole-word toggles, Clear), loads the last 500 lines, and opens the `/api/logs/stream` event source, closed on unload or on a stream error |
+| `boot.js` | The entry module: binds the toolbar (level, filter, match-case and whole-word toggles, Clear), loads the latest 500 lines plus retained warnings and errors, and opens the `/api/logs/stream` event source, which reconnects after idle timeouts and closes on unload |
 
 The page registers no page hooks and writes no `window` globals.
 

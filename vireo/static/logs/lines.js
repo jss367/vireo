@@ -9,12 +9,10 @@ function byId(id) {
   return /** @type {HTMLElement} */ (document.getElementById(id));
 }
 
-/** @param {LogRecord} record */
-export function addLogLine(record) {
+/** @param {LogRecord} record @param {ReturnType<typeof currentFilter>} filter */
+function makeLine(record, filter) {
   var time = new Date(record.time * 1000);
   var timeStr = window.VireoTime.time(time, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  state.lineCount += 1;
-  var container = byId('logContainer');
   var div = document.createElement('div');
   div.className = 'log-line level-' + record.level;
   div.dataset.level = record.level;
@@ -23,9 +21,16 @@ export function addLogLine(record) {
     '<span class="log-level">' + record.level + '</span>' +
     '<span class="log-logger">' + escapeHtml(record.logger || '') + '</span>' +
     escapeHtml(record.message || '');
-  var filter = currentFilter();
   applyLineFilter(div, filter);
-  container.appendChild(div);
+  return div;
+}
+
+/** @param {LogRecord[]} records */
+export function addLogLines(records) {
+  const filter = currentFilter();
+  const container = byId('logContainer');
+  state.lineCount += records.length;
+  container.append(...records.map(record => makeLine(record, filter)));
   renderCount(filter.active);
 
   if (/** @type {HTMLInputElement} */ (byId('autoScroll')).checked) {

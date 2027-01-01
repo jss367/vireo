@@ -4,7 +4,7 @@
 // so safeFetch and showToast are defined by the time this runs.
 
 import { VireoTextSearch, safeFetch, showToast } from './shared.js';
-import { addLogLine, applyFilter, clearLogs } from './lines.js';
+import { addLogLines, applyFilter, clearLogs } from './lines.js';
 
 /** @param {string} id */
 function byId(id) {
@@ -27,9 +27,9 @@ byId('logClearBtn').addEventListener('click', function() {
 });
 
 /* ---------- Recent lines, then the live stream ---------- */
-/** @type {Promise<LogRecord[]>} */ (safeFetch('/api/logs/recent?count=500'))
+/** @type {Promise<LogRecord[]>} */ (safeFetch('/api/logs/recent?count=500&include_issues=1'))
   .then(function(logs) {
-    if (!cleared) logs.forEach(function(l) { addLogLine(l); });
+    if (!cleared) addLogLines(logs);
   })
   .catch(function() { /* safeFetch shows the error. */ });
 
@@ -37,12 +37,12 @@ var source = new EventSource('/api/logs/stream');
 source.addEventListener('log', function(e) {
   try {
     var record = /** @type {LogRecord} */ (JSON.parse(/** @type {MessageEvent<string>} */ (e).data));
-    addLogLine(record);
+    addLogLines([record]);
   } catch(ex) { /* ignore malformed SSE data */ }
 });
 source.addEventListener('error', function() {
-  source.close();
-  showToast('Log stream disconnected', 'error');
+  // The server ends idle streams. EventSource reconnects automatically.
+  if (source.readyState === EventSource.CLOSED) showToast('Log stream disconnected', 'error');
 });
 /* Clean up SSE on page unload */
 window.addEventListener('beforeunload', function() { source.close(); });

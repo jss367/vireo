@@ -13,7 +13,17 @@ interface JobsProgress {
   inference_regions?: number; estimated_remaining_regions?: number;
   eta_kind?: string; cache_hits?: number; classified?: number;
 }
+interface JobsPhotoIssue {
+  message: string; count: number; photo_ids: number[]; filenames: string[];
+}
+interface JobsStageResult {
+  failed_photos?: {id:number;filename?:string;reason?:string}[];
+  failed_photos_truncated?: number;
+  failures?: {photo_id:number;reason:string}[];
+  outcomes?: {samples?: Record<string,{photo_id:number;error?:string}[]>};
+}
 interface JobsStep {
+  photo_issues?: JobsPhotoIssue[];
   nas_verification?: {code: string; message: string} | null;
   id: string; label: string; status: string; error_count?: number; error?: string;
   source_index?: number; progress?: JobsProgress; summary?: string; started_at?: string;
@@ -55,7 +65,7 @@ interface JobsResult {
   tagging?: {errors?: unknown[]}; collection_id?: number | string; collection_name?: string; cancelled?: boolean;
   destinations?: JobsDestination[]; moved?: number; already_in_place?: number; errors?: string[];
   error?: string; last_progress_at?: string;
-  stages?: Record<string,{failed_photos?: {id:number;filename?:string;reason?:string}[];failed_photos_truncated?:number}>;
+  stages?: Record<string,JobsStageResult>;
 }
 interface JobsRecoveryOptions {
   resume_allowed?: boolean; direct_to_nas_allowed?: boolean; error?: string; retryable?: boolean; taken_over_by_job_id?: string;

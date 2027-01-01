@@ -254,7 +254,7 @@ MAX_JOB_WAIT = 50
 JOB_POLL_SECONDS = 1.0
 TERMINAL_JOB_STATUSES = ("completed", "failed", "cancelled")
 _JOB_KEYS = ("id", "type", "status", "started_at", "finished_at", "current_step", "historical")
-_STEP_KEYS = ("id", "label", "status", "progress", "summary", "error", "error_count")
+_STEP_KEYS = ("id", "label", "status", "progress", "summary", "error", "error_count", "photo_issues")
 _PROGRESS_KEYS = ("current", "total", "current_file", "phase")
 # Longest list a job result keeps before it is cut and its length reported.
 MAX_JOB_LIST = 50
@@ -688,7 +688,7 @@ def job_summary(job):
     steps = job.get("steps")
     return {
         **_pick(job, _JOB_KEYS),
-        "steps": [_pick(step, _STEP_KEYS) for step in steps] if isinstance(steps, list) else [],
+        "steps": [_cut_lists(_pick(step, _STEP_KEYS)) for step in steps] if isinstance(steps, list) else [],
         "progress": _pick(progress, _PROGRESS_KEYS) if isinstance(progress, dict) else None,
         "errors": errors[:MAX_JOB_LIST],
         "error_count": len(errors),
