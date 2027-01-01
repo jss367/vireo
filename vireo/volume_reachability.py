@@ -1318,6 +1318,8 @@ def get_shared():
 # How long a failed stall probe stands. Short, so a request made right after
 # the user reconnects the volume is not refused on an old answer.
 STALL_VERDICT_SECONDS = 10.0
+# Wait between tries while :func:`patient_exists` gives a busy volume time.
+PATIENT_RETRY_SECONDS = 2.0
 # Asks each volume itself and takes no reports. The shared gate also holds
 # "offline" verdicts that a walk published after a minute without progress; a
 # slow link produces those while the volume still answers a request.
@@ -1384,6 +1386,48 @@ def isdir_without_stalling(path):
 def exists_without_stalling(path):
     """``os.path.exists`` that answers ``False`` at once for a stalled volume."""
     return stalled_mount_root(path) is None and os.path.exists(path)
+
+
+def _answers_within(root, patience, pause):
+    """Whether the volume answers a probe before ``patience`` seconds run out.
+
+    A probe fails at once while an earlier one that timed out is still waiting
+    on the volume, so this tries again until the time is up. ``pause`` runs
+    between tries and may raise to stop waiting.
+    """
+    deadline = time.monotonic() + patience
+    while (remaining := deadline - time.monotonic()) > 0:
+        if probe_root(root, timeout=remaining):
+            return True
+        pause()
+        time.sleep(min(PATIENT_RETRY_SECONDS, max(0.0, deadline - time.monotonic())))
+    return False
+
+
+def patient_exists(patience, pause=lambda: None):
+    """Build an ``exists`` check, for one pass over many folders, that tells a
+    busy volume from a dead one.
+
+    Large transfers can keep a network volume from answering the short probe
+    while every file on it is still there. A volume that misses that probe gets
+    ``patience`` seconds to answer before its folders read as absent. An answer
+    stands for ``patience`` seconds, so a volume that drops during the pass is
+    noticed. A volume that did not answer stays absent for the whole pass.
+    """
+    verdicts = {}
+
+    def exists(path):
+        root = stalled_mount_root(path)
+        if root is not None:
+            answered, until = verdicts.get(root, (True, 0.0))
+            if answered and time.monotonic() >= until:
+                answered = _answers_within(root, patience, pause)
+                verdicts[root] = answered, time.monotonic() + patience
+            if not answered:
+                return False
+        return os.path.exists(path)
+
+    return exists
 
 
 def invalidate_caches():

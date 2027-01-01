@@ -263,7 +263,7 @@ def add_folder(
 
 
 def check_folder_health(db: Database, *, checkpoint: Callable[[], object] | None = None,
-                        progress: FolderCheckProgress | None = None) -> int:
+                        progress: FolderCheckProgress | None = None, patience: float = 0) -> int:
     """Refresh every folder's ok/missing status in one unit; return how many changed.
 
     The filesystem probes run before the unit's first write, so no writer
@@ -273,9 +273,12 @@ def check_folder_health(db: Database, *, checkpoint: Callable[[], object] | None
     A folder on a volume that is connected but not answering reads as
     missing after one bounded probe of the volume. A plain ``exists`` reaches
     the same answer only after the network filesystem's timeout, once per
-    folder.
+    folder. With ``patience``, a volume that misses that probe gets so many
+    seconds to answer first: a large transfer can keep it busy for longer than
+    the probe waits. A check the user is waiting for leaves it at 0.
     """
-    exists = volume_reachability.exists_without_stalling
+    exists = (volume_reachability.patient_exists(patience, checkpoint or (lambda: None))
+              if patience else volume_reachability.exists_without_stalling)
     with db.transaction():
         if checkpoint is None:
             return db.folders.check_health(progress=progress, exists=exists)

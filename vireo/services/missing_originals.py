@@ -408,6 +408,9 @@ class ScanError(TypedDict):
 
 STALE_SECONDS = 30 * 60
 BACKOFF_SECONDS = 30 * 60
+# How long the automatic folder check waits for a volume that a large transfer
+# keeps busy before it reports the folders on it as missing.
+BUSY_VOLUME_SECONDS = 60.0
 HEAVY_JOB_TYPES = {
     "scan",
     "pipeline",
@@ -1008,7 +1011,8 @@ class MissingOriginals:
             with Database(self.db_path, initialize_schema=False) as db:
                 db.verify_catalog_key(catalog)
                 try:
-                    changed = workspace_folders.check_folder_health(db, checkpoint=checkpoint, progress=progress)
+                    changed = workspace_folders.check_folder_health(
+                        db, checkpoint=checkpoint, progress=progress, patience=BUSY_VOLUME_SECONDS)
                 except _FolderHealthDeferred:
                     return dict(deferred=True, noop=True, summary="Deferred during a photo transfer")
                 if changed:
