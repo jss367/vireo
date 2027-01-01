@@ -44,6 +44,9 @@ def open_control(ui, page, control):
             else:
                 press(ui.find("Cull review", lambda: cull_button(ui)))
     ui.control(control)
+    # The Library's buttons open another page, whose controls are listed
+    # before its script handles their clicks.
+    ui.wait(f"{page} to load", ui.page_loaded)
 
 
 def audit_buttons(ui):
