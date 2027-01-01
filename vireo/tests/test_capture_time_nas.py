@@ -640,6 +640,32 @@ def test_a_connection_that_checks_the_saved_key_never_shares_an_unchecked_one(na
     assert all(len(path.partition("=")[2]) + 38 + 17 < 104 for path in paths)
 
 
+@pytest.mark.parametrize("call", ["rewrite", "remove_backup"])
+def test_a_repeated_call_waits_for_the_one_still_running(remote, call):
+    import fcntl
+
+    if call == "remove_backup":
+        remote.rewrite()
+    before = {path.name: path.read_bytes() for path in remote.path.parent.iterdir()}
+    running = os.open(remote.path.parent, os.O_RDONLY)
+    fcntl.flock(running, fcntl.LOCK_EX)
+    remote.view.idle_timeout = 2
+
+    def repeat():
+        if call == "rewrite":
+            remote.rewrite(resume=True)
+        else:
+            remote.view.remove_backup(
+                str(remote.path), str(backup(remote.path)), before=sha(remote.old), after=sha(remote.new))
+
+    try:
+        with pytest.raises(DestinationUnavailable, match="did not answer"):
+            repeat()
+        assert {path.name: path.read_bytes() for path in remote.path.parent.iterdir()} == before
+    finally:
+        os.close(running)
+
+
 def test_a_refused_retry_still_reports_the_backup_a_lost_attempt_made(db, nas, photos, monkeypatch):
     rewrite, calls = RemoteDestination.rewrite, []
 

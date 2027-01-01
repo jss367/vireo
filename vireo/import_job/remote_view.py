@@ -149,6 +149,18 @@ def build(source, target, pieces):
         os.fsync(new.fileno())
 def holds(p, sha):
     return os.path.lexists(p) and stat.S_ISREG(os.lstat(p).st_mode) and digest(p) == sha
+def lock_folder(path):
+    # A call whose connection dropped can still be running when it is
+    # repeated. The repeat waits here, so the two never act on a photo
+    # together. The lock goes when the file is closed or the process ends.
+    import fcntl
+    fd = os.open(os.path.dirname(path), os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
 def back_up(path, backup, before):
     try:
         os.link(path, backup)
@@ -163,8 +175,8 @@ def back_up(path, backup, before):
             new.flush()
             os.fsync(new.fileno())
         except OSError:
-            # A repeat of this call may have checked this copy and replaced
-            # the photo already. Then the copy is the only original left.
+            # If the photo was replaced meanwhile, this copy may be the only
+            # original left.
             if identity(path) == before: os.unlink(backup)
             raise
     shutil.copystat(path, backup)
@@ -318,7 +330,9 @@ elif op == "rewrite":
     for req in requests():
         path, r = dec(req["path"]), {"path": req["path"]}
         backup, temp = dec(req["backup"]), os.path.join(os.path.dirname(path), dec(req["temp"]))
+        lock = None
         try:
+            lock = lock_folder(path)
             try:
                 r["result"] = rewrite(path, backup, temp, req)
             except OSError:
@@ -341,14 +355,18 @@ elif op == "rewrite":
                 os.unlink(temp)
             except OSError:
                 pass
+            if lock is not None: os.close(lock)
         out(r)
 elif op == "drop_backup":
     for req in requests():
-        r = {"path": req["path"]}
+        r, lock = {"path": req["path"]}, None
         try:
+            lock = lock_folder(dec(req["path"]))
             r["result"] = drop_backup(req)
         except OSError as e:
             r.update(err(e)); r["result"] = "error"
+        finally:
+            if lock is not None: os.close(lock)
         out(r)
 elif op == "unlink":
     for req in requests():
@@ -661,7 +679,7 @@ class RemoteDestination:
 
         Pass ``resume`` only to repeat a call whose answer was lost: a backup
         holding ``before`` is then that call's own, and work it finished is
-        reported as done. Returns what the NAS lists for the new file and the
+        reported as done. If that call is still running, this one waits for it. Returns what the NAS lists for the new file and the
         backup. Raises OSError when nothing was replaced.
         """
         request = {
