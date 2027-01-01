@@ -286,6 +286,11 @@ def _tiers(photos, decision, cover, copies=()):
     if pinned:
         yield pinned, True
     remaining = [p for p in photos if p["id"] != cover]
+    if (decision or {}).get("kind") == "publication":
+        preferred = [p for p in remaining if p["id"] == decision["photo_id"]]
+        if preferred:
+            yield preferred, True
+            remaining.remove(preferred[0])
     if (decision or {}).get("agent_selected"):
         # Don't probe every unprocessed original when we already have a
         # scored field. Keep edits, picks and previous highlights in play.
@@ -348,6 +353,12 @@ class Publication:
         self.reported = None
         self.filenames = {}
         self.selections = selections
+        self.representative_weights = None
+        if cache_dir and not identification:
+            from representative_feedback import preferences, weights
+
+            self.representative_weights = weights(db, preferences(db))
+            self.pipeline = {**self.pipeline, "eye_detect_enabled": True}
         self.prepared = PreparationCache(self, cache_dir) if cache_dir else None
         self.recommendation = {}
         self.alternatives = {}
@@ -719,6 +730,32 @@ class Publication:
                 candidate.score = .96 * candidate.score + .02 * candidate.pose
                 candidate.identification_score = .96 * candidate.identification_score + .02 * candidate.pose
 
+    def _representative(self, ready, photos, taxon_class):
+        """Use the same finished-frame comparison as the Library review dialog.
+
+        Keep the existing order when the incumbent could not be measured or
+        fewer than two eligible finalists have comparable evidence.
+        """
+        from representative_quality import assess, decide_pair
+
+        pool = {c.pid: c for c in ready}
+        current = next((p["id"] for p in photos if p["id"] in pool), None)
+        if current is None or not localized(pool[current].box):
+            return
+        data = {}
+        for candidate in ready:
+            self.checkpoint()
+            evidence = assess(self, candidate, taxon_class)
+            if evidence and evidence["usable"]:
+                data[candidate.pid] = dict(evidence, stamp=candidate.pid)
+        if current not in data or len(data) < 2:
+            return
+        old = data.pop(current)
+        pair = decide_pair(old, data.values(), self.representative_weights, ())
+        winner = pair["proposed"]["id"] if pair else current
+        ready.insert(0, ready.pop(ready.index(pool[winner])))
+        return pair is not None
+
     def _rank(self, photos, limit, chosen, taxon_class, reconsider=False, copies=None):
         candidates = self._candidates(photos, chosen, copies)
         ready = []
@@ -744,8 +781,8 @@ class Publication:
                     self.review.append(f"{candidate.photo['filename']} — selected photo failed the quality check")
                     self.held.setdefault(candidate.pid, (candidate.photo, _quality_problem(version)))
                 continue
-            # Rank the original or the photographer's saved edit. An automatic
-            # tone or sharpening pass must never promote a different frame.
+            # Preserve the original score for identification and as a fallback
+            # when the finished frames lack comparable measurements.
             candidate.appearance_score = version.appearance.score
             candidate.score = .75 * candidate.appearance_score + .25 * candidate.priority
             identification = version.appearance.identification_score
@@ -764,6 +801,9 @@ class Publication:
         ready.sort(key=lambda c: -c.score)
         if reconsider:
             _prefer_highlight(ready)
+        decisive = False
+        if self.representative_weights and len(ready) > 1:
+            decisive = bool(self._representative(ready, photos, taxon_class))
         if ready:
             primary = ready[0]
             alternate = _identification_pick(ready, reconsider)
@@ -779,6 +819,8 @@ class Publication:
                     self.comparisons[primary.pid] = (other.pid, round(100 * gain, 1))
 
         def tied_at(index):
+            if index == 1 and decisive:
+                return False
             left, right = ready[index - 1], ready[index]
             # The earlier Highlight settles its own close call, even when
             # more than one remaining slot is tied at the cutoff.

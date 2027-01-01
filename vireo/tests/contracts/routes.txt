@@ -572,6 +572,8 @@ POST         /api/remote-targets/test
 POST         /api/report-issue
 POST         /api/representatives/automatic
 POST         /api/representatives/decide
+POST         /api/representatives/exclusion
+POST         /api/representatives/preference
 POST         /api/representatives/review
 POST         /api/representatives/stage
 POST         /api/review/imports

@@ -174,16 +174,18 @@ def native_focus(image, box, taxon_class, settings, *, mask=None, landmarks=None
     if model and settings.get("eye_detect_enabled") and keypoints.weights_status(model) == "ready":
         gate = config_value(settings, "eye_detection_conf_gate", section="pipeline")
         fraction = config_value(settings, "eye_window_k", section="pipeline")
-        points = {p["name"]: p for p in keypoints.detect_keypoints(image, bbox, model)
-                  if p["name"] in ("left_eye", "right_eye", "bill", "breast") and math.isfinite(p["conf"]) and p["conf"] >= gate
-                  and bbox[0] <= p["x"] < bbox[2] and bbox[1] <= p["y"] < bbox[3]
-                  and _inside_mask(mask, image, p["x"], p["y"])}
+        # Keep confident body predictions outside the silhouette as evidence
+        # of possible obstruction. Eye and bill checks still require the mask.
+        detected = {p["name"]: p for p in keypoints.detect_keypoints(image, bbox, model)
+                    if math.isfinite(p["conf"]) and p["conf"] >= gate
+                    and bbox[0] <= p["x"] < bbox[2] and bbox[1] <= p["y"] < bbox[3]}
+        points = {k: p for k, p in detected.items() if _inside_mask(mask, image, p["x"], p["y"])}
         eyes = [points[k] for k in ("left_eye", "right_eye") if k in points]
         if eyes:
             detail, index = max((compute_eye_tenengrad(image, (p["x"], p["y"]), bbox, k=fraction), i)
                                 for i, p in enumerate(eyes))
             if landmarks is not None:
-                for name, point in {**points, "eye": eyes[index]}.items():
+                for name, point in {**detected, "eye": eyes[index]}.items():
                     landmarks[name] = [float(point["x"] / iw), float(point["y"] / ih)]
             pose = _bird_pose(eyes, points.get("bill"), image, mask) if taxon_class == "Aves" else Pose.EYE
             return detail, pose

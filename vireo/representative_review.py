@@ -1,7 +1,7 @@
 """Compare a species across shoots, separately from its saved Highlight order."""
 
 import json
-import logging
+import time
 from collections import defaultdict
 from datetime import datetime
 
@@ -9,15 +9,12 @@ from app_paths import media_root
 from highlights_payload import _row_bursts, confirmed_species_names, ranked_confirmed_species
 from publication import Publication
 from publication_species import WebsiteSubjects
-from representative_quality import WEIGHTS, explain, inspect_frame, personalized, score
-from resource_ledger import ResourceWaitCancelled
+from representative_feedback import PREFIX, choice, decision_signature, eligible, matches, preferences
+from representative_feedback import weights as ranking_weights
+from representative_quality import assess, catalog_comparison, decide_pair, difference, inspect_frame
 from services import decision_history
 from services.species_choices import choose_best
 from site_selections import _digest, _settings, candidate_inputs
-
-log = logging.getLogger(__name__)
-PREFIX = "representatives.v1."
-MIN_GAIN = 0.065
 
 
 def read(db, key, default=None):
@@ -72,12 +69,6 @@ def entries(db, touched=None, species=None):
     }
 
 
-def eligible(photo):
-    return photo.get("species_presence", "subject") == "subject" and not any(
-        photo.get(field) for field in ("scored_on_other_subject", "scored_region_is_background", "empty_subject_mask")
-    )
-
-
 def shortlist(candidates, old, bursts, touched):
     """Cover strong days and new work, including the end of unscored sequences."""
     ordered = sorted(candidates, key=lambda c: -c.priority)
@@ -123,72 +114,18 @@ def cohort(entry):
     )
 
 
-def decide_pair(current, others, weights, declined, bursts=None):
-    """Abstain on a near tie or when the gain is just a score without an explanation."""
-    bursts = bursts or {}
-    ranked = []
-    for new in others:
-        if not new["usable"] or new["stamp"] in declined:
-            continue
-        # Compare only shared measurements. An undetected eye is not evidence
-        # that the other subject is better focused.
-        shared = weights.copy()
-        if not (current.get("measured") and new.get("measured")):
-            shared["focus"] = 0.0
-        if not (current.get("eye") and new.get("eye")):
-            shared["pose"] = shared["face"] = 0.0
-        improvement = score(new["features"], shared) - score(current["features"], shared)
-        if improvement >= MIN_GAIN:
-            ranked.append((improvement, new, shared))
-    if not ranked:
-        return None
-    # Keep a small choice of distinct moments. Among nearly equal frames
-    # prefer one with room for a larger crop.
-    choices = []
-    while ranked and len(choices) < 3:
-        best = max(item[0] for item in ranked)
-        tied = [item for item in ranked if item[0] >= best - 0.01]
-        _, new, shared = max(tied, key=lambda item: (item[1]["pixels"], item[0]))
-        reasons, tradeoffs = explain(new["features"], current["features"], shared)
-        if reasons:
-            choices.append(dict(current=current, proposed=new, reasons=reasons, tradeoffs=tradeoffs))
-        burst = bursts.get(new.get("id"))
-        ranked = [
-            item for item in ranked if item[1] is not new and (burst is None or bursts.get(item[1]["id"]) != burst)
-        ]
-    if not choices:
-        return None
-    return dict(choices[0], alternatives=choices[1:])
-
-
 def options(pair):
     return [pair, *pair.get("alternatives", [])]
-
-
-def _assess(run, entry, candidate):
-    pid = candidate.pid
-    kind = "representative-4-" + str((entry.get("taxonomic_class") or {}).get("name"))
-    cached = run.prepared.get(pid, kind)
-    if cached and cached["box"] == candidate.box:
-        return cached["evidence"]
-    try:
-        result = inspect_frame(run, candidate, (entry.get("taxonomic_class") or {}).get("name"))
-    except InterruptedError, ResourceWaitCancelled:
-        raise
-    except (OSError, ValueError, RuntimeError) as exc:
-        log.warning("Could not compare photo %d: %s", pid, exc)
-        return None
-    if result and pid not in run.unreliable:
-        run.prepared.put(pid, kind, {"box": candidate.box, "evidence": result})
-    return result
 
 
 def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
     photos = entry["photos"]
     first = photos[0]
-    old_id = first["id"]
+    feedback = preferences(db)
+    reviewed = choice(feedback, entry)
+    old_id = (reviewed or first)["id"]
     field = [p for p in photos if eligible(p)]
-    if not first.get("is_highlighted"):
+    if not reviewed and not first.get("is_highlighted"):
         # A new arrival can already have overtaken an algorithmic leader.
         # A remembered leader that no longer qualifies (for example, it is now
         # measured as background) must not keep the species from being compared.
@@ -215,11 +152,16 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
         run.prepared.save()
         return None, old_id, 0, len(ids) - len(candidates)
     finalists = shortlist(candidates, old, bursts, touched)
+    first_pass = catalog_comparison([old.photo, *(c.photo for c in candidates if c is not old)], weights)
+    if first_pass:
+        challenger = next(c for c in candidates if c.pid == first_pass["proposed"]["id"])
+        if challenger not in finalists:
+            finalists.append(challenger)
     subjects = WebsiteSubjects(db, checkpoint)
     evidence = {}
     for candidate in finalists:
         checkpoint()
-        result = _assess(run, entry, candidate)
+        result = assess(run, candidate, (entry.get("taxonomic_class") or {}).get("name"), inspect_frame)
         if result:
             evidence[candidate.pid] = dict(result, stamp=indexed[candidate.pid])
     run.prepared.save()
@@ -238,13 +180,18 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
     if not current:
         return None, old_id, checked, missed
     declined = read(db, "declined." + key, {})
-    pair = decide_pair(current, evidence.values(), weights, declined.get(current["stamp"], []), bursts)
+    ignored = set(declined.get(current["stamp"], []))
+    for item in feedback["choices"]:
+        if item["preferred"] == old_id and item.get("other") in evidence and matches(item, entry):
+            ignored.add(evidence[item["other"]]["stamp"])
+    pair = decide_pair(current, evidence.values(), weights, ignored, bursts)
     if pair:
         for option in options(pair):
             option.update(
                 species=entry["species"],
                 key=key,
                 cohort=cohort(entry),
+                feedback=_digest(decision_signature(feedback, entry)),
                 settings=_digest(_settings(run)),
                 checked=checked,
                 missed=missed,
@@ -261,7 +208,7 @@ def review(db, cache, checkpoint, progress, touched=None, species=None):
     # this job's initial snapshot, even before we reach that species.
     revisions = db.meta.prefixed(PREFIX + "revision.")
     buckets = entries(db, touched, species)
-    weights = personalized(read(db, "examples", []))
+    weights = ranking_weights(db, preferences(db))
     stats = dict(species=0, suggested=0, compared=0, unavailable=0)
     for key, entry in buckets.items():
         checkpoint()
@@ -323,12 +270,17 @@ def decide(db, cache, key, token, use_new):
     with decision_history.highlight(db, species, "Reviewed best photo", source="User", reason=reason):
         pending(db, key, token)
         entry = entries(db, species=species).get(key)
-        if not entry or cohort(entry) != pair["cohort"]:
+        if (not entry or cohort(entry) != pair["cohort"]
+                or pair.get("feedback") != _digest(decision_signature(preferences(db), entry))):
             raise ValueError("This species changed. Check its photos again.")
         if not db.species_curation.photo_is_life_list_preference_eligible(species, preferred["id"]):
             raise ValueError("The selected photo is no longer eligible.")
-        if use_new or entry["photos"][0]["id"] != old["id"]:
+        if use_new:
             choose_best(db, species, preferred["id"], source="User", reason=reason)
+        at = time.time_ns()
+        write(db, "kept." + key, None if use_new else dict(
+            species=species, taxon_id=entry.get("taxon_id"), preferred=old["id"], filename=old["filename"], at=at,
+        ))
         if use_new:
             previous = read(db, "approved." + key)
             if previous and previous["proposed"]["id"] == old["id"]:
@@ -339,12 +291,7 @@ def decide(db, cache, key, token, use_new):
             declined.setdefault(old["stamp"], []).append(new["stamp"])
             write(db, "declined." + key, declined)
         examples = read(db, "examples", [])
-        delta = {k: preferred["features"][k] - other["features"][k] for k in WEIGHTS}
-        if not (old["measured"] and new["measured"]):
-            delta["focus"] = 0.0
-        if not (old["eye"] and new["eye"]):
-            delta["face"] = delta["pose"] = 0.0
-        examples.append(delta)
+        examples.append(dict(difference(preferred, other), at=at))
         write(db, "examples", examples[-200:])
         write(db, "leader." + key, preferred["id"])
         write(db, "pending." + key, None)

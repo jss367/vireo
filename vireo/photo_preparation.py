@@ -48,7 +48,8 @@ def _ranking(entry, photos):
     decision = entry.get("best_decision") or {}
     # Compact cards omit false flags. Life List and Highlights can order
     # the same candidates differently (e.g. one frame per burst first).
-    return _digest((bool(decision.get("agent_selected")), decision.get("tied_photo_ids") or [],
+    publication_id = decision.get("photo_id") if decision.get("kind") == "publication" else None
+    return _digest((publication_id, bool(decision.get("agent_selected")), decision.get("tied_photo_ids") or [],
                     sorted((p["id"], p.get("highlight_score"), p.get("highlight_rank"),
                             p.get("flag") or "none", p.get("species_presence") or "subject",
                             bool(p.get("scored_on_other_subject")), bool(p.get("eye_reliable"))) for p in photos)))
@@ -132,6 +133,7 @@ class PreparationCache:
         self.root = Path(cache_dir) / "photo-preparation" / f"{catalog}-{run.db.catalog_key}"
         settings = _settings(run)
         self.settings = _digest(settings)
+        self.weights = run.representative_weights
         self.previous = _compatible_settings(settings)
         self.pending = {}
         self.path = None
@@ -181,7 +183,7 @@ class PreparationCache:
         checks = self.previous.get(record["settings"])
         if record["settings"] != self.settings and not checks:
             return "The photo selection rules, settings or models changed."
-        if record["ranking"] != _ranking(entry, photos):
+        if record.get("weights") != self.weights or record["ranking"] != _ranking(entry, photos):
             return "The photo ranking or your picks changed."
         for batch in chunked(list(record["inputs"]), 128):
             ids = [int(pid) for pid in batch]
@@ -215,6 +217,8 @@ class PreparationCache:
     def begin_review(self, entry):
         """Keep private review measurements independent of destination selections."""
         self.begin(entry)
+        if self.path is None:
+            raise ValueError("Choose a species before starting a review.")
         self.path = self.root / ("review-" + self.path.name)
         self.records = _read(self.path).get("photos", {})
         self._pending()["groups"]["review"] = {"ids": [p["id"] for p in entry["photos"]]}
@@ -280,7 +284,7 @@ class PreparationCache:
         self._pending()["groups"][_scope(entry, photos)] = {
             "ids": [p["id"] for p in photos], "taxon": entry.get("taxon_id"),
             "highlights": "taxon_id" not in entry,
-            "inputs": self.inputs, "ranking": _ranking(entry, photos),
+            "inputs": self.inputs, "ranking": _ranking(entry, photos), "weights": self.weights,
             "settings": self.settings, "result": result,
         }
 

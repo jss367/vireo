@@ -139,6 +139,25 @@ def test_publish_site_job_writes_life_list_highlights_and_images(tmp_path, monke
     db.close()
 
 
+def test_excluding_a_species_filters_both_website_lists_before_rendering(tmp_path, monkeypatch):
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    response = client.post("/api/representatives/exclusion", json={"species": "House Sparrow", "exclude": True})
+    assert response.status_code == 200
+    dest = tmp_path / "published"
+    response = client.post("/api/jobs/publish-site", json={
+        "destination": str(dest), "include_highlights": True, "max_size": 512,
+    })
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "completed"
+    assert job["result"]["exported_images"] == 2
+    life = json.loads((dest / "data" / "life-list.json").read_text())
+    assert life["meta"]["publication_preferences_applied"] is True
+    assert [row["species"] for row in life["species"]] == ["Northern Cardinal"]
+    assert "House Sparrow" not in (dest / "data" / "highlights.json").read_text()
+    db.close()
+
+
 def test_publish_site_defaults_to_one_life_list_photo_and_no_highlights(
     tmp_path, monkeypatch,
 ):

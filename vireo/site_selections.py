@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump for ranking, sampling or publication changes. A bump expires all
 # comparisons unless photo_preparation can prove a render change irrelevant.
-_SELECTION_VERSION = 13
+_SELECTION_VERSION = 14
 
 
 def _digest(value):
@@ -116,7 +116,7 @@ def selection_key(run, entry, candidates, limit, cover, life):
                 run.prepared.complete = False
             return None
         inputs.extend(batch)
-    return _digest((_settings(run), life, limit, cover, entry.get("species"), entry.get("taxon_id"),
+    return _digest((_settings(run), run.representative_weights, life, limit, cover, entry.get("species"), entry.get("taxon_id"),
                     entry.get("taxonomic_class"), entry.get("best_decision"), order, inputs))
 
 

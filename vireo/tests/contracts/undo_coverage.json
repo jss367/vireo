@@ -149,6 +149,8 @@
       "POST /api/processes",
       "POST /api/recent-destinations",
       "POST /api/representatives/automatic",
+      "POST /api/representatives/exclusion",
+      "POST /api/representatives/preference",
       "POST /api/settings/import",
       "POST /api/setup/complete",
       "POST /api/sync/discard",

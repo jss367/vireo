@@ -432,12 +432,39 @@ Open **Library tools → Species photo review**. Enter a confirmed species name 
 
 Turn on **Compare affected species after Process and identification** to repeat the review after successful processing or when you confirm species. This is off initially because full-resolution comparisons can be expensive. The capture date does not determine eligibility. Each affected species competes against earlier work across the library. The bell collects suggestions in a single notice.
 
-Vireo starts with confirmed subjects, skips rejected photos and known conflicts, and can measure photos that have no score yet. It shortlists strong days, bursts, recent additions and edited photos. It tries nondestructive crops and tonal adjustments using the website renderer. It compares detail at display size, original subject pixels, exposure, room around the subject, clutter and other animals. Installed eye models can add original-resolution focus, facial detail and pose even if eye detection was disabled during bulk processing. Eye locations are estimates. Missing landmarks do not count against a photo. Vireo can miss a better frame or mistake feather detail for a sharp eye.
+Vireo starts with confirmed subjects, skips rejected photos and known conflicts, and can measure photos that have no score yet. It shortlists strong days, bursts, recent additions and edited photos. It tries nondestructive crops and tonal adjustments using the website renderer. It compares detail at display size, original subject pixels, exposure, room around the subject, clutter and other animals. Installed eye models can add original-resolution focus, facial detail and pose even if eye detection was disabled during bulk processing. For birds, Vireo estimates how much of the body remains visible in the crop. It samples paths from the eye to detected body parts, checking for gaps in the subject mask that could indicate an obstruction. Both the landmarks and the mask can be wrong. Missing measurements do not count against a photo. Vireo can miss a better frame or mistake feather detail for a sharp eye.
 
 Close calls stay out of the inbox. For each suggested species, compare the top choice and up to two alternatives from different moments. **Website** shows the proposed render, **Original** shows the unedited frame, and **Focus** shows original pixels around the estimated eye or subject center. Use the zoom slider and move the pointer over either image to inspect the same relative area in both.
 
 - **Keep current** remembers that comparison. A changed edit or a different challenger can come up later.
 - **Use new photo** updates the first Highlight and adds that rendering to the local website queue. It leaves the original and saved edits intact.
-- The last 200 decisions from this dialog adjust future ranking weights within limits. Automated rankings and prior agent selections are excluded.
+- **Exclude from website** removes the named species from future website exports and blocks staged replacements. **Include again** reverses this. Either way, the species stays in your catalog. Existing websites keep their current content until updated.
+
+Vireo uses up to 200 recent comparisons from this dialog and decisions you explicitly give a reviewer. Automated rankings and an agent's own selections do not train the model. Each comparison makes a small, bounded adjustment. When only one photo has a measurable eye, eye sharpness has no influence on the comparison.
+
+Website exports apply eligible preferences within the chosen source before limiting the number of photos per species. A manual Highlight takes priority. The species preset uses measurements already in the catalog and preserves your preview when preparing edits. When automatic preparation compares several finalists, it uses the same finished-image measurements and ranking weights as Species photo review. A new or historical import can still challenge a previous choice in review. You decide whether to accept the change.
+
+### Starting with an existing website
+
+If you already publish a Vireo field guide, you can tell Vireo which photo currently represents each species. Use the guide from the published website. A local draft might contain changes you have not approved.
+
+```sh
+python vireo/representative_feedback.py --catalog 1 sync-published /path/to/photography/assets/guide-data.js
+```
+
+Vireo checks each lead photo against confirmed species in the active catalog. Common or scientific names can match. If a match is missing or ambiguous, the previous list stays in place. Each imported photo becomes the starting point for comparisons when it qualifies for the current source. It contributes no training example. Manual Highlights and explicit comparisons still take priority. Repeat this step after publishing additions or making changes outside Vireo. Vireo stores one published list per catalog.
+
+### Recording a comparison from a conversation
+
+Use the running catalog's number and two confirmed photo IDs. Put the preferred photo first. Only use `--user-confirmed` for a decision the photographer actually made. For example, if the photographer said the branch hid too much of the bird, record that specific reason.
+
+```sh
+python vireo/representative_feedback.py --catalog 1 prefer "House Sparrow" 124 123 --user-confirmed --criterion visibility --reason "More of the body is visible above the branch."
+python vireo/representative_feedback.py --catalog 1 list
+```
+
+The command validates membership even if the originals are offline. Without a named criterion it uses comparable subject size and resolution when available. A choice without those measurements still counts for that species. Repeating or reversing the same pair replaces its previous vote. Use `forget` with the species name to remove comparisons entered by command for that species. The commands `exclude` and `include` take the same name. All three require `--user-confirmed`.
+
+The local review endpoint `GET /api/representatives` returns the current weights, counts, website exclusions and measurements for pending and approved pairs. Include a `species` query parameter to see its last imported published photo ID. Check `measured` before interpreting focus and `eye` before interpreting face and pose. Reasons you enter by command stay in the private catalog folder.
 
 For the public website, select up to 25 changes and choose **Prepare selected website changes**. This writes a local batch containing the species names, old and new catalog IDs and rendered JPEGs without embedded metadata. It leaves normal photo export presets unchanged. The website importer must be configured separately. A connected importer can open a pull request after verification. Publication still requires merging the website change. If the old photo or species name on the site differs, reconcile the gallery before retrying the batch.
