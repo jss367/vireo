@@ -48,7 +48,7 @@ import stat
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import IO, TYPE_CHECKING, Any, cast
 
 from image_loader import IMPORT_STAGE_MAGIC, IMPORT_STAGE_MARKER, IMPORT_STAGE_PREFIX
@@ -113,7 +113,8 @@ def kind(m):
     if stat.S_ISLNK(m): return "l"
     return "o"
 def entry(name, st):
-    return {"name": name, "type": kind(st.st_mode), "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+    return {"name": name, "type": kind(st.st_mode), "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+            "inode": st.st_ino, "ctime_ns": st.st_ctime_ns}
 def requests():
     for line in sys.stdin:
         line = line.strip()
@@ -417,6 +418,18 @@ class RemoteEntry:
     """``f`` regular file, ``d`` directory, ``l`` symlink, ``o`` anything else."""
     size: int
     mtime_ns: int
+    inode: int = field(default=0, compare=False)
+    ctime_ns: int = field(default=0, compare=False)
+    """With ``inode``, shows an edit that kept the size and modification time."""
+
+    @classmethod
+    def from_answer(cls, name: str, answer: dict[str, Any]) -> RemoteEntry:
+        return cls(name, answer["type"], int(answer["size"]), int(answer["mtime_ns"]),
+                   int(answer["inode"]), int(answer["ctime_ns"]))
+
+    @property
+    def unchanged_key(self) -> tuple[object, ...]:
+        return self.type, self.size, self.mtime_ns, self.inode, self.ctime_ns
 
 
 @dataclass(frozen=True)
@@ -543,7 +556,7 @@ class RemoteDestination:
                 # An entry that cannot be inspected still occupies its name.
                 entries[r["name"]] = RemoteEntry(r["name"], "o", 0, 0)
                 continue
-            entries[r["name"]] = RemoteEntry(r["name"], r["type"], int(r["size"]), int(r["mtime_ns"]))
+            entries[r["name"]] = RemoteEntry.from_answer(r["name"], r)
         return entries
 
     def stat_paths(self, paths: Iterable[str]) -> dict[str, RemoteEntry | None]:
@@ -558,7 +571,7 @@ class RemoteDestination:
             elif "error" in r:
                 out[r["path"]] = RemoteEntry(posixpath.basename(r["path"]), "o", 0, 0)
             else:
-                out[r["path"]] = RemoteEntry(r["name"], r["type"], int(r["size"]), int(r["mtime_ns"]))
+                out[r["path"]] = RemoteEntry.from_answer(r["name"], r)
         self._require_all(paths, out, "stat")
         return out
 
@@ -657,9 +670,7 @@ class RemoteDestination:
         if answer["result"] != "rewritten":
             reason = _REWRITE_REFUSALS.get(answer["result"]) or answer.get("detail") or answer["result"]
             raise OSError(f"The NAS did not replace {path}: {reason}")
-        kept = answer["backup"]
-        return (RemoteEntry(path, answer["type"], int(answer["size"]), int(answer["mtime_ns"])),
-                RemoteEntry(backup, kept["type"], int(kept["size"]), int(kept["mtime_ns"])))
+        return RemoteEntry.from_answer(path, answer), RemoteEntry.from_answer(backup, answer["backup"])
 
     def remove_backup(self, path: str, backup: str, *, before: str, after: str) -> None:
         """Remove ``backup`` while it still holds ``before`` and ``path`` holds ``after``.

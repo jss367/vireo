@@ -308,6 +308,28 @@ def test_cleanup_keeps_every_backup_when_a_nas_file_changed(db, nas, photos, mon
     assert backup(nas.trip / "one.NEF").exists() and backup(nas.trip / "two.NEF").exists()
 
 
+@pytest.mark.parametrize("edited", [True, False])
+def test_the_catalog_keeps_the_old_time_when_the_nas_file_was_edited_after_the_swap(
+        db, nas, photos, monkeypatch, edited):
+    before = dict(row(db, photos[0]))
+    read = capture_time.extract_metadata
+
+    def edited_meanwhile(files):
+        file = nas.trip / "one.NEF"
+        was = file.stat()
+        file.write_bytes(bytes(was.st_size) if edited else file.read_bytes())
+        os.utime(file, ns=(was.st_atime_ns, was.st_mtime_ns))
+        return read(files)
+
+    monkeypatch.setattr(capture_time, "extract_metadata", edited_meanwhile)
+    result = correct(db, nas, photos[:1], keep=False)
+    assert result["updated"] == (not edited), result
+    assert (dict(row(db, photos[0])) == before) == edited
+    if edited:
+        assert "changed after verification" in result["failures"][0]["error"]
+        assert backup(nas.trip / "one.NEF").exists()
+
+
 @pytest.fixture
 def remote(nas):
     """One NAS file, its replacement, and a call that rewrites it."""

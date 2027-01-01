@@ -83,11 +83,14 @@ class NasVerifiedFile(VerifiedFile):
 
     def check_paths(self) -> None:
         found = self.nas.stat_paths(entry.name for entry in self.listed)
-        for expected in self.listed:
-            entry = found[expected.name]
-            if entry is None or (entry.type, entry.size, entry.mtime_ns) != (
-                    "f", expected.size, expected.mtime_ns):
-                raise ValueError(f"Files changed after verification for {self.original.path}")
+        now = [found[entry.name] for entry in self.listed]
+        if all(entry is not None and entry.unchanged_key == listed.unchanged_key
+               for entry, listed in zip(now, self.listed, strict=True)):
+            return
+        # An equal size and time can hide an edit, and a NAS can touch a file
+        # without changing its bytes. The contents decide.
+        if tuple(now) != self.listed or self.digests() != (self.corrected_hash, self.original.digest):
+            raise ValueError(f"Files changed after verification for {self.original.path}")
 
 
 def _reachable(target: dict[str, Any]) -> RemoteDestination:
