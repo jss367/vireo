@@ -149,7 +149,7 @@ def build(source, target, pieces):
         os.fsync(new.fileno())
 def holds(p, sha):
     return os.path.lexists(p) and stat.S_ISREG(os.lstat(p).st_mode) and digest(p) == sha
-def back_up(path, backup):
+def back_up(path, backup, before):
     try:
         os.link(path, backup)
         return
@@ -163,12 +163,14 @@ def back_up(path, backup):
             new.flush()
             os.fsync(new.fileno())
         except OSError:
-            os.unlink(backup)
+            # A repeat of this call may have checked this copy and replaced
+            # the photo already. Then the copy is the only original left.
+            if identity(path) == before: os.unlink(backup)
             raise
     shutil.copystat(path, backup)
 def swap(path, backup, temp, kept, before, sha):
     if not kept:
-        back_up(path, backup)
+        back_up(path, backup, before)
         # A new link moves the photo's change time. The backup is then the
         # photo itself, so its digest below vouches for both.
         if os.path.samefile(path, backup): before = identity(path)
@@ -789,7 +791,7 @@ class RemoteDestination:
         from move import remote as move_remote
         remote = self._remote
         return ([move_remote._ssh_command(remote)] + move_remote.ssh_base_args(remote)
-                + _connection_reuse_args() + [move_remote._ssh_target(remote)])
+                + _connection_reuse_args(remote.get("host_key_alias") or "") + [move_remote._ssh_target(remote)])
 
     def _argv(self, op: str, args: list[str]) -> list[str]:
         """The ssh argv that runs ``_REMOTE_PROGRAM`` for ``op``."""
@@ -921,7 +923,7 @@ class RemoteDestination:
                 f"the NAS answer to {op} left out {len(missing)} of the requested paths")
 
 
-def _connection_reuse_args() -> list[str]:
+def _connection_reuse_args(host_key_alias: str = "") -> list[str]:
     """ssh options that share one connection across an import's NAS calls.
 
     An import makes several small calls per batch; over a slow link each
@@ -930,6 +932,10 @@ def _connection_reuse_args() -> list[str]:
     one. The socket lives in a private folder (mode 0700) under ``/tmp``,
     named by ssh's hash of the connection: a Unix socket path must stay
     under about 100 bytes, which macOS's per-user temporary folder exceeds.
+
+    That hash leaves out ``host_key_alias``, so the alias is part of the name:
+    a connection that must match the key saved under it never reuses one that
+    was opened to the same address without that check.
     """
     if os.name == "nt" or not hasattr(os, "getuid") or not os.path.isdir("/tmp"):
         return []
@@ -947,9 +953,10 @@ def _connection_reuse_args() -> list[str]:
             or stat.S_IMODE(st.st_mode) != 0o700):
         log.warning("Not sharing SSH connections: %s is not a private folder", folder)
         return []
+    checked = hashlib.sha256(host_key_alias.encode()).hexdigest()[:12] + "-" if host_key_alias else ""
     # Keepalives end a shared connection that went dead within about 45 s,
     # so the next call reconnects instead of waiting on it.
-    return ["-o", "ControlMaster=auto", "-o", f"ControlPath={folder}/%C",
+    return ["-o", "ControlMaster=auto", "-o", f"ControlPath={folder}/{checked}%C",
             "-o", "ControlPersist=60", "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3"]
 

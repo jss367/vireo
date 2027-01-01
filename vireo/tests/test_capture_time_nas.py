@@ -460,7 +460,7 @@ def program(remote, monkeypatch):
         finally:
             temp.unlink(missing_ok=True)
 
-    def no_links(*_args):
+    def no_links(*_args, **_options):
         raise OSError(errno.EPERM, "no hard links")
 
     return SimpleNamespace(names=names, rewrite=rewrite, no_links=lambda: monkeypatch.setattr(os, "link", no_links))
@@ -603,6 +603,41 @@ def test_a_failed_swap_removes_only_a_spare_backup(remote, program, monkeypatch,
         program.rewrite()
     assert backup(remote.path).exists() == finished_elsewhere
     assert remote.old in {path.read_bytes() for path in remote.path.parent.iterdir()}
+
+
+@pytest.mark.parametrize("finished_elsewhere", [True, False])
+def test_a_failed_backup_copy_is_removed_only_while_the_photo_is_the_original(
+        remote, program, monkeypatch, finished_elsewhere):
+    program.no_links()
+    fsync, kept = os.fsync, backup(remote.path)
+
+    def fail(fd):
+        if not kept.exists():
+            return fsync(fd)
+        if finished_elsewhere:
+            remote.path.with_name("other").write_bytes(remote.new)
+            os.replace(remote.path.with_name("other"), remote.path)
+        raise OSError(errno.EIO, "failed")
+
+    monkeypatch.setattr(os, "fsync", fail)
+    with pytest.raises(OSError, match="failed"):
+        program.rewrite()
+    assert kept.exists() == finished_elsewhere
+    assert remote.old in {path.read_bytes() for path in remote.path.parent.iterdir()}
+
+
+@pytest.mark.skipif(not os.path.isdir("/tmp"), reason="connections are shared through /tmp")
+def test_a_connection_that_checks_the_saved_key_never_shares_an_unchecked_one(nas):
+    def control_path(**extra):
+        view = RemoteDestination({**nas.target, "host": "100.64.0.9", **extra},
+                                 remote_root=str(nas.root), mount_root=str(nas.mount))
+        return next(arg for arg in view._ssh_prefix() if arg.startswith("ControlPath="))
+
+    paths = [control_path(), control_path(host_key_alias="nas.local"), control_path(host_key_alias="other.local")]
+    assert len(set(paths)) == 3
+    assert control_path(host_key_alias="nas.local") == paths[1]
+    # ssh expands %C to 40 characters and adds 17 while it connects.
+    assert all(len(path.partition("=")[2]) + 38 + 17 < 104 for path in paths)
 
 
 def test_a_refused_retry_still_reports_the_backup_a_lost_attempt_made(db, nas, photos, monkeypatch):
