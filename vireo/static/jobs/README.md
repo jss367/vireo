@@ -32,6 +32,7 @@ runs the selected process in the archive instead of staging.
 | `import-parts.js` | "Import the remaining N photos" on a split import that stopped early, or a link to the later run that took them |
 | `recovery.js` | Start or open a follow-up from history and pause or resume eligible jobs in the filtered active list |
 | `job-card.js` | The job card: header controls (pause/resume/cancel), meta, import controls and server-provided recovery actions, pause and interrupted banners, the link to the original audit run and its photo scope, and finished results |
+| `troubleshoot.js` | Review a local case summary, copy a prompt, launch a connected desktop assistant or open the issue review form. The dialog lives outside the polling pane. |
 | `outcome.js` | Finished summaries, details and links. Only display server-authored prose. A recent iNaturalist comparison can reopen the standard review dialog with the original account, species and signed suggestion. |
 | `steps.js` | A job's step tree: progress bars, throughput and ETA, current file, errors, repair lists, and recent files |
 | `polling.js` | `fetchJobs()` (`/api/jobs`) and `fetchHistory()` (`/api/jobs/history`) |

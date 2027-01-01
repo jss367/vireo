@@ -10,11 +10,15 @@ when to leave a photo undecided.
 | Skill | What it does |
 | --- | --- |
 | [vireo-adjudicate-bursts](vireo-adjudicate-bursts/SKILL.md) | Compares the frames of a folder's bursts at 1:1 and records picks and rejects with reasons. |
+| [vireo-troubleshoot](vireo-troubleshoot/SKILL.md) | Investigates a failed or incomplete job and drafts a privacy-conscious bug report. |
 | [vireo-species-views](vireo-species-views/SKILL.md) | Chooses distinct views of a species from a recent outing, edits them for detail, and exports them with location. |
 
 ## Installing a skill
 
-Link the folder into the directory your assistant reads skills from, so it
+Vireo includes the troubleshooting guide with each case opened through
+`get_error_context`. No separate skill installation is needed for that workflow.
+
+To install a skill for direct use, link it into your assistant’s skills directory so it
 stays current with the checkout:
 
 ```bash

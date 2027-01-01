@@ -30,11 +30,13 @@ from typing import TYPE_CHECKING, Any, cast
 import config as cfg
 from config import read_raw_config_file, settings_write_lock
 from flask import Blueprint, Response, jsonify, request
+from job_runner.history import JobHistoryUnavailable
 from proc import no_window_kwargs
 from runtime_warnings import runtime_execution_info
 from services.claude_desktop import ClaudeDesktopConfig, ClaudeDesktopConfigError
 from services.same_shot_duplicates import is_duplicate_review_member
 from services.system_health import catalog_health, disk_health
+from services.troubleshooting import TroubleshootingCases, describe_job
 from services.update_readiness import restart_readiness
 
 if TYPE_CHECKING:
@@ -404,6 +406,38 @@ def create_system_blueprint(
     ``system.api_v1_shutdown``).
     """
     blueprint = Blueprint("system", __name__)
+
+    cases = TroubleshootingCases()
+
+    @blueprint.post("/api/jobs/<job_id>/troubleshoot")
+    def preview_troubleshooting(job_id: str) -> ResponseReturnValue:
+        import platform
+
+        runner = get_runner()
+        job = runner.get(job_id)
+        if job is None:
+            try:
+                history = runner.get_history(get_db(), limit=1, job_id=job_id)
+            except JobHistoryUnavailable:
+                return json_error("Job history is unavailable. Try again later.", 503)
+            if not history:
+                return json_error("Job no longer available.", 404)
+            job = history[0]
+        if job.get("status") != "failed" and not (
+            job.get("status") == "completed" and job.get("coverage_incomplete")
+        ):
+            return json_error("This job is no longer failed or incomplete.", 409)
+        snapshot = describe_job(job, _application_version(), platform.system())
+        return jsonify(case_id=cases.add(snapshot), **snapshot)
+
+    @blueprint.get("/api/v1/troubleshooting/<case_id>")
+    def troubleshooting_case(case_id: str) -> ResponseReturnValue:
+        snapshot = cases.get(case_id)
+        if snapshot is None:
+            return json_error("Case unavailable. Open Troubleshoot again in Vireo Jobs.", 404)
+        response = jsonify(snapshot)
+        response.cache_control.no_store = True
+        return response
 
     @blueprint.get("/api/health")
     def health() -> ResponseReturnValue:

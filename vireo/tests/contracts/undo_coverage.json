@@ -199,6 +199,7 @@
       "POST /api/inat/possible-duplicates",
       "POST /api/inat/validate-token",
       "POST /api/inat/views",
+      "POST /api/jobs/<job_id>/troubleshoot",
       "POST /api/jobs/export-site/preflight",
       "POST /api/jobs/export/preflight",
       "POST /api/jobs/folder-health",

@@ -384,6 +384,28 @@
 .jobs-overview-empty {
   padding: 48px 24px; text-align: center; color: var(--text-ghost); font-size: 14px;
 }
+.troubleshoot-job { margin: 8px 24px; padding: 5px 10px; }
+#troubleshoot {
+  width: min(540px, 90vw); max-height: 90vh; margin: auto; overflow: auto;
+  padding: 22px; background: var(--bg-secondary); color: var(--text-primary);
+  border: 1px solid var(--border-primary); border-radius: 12px; font-size: 13px; line-height: 1.5;
+}
+#troubleshoot::backdrop { background: rgb(0 0 0 / 50%); }
+#troubleshoot a { color: var(--accent); }
+#troubleshoot h2 { font-size: 17px; }
+#troubleshoot p { color: var(--text-secondary); margin: 10px 0; }
+#troubleshoot textarea {
+  background: var(--bg-primary); color: inherit; border: 1px solid var(--border-primary);
+  border-radius: 6px; width: 100%; padding: 10px; resize: vertical; font: inherit;
+}
+#troubleshoot .choices { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+#troubleshoot button {
+  background: var(--bg-primary); border: 1px solid var(--border-primary); border-radius: 6px;
+  color: inherit; font: inherit; padding: 5px 10px; cursor: pointer;
+}
+#troubleshoot button:hover { border-color: var(--accent); }
+#troubleshoot button[data-assistant] { background: var(--accent); color: var(--accent-text); }
+#troubleshoot form { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 </style>
 </head>
 <body>
@@ -442,6 +464,30 @@
     <div class="jobs-detail-empty">Loading...</div>
   </div>
 </div>
+
+<dialog id="troubleshoot" aria-labelledby="troubleTitle">
+  <h2 id="troubleTitle">Troubleshoot this job</h2>
+  <div id="troubleOptions" hidden>
+    <p>Review this summary before sharing. It excludes photos, locations, file paths and raw logs.</p>
+    <textarea id="troubleText" readonly rows="6" aria-label="Troubleshooting prompt"></textarea>
+    <div class="choices">
+      <button type="button" id="copyTrouble">Copy prompt for any chat</button>
+      <button type="button" id="reportTrouble">Review GitHub issue…</button>
+    </div>
+    <strong>Use a connected assistant</strong>
+    <p>First <a href="/settings?category=integrations#mcpConnectSection">connect your assistant in Settings</a>. Keep Vireo open. Review the prompt in your chat before sending. The case reference expires in 30 minutes.</p>
+    <p>Your assistant’s service may receive this summary and current checks for disk space, catalog health, models and ExifTool. Existing catalog permissions still apply.</p>
+    <div class="choices">
+      <button type="button" data-assistant="codex">Open in Codex</button>
+      <button type="button" data-assistant="claude">Open in Claude</button>
+      <button type="button" id="copyCase">Copy connected prompt</button>
+    </div>
+  </div>
+  <form method="dialog">
+    <span role="status" id="troubleStatus"></span>
+    <button autofocus>Close</button>
+  </form>
+</dialog>
 
 <script defer src="/static/import-recovery.js"></script>
 <script type="module" src="/static/jobs/boot.js"></script>

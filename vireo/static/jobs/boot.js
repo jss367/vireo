@@ -9,6 +9,7 @@ import { bindRecovery } from './recovery.js';
 import { bindPartsRecovery } from './import-parts.js';
 import { applyFilters, applyJobSearch, applyOriginFilter, bindJobListClicks } from './list.js';
 import { fetchHistory, fetchJobs, resolvePendingLinkedJob, retryJobsPolling } from './polling.js';
+import { bindTroubleshooting } from './troubleshoot.js';
 import { bindSourceCleanupConfirm } from './source-cleanup.js';
 
 // Preserve the old inline script's order: list clicks, the cleanup checkbox,
@@ -21,6 +22,7 @@ bindSourceCleanupConfirm();
 bindDetailPaneActions();
 bindPartsRecovery();
 bindRecovery();
+bindTroubleshooting();
 jobsElement('retryJobsPolling', HTMLButtonElement).addEventListener('click', retryJobsPolling);
 jobsElement('includeRoutine', HTMLInputElement).addEventListener('change', () => fetchHistory());
 

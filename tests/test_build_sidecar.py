@@ -46,6 +46,9 @@ def test_sidecar_bundles_synchronized_release_manifest(monkeypatch, tmp_path, pl
     source, destination = manifest.rsplit(separator, 1)
     assert destination == "."  # sys._MEIPASS, regardless of platform
     source = Path(source)
+    skill = source.parent / "skills" / "vireo-troubleshoot" / "SKILL.md"
+    assert skill.is_file()
+    assert f"{skill}{separator}skills/vireo-troubleshoot" in data
     version = tomllib.loads(source.read_text())["project"]["version"]
     desktop = json.loads((source.parent / "src-tauri/tauri.conf.json").read_text())
     assert version == desktop["version"]

@@ -101,6 +101,7 @@ def test_tools_are_the_documented_set(mcp):
     assert names == {
         "list_photo_views", "browse_photo_view", "list_library_folders",
         "vireo_status", "list_folders",
+        "get_error_context", "get_recent_errors", "get_job_logs", "get_system_health", "prepare_issue_report",
         "list_collections", "search_keywords", "search_photos",
         "find_photos_by_text", "get_photo", "view_photo", "burst", "list_bursts", "focus_crop",
         "contact_sheet",
@@ -120,6 +121,85 @@ def test_tools_are_the_documented_set(mcp):
         assert tool.description, f"{tool.name} has no description"
         # The context parameter is injected, never asked of the client.
         assert "ctx" not in tool.input_schema["properties"], tool.name
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_troubleshooting_tools_only_return_selected_evidence(app_and_db, mcp, monkeypatch, historical):
+    app, _ = app_and_db
+    server, _, transport = mcp
+    private = "/Users/nest/secret.CR3 GPS=1.23 token=private"
+    step = {"id": "classify:" + private, "label": private, "status": "failed",
+            "error": "Permission denied " + private}
+    job = {"id": "selected", "type": "import", "status": "failed", "config": {"path": private},
+           "errors": ["No space left on device " + private, private], "summary": private,
+           "result": {"error": "Timeout " + private}, "tree" if historical else "steps": [step]}
+    monkeypatch.setattr(app._job_runner, "get", lambda key: None if historical else job)
+
+    def history(db, limit, job_id):
+        assert limit == 1 and job_id == "selected"
+        return [job]
+
+    monkeypatch.setattr(app._job_runner, "get_history", history)
+    preview = transport.post_json("/api/jobs/selected/troubleshoot")
+    assert "secret" not in json.dumps(preview)
+    case_id = preview["case_id"]
+    assert len(case_id) == 32 and "selected" not in case_id
+    job["errors"].clear()
+    transport.calls.clear()
+    tools = {tool.name: tool for tool in anyio.run(server.list_tools)}
+    for name in ("get_error_context", "get_recent_errors", "get_job_logs", "get_system_health",
+                 "prepare_issue_report"):
+        assert tools[name].annotations.read_only_hint
+    context = call(server, "get_error_context", case_id=case_id)
+    assert context["operation"] == "Import photos" and context["outcome"] == "failed"
+    assert call(server, "get_recent_errors", case_id=case_id)["clues"] == [
+        "timeout", "disk space", "unclassified",
+    ]
+    assert call(server, "get_job_logs", case_id=case_id)["steps"] == ["identify species (failed) — permission"]
+    report = call(server, "prepare_issue_report", case_id=case_id)
+    assert preview["summary"] in report["body"]
+    assert case_id not in str(report) and "secret" not in str(report)
+    assert all(method == "GET" for method, *_ in transport.calls)
+
+    original = transport.get_json
+
+    def probe(path):
+        if path.startswith("/api/v1/troubleshooting/"):
+            return original(path)
+        if path.endswith("disk-health"):
+            return {"catalog": {"free": 2**30, "path": private}, "extra": private}
+        if path.endswith("models/status"):
+            return {"classification": {"ready": True, "model_name": private}}
+        if path.endswith("exiftool/status"):
+            return {"available": False, "error": private}
+        raise mcp_server.VireoError(private)
+
+    monkeypatch.setattr(transport, "get_json", probe)
+    health = call(server, "get_system_health", case_id=case_id)
+    assert health["catalog"] == "unavailable" and health["free_gib"]["catalog"] == 1
+    assert health["classification_ready"] and not health["exiftool_available"]
+    assert "secret" not in json.dumps(health)
+
+
+def test_desktop_troubleshooting_reads_only_the_bundled_guide(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert mcp_server._troubleshooting_guide() is None
+    skill = tmp_path / "skills" / "vireo-troubleshoot" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: test\n---\nBundled instructions", encoding="utf-8")
+    assert mcp_server._troubleshooting_guide() == "Bundled instructions"
+
+
+def test_troubleshooting_rejects_unknown_or_stale_cases(app_and_db, mcp, monkeypatch):
+    app, _ = app_and_db
+    server, _, transport = mcp
+    assert "case reference" in call_error(server, "get_job_logs", case_id="../jobs")
+    assert not transport.calls
+    assert "Case unavailable" in call_error(server, "get_system_health", case_id="a" * 32)
+    assert len(transport.calls) == 1
+    monkeypatch.setattr(app._job_runner, "get", lambda key: {"type": "import", "status": "running"})
+    with pytest.raises(mcp_server.VireoError, match="409"):
+        transport.post_json("/api/jobs/active/troubleshoot")
 
 
 def test_species_tools_advertise_side_effects_to_clients(mcp):
@@ -2205,6 +2285,13 @@ def test_stdio_session_against_a_served_app(app_and_db, tmp_path):
 
     app, db = app_and_db
     pid = db.photos.list_page()[0]["id"]
+    job_id = app._job_runner.start("import", lambda job: {
+        "ok": False, "failed": 1, "errors": ["Permission denied /private/secret.jpg"],
+    })
+    transport = FlaskTransport(app)
+    assert _finished(build_server(transport), job_id)["status"] == "failed"
+    case = transport.post_json(f"/api/jobs/{job_id}/troubleshoot")
+    assert app.test_client().get(f"/api/v1/troubleshooting/{case['case_id']}").status_code == 401
     http = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=http.serve_forever, daemon=True)
     thread.start()
@@ -2224,6 +2311,18 @@ def test_stdio_session_against_a_served_app(app_and_db, tmp_path):
                 init = await session.initialize()
                 tools = await session.list_tools()
                 status = await session.call_tool("vireo_status", {})
+                context = await session.call_tool("get_error_context", {"case_id": case["case_id"]})
+                assert not context.is_error
+                guide = json.loads(context.content[0].text)["troubleshooting_guide"]
+                skill = REPO / "skills" / "vireo-troubleshoot" / "SKILL.md"
+                assert guide == skill.read_text(encoding="utf-8").split("---\n", 2)[2].strip()
+                report = await session.call_tool("prepare_issue_report", {"case_id": case["case_id"]})
+                assert not report.is_error
+                draft = json.loads(report.content[0].text)
+                assert "permission" in draft["body"] and "secret" not in draft["body"]
+                health = await session.call_tool("get_system_health", {"case_id": case["case_id"]})
+                assert not health.is_error
+                assert "free_gib" in json.loads(health.content[0].text)
                 flagged = await session.call_tool(
                     "set_flag", {"photo_ids": [pid], "flag": "rejected"},
                 )

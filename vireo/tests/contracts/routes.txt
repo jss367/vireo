@@ -220,6 +220,7 @@ GET          /api/v1/review/groups
 GET          /api/v1/review/imports
 GET          /api/v1/review/imports/queue
 GET          /api/v1/species-best
+GET          /api/v1/troubleshooting/<case_id>
 GET          /api/v1/update-readiness
 GET          /api/v1/version
 GET          /api/version
@@ -420,6 +421,7 @@ POST         /api/jobs/<job_id>/published-site
 POST         /api/jobs/<job_id>/restart
 POST         /api/jobs/<job_id>/resume
 POST         /api/jobs/<job_id>/reveal-export
+POST         /api/jobs/<job_id>/troubleshoot
 POST         /api/jobs/assign-locations
 POST         /api/jobs/audit
 POST         /api/jobs/batch-delete

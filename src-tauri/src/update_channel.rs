@@ -124,6 +124,7 @@ mod tests {
             "sync_navigation_shortcuts",
             "set_job_progress",
             "open_external_url",
+            "open_troubleshooting_chat",
         ] {
             assert!(allowed(command, "main", &backend(54321)));
             assert!(allowed(command, "main", &Origin::Local));
