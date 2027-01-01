@@ -14,6 +14,7 @@
     "../vireo/static/keywords/google-places.js",
     "../vireo/static/keywords/link-place.js",
     "../vireo/static/keywords/loading.js",
+    "../vireo/static/keywords/double-names.js",
     "../vireo/static/keywords/location-review.js",
     "../vireo/static/keywords/merge-dialog.js",
     "../vireo/static/keywords/merge-fields.js",

@@ -3,6 +3,7 @@ import { bindKeywordContextMenu } from './context-menu.js';
 import {
   bindKeywordFilterButtons, bindKeywordRecordToggles, bindKeywordSearch, bindKeywordSorting,
 } from './filters.js';
+import { bindDoubleNames, resetDoubleNames } from './double-names.js';
 import { bindLinkPlaceControls } from './link-place.js';
 import { bindLocationReview } from './location-review.js';
 import { bindMergeDialog } from './merge-dialog.js';
@@ -26,6 +27,7 @@ export function bindManager(showPhotos) {
   bindPlaceEditor();
   bindKeywordRecordToggles();
   bindLocationReview();
+  bindDoubleNames();
   bindKeywordSearch();
   // The search option buttons.
   /** @type {HTMLButtonElement} */ (document.getElementById('kwSearchMatchCaseBtn')).addEventListener('click', function() {
@@ -72,6 +74,7 @@ export async function showManager(name, showPhotos) {
   }
   const review = document.getElementById('kwLocationReview');
   if (review) review.hidden = true;
+  resetDoubleNames();
   search.focus();
   search.select();
   await loadKeywords();

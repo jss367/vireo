@@ -476,6 +476,7 @@ POST         /api/jobs/verify-hashes
 POST         /api/jobs/visual-index
 POST         /api/keywords/<int:keyword_id>/link-place
 POST         /api/keywords/clean
+POST         /api/keywords/double-names
 POST         /api/keywords/merge
 POST         /api/keywords/merge-preview
 POST         /api/keywords/reconcile-location

@@ -28,12 +28,19 @@
     <p>
       <label><input type="checkbox" id="kwShowRecords"> Show individual records for editing</label>
       <button class="kw-link-btn" id="kwReviewLocations" type="button">Review matching locations</button>
+      <button class="kw-link-btn" id="kwReviewDoubleNames" type="button">Review species with two names</button>
     </p>
     <div id="kwLocationReview" hidden>
       <p>Choose a linked place only when both entries refer to the same location.
         This combines their photo tags across the catalog,
         and remembers the imported path for future imports. Counts below cover the entire catalog.</p>
       <div id="kwLocationMatches" role="status"></div>
+    </div>
+    <div id="kwDoubleNameReview" hidden>
+      <p>Each species below is stored under more than one keyword. Merging puts all its photos under the name
+        iNaturalist uses. Undo can’t reverse a merge, so back up the catalog in
+        <a href="/settings">Settings</a> first. Photo files change only when you sync them.</p>
+      <div id="kwDoubleNames" role="status"></div>
     </div>
 
     <!-- Bulk action bar -->

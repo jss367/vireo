@@ -18,6 +18,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
+from services import double_species_names
 from services.maintenance_history import clean_keywords_with_history
 from services.pending_changes import queue_keyword_add, queue_keyword_remove, queue_location_sync_if_enabled
 from web.location_edits import accuracy_error
@@ -309,6 +310,19 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
         except ValueError as error:
             return json_error(str(error), 400)
         return jsonify(result)
+
+    @blueprint.route('/api/keywords/double-names', methods=['POST'])
+    def api_keyword_double_names() -> ResponseReturnValue:
+        """The species stored under several names, and the merge that gives each iNaturalist's name.
+
+        Asks iNaturalist for the current names, sending only taxon IDs. Changes
+        nothing: each merge goes through ``merge-preview`` and ``merge``.
+        """
+        from inat import InatApiError
+        try:
+            return jsonify(double_species_names.review(get_db(), library=request.args.get("library") == "1"))
+        except InatApiError as error:
+            return json_error(str(error), 502)
 
     @blueprint.route('/api/keywords/merge-preview', methods=['POST'])
     @blueprint.route('/api/keywords/merge', methods=['POST'])

@@ -201,6 +201,7 @@
       "POST /api/jobs/export/preflight",
       "POST /api/jobs/folder-health",
       "POST /api/jobs/publish-site/preflight",
+      "POST /api/keywords/double-names",
       "POST /api/keywords/merge-preview",
       "POST /api/library/inspector",
       "POST /api/library/navigation",

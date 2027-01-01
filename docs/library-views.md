@@ -383,6 +383,8 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 **Keywords** remembers whether you last used **Browse tags** or **Manage keywords**. Browse tags shows tags used in the current photo view. Choose **View photos** on a tag to see the matching photos. **Manage…** opens the editor with that name in the search box. **Manage keywords** opens the full list. You can rename, retype, merge, delete or link tags there. These changes apply across the catalog, including photos outside the current view. Choose **← Keywords in this view** to return with your filters intact.
 
+If one species is stored under two names, such as “Common kestrel” and “Eurasian kestrel”, choose **Review species with two names** under **Manage keywords**. Vireo asks iNaturalist for its current name and offers to merge the rest into it. Names iNaturalist gives a subspecies stay. A name it doesn’t list for the species starts unchecked, because that keyword may be linked to the species by mistake. Undo can’t reverse a merge.
+
 To give a location a point without changing its name, choose **Set pin…** beside the location. You can also select a photo in **Browse** and choose **Set place pin…** beside its location in the Inspector. Click the map, drag the pin or paste latitude and longitude in decimal degrees. You can enter coordinates even if the map is unavailable.
 
 **Accuracy radius (m)** is optional. Use a distance in meters large enough to include where the subject could have been. Leave it blank if you don't know. The saved point supplies coordinates only when a photo has no higher-priority position, such as camera GPS or a reviewed pin. **Edit pin…** lets you change or remove it.
