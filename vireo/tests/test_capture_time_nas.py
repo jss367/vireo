@@ -210,8 +210,20 @@ def test_an_unreachable_nas_falls_back_to_the_share_and_says_why(db, nas, photos
     assert "nas_files" not in result
     assert result["share_files"] == 2
     details = describe_result("capture-time", result)["details"]
-    assert any("Used the network share for 2 files" in d and "Test NAS could not be used over SSH" in d
+    assert any("2 files sent whole through the network share" in d and "Test NAS could not be used over SSH" in d
                for d in details)
+
+
+def test_a_file_the_share_did_not_rewrite_is_not_counted_as_sent(db, nas, photos, monkeypatch):
+    monkeypatch.setattr(capture_time_nas, "resolve_ssh_bin", lambda _configured: None)
+    backup(nas.trip / "one.NEF").write_bytes(b"an earlier backup")
+    result = correct(db, nas, photos)
+    assert (result["updated"], result["failed"], result["share_files"]) == (1, 1, 1), result
+    result = capture_time.adjust_capture_time(
+        db, photos[:1], mode="preserve_instant", target_offset="-03:00", nas=capture_time_nas.NasFiles())
+    details = describe_result("capture-time", result)["details"]
+    assert result["share_files"] == 0
+    assert any("No files were corrected through the network share" in d and "no ssh program" in d for d in details)
 
 
 def test_the_summary_says_how_much_was_sent(db, nas, photos):
@@ -408,18 +420,21 @@ def program(remote, monkeypatch):
 
 
 @pytest.mark.parametrize("links", [True, False])
-def test_a_photo_saved_by_another_program_during_the_swap_is_kept(remote, program, links):
+@pytest.mark.parametrize("during", ["back_up", "digest"])
+def test_a_photo_saved_by_another_program_during_the_swap_is_kept(remote, program, links, during):
     if not links:
         program.no_links()
-    back_up = program.names["back_up"]
+    step = program.names[during]
 
-    def edited_after_backup(*args):
-        back_up(*args)
-        edit = remote.path.with_name("edit")
-        edit.write_bytes(b"someone's edit")
-        os.replace(edit, remote.path)
+    def edited_after(path, *args):
+        result = step(path, *args)
+        if during == "back_up" or path == str(backup(remote.path)):
+            edit = remote.path.with_name("edit")
+            edit.write_bytes(b"someone's edit")
+            os.replace(edit, remote.path)
+        return result
 
-    program.names["back_up"] = edited_after_backup
+    program.names[during] = edited_after
     assert program.rewrite() == "changed"
     assert remote.path.read_bytes() == b"someone's edit"
     assert backup(remote.path).read_bytes() == remote.old
@@ -502,8 +517,9 @@ def test_one_unusable_nas_does_not_explain_other_files(nas, monkeypatch, tmp_pat
     assert nas.files.problem
     assert not nas.files.covers([str(tmp_path / "elsewhere/a.NEF")])
     assert nas.files.problem is None
+    nas.files.sent_whole(["elsewhere/a.NEF"])
     report = nas.files.report()
-    assert report["share_files"] == 1
+    assert report["share_files"] == 0
     assert "no ssh program" in report["share_reason"]
 
 

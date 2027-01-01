@@ -167,8 +167,9 @@ def back_up(path, backup, st):
 def swap(path, backup, temp, kept, before, sha):
     if not kept: back_up(path, backup, before)
     try:
-        # Another program may have saved the photo since it was checked.
-        if identity(path) != before or (not kept and digest(backup) != sha): raise ValueError()
+        # Another program may have saved the photo since it was checked. Look
+        # at the photo last: reading the backup takes as long as a save.
+        if (not kept and digest(backup) != sha) or identity(path) != before: raise ValueError()
         os.replace(temp, path)
     except (OSError, ValueError):
         # Only a backup that duplicates what the photo's name still holds may go.

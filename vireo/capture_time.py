@@ -441,6 +441,8 @@ def _write_capture_time(db, exiftool, photo, paths, catalog_paths, shift, nas=No
     remote = nas is not None and nas.covers(paths)
     with nas.corrected(paths, rewrite) if remote else nullcontext(rewrite(paths)) as checks:
         updates, params = _corrected_row(checks[0], primary)
+    if nas is not None and not remote:
+        nas.sent_whole(paths)
     with db.transaction():
         db.photos.update_capture_time(photo, updates, params)
         if any(path in paths for path in catalog_paths[1:]):

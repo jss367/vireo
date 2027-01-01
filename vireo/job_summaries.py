@@ -867,8 +867,10 @@ def _nas_writes(result: dict) -> list[str]:
         details.append(f"{_n(files, 'file')} corrected on the NAS over SSH, "
                        f"sending {sent} of changes for {size} of photos")
     if files := _int(result, "share_files"):
-        details.append(f"Used the network share for {_n(files, 'file')}, which sends each file whole and is "
-                       f"slower: {result.get('share_reason')}")
+        details.append(f"{_n(files, 'file')} sent whole through the network share, which is slower: "
+                       + str(result.get("share_reason")))
+    elif reason := result.get("share_reason"):
+        details.append(f"No files were corrected through the network share, which Vireo tried instead: {reason}")
     return details
 
 

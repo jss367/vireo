@@ -151,9 +151,13 @@ class NasFiles:
         if self._destination(paths) is not None:
             return True
         if self.problem:
-            self.share_files += len(paths)
             self._share_reason = self.problem
         return False
+
+    def sent_whole(self, paths: list[str]) -> None:
+        """Count ``paths``, which the caller rewrote where they are."""
+        if self.problem:
+            self.share_files += len(paths)
 
     def kept_backup(self, paths: list[str]) -> bool:
         """Whether this job left a backup beside any of ``paths``."""
@@ -166,7 +170,7 @@ class NasFiles:
             out["nas_files"] = self.files
             out["nas_file_bytes"] = self.file_bytes
             out["nas_sent_bytes"] = self.sent_bytes
-        if self.share_files:
+        if self._share_reason:
             out["share_files"] = self.share_files
             out["share_reason"] = self._share_reason
         return out
