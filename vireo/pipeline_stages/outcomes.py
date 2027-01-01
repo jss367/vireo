@@ -36,3 +36,30 @@ class StageOutcomes:
             "settings": self.settings,
             "stage_error": self.stage_error,
         }
+
+
+class PhotoIssues:
+    """Group per-photo failures for live steps and history without growing every poll."""
+
+    def __init__(self) -> None:
+        self.groups: dict[str, dict[str, Any]] = {}
+        self.count = 0
+
+    def record(self, cause: str, message: str, photo_id: int, filename: str) -> None:
+        group = self.groups.setdefault(cause, {
+            "count": 0, "message": message[:500], "photo_ids": [], "filenames": [],
+        })
+        group["count"] += 1
+        self.count += 1
+        if len(group["photo_ids"]) < 100:
+            group["photo_ids"].append(photo_id)
+        if len(group["filenames"]) < 3:
+            group["filenames"].append(filename)
+
+    def snapshot(self) -> list[dict[str, Any]]:
+        # The runner publishes this past the worker lock, while the next
+        # photo may already be adding to the same cause.
+        return [
+            {**group, "photo_ids": group["photo_ids"][:], "filenames": group["filenames"][:]}
+            for group in self.groups.values()
+        ]

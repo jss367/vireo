@@ -1179,7 +1179,7 @@ def _set_aside_note(set_aside):
     )
 
 
-def _extract_summary(work, detail_pending, new_count, eligible, set_aside=0, score_pending=0):
+def _extract_summary(work, detail_pending, new_count, eligible, set_aside=0, score_pending=0, companion=0):
     """The Extract pill's text: masks to make, and kept masks to measure or score."""
     kept = []
     if detail_pending:
@@ -1188,19 +1188,22 @@ def _extract_summary(work, detail_pending, new_count, eligible, set_aside=0, sco
         kept.append(f"score {score_pending} rescued weak detection{_plural(score_pending)}")
     measure = "".join(f" and {clause}" for clause in kept)
     note = _set_aside_note(set_aside)
+    action = "Will attempt mask extraction" if companion else "Will extract masks"
     if new_count > 0:
         # Up-to-N new imports will need masks once classify produces
         # detections for them. Treat them as eligible+pending so the pill
         # reflects the run's full work, not just the existing-scope stragglers.
         return (
-            f"Will extract masks for {work} existing + up to "
+            f"{action} for {work} existing + up to "
             f"{new_count} new photo{_plural(new_count)}{measure} "
             f"({eligible + new_count} eligible){note}"
         )
+    if work == 0 and not kept:
+        return f"Will check {eligible} eligible photo{_plural(eligible)}"
     if work == 0:
         return f"Will {' and '.join(kept)} ({eligible} eligible)"
     return (
-        f"Will extract masks for {work} "
+        f"{action} for {work} "
         f"photo{_plural(work)}{measure} ({eligible} eligible){note}"
     )
 
@@ -1244,6 +1247,17 @@ def _name_redetected_masks(extract, count):
     return extract
 
 
+def _warn_companion_boxes(plan, count):
+    if count:
+        plan.setdefault("detail", {})["companion_boxes"] = count
+        plan["summary"] += (
+            f". Cannot use the subject boxes on {count:,} photo{_plural(count)} "
+            "because they may come from differently cropped JPEGs. "
+            "Reclassify the RAW files or draw the subjects on the originals."
+        )
+    return plan
+
+
 def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
     pipeline_cfg = effective_cfg.get("pipeline", {})
     if params.skip_extract_masks:
@@ -1252,17 +1266,8 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
             "summary": "Disabled — stage will be skipped",
         }
     sam2_variant = pipeline_cfg.get("sam2_variant")
-    if params.raw_subject_analysis:
-        return {
-            "state": "will-run",
-            "summary": "Recompute quality with per-subject RAW exposure analysis",
-        }
     scope_sql, scope_params = stage_counts.staged_scope_clause(db, photo_ids)
-    if db.stats.has_quality_input_recipe(scope_sql, scope_params):
-        return {
-            "state": "will-run",
-            "summary": "Recompute quality without RAW exposure correction",
-        }
+    recompute = params.raw_subject_analysis or db.stats.has_quality_input_recipe(scope_sql, scope_params)
     from pipeline import find_mask_rescue_floors
 
     rescue_floors = {}
@@ -1274,6 +1279,11 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
         db, photo_ids, min_conf=min_conf, sam2_variant=sam2_variant,
         rescue_floors=rescue_floors,
     )
+    companion = counts.get("companion_boxes", 0)
+    if recompute:
+        summary = ("Recompute quality with per-subject RAW exposure analysis" if params.raw_subject_analysis
+                   else "Recompute quality without RAW exposure correction")
+        return _warn_companion_boxes({"state": "will-run", "summary": summary}, companion)
     eligible = counts["eligible"]
     pending = counts["pending"]
     stale = stage_counts.count_extract_stale(
@@ -1290,7 +1300,7 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
     sam_warning = subject_masks.sam_variant_rerun_warning(db, sam2_variant, photo_ids)
     if eligible == 0:
         return _extract_no_eligible_plan(params, photo_ids, new_count)
-    if pending == 0 and stale == 0 and detail_pending == 0 and score_pending == 0 and new_count == 0:
+    if not companion and pending == 0 and stale == 0 and detail_pending == 0 and score_pending == 0 and new_count == 0:
         return {
             "state": "done-prior",
             "summary": (
@@ -1315,7 +1325,7 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
     set_aside = stage_counts.count_set_aside_masks(
         db, sam2_variant, photo_ids, detector_confidence=min_conf, rescue_floors=rescue_floors,
     )
-    summary = _extract_summary(work, detail_pending, new_count, eligible, set_aside, score_pending)
+    summary = _extract_summary(work, detail_pending, new_count, eligible, set_aside, score_pending, companion)
     if stale:
         summary += (f". {stale:,} stored mask{_plural(stale)} no longer "
                     f"match{'es' if stale == 1 else ''} the selected subject.")
@@ -1332,11 +1342,7 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
         detail["sam_variant_warning"] = sam_warning
     if new_count > 0:
         detail["new_photos"] = new_count
-    return {
-        "state": "will-run",
-        "summary": summary,
-        "detail": detail,
-    }
+    return _warn_companion_boxes({"state": "will-run", "summary": summary, "detail": detail}, companion)
 
 
 def _eye_keypoints_no_eligible_plan(params, photo_ids, new_count, stale):

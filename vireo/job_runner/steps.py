@@ -103,7 +103,7 @@ class StepTree:
                     for key in (
                         "label", "status", "summary", "error", "error_count",
                         "progress", "current_file", "source_index",
-                        "label_source", "nas_verification",
+                        "label_source", "nas_verification", "photo_issues",
                     ):
                         if key in kwargs:
                             step[key] = kwargs[key]

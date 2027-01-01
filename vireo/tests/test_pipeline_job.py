@@ -20674,6 +20674,8 @@ def test_fresh_mask_detail_unmeasured_fails_the_stage_like_cached(tmp_path, monk
     em = result["stages"]["extract_masks"]
     assert em["masked"] == 1
     assert em["detail_unreadable"] == 1
+    issues = [kw["photo_issues"] for _, _, kw in runner.step_updates if "photo_issues" in kw]
+    assert "measure subject detail" in issues[-1][0]["message"]
     final = _extract_masks_final_update(runner)
     assert final["status"] == "failed"
     assert "detail unmeasured" in final["summary"]
@@ -20831,6 +20833,8 @@ def test_cancel_after_cached_mask_invalidation_preserves_rebuild_accounting(
     # The Jobs row renders warnings off ``error_count`` — a cancel after
     # an invalidation must count the dropped mask the same way the
     # mid-loop updates and ``finalize`` do.
+    issues = [kw["photo_issues"] for _, _, kw in runner.step_updates if "photo_issues" in kw]
+    assert "rebuild it" in issues[-1][0]["message"]
     final = _extract_masks_final_update(runner)
     assert final.get("error_count", 0) >= 1, (
         f"error_count must at least cover the dropped mask; got "
@@ -21209,3 +21213,26 @@ def test_reclassify_classifies_a_chosen_neighbor_box_instead_of_the_frame(tmp_pa
     assert db.subjects.choice(ids[1])["detection_id"] == neighbor
     assert {r["detection_id"] for r in db.predictions.get_rows(photo_ids=[ids[1]])} == {neighbor}
     assert not db.detections.get(ids[1], 0, "full-image")
+
+
+def test_companion_box_errors_are_visible_during_extraction(tmp_path, monkeypatch, caplog):
+    from detection_id import COMPANION_FRAME_RUNTIME
+
+    db_path, db, ws_id, photo_ids, params = _mask_stage_photos(tmp_path, 3)
+    _stub_extract_masks_heavy_ops(monkeypatch, original_proxy=True)
+    db.conn.execute("UPDATE detections SET runtime_fingerprint=? WHERE photo_id IN (?,?)",
+                    (COMPANION_FRAME_RUNTIME, *photo_ids[:2]))
+    db.commit()
+    job, runner = _make_job(), FakeRunner()
+    with pytest.raises(RuntimeError, match="differently cropped JPEG"):
+        run_pipeline_job(job, runner, db_path, ws_id, params)
+    updates = [kw for _, step, kw in runner.step_updates if step == "extract_masks" and "photo_issues" in kw]
+    assert updates[0]["photo_issues"][0]["count"] == 1
+    group = updates[-1]["photo_issues"][0]
+    assert group["count"] == 2
+    assert sorted(group["photo_ids"]) == photo_ids[:2]
+    assert sorted(group["filenames"]) == ["bird0.jpg", "bird1.jpg"]
+    assert "Reclassify the RAW" in group["message"]
+    assert _extract_masks_final_update(runner)["error_count"] == 2
+    assert job["result"]["stages"]["extract_masks"]["masked"] == 1
+    assert any(r.levelname == "ERROR" and "bird0.jpg" in r.message for r in caplog.records)

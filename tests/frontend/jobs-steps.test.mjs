@@ -113,3 +113,28 @@ test('a completed step with a summary no longer repeats its progress bar', () =>
   context.renderDetail(job('one', {progress: {current: 3, total: 12}}));
   assert.match(pane.innerHTML, /tree-step-bar/);
 });
+
+test('feature failures show the cause and open only the affected photos while running', () => {
+  const {context, pane} = harness();
+  const issue = {count: 50, photo_ids: Array.from({length:50}, (_, i) => i + 1),
+    filenames: ['bird.nef'], message: 'Reclassify the RAW.'};
+  context.renderDetail(job('one', {id:'extract_masks', error_count:50, photo_issues:[issue]}));
+  assert.match(pane.innerHTML, /Reclassify the RAW/);
+  assert.match(pane.innerHTML, /bird.nef and 49 more/);
+  assert.match(pane.innerHTML, /View 50 photos in Library/);
+  const filter = pane.innerHTML.match(/library\?filters=([^"]+)/)[1];
+  assert.deepEqual(JSON.parse(decodeURIComponent(filter)).root.rules,
+    [{field:'photo_ids', op:'in', value:issue.photo_ids}]);
+});
+
+test('earlier history shows a labeled exception sample without attributing it to the entire run', () => {
+  const {context, pane} = harness();
+  const row = job('one', {id:'extract_masks', status:'failed', error_count:120});
+  row.result = {stages:{extract_masks:{
+    failures:Array.from({length:120}, (_, i) => ({photo_id:i + 1, reason:'frame_needs_inspection'})),
+    outcomes:{samples:{failed:[{photo_id:6, error:'The box may come from a differently cropped JPEG.'}]}},
+  }}};
+  context.renderHistoryDetail(row);
+  assert.match(pane.innerHTML, /Example from photo 6 .*differently cropped JPEG/);
+  assert.match(pane.innerHTML, /View first 100 photos/);
+});
