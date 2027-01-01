@@ -68,6 +68,12 @@ Browse filters belong to their window. list_library_folders shows discovery
 settings. Search, editing and processing share the same catalog. Photo IDs
 are stable. Folder, collection and keyword IDs come from the list and search tools.
 
+For a multi-step task, first call get_workflow_guide with the relevant name:
+vireo-import (import and review), vireo-adjudicate-bursts (cull), vireo-export
+(curate and export), vireo-species-views (identification set), or
+vireo-audit-subjects (check subject evidence). Follow the photographer's scope
+and preferences. For a troubleshooting case, get_error_context includes the guide.
+
 Judging photos: never judge focus or sharpness from a thumbnail or a preview.
 Use view_photo(view="preview") for composition and pose,
 view_photo(view="subject") to identify the animal, and focus_crop, which shows
@@ -112,7 +118,10 @@ put another look in save_edit_copy, which leaves it alone.
 
 Exports: Undo cannot remove exported files. preview_export reports what would
 be written and returns a token; show the user the destination, and call
-start_export with that token. Follow the job with get_job and report what it
+start_export with that token. Preserve the preset's location choice unless
+the user requests an override. Without a preset, GPS is off by default. Check
+metadata.requested_fields and tell the user whether GPS will be included.
+Follow the job with get_job and report what it
 wrote, not what was asked for.
 
 Writing: set_flag, set_rating, add_keyword and remove_keyword change the
@@ -733,6 +742,7 @@ def keyword_paths(rows):
 def build_server(client: VireoClient):
     """Build the MCP server whose tools call Vireo through ``client``."""
     server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
+    _register_workflow_tools(server, client)
     _register_troubleshooting_tools(server, client)
     _register_catalog_tools(server, client)
     _register_library_tools(server, client)
@@ -755,15 +765,57 @@ def build_server(client: VireoClient):
     return server
 
 
-def _troubleshooting_guide():
-    """Use Vireo's bundled guide only, independent of the assistant's installed skills."""
+WORKFLOW_GUIDES = (
+    "vireo-import", "vireo-adjudicate-bursts", "vireo-export",
+    "vireo-species-views", "vireo-audit-subjects", "vireo-troubleshoot",
+)
+
+
+def _workflow_guide(name):
+    """Only read the guides shipped with this installation."""
+    if name not in WORKFLOW_GUIDES:
+        raise VireoError("Choose a guide from " + ", ".join(WORKFLOW_GUIDES))
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
-    path = root / "skills" / "vireo-troubleshoot" / "SKILL.md"
+    path = root / "skills" / name / "SKILL.md"
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return None  # Keep the diagnostic tools usable in an incomplete installation.
     return text.split("---\n", 2)[-1].strip()
+
+
+def _register_workflow_tools(server, client):
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
+    def get_workflow_guide(name: str | None = None) -> dict:
+        """Read a built-in Vireo skill before a multi-step task. Omit name to list
+        the guides for import, burst review, exports, species views, subject audits
+        and troubleshooting. No catalog connection or separate installation needed."""
+        if name is None:
+            return {"guides": list(WORKFLOW_GUIDES)}
+        guide = _workflow_guide(name)
+        if not guide:
+            raise VireoError("This guide is missing from the Vireo installation.")
+        return {"name": name, "guide": guide}
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    def run_subject_audit(offset: int = 0, limit: int = 20) -> dict:
+        """Run Audit > Subject evidence. Records the check time and finding count.
+        Leaves photos and labels unchanged. Returns counts and a page from each of
+        findings, review (Highlights candidates) and references. Each call reruns
+        the check, so the result may change while processing. Limit 1–50 per group."""
+        if offset < 0 or not 1 <= limit <= 50:
+            raise VireoError("Use a nonnegative offset and a limit from 1 to 50.")
+        report = client.get_json("/api/audit/subjects")
+        reasons = ("unnamed", "stale_mask", "stale_score", "unverified_box")
+        groups = ("findings", "review", "references")
+        totals = {key: len(report[key]) for key in groups}
+        end = offset + limit
+        return {
+            "totals": totals,
+            "counts": {key: sum(bool(row.get(key)) for row in report["findings"]) for key in reasons},
+            "next_offset": end if max(totals.values()) > end else None,
+            **{key: report[key][offset:end] for key in groups},
+        }
 
 
 def _register_troubleshooting_tools(server, client):
@@ -781,7 +833,7 @@ def _register_troubleshooting_tools(server, client):
         and environment with Vireo's troubleshooting guide. Use only the scoped
         diagnostic tools, never assume files are safe, and ask before taking action."""
         context = snapshot(case_id)["context"]
-        guide = _troubleshooting_guide()
+        guide = _workflow_guide("vireo-troubleshoot")
         if guide:
             context["troubleshooting_guide"] = guide
         return context
@@ -1905,8 +1957,12 @@ def _export_body(client, photo_ids, preset, destination, subfolder, include_loca
     if preset is not None and preset not in presets:
         raise VireoError(f"no export preset named {preset!r}; saved presets: {sorted(presets)}")
     body = dict(presets[preset], preset_name=preset) if preset is not None else {}
-    fields = [field for field in body.get("metadata_fields") or [] if field != "location"]
-    body["metadata_fields"] = [*fields, "location"] if include_location else fields
+    fields = list(body.get("metadata_fields") or [])
+    if include_location is True and "location" not in fields:
+        fields.append("location")
+    elif include_location is False:
+        fields = [field for field in fields if field != "location"]
+    body["metadata_fields"] = fields
     if destination is not None:
         body["destination"] = os.path.expanduser(destination)
     if subfolder is not None:
@@ -1965,7 +2021,7 @@ def _register_export_tools(server, client):
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
     def preview_export(
         photo_ids: list[int], preset: str | None = None, destination: str | None = None,
-        subfolder: str | None = None, include_location: bool = True, max_size: int | None = None,
+        subfolder: str | None = None, include_location: bool | None = None, max_size: int | None = None,
         version_id: str | None = None,
     ) -> dict:
         """What an export would write, and the ``token`` start_export needs.
@@ -1974,8 +2030,10 @@ def _register_export_tools(server, client):
         ``preset`` starts from a saved preset's settings; presets are not
         applied otherwise. ``destination`` is an absolute folder (``~`` works)
         and overrides the preset's; ``subfolder`` adds one folder inside it.
-        Location metadata is included unless ``include_location`` is false,
-        and ``without_coordinates`` lists photos that have none to include.
+        Omit ``include_location`` to keep the preset's metadata selection
+        (no location without a preset). True or false explicitly overrides
+        only GPS. Check ``metadata.requested_fields`` for the effective choice.
+        ``without_coordinates`` lists photos that have none to include.
         ``approximate_coordinates`` lists photos whose position is their named
         place's map point. The files mark those as manual positions.
         ``max_size`` limits the long edge in pixels. ``version_id`` exports a

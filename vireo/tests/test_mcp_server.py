@@ -100,7 +100,7 @@ def test_tools_are_the_documented_set(mcp):
     names = {tool.name for tool in anyio.run(server.list_tools)}
     assert names == {
         "list_photo_views", "browse_photo_view", "list_library_folders",
-        "vireo_status", "list_folders",
+        "vireo_status", "list_folders", "get_workflow_guide", "run_subject_audit",
         "get_error_context", "get_recent_errors", "get_job_logs", "get_system_health", "prepare_issue_report",
         "list_collections", "search_keywords", "search_photos",
         "find_photos_by_text", "get_photo", "view_photo", "burst", "list_bursts", "focus_crop",
@@ -183,11 +183,11 @@ def test_troubleshooting_tools_only_return_selected_evidence(app_and_db, mcp, mo
 
 def test_desktop_troubleshooting_reads_only_the_bundled_guide(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
-    assert mcp_server._troubleshooting_guide() is None
+    assert mcp_server._workflow_guide("vireo-troubleshoot") is None
     skill = tmp_path / "skills" / "vireo-troubleshoot" / "SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: test\n---\nBundled instructions", encoding="utf-8")
-    assert mcp_server._troubleshooting_guide() == "Bundled instructions"
+    assert mcp_server._workflow_guide("vireo-troubleshoot") == "Bundled instructions"
 
 
 def test_troubleshooting_rejects_unknown_or_stale_cases(app_and_db, mcp, monkeypatch):
@@ -1424,6 +1424,61 @@ def _finished(server, job_id):
     raise AssertionError(job)
 
 
+@pytest.mark.parametrize(("fields", "override", "expected"), [
+    (None, {}, []),
+    (None, {"include_location": True}, ["location"]),
+    (["species", "rating"], {}, ["species", "rating"]),
+    (["location", "rating"], {}, ["location", "rating"]),
+    (["location", "rating"], {"include_location": False}, ["rating"]),
+    (["location", "rating"], {"include_location": True}, ["location", "rating"]),
+    (["rating"], {"include_location": True}, ["rating", "location"]),
+])
+def test_export_location_follows_preset_unless_overridden(mcp, app_and_db, tmp_path, fields, override, expected):
+    server, db, transport = mcp
+    pid, _ = _editable_photo(db, tmp_path)
+    db.conn.execute("UPDATE photos SET latitude = 1, longitude = 2 WHERE id = ?", (pid,))
+    db.commit()
+    if fields is not None:
+        _preset(app_and_db[0], metadata_fields=fields)
+    preview = call(server, "preview_export", photo_ids=[pid], preset="Main" if fields is not None else None,
+                   destination=str(tmp_path / "out"), **override)
+    assert preview["metadata"]["requested_fields"] == expected
+    assert not any(c[1] == "/api/jobs/export" for c in transport.calls)
+
+
+def test_mcp_subject_audit_matches_vireo_and_limits_samples(mcp, monkeypatch):
+    server, _, transport = mcp
+    assert "nonnegative" in call_error(server, "run_subject_audit", offset=-1)
+    assert "1 to 50" in call_error(server, "run_subject_audit", limit=100)
+    assert not transport.calls
+    result = call(server, "run_subject_audit")
+    assert result["counts"] == transport.get_json("/api/audit/subjects/counts")
+    report = {"findings": [{"id": 1, "stale_mask": True, "stale_score": True},
+                           {"id": 2, "unverified_box": True}],
+              "review": [{"id": 3}], "references": []}
+    monkeypatch.setattr(transport, "get_json", lambda path: report)
+    first = call(server, "run_subject_audit", limit=1)
+    assert first["totals"] == {"findings": 2, "review": 1, "references": 0}
+    assert first["counts"] == {"stale_mask": 1, "stale_score": 1, "unverified_box": 1, "unnamed": 0}
+    assert first["findings"] == report["findings"][:1]
+    second = call(server, "run_subject_audit", offset=first["next_offset"], limit=1)
+    assert second["findings"] == report["findings"][1:]
+    assert second["next_offset"] is None and not second["review"]
+
+
+def test_workflow_guides_are_available_without_catalog_or_personal_files(mcp):
+    server, _, transport = mcp
+    names = call(server, "get_workflow_guide")["guides"]
+    assert set(names) == {p.parent.name for p in (REPO / "skills").glob("*/SKILL.md")}
+    for name in names:
+        data = call(server, "get_workflow_guide", name=name)
+        assert data["name"] == name
+        expected = (REPO / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        assert data["guide"] == expected.split("---\n", 2)[2].strip()
+    assert "Choose a guide" in call_error(server, "get_workflow_guide", name="../private")
+    assert not transport.calls
+
+
 def test_export_runs_what_the_preview_described(mcp, app_and_db, tmp_path):
     from metadata import find_exiftool
 
@@ -1437,7 +1492,8 @@ def test_export_runs_what_the_preview_described(mcp, app_and_db, tmp_path):
     out.mkdir()
     (out / "bird1.jpg").write_bytes(b"already here")
 
-    preview = call(server, "preview_export", photo_ids=[pid, hidden, pid], preset="Main", destination=str(out))
+    preview = call(server, "preview_export", photo_ids=[pid, hidden, pid], preset="Main", destination=str(out),
+                   include_location=True)
     assert preview["metadata"]["requested_fields"] == ["species", "rating", "location"]
     assert preview["settings"]["quality"] == 85
     assert preview["file_count"] == preview["with_coordinates"] == 1 and preview["without_coordinates"] == []
@@ -1466,15 +1522,17 @@ def test_export_runs_what_the_preview_described(mcp, app_and_db, tmp_path):
 def test_export_without_metadata_writes_the_listed_files(mcp, tmp_path):
     server, db, _ = mcp
     pid, _ = _editable_photo(db, tmp_path)
+    db.conn.execute("UPDATE photos SET latitude = 1, longitude = 2 WHERE id = ?", (pid,))
+    db.commit()
     out = tmp_path / "out"
-    preview = call(server, "preview_export", photo_ids=[pid], destination=str(out), subfolder="Robin 2024-01-15",
-                   include_location=False)
+    preview = call(server, "preview_export", photo_ids=[pid], destination=str(out), subfolder="Robin 2024-01-15")
     assert preview["metadata"]["metadata_free"] is True
-    assert preview["without_coordinates"] == [pid]
+    assert preview["with_coordinates"] == 1
     job = _finished(server, call(server, "start_export", token=preview["token"])["job_id"])
     assert job["status"] == "completed", job
     assert job["result"]["files"] == [f["path"] for f in preview["files"]]
-    assert (out / "Robin 2024-01-15" / "bird1.jpg").is_file()
+    with PILImage.open(out / "Robin 2024-01-15" / "bird1.jpg") as image:
+        assert 0x8825 not in image.getexif()  # GPSInfo
 
 
 def _change_export_input(db, pid, change, folder, out):
@@ -1525,7 +1583,8 @@ def test_start_export_refuses_when_the_preview_is_stale(mcp, app_and_db, tmp_pat
     db.commit()
     out = tmp_path / "out"
     out.mkdir()
-    preview = call(server, "preview_export", photo_ids=[pid], preset="Main", destination=str(out))
+    preview = call(server, "preview_export", photo_ids=[pid], preset="Main", destination=str(out),
+                   include_location=True)
     _change_export_input(db, pid, change, folder, out)
     assert "differ from the preview" in call_error(server, "start_export", token=preview["token"])
     assert not any(c[1] == "/api/jobs/export" for c in transport.calls)
@@ -1538,7 +1597,8 @@ def test_a_change_after_the_last_check_writes_nothing(mcp, app_and_db, tmp_path,
     _preset(app_and_db[0])
     pid, folder = _editable_photo(db, tmp_path)
     out = tmp_path / "out"
-    preview = call(server, "preview_export", photo_ids=[pid], preset="Main", destination=str(out))
+    preview = call(server, "preview_export", photo_ids=[pid], preset="Main", destination=str(out),
+                   include_location=True)
     original = transport.post_json
 
     def changed_first(path, body=None):

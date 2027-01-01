@@ -68,8 +68,25 @@ anything the preview described has changed. `get_job` follows any job.
 masks, quality and grouping the same way: the preview says what each stage would
 do and what the run would replace, and the run covers exactly the photos it
 described. `cancel_process` stops one.
-[`skills/`](../skills/README.md) holds instructions an assistant can follow to
-do a whole task with these tools.
+
+### Built-in workflows
+
+`get_workflow_guide()` lists the [bundled skills](../skills/README.md).
+Pass a name such as `vireo-import` to read the instructions without a
+catalog connection. The import guide covers transfer and verification in
+Vireo and review through the assistant. Starting an import review does
+not start a copy. `run_subject_audit` runs the same library check as Audit
+and records its time and finding count. It returns counts and paged
+findings, Highlights candidates and references. Each page reruns the check.
+
+**Location in exports.** Omit `include_location` in `preview_export` to
+inherit the preset's selection. Without a preset, this omits GPS. Passing
+`true` or `false` overrides only location. Earlier versions added location
+by default. Check `metadata.requested_fields` before using the preview token.
+Coordinates available on a photo need not be included in the export.
+
+### Species selection and review
+
 `best_of_each_species` and `choose_best_photo` list and settle the best photo of
 each species for a trip, a year or everything; see
 [the best photo of each species](#the-best-photo-of-each-species).

@@ -158,6 +158,14 @@ catalog is older, Vireo shows its path and schema version and leaves it unchange
 Keep the original if you need its edits or organization. If the catalog was
 created by a newer Vireo release, update Vireo rather than starting fresh.
 
+## Assistant workflows
+
+Connect an assistant in **Settings → Integrations → AI assistants** to use
+Vireo's [built-in guides](skills/README.md) for importing, reviewing bursts,
+checking subject evidence, editing, exporting and troubleshooting.
+Assistant exports respect the selected preset's GPS setting. Without a
+preset, they omit GPS unless you request it.
+
 ## Troubleshooting
 
 For a failed job or a job that completed with gaps, open **Jobs → Troubleshoot**.
