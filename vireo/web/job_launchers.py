@@ -45,6 +45,7 @@ from services.offline_removal import OfflineRemoval
 from services.photo_deletion import permanent_delete_error
 from services.preview_warmup import warm_previews
 from services.startup_tasks import metadata_repair_count
+from source_volumes import SourceOffline, SourceVolumes
 from web.background_jobs import make_background_job
 from web.request_args import (
     coerce_collection_id,
@@ -1531,6 +1532,7 @@ class _FullResolutionPreparation:
         serve_photo_preview: PreparedPhotoView,
     ) -> None:
         self.ctx = ctx
+        self.volumes = SourceVolumes(ctx.runner, job)
         self.job = job
         self.photo_ids = photo_ids
         self.selected_photos = selected_photos
@@ -1547,7 +1549,6 @@ class _FullResolutionPreparation:
         from offline_cache import (
             cache_photo_original,
             cleanup_preparation_offline_files,
-            original_preparation_guard,
             photo_source_matches,
         )
 
@@ -1564,10 +1565,9 @@ class _FullResolutionPreparation:
                     "preview_max_size",
                 ),
             )
-            self.folders = {
-                folder["id"]: folder["path"]
-                for folder in thread_db.folders.tree()
-            }
+            self.folders = thread_db.folders.paths_by_id({
+                photo["folder_id"] for photo in self.selected_photos.values()
+            })
             self.ready = 0
             self.copied = 0
             self.reused = 0
@@ -1585,10 +1585,9 @@ class _FullResolutionPreparation:
             for index, photo_id in enumerate(self.photo_ids, start=1):
                 if self.ctx.runner.is_cancelled(job["id"]):
                     break
-                # The lock must precede database transactions: other
-                # writers publish files before inserting their cache row.
-                with original_preparation_guard(self.vireo_dir, photo_id):
-                    filename = self._prepare_photo(photo_id)
+                filename = self.volumes.retry(self._prepare_locked, photo_id)
+                if filename is None:
+                    break
                 self._push_progress(index, filename)
 
             self._verify_ready_tiers()
@@ -1619,6 +1618,14 @@ class _FullResolutionPreparation:
                 )
             finally:
                 response.close()
+
+    def _prepare_locked(self, photo_id: int) -> str:
+        from offline_cache import original_preparation_guard
+
+        # Release the per-photo lock before parking. Revalidate the selected
+        # row under the lock each time, including after a reconnect.
+        with original_preparation_guard(self.vireo_dir, photo_id):
+            return self._prepare_photo(photo_id)
 
     def _prepare_photo(self, photo_id: int) -> str:
         """Cache, warm and settle one photo under its preparation lock.
@@ -1657,7 +1664,7 @@ class _FullResolutionPreparation:
         error = None
         try:
             cached = self.cache_photo_original(
-                thread_db, photo, self.vireo_dir, self.folders,
+                thread_db, photo, self.vireo_dir, self.folders, volumes=self.volumes,
             )
             cache_status = cached.get("status")
             if cache_status not in ("cached", "skipped"):
@@ -1679,6 +1686,8 @@ class _FullResolutionPreparation:
                 # photo ready prematurely.
                 if error is None and self.preview_sizes:
                     error = self._evicted_tier_error(photo_id, photo, is_pair)
+        except SourceOffline:
+            raise
         except Exception as exc:  # broad: per-photo boundary; the error is recorded for this photo
             thread_db.rollback()
             error = str(exc) or exc.__class__.__name__
@@ -1916,8 +1925,9 @@ def _run_offline_cache(
         ):
             raise ValueError("The selection changed. Select the photos again in Library.")
         photos_map = thread_db.photos.get_by_ids(photo_ids)
-        folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
+        folders = thread_db.folders.paths_by_id({p["folder_id"] for p in photos_map.values()})
 
+    volumes = SourceVolumes(ctx.runner, job)
     cached = 0
     skipped = 0
     failed = 0
@@ -1936,9 +1946,11 @@ def _run_offline_cache(
             job["errors"].append(f"Photo {pid}: not found")
         else:
             try:
-                result = cache_photo_original(
-                    thread_db, photo, vireo_dir, folders
+                result = volumes.retry(
+                    cache_photo_original, thread_db, photo, vireo_dir, folders, volumes=volumes,
                 )
+                if result is None:
+                    break
                 if result["status"] == "cached":
                     cached += 1
                     copied_bytes += int(result.get("bytes") or 0)

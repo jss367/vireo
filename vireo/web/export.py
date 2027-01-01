@@ -30,6 +30,7 @@ from services import (
     website_contenders,
 )
 from services.photo_versions import export_version_options
+from source_volumes import SourceVolumes
 from web.app_hooks import claim_search_lane
 from web.background_jobs import make_background_job
 
@@ -206,6 +207,7 @@ def _photo_export_work(
             progress_cb=progress_cb,
             cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
             cancel_only_check=lambda: ctx.runner.cancellation_requested(job["id"]),
+            volumes=SourceVolumes(ctx.runner, job),
         )
         exported_files = result.pop("files", [])
         result["revealed"] = bool(

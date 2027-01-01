@@ -26,6 +26,7 @@ from render_source import (
 from render_source import (
     recipe_source_dimensions as _recipe_source_dimensions,
 )
+from source_volumes import SourceOffline, SourceVolumes
 
 if TYPE_CHECKING:
     from db import Database
@@ -158,6 +159,7 @@ class _ThumbPass:
         scan_to_thumb: ScanQueue,
     ) -> None:
         self.run = run
+        self.volumes = SourceVolumes(run.runner, run.job, run.control.pause_checkpoint)
         self.raw_extensions = raw_extensions
         self.sentinel = sentinel
         self.filter_excluded = filter_excluded
@@ -268,7 +270,7 @@ class _ThumbPass:
         while True:
             # Continue draining after cancellation, but park before
             # taking another item when the whole pipeline is paused.
-            run.control.pause_checkpoint()
+            cancelled = run.control.pause_checkpoint()
             try:
                 item = self.scan_to_thumb.get(timeout=1.0)
             except queue.Empty:
@@ -280,23 +282,14 @@ class _ThumbPass:
             if item is self.sentinel:
                 break
             photo_id, photo_path = item
-            thumb = _ThumbPhoto(photo_id, photo_path)
-            try:
-                if not self._thumbnail_scanned_photo(thumb):
-                    continue
-            except Exception as exc:  # broad: per-photo boundary; the failure is recorded and the batch continues
-                self.failed += 1
-                self._record_failure(thumb.photo_id, thumb.photo_path, str(exc))
-                log.debug(
-                    "Thumbnail failed for photo %s", thumb.photo_id,
-                    exc_info=True,
-                )
+            if cancelled or not self._render_one(photo_id, photo_path):
+                continue
             # Use scan count directly regardless of whether scan has
             # completed yet — this avoids the total staying at 0/? when
             # the thumbnail worker catches up with scan before scan's
             # status flips to "completed".
             scan_total = run.stages["scan"].get("count", 0)
-            self._report_progress(thumb.photo_path, scan_total)
+            self._report_progress(photo_path, scan_total)
 
     def _thumbnail_owner(self, photo_id: int, canonical_path: str) -> PhotoRecord | None:
         """Return the row at ``photo_id`` if it names
@@ -390,8 +383,8 @@ class _ThumbPass:
         owner = self._thumbnail_owner(thumb.photo_id, canonical_path)
         if owner is None:
             return False
-        thumb_path = os.path.join(self.cache_dir, f"{thumb.photo_id}.jpg")
-        thumb.already_exists = self._already_cached(thumb_path)
+        if not thumb.already_exists:
+            self.volumes.check(os.path.dirname(canonical_path))
         thumb.recipe = self.thread_db.get_photo_edit_recipe(thumb.photo_id)
         # Unedited RAWs need catalog detail too: a missing, unreadable or
         # undecodable source must still be able to retry its paired JPEG.
@@ -444,6 +437,8 @@ class _ThumbPass:
             with contextlib.suppress(OSError):
                 os.remove(result_path)
             return False
+        if result_path is None:
+            self.volumes.check(os.path.dirname(canonical_path), refresh=True)
         self._tally(thumb, result_path, owner)
         return True
 
@@ -454,27 +449,39 @@ class _ThumbPass:
         coll_photos = self.filter_excluded(
             self.thread_db.collections.get_photos(run.collection_id, per_page=999999)
         )
-        folders = {f["id"]: f["path"] for f in self.thread_db.folders.tree()}
+        folders = self.thread_db.folders.paths_by_id({p["folder_id"] for p in coll_photos})
         total = len(coll_photos)
         for photo in coll_photos:
             if run.control.should_abort(run.abort):
                 break
             photo_id = photo["id"]
             folder_path = folders.get(photo["folder_id"], "")
-            thumb = _ThumbPhoto(photo_id, os.path.join(folder_path, photo["filename"]))
-            thumb_path = os.path.join(self.cache_dir, f"{photo_id}.jpg")
-            thumb.already_exists = self._already_cached(thumb_path)
+            path = os.path.join(folder_path, photo["filename"])
+            if self._render_one(photo_id, path, photo, folders):
+                self._report_progress(path, total)
+
+    def _render_one(
+        self, photo_id: int, path: str, photo: sqlite3.Row | None = None, folders: dict[int, str] | None = None,
+    ) -> bool:
+        """Rebuild mutable render state and revalidate ownership on every retry."""
+        def attempt() -> bool:
+            thumb = _ThumbPhoto(photo_id, path)
             try:
-                if not self._thumbnail_collection_photo(thumb, photo, folders, folder_path):
-                    continue
+                thumb.already_exists = self._already_cached(os.path.join(self.cache_dir, f"{photo_id}.jpg"))
+                if photo is None or folders is None:
+                    return self._thumbnail_scanned_photo(thumb)
+                return self._thumbnail_collection_photo(thumb, photo, folders, os.path.dirname(path))
+            except SourceOffline:
+                raise
             except Exception as exc:  # broad: per-photo boundary; the failure is recorded and the batch continues
+                if isinstance(exc, OSError):
+                    self.volumes.check(os.path.dirname(path), refresh=True)
                 self.failed += 1
-                self._record_failure(thumb.photo_id, thumb.photo_path, str(exc))
-                log.debug(
-                    "Thumbnail failed for photo %s", thumb.photo_id,
-                    exc_info=True,
-                )
-            self._report_progress(thumb.photo_path, total)
+                self._record_failure(photo_id, path, str(exc))
+                log.debug("Thumbnail failed for photo %s", photo_id, exc_info=True)
+                return True
+
+        return bool(self.volumes.retry(attempt, before_pause=self._flush_thumb_paths))
 
     def _thumbnail_collection_photo(
         self, thumb: _ThumbPhoto, photo: sqlite3.Row, folders: dict[int, str], folder_path: str,
@@ -484,6 +491,8 @@ class _ThumbPass:
         Returns False when the photo was already counted as failed and
         the per-photo progress update must be skipped.
         """
+        if not thumb.already_exists:
+            self.volumes.check(folder_path)
         thumb.recipe = self.thread_db.get_photo_edit_recipe(thumb.photo_id)
         if thumb.recipe:
             thumb.detail_photo = self.thread_db.photos.get(thumb.photo_id) or photo
@@ -512,6 +521,8 @@ class _ThumbPass:
                 thumb, fallback_photo, folder_path,
             )
         result_path = self._retry_with_working_copy(thumb, result_path)
+        if result_path is None:
+            self.volumes.check(folder_path, refresh=True)
         self._tally(thumb, result_path, photo)
         return True
 
@@ -755,11 +766,12 @@ def previews_stage(
         else:
             photos = thread_db.photos.list_page(per_page=999999)
 
-        folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
+        folders = thread_db.folders.paths_by_id({p["folder_id"] for p in photos})
         total = len(photos)
         generated, skipped, failed = _generate_previews(
             run, thread_db, photos, folders,
-            _PreviewTarget(preview_dir, max_size, base_dir, preview_quality),
+            _PreviewTarget(preview_dir, max_size, base_dir, preview_quality,
+                           SourceVolumes(run.runner, run.job, run.control.pause_checkpoint)),
         )
 
         # Enforce the final partial batch, including adopted files.
@@ -784,6 +796,7 @@ class _PreviewTarget:
     max_size: int
     base_dir: str
     preview_quality: int
+    volumes: SourceVolumes | None = None
 
 
 def _generate_previews(
@@ -802,6 +815,8 @@ def _generate_previews(
         if run.control.should_abort(run.abort):
             break
         outcome = _preview_photo(thread_db, photo, folders, target)
+        if outcome is None and run.control.cancellation_requested():
+            break
         if outcome == "generated":
             generated += 1
             if generated % PREVIEW_QUOTA_BATCH == 0 and i + 1 < total:
@@ -905,14 +920,18 @@ def _keep_existing_preview(
 def _materialize_photo_preview(
     thread_db: Database, photo: sqlite3.Row, detail_photo: PhotoRecord, folders: dict[int, str],
     cache_path: str, recipe: EditRecipe | None, target: _PreviewTarget,
-) -> _PreviewOutcome:
+) -> _PreviewOutcome | None:
     """Render one missing preview; return its stage outcome."""
     folder_path = folders.get(detail_photo["folder_id"])
     try:
-        materialized = materialize_preview(
+        assert target.volumes is not None
+        materialized = target.volumes.read(
+            folder_path, materialize_preview,
             thread_db,
             detail_photo,
             folder_path,
+            local=bool(detail_photo["working_copy_path"]),
+            errors=(ArtifactProducerFailed, PreviewMaterializationError, OSError),
             size=target.max_size,
             vireo_dir=target.base_dir,
             preview_quality=target.preview_quality,
@@ -937,6 +956,8 @@ def _materialize_photo_preview(
         # image_loader logged the source failure; count it
         # here so it remains visible in the stage rollup.
         return "failed"
+    if materialized is None:
+        return None
     if materialized.generated:
         return "generated"
     return "skipped"

@@ -21,6 +21,7 @@ from focus_point import FocusArea
 from resource_ledger import ResourceWaitCancelled
 from retained_regions import clears_floor, is_kept
 from services import detection_store
+from source_volumes import SourceVolumes
 
 if TYPE_CHECKING:
     import sqlite3
@@ -106,6 +107,7 @@ class _DetectBatchRun:
         already_detected_ids: set[int], cached_detections: DetectionMap,
     ) -> None:
         self.repair: Repair | None = None
+        self.volumes: SourceVolumes | None = None
         self.photos = photos
         self.folders = folders
         self.job = job
@@ -216,7 +218,15 @@ class _DetectBatchRun:
         self._resolve_threshold()
 
         focus = self.db.subjects.focus_point(photo["id"])
-        detections = detect_animals(image_path, focus=focus) if focus else detect_animals(image_path)
+
+        def detect() -> Any:
+            return detect_animals(image_path, focus=focus) if focus else detect_animals(image_path)
+
+        # Retry inference only before the detection write, with its lease released.
+        detections = (
+            self.volumes.read(folder_path, detect, failed=lambda found: found is None)
+            if self.volumes else detect()
+        )
 
         if detections is None:
             # Detector run itself failed (image decode error, ONNX
@@ -540,7 +550,7 @@ def _detect_batch(
     photos: Sequence[sqlite3.Row], folders: dict[int, str], runner: JobRunner | None, job: JobDict,
     reclassify: bool, db: Database, det_conf_threshold: float | None = None,
     already_detected_ids: set[int] | None = None, cached_detections: DetectionMap | None = None,
-    vireo_dir: str | None = None, repair: Repair | None = None,
+    vireo_dir: str | None = None, repair: Repair | None = None, volumes: SourceVolumes | None = None,
 ) -> tuple[DetectionMap, int, set[int]]:
     """Run MegaDetector on a batch of photos.
 
@@ -580,6 +590,7 @@ def _detect_batch(
     )
 
     run.repair = repair
+    run.volumes = volumes
     try:
         if detect_animals is None or get_primary_detection is None:
             run.mark_cached_photos_for_analysis()
@@ -588,6 +599,8 @@ def _detect_batch(
             detection_photos = photos
 
         for photo in detection_photos:
+            if volumes and runner and runner.cancellation_requested(job["id"]):
+                break
             if repair:
                 repair.detect(run, photo)
             else:
@@ -707,6 +720,7 @@ class _DetectSubjectsRun:
     ) -> None:
         self.photos = photos
         self.handoff = handoff
+        self.volumes = SourceVolumes(runner, job) if job.get("pausable") else None
         self.folders = folders
         self.runner = runner
         self.job = job
@@ -920,7 +934,7 @@ class _DetectSubjectsRun:
                 [photo], self.folders, runner, job, reclassify, self.db,
                 det_conf_threshold=self.det_conf_threshold,
                 already_detected_ids=self.already_detected_ids,
-                vireo_dir=self.vireo_dir,
+                vireo_dir=self.vireo_dir, volumes=self.volumes,
             )
         except ResourceWaitCancelled as exc:
             # A Stop during this photo's subject analysis lands after

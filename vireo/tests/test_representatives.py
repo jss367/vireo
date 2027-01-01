@@ -135,25 +135,20 @@ def test_keep_remembers_pair_and_only_revisits_affected_species(flock):
     assert next(iter(review.entries(db).values()))["photos"][0]["id"] == old
 
 
-def test_share_drop_during_comparison_retries_species_on_resume(flock, monkeypatch):
-    import volume_reachability
+def test_share_drop_during_comparison_retries_species_on_resume(flock, monkeypatch, photo_share):
 
     client, db, _, old, _ = flock
-    online = True
     inspected = []
     inspect = review.inspect_frame
 
     def disconnect(run, candidate, taxon_class):
-        nonlocal online
         inspected.append(candidate.pid)
         if len(inspected) == 1:
-            online = False
+            photo_share.online = False
             raise ValueError("source file missing")
         return inspect(run, candidate, taxon_class)
 
     monkeypatch.setattr(review, "inspect_frame", disconnect)
-    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
-    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: online)
     job_id = client.post(URL + "/review", json={"species": NAME}).json["job_id"]
     paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
     assert paused["status"] == "paused", paused
@@ -161,7 +156,7 @@ def test_share_drop_during_comparison_retries_species_on_resume(flock, monkeypat
     assert inspected == [old]
     assert not review.records(db, "pending")
     assert not representative_jobs._review_lock.locked()
-    online = True
+    photo_share.online = True
     assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
     job = wait_for_job_via_client(client, job_id)
     assert job["status"] == "completed", job
@@ -170,14 +165,14 @@ def test_share_drop_during_comparison_retries_species_on_resume(flock, monkeypat
     assert inspected[:2] == [old, old]
 
 
-def test_offline_review_keeps_pending_comparison_on_cancel(flock, monkeypatch):
+def test_offline_review_keeps_pending_comparison_on_cancel(flock, monkeypatch, photo_share):
     import site_selections
     import volume_reachability
 
     client, db, _, _, _ = flock
     pending = _check(client)
-    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
-    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: False)
+    photo_share.online = False
+    volume_reachability.photo_sources.mark_offline("/share")
     files = []
     monkeypatch.setattr(site_selections, "_files", lambda *args: files.append(args))
     job_id = client.post(URL + "/review", json={"species": NAME}).json["job_id"]

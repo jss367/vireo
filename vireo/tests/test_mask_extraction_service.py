@@ -548,3 +548,30 @@ def test_inference_error_is_retryable(db, tmp_path, extraction):
     assert db.conn.execute("SELECT segmentation_miss FROM photos WHERE id=?", (pid,)).fetchone()[0] is None
     extraction.deps.generate_mask = generate
     assert run(extraction)["masked"] == 1
+
+
+def test_share_loss_releases_mask_lock_before_retry(db, tmp_path, extraction, photo_share):
+    pid = seed_photo(db, tmp_path, "interrupted")
+    render = extraction.deps.render_proxy
+    attempts = []
+    paused = []
+    extraction.job["progress"] = {}
+
+    def disconnect(*args, **kwargs):
+        attempts.append(args[0])
+        if len(attempts) == 1:
+            photo_share.online = False
+            return None
+        return render(*args, **kwargs)
+
+    def pause(job_id, *, cause):
+        paused.append(not pipeline_locks._photo_mask_lock_for_tests(pid).locked())
+        photo_share.online = True
+        return True
+
+    extraction.runner.pause_job = pause
+    extraction.deps.render_proxy = disconnect
+    result = run(extraction)
+    assert paused == [True]
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert result["masked"] == 1 and not result["failed"]

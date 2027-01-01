@@ -69,12 +69,21 @@ restart button. Automatic jobs remain under the control of their scheduler.
 
 ## Disconnected photo storage
 
-A folder scan generates thumbnails only for photos it found. If the drive or
-network share stops responding during thumbnail generation or a species photo
-comparison, Vireo pauses the job and names the volume in Jobs. Reconnect it
-and choose **Resume** on the job. Vireo checks the volume again and retries
-the interrupted photo or species comparison. Completed work stays in place.
-A single missing photo on a reachable drive does not pause the job.
+A folder scan generates thumbnails only for photos it found. If a drive or
+network share disconnects, Jobs names the volume and pauses work that needs
+it. Vireo checks the volume about every 30 seconds and retries the interrupted
+item when storage responds. Choose **Resume** to check immediately after
+reconnecting. A separate manual pause stays in effect.
+
+These checks cover thumbnail and preview generation, subject detection,
+standalone classification and mask extraction, visual indexing, species
+comparisons, full-resolution preparation, caching originals, verifying file
+hashes, and reading photos for export. Jobs share the result for each volume.
+Cached previews can still be reused. A single missing file on a reachable
+drive follows the job’s normal error handling.
+
+The check applies before an export claims its output file. Vireo doesn’t
+automatically repeat writes, moves, or deletions when a drive returns.
 
 ## Low disk space
 

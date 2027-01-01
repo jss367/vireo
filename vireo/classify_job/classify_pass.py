@@ -17,6 +17,7 @@ from classify_job.store_predictions import _cached_prediction_taxonomy
 from keyword_normalization import folded_species_key as _folded_species_key
 from resource_ledger import ResourceWaitCancelled
 from services import detection_store
+from source_volumes import SourceVolumes
 
 if TYPE_CHECKING:
     import sqlite3
@@ -456,6 +457,7 @@ class _ClassifyPhotosPass:
         # fingerprint — matches the default used by classifier_runs.
         self.fp = model.labels_fingerprint or "legacy"
         self.reclassify = reclassify
+        self.volumes: SourceVolumes | None = None
 
         self.raw_results = []
         self.failed = 0
@@ -689,6 +691,12 @@ class _ClassifyPhotosPass:
         # prior fingerprint on those boxes would stay "newest" for their
         # detections and surface alongside the fallback output.
         if self.reclassify:
+            if self.volumes and not self._has_local_copy(photo):
+                # Do not start clearing predictions on an already disconnected drive.
+                self.volumes.retry(self.volumes.check, self.folders.get(photo["folder_id"]))
+                if self.runner.cancellation_requested(self.job["id"]):
+                    self.cancelled = True
+                    return
             with self.db.transaction():
                 self.db.predictions.clear(
                     model=self.model.model_name,
@@ -754,6 +762,19 @@ class _ClassifyPhotosPass:
             },
         )
 
+    def _has_local_copy(self, photo: sqlite3.Row) -> bool:
+        return bool(self.vireo_dir and photo["working_copy_path"])
+
+    def _load_input(
+        self, photo: sqlite3.Row, detection: DetectionDict | None,
+    ) -> tuple[Image.Image | None, str, str] | None:
+        if not self.volumes:
+            return _prepare_image(photo, self.folders, detection, vireo_dir=self.vireo_dir)
+        return self.volumes.read(
+            self.folders.get(photo["folder_id"]), _prepare_image, photo, self.folders, detection,
+            vireo_dir=self.vireo_dir, local=self._has_local_copy(photo), failed=lambda result: result[0] is None,
+        )
+
     def _classify_detections(
         self, photo: sqlite3.Row, photo_detections: list[DetectionDict], folder_path: str, image_path: str,
     ) -> None:
@@ -780,9 +801,11 @@ class _ClassifyPhotosPass:
                     item["_reviewer_box"] = snapshot
                 continue
 
-            img, det_folder_path, det_image_path = _prepare_image(
-                photo, self.folders, detection, vireo_dir=self.vireo_dir
-            )
+            loaded = self._load_input(photo, detection)
+            if loaded is None:
+                self.cancelled = True
+                break
+            img, det_folder_path, det_image_path = loaded
             if img is None:
                 self.failed += 1
                 continue
@@ -866,7 +889,11 @@ class _ClassifyPhotosPass:
             photo_level_fallback=True,
         ):
             return
-        img, folder_path, image_path = _prepare_image(photo, self.folders, None, vireo_dir=self.vireo_dir)
+        loaded = self._load_input(photo, None)
+        if loaded is None:
+            self.cancelled = True
+            return
+        img, folder_path, image_path = loaded
         if img is None:
             self.failed += 1
             return
@@ -915,6 +942,9 @@ def _classify_photos(
         photos, folders, detection_map, model, runner, job, db,
         vireo_dir, reclassify, non_animal_ids,
     )
+
+    if not finish_cleared_only and job.get("pausable"):
+        run.volumes = SourceVolumes(runner, job)
 
     for i, photo in enumerate(photos):
         if not finish_cleared_only and runner.is_cancelled(job["id"]):

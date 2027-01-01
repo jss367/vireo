@@ -59,7 +59,7 @@
   "pipeline_stages/detection.py": 5,
   "pipeline_stages/features.py": 4,
   "pipeline_stages/grouping.py": 4,
-  "pipeline_stages/media.py": 4,
+  "pipeline_stages/media.py": 3,
   "pipeline_stages/models.py": 4,
   "pipeline_stages/scanning.py": 5,
   "places.py": 2,

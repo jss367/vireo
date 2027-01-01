@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
     from db import Database
     from services.service_types import JsonDict
+    from source_volumes import SourceVolumes
 
 
 def setup_plan(db: Database) -> JsonDict:
@@ -30,7 +31,7 @@ def setup_plan(db: Database) -> JsonDict:
 
 def build_index(
     db: Database, plan: JsonDict, media_dir: str,
-    checkpoint: Callable[[], None], report: Callable[[JsonDict], None],
+    checkpoint: Callable[[], None], report: Callable[[JsonDict], None], *, volumes: SourceVolumes,
 ) -> JsonDict:
     """Fill gaps in increasing ID order. Each completed photo survives cancellation."""
     from classifier import ImageEncoder
@@ -62,7 +63,10 @@ def build_index(
             after = photo["id"]
             if interval.due(done, total, phase):
                 report(progress_event(phase, done, total, photo["filename"], unit="photos"))
-            image = load_working_image(photo, media_dir, folders={photo["folder_id"]: photo["path"]})
+            image = volumes.read(
+                photo["path"], load_working_image, photo, media_dir, folders={photo["folder_id"]: photo["path"]},
+                local=bool(photo["working_copy_path"]), failed=lambda image: image is None,
+            )
             if image is None:
                 failed += 1
                 if len(errors) < 10:

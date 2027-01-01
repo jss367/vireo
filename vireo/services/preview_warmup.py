@@ -20,6 +20,7 @@ from config import config_value
 from preview_cache import PREVIEW_QUOTA_BATCH
 from preview_cache import evict_if_over_quota as evict_preview_cache_if_over_quota
 from preview_materializer import PreviewMaterializationError, materialize_preview
+from source_volumes import SourceVolumes
 
 if TYPE_CHECKING:
     from sqlite3 import Row
@@ -60,6 +61,7 @@ class _PreviewWarmup:
         collection_id: int | None, photo_ids: Sequence[int] | None,
     ) -> None:
         self.runner = runner
+        self.volumes = SourceVolumes(runner, job)
         self.job = job
         self.thread_db = db
         self.vireo_dir = vireo_dir
@@ -94,7 +96,7 @@ class _PreviewWarmup:
 
         photos = self._photos()
 
-        self.folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
+        self.folders = thread_db.folders.paths_by_id({p["folder_id"] for p in photos})
         total = len(photos)
         job["_start_time"] = time.time()
 
@@ -229,10 +231,13 @@ class _PreviewWarmup:
     def _render_preview(self, photo: Row, detail_photo: Row, cache_path: str, recipe: JsonDict | None) -> None:
         folder_path = self.folders.get(detail_photo["folder_id"])
         try:
-            materialized = materialize_preview(
+            materialized = self.volumes.read(
+                folder_path, materialize_preview,
                 self.thread_db,
                 detail_photo,
                 folder_path,
+                local=bool(detail_photo["working_copy_path"]),
+                errors=(ArtifactProducerFailed, PreviewMaterializationError, OSError),
                 size=self.max_size,
                 vireo_dir=self.vireo_dir,
                 preview_quality=self.preview_quality,
@@ -254,6 +259,8 @@ class _PreviewWarmup:
                 photo["id"], exc, exc_info=True,
             )
         else:
+            if materialized is None:
+                return
             if materialized.generated:
                 self.generated += 1
             else:

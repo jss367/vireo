@@ -731,7 +731,7 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
 
 
 def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
-                  progress_cb=None, cancel_check=None, cancel_only_check=None):
+                  progress_cb=None, cancel_check=None, cancel_only_check=None, *, volumes=None):
     """Export photos with optional resize and renaming.
 
     Args:
@@ -784,7 +784,7 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
     """
     return _PhotoExportBatch(
         db, vireo_dir, photo_ids, destination, options,
-        progress_cb, cancel_check, cancel_only_check,
+        progress_cb, cancel_check, cancel_only_check, volumes,
     ).run()
 
 
@@ -931,7 +931,8 @@ class _PhotoExportBatch:
     """Per-run catalog inputs, output accounting, and metadata completion."""
 
     def __init__(self, db, vireo_dir, photo_ids, destination, options,
-                 progress_cb, cancel_check, cancel_only_check):
+                 progress_cb, cancel_check, cancel_only_check, volumes=None):
+        self.volumes = volumes
         self.vireo_dir = vireo_dir
         self.photo_ids = photo_ids
         self.destination = destination
@@ -1147,7 +1148,11 @@ class _PhotoExportBatch:
         if not destination_base:
             self.errors.append(f"{photo['filename']}: original folder unavailable")
             return
-        if not self.destination and not os.path.isdir(destination_base):
+        if not self.destination and not self._source_read(
+            photo, os.path.isdir, destination_base, failed=lambda exists: not exists,
+        ):
+            if self.cancel_check and self.cancel_check():
+                return
             # Do not recreate an offline volume's catalog path on the local
             # filesystem merely because a working copy can still be read.
             self.errors.append(
@@ -1166,6 +1171,22 @@ class _PhotoExportBatch:
 
         self._write_photo(photo, species_list, photo_destination, folder_path)
 
+    def _source_read(self, photo, read, *args, failed=None, **kwargs):
+        """Retry only before claiming an output or writing export history."""
+        if not self.volumes:
+            return read(*args, **kwargs)
+        return self.volumes.read(
+            self.folders.get(photo["folder_id"]), read, *args,
+            local=bool(self.destination and photo["working_copy_path"]),
+            failed=failed, errors=(OSError, ValueError), **kwargs,
+        )
+
+    def _has_source(self, photo, folder_path):
+        if folder_path and os.path.isfile(os.path.join(folder_path, photo["filename"])):
+            return True
+        source = self._source_path(photo)
+        return bool(source and os.path.isfile(source))
+
     def _write_photo(self, photo, species_list, photo_destination, folder_path):
         """Render one derivative and count it or queue its requested metadata."""
         pid = photo["id"]
@@ -1174,24 +1195,26 @@ class _PhotoExportBatch:
         try:
             # Preflight numbers existing sources, even if a later decode fails.
             # Only probe alternate sources when the original is unavailable.
-            if "{seq}" in self.template and not (
-                folder_path and os.path.isfile(os.path.join(folder_path, photo["filename"]))
+            if "{seq}" in self.template and not self._source_read(
+                photo, self._has_source, photo, folder_path, failed=lambda exists: not exists,
             ):
-                source_path = self._source_path(photo)
-                if not source_path or not os.path.isfile(source_path):
-                    raise FileNotFoundError("source file missing")
+                if self.cancel_check and self.cancel_check():
+                    return
+                raise FileNotFoundError("source file missing")
             requested_out_path = _export_requested_path(
                 photo, folder_path, photo_destination, self.template, self.output_ext,
                 _filename_subjects(species_list, self.ebird_names.get(pid)), self.seq_counters,
             )
             if requested_out_path is None:
                 raise ValueError("unsafe output path rejected")
-            img = load_export_image(
-                photo, self.vireo_dir, self.folders, recipe=self.edit_recipes.get(pid),
+            img = self._source_read(
+                photo, load_export_image, photo, self.vireo_dir, self.folders, recipe=self.edit_recipes.get(pid),
                 exif_data=self.exif_data_map.get(pid), max_size=self.max_size,
                 wc_max=self.wc_max,
                 output_ext=self.output_ext,
             )
+            if img is None:
+                return
             try:
                 out_path, output_stream = self._claim_output(photo, requested_out_path)
                 claimed_out_path = out_path

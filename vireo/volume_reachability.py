@@ -1213,6 +1213,12 @@ class VolumeReachability:
                 return None
             return reachable
 
+    def forget_success(self, root):
+        """Drop a suspect answer without clearing other volumes or a newer outage."""
+        with self._lock:
+            if root in self._verdicts and self._verdicts[root][0]:
+                del self._verdicts[root]
+
     def root_reachable(self, root):
         """Return the (cached or freshly probed) verdict for a mount root.
 
@@ -1240,6 +1246,10 @@ class VolumeReachability:
                 reachable = False
             with self._lock:
                 if generation == self._generation:
+                    # A walk can report a disconnect while the probe is in
+                    # flight. Its newer observation takes precedence.
+                    if root in self._verdicts:
+                        return self._verdicts[root][0]
                     self._verdicts[root] = (reachable, self._clock())
             if not reachable:
                 log.warning("Volume %s is not reachable", root)
@@ -1313,6 +1323,12 @@ _shared = VolumeReachability()
 def get_shared():
     """Process-wide gate shared by the navbar probe, walks, and scans."""
     return _shared
+
+
+# A busy NAS can miss a five-second interactive probe while still serving
+# photos. Share a more patient verdict across background readers, separate
+# from the walk timeouts reported to the navbar.
+photo_sources = VolumeReachability(probe=lambda root: probe_root(root, timeout=15))
 
 
 # How long a failed stall probe stands. Short, so a request made right after
@@ -1448,5 +1464,6 @@ def invalidate_caches():
     """
     _forget_wedged_probes()
     _shared.clear()
+    photo_sources.clear()
     _stall_probe.clear()
     _system_mount_roots(force_refresh=True)

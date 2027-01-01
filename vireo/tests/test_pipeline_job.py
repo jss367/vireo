@@ -6673,7 +6673,8 @@ def test_extract_masks_with_only_subthreshold_detections_keeps_process_green(
 
     def fake_detect_batch(batch, folders, runner, job, reclassify, db_,
                           det_conf_threshold=None, already_detected_ids=None,
-                          cached_detections=None, vireo_dir=None):
+                          cached_detections=None, vireo_dir=None, volumes=None):
+        assert volumes is not None
         return {}, 0, {p["id"] for p in batch}
 
     monkeypatch.setattr(classify_job, "_detect_batch", fake_detect_batch)

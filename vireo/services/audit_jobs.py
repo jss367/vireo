@@ -19,6 +19,7 @@ from services import workspace_folders
 from services.camera_clocks import check_camera_clocks
 from services.gps_jumps import check_gps_jumps
 from services.subject_audit import subject_audit
+from source_volumes import SourceVolumes
 
 if TYPE_CHECKING:
     from db import Database
@@ -109,6 +110,7 @@ class AuditJob:
     def __init__(self, db: Database, runner: JobRunner, job: JobDict) -> None:
         self.db = db
         self.runner = runner
+        self.volumes = SourceVolumes(runner, job, self.checkpoint)
         self.id = job["id"]
         self.review = job["config"].get("review")
         self.action = job["config"]["check"]
@@ -149,7 +151,7 @@ class AuditJob:
         stats = audit.verify_hashes(
             self.db, progress_cb=lambda i, n, f: self.progress(i - 1, n, f),
             should_cancel=self.cancelled, pause_requested=lambda: self.runner.pause_requested(self.id),
-            pause_callback=self.checkpoint, record=False, missing_cb=self.missing.append,
+            pause_callback=self.checkpoint, record=False, missing_cb=self.missing.append, volumes=self.volumes,
         )
         if stats["missing"] or stats["unreadable"]:
             self.units = 0  # Skipped bytes would make the next estimate too optimistic.

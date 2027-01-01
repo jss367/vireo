@@ -380,17 +380,15 @@ def test_generate_all_retries_when_raw_thumbnail_short_edge_is_smaller(
         assert img.size == (267, 400)
 
 
-def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_photo, monkeypatch):
+def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_photo, monkeypatch, photo_share):
     import thumbnails
-    import volume_reachability
     from wait import wait_for_job_via_client
 
     app, db, pid = client_with_photo
     client = app.test_client()
     render = MagicMock()
     monkeypatch.setattr(thumbnails, "generate_thumbnail", render)
-    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
-    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: False)
+    photo_share.online = False
     job_id = client.post("/api/jobs/thumbnails").json["job_id"]
     paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
     assert paused["status"] == "paused", paused
@@ -408,7 +406,6 @@ def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_phot
 def test_resume_looks_past_a_probe_wedged_on_the_old_mount(client_with_photo, monkeypatch):
     import threading
 
-    import source_volumes
     import volume_reachability
     from wait import wait_for_job_via_client
 
@@ -426,8 +423,10 @@ def test_resume_looks_past_a_probe_wedged_on_the_old_mount(client_with_photo, mo
 
     monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
     monkeypatch.setattr(volume_reachability, "_classify_generic_root", classify)
-    monkeypatch.setattr(source_volumes, "_probe",
-                        lambda root: volume_reachability._probe_root_generic(root, 0.2))
+    gate = volume_reachability.VolumeReachability(
+        probe=lambda root: volume_reachability._probe_root_generic(root, 0.2),
+    )
+    monkeypatch.setattr(volume_reachability, "photo_sources", gate)
     try:
         job_id = client.post("/api/jobs/thumbnails").json["job_id"]
         paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
@@ -440,16 +439,13 @@ def test_resume_looks_past_a_probe_wedged_on_the_old_mount(client_with_photo, mo
         wedged.set()
 
 
-def test_one_missing_file_on_reachable_share_does_not_pause(client_with_photo, monkeypatch):
-    import volume_reachability
+def test_one_missing_file_on_reachable_share_does_not_pause(client_with_photo, monkeypatch, photo_share):
     from wait import wait_for_job_via_client
 
     app, db, pid = client_with_photo
     folder_id = db.photos.get(pid)["folder_id"]
     with db.transaction():
         photo_ingest.add_photo(db, folder_id, "missing.jpg", ".jpg", 100, 1.0)
-    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
-    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: True)
     client = app.test_client()
     job_id = client.post("/api/jobs/thumbnails").json["job_id"]
     job = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
@@ -457,9 +453,8 @@ def test_one_missing_file_on_reachable_share_does_not_pause(client_with_photo, m
     assert job["progress"]["current"] == 2
 
 
-def test_raw_thumbnail_rechecks_the_share_before_using_a_stand_in(client_with_photo, monkeypatch):
+def test_raw_thumbnail_rechecks_the_share_before_using_a_stand_in(client_with_photo, monkeypatch, photo_share):
     import thumbnails
-    import volume_reachability
     from wait import wait_for_job_via_client
 
     app, db, pid = client_with_photo
@@ -468,16 +463,12 @@ def test_raw_thumbnail_rechecks_the_share_before_using_a_stand_in(client_with_ph
     with db.transaction():
         db.conn.execute("UPDATE photos SET filename='test.nef', extension='.nef', working_copy_path=? WHERE id=?",
                         (os.path.join(folder["path"], "test.jpg"), pid))
-    online = True
 
     def camera(*args, **kwargs):
-        nonlocal online
-        online = False
+        photo_share.online = False
         return None
 
     monkeypatch.setattr(thumbnails, "camera_rendering_source", camera)
-    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
-    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: online)
     job_id = client.post("/api/jobs/thumbnails").json["job_id"]
     paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
     assert paused["status"] == "paused", paused

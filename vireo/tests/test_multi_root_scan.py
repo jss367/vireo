@@ -51,9 +51,8 @@ def test_scan_only_checks_thumbnails_for_its_own_photos(app_and_db, tmp_path):
     assert not os.path.exists(unrelated)
 
 
-def test_scan_pauses_on_share_loss_and_retries_same_photo(app_and_db, tmp_path, monkeypatch):
+def test_scan_pauses_on_share_loss_and_retries_same_photo(app_and_db, tmp_path, monkeypatch, photo_share):
     import thumbnails
-    import volume_reachability
 
     app, _ = app_and_db
     client = app.test_client()
@@ -61,28 +60,24 @@ def test_scan_pauses_on_share_loss_and_retries_same_photo(app_and_db, tmp_path, 
     for i in range(6):
         _make_photo(root, f"photo-{i}.jpg")
 
-    online = True
     calls = []
     real = thumbnails.generate_thumbnail
 
     def render(pid, *args, **kwargs):
-        nonlocal online
         calls.append(pid)
         if len(calls) == 2:
-            online = False
+            photo_share.online = False
             return None
         return real(pid, *args, **kwargs)
 
     monkeypatch.setattr(thumbnails, "generate_thumbnail", render)
-    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
-    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: online)
     job_id = client.post("/api/jobs/scan", json={"root": str(root)}).json["job_id"]
     paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
     assert paused["status"] == "paused", paused
     assert "/share" in paused["progress"]["pause_reason"]
     assert paused["progress"]["current"] == 1
     assert len(calls) == 2
-    online = True
+    photo_share.online = True
     assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
     job = _wait_for_terminal(client, job_id)
     assert job["status"] == "completed", job

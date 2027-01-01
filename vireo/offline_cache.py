@@ -12,6 +12,7 @@ import weakref
 
 from file_replace import replace_file
 from sidecar_identity import SIDECAR_EXTENSION, stem_sidecar
+from source_volumes import SourceOffline
 
 # Weak values release idle locks without losing a lock held by a waiter.
 _original_locks = weakref.WeakValueDictionary()
@@ -182,10 +183,15 @@ def resolve_original_path(
     return source_path, False
 
 
-def cache_photo_original(db, photo, vireo_dir, folders):
+def cache_photo_original(db, photo, vireo_dir, folders, *, volumes=None):
     """Copy one photo's original and sidecar metadata into the offline cache."""
-    with original_preparation_guard(vireo_dir, photo["id"]):
-        return _cache_photo_original(db, photo, vireo_dir, folders)
+    try:
+        with original_preparation_guard(vireo_dir, photo["id"]):
+            return _cache_photo_original(db, photo, vireo_dir, folders, volumes)
+    except OSError:
+        if volumes:
+            volumes.check(folders.get(photo["folder_id"]), refresh=True)
+        raise
 
 
 def managed_offline_path(base, photo_id, family, relative):
@@ -400,7 +406,23 @@ def _cache_sidecar(vireo_dir, existing, column, src, src_exists, rel_expected):
     return rel, copied_bytes
 
 
-def _cache_photo_original(db, photo, vireo_dir, folders):
+def _source_available(folder_path, source_path, cache_intact, volumes):
+    if volumes:
+        try:
+            volumes.check(folder_path)
+        except SourceOffline:
+            if not cache_intact:
+                raise
+            return False
+    if os.path.isfile(source_path):
+        return True
+    if volumes and not cache_intact:
+        # Don't publish a missing-source row for a disconnected drive.
+        volumes.check(folder_path, refresh=True)
+    return False
+
+
+def _cache_photo_original(db, photo, vireo_dir, folders, volumes):
     folder_id = photo["folder_id"]
     now = time.time()
     existing = db.caches.offline_original_get(photo["id"])
@@ -425,7 +447,7 @@ def _cache_photo_original(db, photo, vireo_dir, folders):
     folder_path = folders[folder_id]
     source_path = os.path.join(folder_path, photo["filename"])
 
-    if not os.path.isfile(source_path):
+    if not _source_available(folder_path, source_path, cache_intact, volumes):
         return _missing_source_result(
             db, photo, existing, existing_path, cache_intact, now,
             error=f"source file missing: {source_path}", path=source_path,
