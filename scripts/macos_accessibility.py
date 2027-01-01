@@ -8,8 +8,9 @@ import AppKit
 import ApplicationServices as ax
 import Quartz
 
-# How long a control may be missing before moving focus to rebuild the tree.
-STALE_TREE_SECONDS = 4
+
+class MissingControl(TimeoutError):
+    """Accessibility never listed something the page should show."""
 
 
 def preflight():
@@ -59,24 +60,22 @@ class Desktop:
         self.app = ax.AXUIElementCreateApplication(process.pid)
         ax.AXUIElementSetMessagingTimeout(self.app, 2)
 
-    def wait(self, description, probe, timeout=15, *, refresh=False):
-        """Poll until probe answers. Pass refresh=True for a control on the page.
-
-        WebKit can keep an old AXChildren tree after the page changes, so a
-        control that is on screen stays missing until keyboard focus moves.
-        """
+    def wait(self, description, probe, timeout=15):
         deadline = time.monotonic() + timeout
-        next_refresh = time.monotonic() + STALE_TREE_SECONDS
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError(f"Vireo exited while waiting for {description} (code {self.process.returncode})")
             if result := probe():
                 return result
-            if refresh and time.monotonic() >= next_refresh:
-                self.refresh_focus()
-                next_refresh = time.monotonic() + STALE_TREE_SECONDS
             time.sleep(0.15)
         raise TimeoutError(f"Timed out waiting for {description}")
+
+    def find(self, description, probe, timeout=15):
+        """Wait for something the page shows, so that on_page() may reload it."""
+        try:
+            return self.wait(description, probe, timeout)
+        except TimeoutError as missing:
+            raise MissingControl(str(missing)) from missing
 
     def window(self):
         return next((w for w in attr(self.app, "Windows") or [] if attr(w, "Subrole") == "AXStandardWindow"), None)
@@ -98,7 +97,7 @@ class Desktop:
             item = self.find_id(name)
             return item if attr(item, "Enabled") else None
 
-        return self.wait(f"#{name}", ready, timeout, refresh=True)
+        return self.find(f"#{name}", ready, timeout)
 
     def named(self, name, role="AXButton", within="viewDialog"):
         def lookup():
@@ -112,7 +111,7 @@ class Desktop:
                     return item
 
         description = f"{name!r} in #{within}" if isinstance(within, str) else repr(name)
-        return self.wait(description, lookup, refresh=True)
+        return self.find(description, lookup)
 
     def fill(self, field, text):
         check(ax.AXUIElementSetAttributeValue(field, "AXFocused", True), "focus field")
@@ -161,10 +160,21 @@ class Desktop:
         web = next((e for e in descendants(self.window(), 6) if attr(e, "Role") == "AXWebArea"), None)
         return web is not None and attr(web, "Loaded") and not attr(web, "Busy")
 
-    def refresh_focus(self):
-        # After a modal or Settings section changes, WebKit can keep the old
-        # AXChildren until keyboard focus moves. Tab targets only this app.
-        self.shortcut(48)
+    def on_page(self, name, steps, bar="View", attempts=3):
+        """Open a page from the menu and run steps that are safe to repeat there.
+
+        WebKit sometimes stops listing part of a page to Accessibility after
+        the page changes, although it is on screen and works. Nothing done on
+        that page brings it back; a new load does.
+        """
+        for attempt in range(1, attempts + 1):
+            self.menu(name, bar)
+            try:
+                return steps()
+            except MissingControl as missing:
+                if attempt == attempts:
+                    raise
+                print(f"  {missing}. Opening {name} again")
 
     def show_menu(self, item):
         check(ax.AXUIElementPerformAction(item, "AXShowMenu"), "open context menu")
@@ -183,7 +193,7 @@ class Desktop:
                 (e for e in descendants(root) if attr(e, "Role") == "AXStaticText" and attr(e, "Value") == value), None
             )
 
-        return self.wait(repr(value), lookup, refresh=True)
+        return self.find(repr(value), lookup)
 
     def click(self, name, role="AXButton", within=None):
         press(self.named(name, role, within))

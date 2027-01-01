@@ -138,7 +138,6 @@ def import_and_flag(ui, source):
         "empty library",
         lambda: any(attr(e, "Value") == "Your library is empty" for e in descendants(ui.find_id("viewResults"))),
         timeout=30,
-        refresh=True,
     )
     print("Add one photo in place through Library folders")
     ui.expand("Folders")

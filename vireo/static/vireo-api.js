@@ -125,6 +125,11 @@
     navigationGraceEnds = 0;
   });
 
+  /** Whether a request that fails now may have been cancelled by a navigation. */
+  function isLeavingPage() {
+    return leftPage || Date.now() < navigationGraceEnds;
+  }
+
   /** @param {string} message */
   function raiseUnreachableNotice(message) {
     if (leftPage) return;
@@ -210,6 +215,7 @@
 
   var api = Vireo.api = Object.assign(Vireo.api || {}, {
     searchLaneHeaders: searchLaneHeaders, fetch: browserFetch, json: json, nativeFetch: nativeFetch,
+    isLeavingPage: isLeavingPage,
   });
   // Page requests can start even if the deferred navbar module fails to load.
   global.safeFetch = (input, init, options) => api.json(input, init, options);

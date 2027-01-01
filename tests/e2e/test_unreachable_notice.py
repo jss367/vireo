@@ -102,3 +102,24 @@ def test_a_held_notice_waits_for_a_later_navigation_too(live_server, page):
 
     page.clock.fast_forward(8000)
     assert [n["type"] for n in _stored_notices(page) if NOTICE in n["message"]] == ["error"]
+
+
+def test_only_a_page_that_is_leaving_logs_a_cancelled_request_quietly(live_server, page):
+    """WebKit rejects open requests with this TypeError when a page is left."""
+    logged = []
+    page.on("console", lambda message: logged.append((message.type, message.text)))
+    # A failed WebKit request has no stack, so the log falls back to its message.
+    reject = "() => { void Promise.reject(Object.assign(new TypeError('Load failed'), {stack: ''})); }"
+    page.goto(live_server["url"] + "/library")
+    page.wait_for_selector(".lv-card")
+
+    with page.expect_console_message(lambda m: "Unhandled promise rejection:" in m.text) as failure:
+        page.evaluate(reject)
+    assert failure.value.type == "error"
+    assert "Load failed" in failure.value.text
+
+    logged.clear()
+    with page.expect_console_message(lambda m: m.text == "Request cancelled by leaving the page"):
+        page.evaluate("() => { window.dispatchEvent(new Event('beforeunload')); }")
+        page.evaluate(reject)
+    assert not [text for _, text in logged if text.startswith("Unhandled promise rejection")]
