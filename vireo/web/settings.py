@@ -527,8 +527,14 @@ def _keep_install_local_settings(payload: JsonDict, current_raw: JsonDict) -> No
             schema.set_dotted(payload, secret_key, existing)
 
 
-def _apply_config_keyboard_shortcuts(body: JsonDict, current: JsonDict) -> str | None:
-    """Validate the complete draft before replacing any saved keyboard shortcuts."""
+def _apply_config_keyboard_shortcuts(
+    body: JsonDict, current: JsonDict, *, allow_conflicts: bool = False
+) -> str | None:
+    """Validate the complete draft before replacing any saved keyboard shortcuts.
+
+    ``allow_conflicts`` keeps conflicting assignments the way loading does, so
+    a restored backup with older bindings stays available for correction.
+    """
     import config as cfg
 
     raw = body.get("keyboard_shortcuts", {})
@@ -554,7 +560,7 @@ def _apply_config_keyboard_shortcuts(body: JsonDict, current: JsonDict) -> str |
             allowed.update(keyboard_shortcuts.INHERITED)
         validated[ctx] = {k: v for k, v in shortcuts.get(ctx, {}).items() if k in allowed}
     candidate = cfg._deep_merge(defaults, validated)
-    errors = keyboard_shortcuts.conflicts(candidate)
+    errors = {} if allow_conflicts else keyboard_shortcuts.conflicts(candidate)
     # An unrelated edit must not force the user to reset an older assignment.
     if errors and current.get("keyboard_shortcuts"):
         existing = keyboard_shortcuts.conflicts(current["keyboard_shortcuts"])
@@ -1300,7 +1306,11 @@ def create_settings_blueprint(
         _structured_import_errors(payload, errors)
         if not errors and "keyboard_shortcuts" in payload:
             normalized: JsonDict = {}
-            issue = _apply_config_keyboard_shortcuts(payload, normalized)
+            # Keep conflicts on import: older backups can carry bindings that
+            # loading preserves, and rejecting them would block the restore.
+            issue = _apply_config_keyboard_shortcuts(
+                payload, normalized, allow_conflicts=True
+            )
             if issue:
                 errors["keyboard_shortcuts"] = issue
             else:

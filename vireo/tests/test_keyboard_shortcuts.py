@@ -53,7 +53,7 @@ def test_normalized_spelling(raw, expected):
     ("browse", "rate_0", "0"), ("browse", "flag", "not-a-key"),
     ("pipeline_rapid_review", "apply", "x"),
 ])
-def test_invalid_draft_is_rejected_by_save_and_import(app_and_db, ctx, action, key):
+def test_invalid_draft_is_rejected_by_save(app_and_db, ctx, action, key):
     app, _ = app_and_db
     client = app.test_client()
     saved = client.get("/api/config").get_json()["keyboard_shortcuts"]
@@ -61,10 +61,34 @@ def test_invalid_draft_is_rejected_by_save_and_import(app_and_db, ctx, action, k
     draft[ctx][action] = key
     body = {"keyboard_shortcuts": draft}
     assert client.post("/api/config", json=body).status_code == 400
+    assert client.get("/api/config").get_json()["keyboard_shortcuts"] == saved
+
+
+def test_unsupported_key_is_rejected_by_import(app_and_db):
+    app, _ = app_and_db
+    client = app.test_client()
+    saved = client.get("/api/config").get_json()["keyboard_shortcuts"]
+    draft = deepcopy(saved)
+    draft["browse"]["flag"] = "not-a-key"
+    body = {"keyboard_shortcuts": draft}
     response = client.post("/api/settings/import", json={"json": json.dumps(body)})
     assert response.status_code == 400
     assert "keyboard_shortcuts" in response.get_json()["errors"]
     assert client.get("/api/config").get_json()["keyboard_shortcuts"] == saved
+
+
+def test_import_restores_backup_with_legacy_conflicting_binding(app_and_db):
+    """Loading keeps older bindings such as a bare navigation letter, so a backup does too."""
+    app, _ = app_and_db
+    client = app.test_client()
+    draft = client.get("/api/config").get_json()["keyboard_shortcuts"]
+    draft["navigation"]["dashboard"] = "d"
+    body = {"keyboard_shortcuts": draft, "write_location_keywords_to_xmp": True}
+    response = client.post("/api/settings/import", json={"json": json.dumps(body)})
+    assert response.status_code == 200
+    restored = client.get("/api/config").get_json()
+    assert restored["write_location_keywords_to_xmp"] is True
+    assert restored["keyboard_shortcuts"]["navigation"]["dashboard"] == "d"
 
 
 def test_remap_save_preserves_explicit_clear_and_queue_override(app_and_db):
