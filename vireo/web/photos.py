@@ -1355,7 +1355,8 @@ def create_photos_blueprint(
             ids = [row["id"] for row in rows]
             effective = db.get_effective_config(cfg.load())
             return ctx.start("analyze-subjects", lambda job: analyze_comparison(ctx, job, ids, comparison, effective),
-                             config={"photo_ids": ids, "requested_species": comparison.requested_species})
+                             config={"photo_ids": ids, "requested_species": comparison.requested_species,
+                                     "subject_overrides": {str(k): v for k, v in comparison.subject_overrides.items()}})
         pack = build_evidence_pack(
             db, photo_ids[0], rows,
             effective_cfg=db.get_effective_config(cfg.load()),
@@ -1581,6 +1582,7 @@ def create_photos_blueprint(
                                                results_dir=os.path.dirname(db_path),
                                                expected_primary_detection_id=expected_primary, expected_reviewer_revision=revision),
                          config={"photo_ids": ids, "workspace_id": db.catalog_key,
+                                 "expected_primary_detection_id": expected_primary, "expected_reviewer_revision": revision,
                                  **({"library_review_id": review} if review is not None else {})},
                          extra={"photo_ids": ids, "workspace_id": db.catalog_key})
 

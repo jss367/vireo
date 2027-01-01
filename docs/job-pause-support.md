@@ -3,13 +3,46 @@
 Use **Pause** on a running job on the Jobs page, then **Resume** to continue
 with its current progress. **Pausing…** means the worker is finishing its
 current photo, batch, request, or analysis stage. **Paused** means it reached
-a safe checkpoint. Resume requires the same running Vireo process; this is
-not a checkpoint that survives restarting the application.
+a safe checkpoint. This kind of Resume requires the same running Vireo process.
+
+When several jobs are visible under Active, **Pause shown** and **Resume shown**
+apply to eligible jobs matching the current filters. The count on each button
+shows how many jobs it targets. Jobs started after the click are unaffected.
+Bulk Resume skips automatic pauses such as a disconnected drive or low disk
+space. Check the reason on the individual job before resuming it manually.
+
+## Recovering a finished or interrupted run
+
+Open the job under History. The available action depends on the work and the
+inputs saved with that run.
+
+- **Resume job** starts a new run that checks for valid saved results and
+  reuses them. For example, previews already in the cache can be skipped.
+  Progress counts start over. An interrupted item may run again.
+- **Restart job** starts over using the saved choices and current library
+  settings. **Run again** does the same for completed jobs.
+- **Show later run** opens the follow-up. Repeating the same request opens
+  that run, even if it already finished. To run again, use the latest job.
+- Imports have separate controls for failed files, remaining parts and
+  interrupted imports. Follow the options shown on the import.
+
+Vireo checks the original scope and settings again at launch. A collection
+can have different members now. If the collection is missing or the saved
+settings are incomplete, return to the original tool. Moves, deletion,
+uploads, publishing and other actions requiring fresh review have no generic
+restart button. Automatic jobs remain under the control of their scheduler.
 
 ## Supported jobs
 
 | Work | Pause boundary |
 | --- | --- |
+| Assign locations, clean up duplicates | Between location batches or duplicate groups |
+| Submit iNaturalist observations | Between observations, after releasing the reader lock |
+| Recompute missed photos | During calculation, before saving |
+| Export or import cache bundles | During writing or validation, before the final commit |
+| Remove selected cache files | Between committed batches of up to 100 files |
+| Check folder availability, discover new images | Release resources before pausing and repeat the interrupted check on Resume |
+| Convert a video for playback | Stop the encoder and release its slot. Resume encodes this clip from the beginning. |
 | Review browsing caches, clear reviewed browsing caches | Between cache entries and before opening each source |
 | Prepare full resolution, generate previews, cache originals for offline use, release local originals | Between photos |
 | Generate thumbnails, extract subject masks | Between photos |
@@ -46,7 +79,7 @@ disk smaller than 200 GB). `vireo/disk_space_watch.py` holds the rules.
 
 ## Cancel and completion
 
-Cancelling a paused job wakes it so it can exit and perform its normal cleanup.
+Canceling a paused job wakes it so it can exit and perform its normal cleanup.
 Completed work remains subject to the job's usual cancellation behavior.
 An accepted pause during the final item is honored before the runner publishes
 completion, after the worker has released its resources. Completed file writes
@@ -64,9 +97,10 @@ These jobs deliberately remain without Pause in the current implementation:
 | Work Locally: stage, synchronize, or discard, for individual folders or the whole library | These transitions reserve folder or library state while switching between remote and local files. An indefinite pause can block other operations or leave a transition pending. |
 | Import photos in parts | This job only starts and follows the import, Process and move jobs of each part. Pause the one that is running. |
 | Batch deletion from the library or disk | Disk deletion and catalog reconciliation span multiple phases. Pausing between them could leave the catalog pointing to files already removed for an indefinite period. Verified memory-card deletion has a separate per-file protocol and supports pause. |
-| Create panoramas, analyze subjects, retry analysis | These paths delegate to external tools or analysis requests without coordinated pause checkpoints. |
-| Retained cache maintenance and cleanup | File deletion and catalog reconciliation run together without resumable batch checkpoints. |
-| Automatic startup backfills, missing-original scans, and new-image discovery | These are internal, ephemeral maintenance or discovery tasks rather than user-managed jobs. |
+| Create panoramas | The external tool runs without a coordinated pause checkpoint. |
+| Copy a catalog backup or prepare a restore | The copy supports cancellation. It cannot be suspended in place. |
+| Rank highlights, backfill working copies | These internal operations have no safe checkpoint. |
+| Clear grouping history or perform a single cleanup commit | The transaction or file deletion and catalog reconciliation must finish together. |
 
 Website publishing's final replacement step is also uninterrupted, even when
 Pause was available earlier in preparation. Once that commit step begins,
@@ -95,6 +129,12 @@ The long copy does not keep the sidecar lock held.
 
 ## Adding a new job
 
+Declare the history policy in `vireo/web/job_recovery.py`. Only allow a new
+run if the ordinary launcher can validate all required inputs, including
+scope. A missing selection must never expand to the whole library. Mark a
+worker incremental only if it checks existing results. Cover both an
+interrupted run and a repeat request in `vireo/tests/test_job_recovery.py`.
+
 Declare each job type in `vireo/job_runner/pause_policy.py`. Supported jobs
 default to pausable; exceptions must have an explanation that appears on the
 Jobs page. Unknown types without an explicit `pausable` declaration are rejected
@@ -108,7 +148,8 @@ cancellation itself, or `JobLaunch.checkpoint(job)` when cancellation should
 unwind the worker. Both retain the worker's local state during a pause.
 
 `job_runner.work_control.WorkControl` provides shared checkpoints, a nonblocking
-subprocess-stop probe, and an atomic commit boundary. `SerializedWork` releases
+subprocess-stop probe, and an atomic commit boundary. `repeat_on_pause` can unwind
+a repeatable unit before parking and retry it after Resume. `SerializedWork` releases
 and reacquires transfer locks around a pause. Read-only external commands can
 use `run_controlled_process`, which stops and reaps the subprocess before
 parking and restarts the command on Resume. A caller that verifies files before

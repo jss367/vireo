@@ -352,7 +352,7 @@ function historyChanged(data) {
     if (state.currentView === 'history') renderHistoryOverview();
     else if (state.selectedSource === 'history') {
       const selected = state.historyJobs.find(job => job.id === state.selectedJobId);
-      if (selected?.type === 'import-parts') renderHistoryDetail(selected);
+      if (selected?.type === 'import-parts' || selected?.recovery) renderHistoryDetail(selected);
     } else if (state.selectedSource === 'active') {
       const selected = state.activeJobs.find(job => job.id === state.selectedJobId);
       if (selected && !isLiveStatus(selected.status)) renderDetail(selected);

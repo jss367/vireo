@@ -5,6 +5,8 @@ considering pause is an error, rather than a silently missing control.
 """
 
 PAUSABLE_JOBS = frozenset({
+    "duplicate-cleanup", "assign-locations", "inat-submit", "recompute-misses",
+    "cache-import", "cache-export", "folder-health", "library-discovery",
     "representatives", "website-updates",
     "hdr", "focus-stack", "pipeline", "scan", "thumbnails", "duplicate-scan", "verify-hashes", "audit",
     "capture-time", "verify-models", "sharpness", "cull", "regroup",
@@ -16,7 +18,7 @@ PAUSABLE_JOBS = frozenset({
     "new_images_walk", "missing_originals_scan", "thumb_path_backfill",
     "thumbnail-camera-rendering", "preview-cache-maintenance", "catalog-backups",
     "label-list-species-ids", "exif_search_backfill", "retained-cache-maintenance",
-    "retained-cache-cleanup", "video-analysis", "video-scan", "subject-search",
+    "retained-cache-cleanup", "video-proxy", "video-analysis", "video-scan", "subject-search",
     "browsing-cache-review", "browsing-cache-cleanup",
     "analyze-subjects", "analysis-retry", "edit-suggestions", "video-frame",
     "card-cleanup-scan",
@@ -36,16 +38,7 @@ SNAPSHOT_REASON = (
 )
 
 UNPAUSABLE_JOBS = {
-    "duplicate-cleanup": "Cancel to stop after the current group or file batch.",
-    "assign-locations": "Cancel to stop after the current group of photos.",
-    "inat-submit": "Cancel to stop after the current observation.",
-    "recompute-misses": "The catalog updates the flags in one pass.",
     "cache-cleanup": "Removing confirmed files cannot be paused.",
-    "cache-import": "Importing a bundle cannot be paused.",
-    "cache-export": "Cancel to discard the unfinished bundle.",
-    "folder-health": "Cancel to stop checking folders.",
-    "library-discovery": "Cancel to stop checking watched folders.",
-    "video-proxy": "Cancel the conversion to stop preparing the playback copy.",
     "download-model": DOWNLOAD_REASON,
     "download-taxonomy": DOWNLOAD_REASON,
     "load-taxonomy": "Pause is unavailable while the taxonomy is loaded into the catalog.",

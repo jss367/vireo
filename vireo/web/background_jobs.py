@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Concatenate, Protocol
 
-from flask import Response, jsonify
+from flask import Response, g, has_request_context, jsonify
 from job_runner.work_control import JobCancelled as JobCancelled
 
 if TYPE_CHECKING:
@@ -108,6 +108,10 @@ class JobLaunch:
         (``pausable``, ``runtime_warning``, ``ephemeral``, ...).
         """
         kwargs.setdefault("workspace_id", self.workspace_id)
+        if has_request_context() and g.get("library_review"):
+            config = {**(config or {}), "review_required": True}
+        if has_request_context() and g.get("recovery_lineage"):
+            kwargs.setdefault("lineage", g.recovery_lineage)
         return self.runner.start(job_type, work, config=config, **kwargs)
 
     def start(

@@ -111,3 +111,23 @@ class SerializedWork:
 
     def __exit__(self, *exc):
         self._release()
+
+
+class _RepeatCheck(Exception):
+    """Unwind a read or rollback-safe check before parking its worker."""
+
+
+def repeat_on_pause(runner, job_id, run):
+    """Recheck from scratch after releasing a transaction or discovery lock."""
+    def probe():
+        if runner.cancellation_requested(job_id):
+            raise JobCancelled()
+        if runner.pause_requested(job_id):
+            raise _RepeatCheck()
+
+    while True:
+        try:
+            return run(probe)
+        except _RepeatCheck:
+            if runner.is_cancelled(job_id):
+                raise JobCancelled() from None

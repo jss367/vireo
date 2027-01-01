@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING, cast
 
 from app_paths import media_root
 from db import Database
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 from job_contract import ProgressInterval, counted_items, progress_event
 from job_runner.history import JobHistoryUnavailable
+from web import job_recovery
 from web.background_jobs import make_background_job
 from web.request_args import reject_visual_collection, too_many_photo_ids
 from werkzeug.exceptions import BadRequest
@@ -85,6 +86,7 @@ def create_jobs_blueprint(
     a visual-only collection gets a 400 instead of a widened scope.
     """
     blueprint = Blueprint("jobs", __name__)
+    job_recovery.register(blueprint, get_db, get_runner)
     background_job = make_background_job(get_runner, get_db, db_path, Database)
 
     def vireo_dir() -> str:
@@ -166,6 +168,7 @@ def create_jobs_blueprint(
                         for row in runner.get_history(db, limit=1, job_id=include)
                     ]
                 rows.extend(selected)
+            job_recovery.describe(rows, db)
             response = jsonify(rows)
             response.headers["X-Vireo-History-Has-More"] = "1" if more else "0"
             return response
@@ -191,6 +194,7 @@ def create_jobs_blueprint(
             return json_error(str(exc), 503, code="job_history_unavailable")
         if not rows:
             return json_error("job not found", 404)
+        job_recovery.describe(rows, get_db())
         row = rows[0]
         errors = row.get("errors")
         if not isinstance(errors, list):
@@ -255,6 +259,16 @@ def create_jobs_blueprint(
         return json_error(
             f"job cannot be resumed (status={job['status']})", 409,
         )
+
+    @blueprint.post("/api/jobs/control")
+    def api_jobs_control() -> ResponseReturnValue:
+        body = request.get_json(silent=True) or {}
+        ids, action = body.get("job_ids"), body.get("action")
+        if (action not in ("pause", "resume") or not isinstance(ids, list) or not ids
+                or not all(isinstance(key, str) and key for key in ids)):
+            return json_error("Choose jobs to pause or resume.")
+        changed = get_runner().control_many(dict.fromkeys(ids), get_db().catalog_key, resume=action == "resume")
+        return jsonify(changed=changed)
 
     @blueprint.post("/api/jobs/cancel-queued")
     def api_jobs_cancel_queued() -> ResponseReturnValue:
@@ -446,7 +460,7 @@ def create_jobs_blueprint(
                 return AuditJob(db, ctx.runner, job).run()
 
         job_id, joined, existing = ctx.runner.start_singleton(
-            "audit", work, config=config, workspace_id=ctx.workspace_id,
+            "audit", work, config=config, workspace_id=ctx.workspace_id, lineage=g.get("recovery_lineage"),
             singleton_key=f"{ctx.workspace_id}:{review or ''}", pausable=True,
         )
         if joined and existing and existing["config"]["check"] != config["check"]:
@@ -639,7 +653,9 @@ def create_jobs_blueprint(
 
         job_id, joined, _ = ctx.runner.start_singleton(
             "visual-index", work, singleton_key=plan["catalog"], workspace_id=ctx.workspace_id,
-            config={"model": plan["model"], "photo_count": plan["pending"]},
+            lineage=g.get("recovery_lineage"),
+            config={"model": plan["model"], "photo_count": plan["pending"],
+                    "model_id": plan["model_id"], "download_mb": plan["download_mb"]},
         )
         return jsonify(job_id=job_id, joined=joined)
 
@@ -922,7 +938,10 @@ def create_jobs_blueprint(
                 lock.release()
 
         return ctx.start(
-            "cull", work, pausable=True, config={"collection_id": collection_id},
+            "cull", work, pausable=True, config={
+                "collection_id": collection_id, "separate_file_types": separate_file_types,
+                "time_window": time_window, "phash_threshold": phash_threshold, "cross_bucket_merge": cross_bucket_merge,
+            },
         )
 
     @blueprint.post("/api/jobs/regroup")
@@ -954,7 +973,7 @@ def create_jobs_blueprint(
                 db_path=db_path,
             )
 
-        return ctx.start("regroup", work, config={"pipeline": pipeline_cfg}, pausable=True)
+        return ctx.start("regroup", work, config={"pipeline": pipeline_cfg, "collection_id": collection_id}, pausable=True)
 
     return blueprint
 

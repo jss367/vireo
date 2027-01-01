@@ -16,6 +16,7 @@
     "../vireo/static/jobs/move-route.js",
     "../vireo/static/jobs/outcome.js",
     "../vireo/static/jobs/polling.js",
+    "../vireo/static/jobs/recovery.js",
     "../vireo/static/jobs/selection.js",
     "../vireo/static/jobs/shared.js",
     "../vireo/static/jobs/source-cleanup.js",

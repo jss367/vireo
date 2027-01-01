@@ -117,6 +117,7 @@ export function updateList() {
   var running = filteredActiveJobs();
   html += '<div class="jobs-list-divider clickable' + (state.currentView === 'active' ? ' selected' : '') + '" data-view="active">Active' +
     (running.length > 0 ? ' (' + running.length + ')' : '') + '</div>';
+  html += renderBulkControls(running);
   html += renderOperations(running, 'active');
 
   jobsElement('activeList', HTMLElement).innerHTML = html;
@@ -259,4 +260,25 @@ export function bindJobListClicks() {
     var item = e.target.closest('[data-job-id]');
     if (item) selectJob(item.getAttribute('data-job-id') || '', item.getAttribute('data-job-source') || '');
   });
+}
+
+/** @param {JobsRow[]} rows @param {string} action */
+export function bulkTargets(rows, action) {
+  return rows.filter(job => job.pausable && job.cancellable !== false && !state.cancellingJobIds[job.id]
+    && (action === 'pause' ? job.status === 'running'
+      : (job.status === 'paused' || job.status === 'pausing') && !job.progress?.pause_reason)).map(job => job.id);
+}
+
+/** @param {JobsRow[]} rows */
+function renderBulkControls(rows) {
+  if (rows.length < 2) return '';
+  let controls = '';
+  for (const action of ['pause', 'resume']) {
+    const count = bulkTargets(rows, action).length;
+    if (!count) continue;
+    const label = action === 'pause' ? 'Pause shown' : 'Resume shown';
+    controls += '<button type="button" class="btn-retry" data-control-jobs="' + action + '"' +
+      (state.controlling ? ' disabled' : '') + '>' + label + ' (' + count + ')</button>';
+  }
+  return controls ? '<div class="job-bulk-controls">' + controls + '</div>' : '';
 }

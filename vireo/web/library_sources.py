@@ -6,6 +6,7 @@ import os
 from typing import TYPE_CHECKING
 
 from flask import jsonify, request
+from job_runner.work_control import repeat_on_pause
 from library_view import positive
 from services.library_sources import configure
 from services.library_watcher import LibrarySources
@@ -61,10 +62,12 @@ def register_sources(bp: Blueprint, get_db: GetDb, imports: ImportService) -> No
 
         def work(op: Operation) -> JsonDict:
             op.progress("Looking for new photos")
-            result = manager.check(op.db, body["id"], checkpoint=op.check)
+            result = repeat_on_pause(op.runner, op.id, lambda probe: manager.check(
+                op.db, body["id"], checkpoint=probe,
+            ))
             return op.response(jsonify(result), result["message"])
 
-        return start(ctx, "library-discovery", body, work)
+        return start(ctx, "library-discovery", body, work, config={"catalog": body["catalog"], "id": body["id"]})
 
     @bp.post("/api/library/folders")
     def manage() -> ResponseReturnValue:

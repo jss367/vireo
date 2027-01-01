@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import config
 from db import Database
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
+from job_runner.work_control import repeat_on_pause
 from repositories.videos import get_clip, list_clips, publish_analysis, update_review
 from services.local_folder import local_copy_scan_conflict, stage_pending_source_paths
 from services.local_workspace import has_local_workspace, stage_boundary_lock
@@ -84,9 +86,12 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
         cache = proxy_path(current_app.config["THUMB_CACHE_DIR"], row)
 
         def work(job: JobDict) -> JsonDict:
-            def checkpoint() -> None:
-                ctx.checkpoint(job)
-                checked_path(row)
+            def encode(probe: Callable[[], None]) -> None:
+                def checkpoint() -> None:
+                    probe()
+                    checked_path(row)
+
+                make_proxy(path, cache, checkpoint, progress=progress)
 
             duration = round(json.loads(row["metadata"]).get("duration") or 0)
 
@@ -96,12 +101,14 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
                     "total": duration, "current_file": f"{seconds:,} seconds encoded",
                 })
 
-            make_proxy(path, cache, checkpoint, progress=progress)
+            # Unwind the encoder and release its slot before parking.
+            repeat_on_pause(ctx.runner, job["id"], encode)
             return {"ready": True}
 
         job_id, _, _ = ctx.runner.start_singleton(
             "video-proxy", work, singleton_key=(ctx.workspace_id, row["digest"]),
-            workspace_id=ctx.workspace_id, config={"clip_id": clip_id}, pausable=False,
+            workspace_id=ctx.workspace_id, lineage=g.get("recovery_lineage"),
+            config={"clip_id": clip_id, "digest": row["digest"]},
         )
         return jsonify(job_id=job_id)
 
@@ -254,7 +261,8 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
 
         job_id, _, _ = ctx.runner.start_singleton(
             "video-analysis", work, singleton_key=(ctx.workspace_id, clip_id, row["digest"]),
-            workspace_id=ctx.workspace_id, config={"clip_id": clip_id},
+            workspace_id=ctx.workspace_id, lineage=g.get("recovery_lineage"),
+            config={"clip_id": clip_id, "digest": row["digest"]},
         )
         return jsonify(job_id=job_id)
 

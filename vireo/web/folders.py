@@ -23,6 +23,7 @@ from burst_evidence import (
 )
 from db import Database
 from flask import Blueprint, Response, current_app, jsonify, request
+from job_runner.work_control import repeat_on_pause
 from proc import no_window_kwargs
 from services import archive_changes, browse_queries, catalog_deletion, missing_originals, workspace_folders
 from services.folder_relocation import relocate_folder
@@ -194,8 +195,12 @@ def create_folders_blueprint(
         # flip — which must NOT reset the active Browse — from a real
         # library transition that still needs to notify Browse.
         ws_missing_before = {f["id"] for f in db.folders.missing()}
-        changed = (workspace_folders.check_folder_health(db, progress=progress, checkpoint=op.check)
-                   if op else workspace_folders.check_folder_health(db, progress=progress))
+        if op:
+            changed = repeat_on_pause(op.runner, op.id, lambda probe: workspace_folders.check_folder_health(
+                db, progress=progress, checkpoint=probe,
+            ))
+        else:
+            changed = workspace_folders.check_folder_health(db, progress=progress)
         # A folder flipping ok→missing turns every one of its photos into a
         # ghost, and missing→ok resurrects them. Either transition would
         # otherwise be masked by a ready /api/photos/missing cache until the

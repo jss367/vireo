@@ -323,6 +323,23 @@ class JobControl:
             self._pause_condition.notify_all()
         return True
 
+    def control_many(self, ids, workspace, *, resume):
+        """Act only on the selected live snapshot. Never clear a safety pause."""
+        changed = []
+        with self._pause_condition:
+            for job_id in ids:
+                job = self._jobs.get(job_id)
+                if not job or job.get("workspace_id") not in (workspace, None):
+                    continue
+                if resume:
+                    if (job.get("progress") or {}).get("pause_reason") or self._pause_causes.get(job_id) != {""}:
+                        continue
+                    if self.resume_job(job_id, cause=""):
+                        changed.append(job_id)
+                elif job["status"] == "running" and self.pause_job(job_id):
+                    changed.append(job_id)
+        return changed
+
     def cancellation_requested(self, job_id):
         """Report cancellation without waiting on a pause request.
 

@@ -437,11 +437,11 @@ class StartupTasks:
             "summary": "; ".join(parts) or "Catalog backups are already in place",
         }
 
-    def start_thumbnail_recheck(self) -> JsonDict:
+    def start_thumbnail_recheck(self, lineage: JobLineage | None = None) -> JsonDict:
         """Start or join an explicit catalog-wide thumbnail record recheck."""
         job_id, joined, _snapshot = self._app._job_runner.start_singleton(
             "thumb_path_backfill", self._recheck_thumbnail_paths,
-            singleton_key="thumbnail-recheck", workspace_id=None,
+            singleton_key="thumbnail-recheck", workspace_id=None, lineage=lineage,
             config={"trigger": "user"},
         )
         result = {"job_id": job_id, "joined": joined}

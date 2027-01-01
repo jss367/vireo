@@ -23,7 +23,7 @@ from typing import IO, TYPE_CHECKING
 
 from app_paths import media_root
 from config import config_value
-from flask import Blueprint, jsonify, make_response, request
+from flask import Blueprint, g, jsonify, make_response, request
 from keep_safety import review_culling_suggestions
 from photo_payload import attach_nested_edit_recipes
 from services import detection_store
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from computation_cache import ArtifactStore
     from db import Database
     from flask.typing import ResponseReturnValue
+    from job_runner.lineage import JobLineage
     from services.service_types import JsonDict, JsonError
     from web.background_jobs import JobLaunch
     from web.web_types import AppConfig, GetDb
@@ -43,7 +44,7 @@ log = logging.getLogger(__name__)
 
 def create_caches_blueprint(
     get_db: GetDb, json_error: JsonError, db_path: str, config: AppConfig,
-    *, start_thumbnail_recheck: Callable[[], JsonDict],
+    *, start_thumbnail_recheck: Callable[[JobLineage | None], JsonDict],
 ) -> Blueprint:
     """Build the derived-caches blueprint.
 
@@ -57,7 +58,7 @@ def create_caches_blueprint(
     @blueprint.route("/api/thumbnail-cache/recheck", methods=["POST"])
     def api_thumbnail_cache_recheck() -> ResponseReturnValue:
         """Reconcile recorded thumbnail presence across the whole catalog."""
-        return jsonify(start_thumbnail_recheck()), 202
+        return jsonify(start_thumbnail_recheck(g.get("recovery_lineage"))), 202
 
     @blueprint.route("/api/detections/<int:photo_id>")
     def api_detections(photo_id: int) -> ResponseReturnValue:
@@ -107,7 +108,7 @@ def create_caches_blueprint(
             reply = export_cache(op.db, requested, None, op)
             return op.response(reply, "Analysis results ready to download")
 
-        return start_operation(ctx, "cache-export", requested, work)
+        return start_operation(ctx, "cache-export", requested, work, config={"types": requested})
 
     def export_cache(db: Database, requested: str, device: str | None,
                      op: Operation | None = None) -> ResponseReturnValue:
@@ -135,7 +136,7 @@ def create_caches_blueprint(
                 if artifact["type"] in artifact_types
             ]
             if op:
-                op.check()
+                op.ctx.checkpoint(op.job)
                 op.progress("Writing analysis bundle")
                 op.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             fd, temp_path = tempfile.mkstemp(suffix=".vireo-cache", dir=op.directory if op else None)

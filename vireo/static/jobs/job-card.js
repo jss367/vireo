@@ -223,6 +223,7 @@ function jobElapsed(job, isLive) {
 
   html += renderImportRecovery(job, isLive);
   html += renderPartsRecovery(job);
+  if (!isLive && job.recovery) html += renderRecovery(job);
 
   // Pause reason banner: when classify (or any pipeline stage) parks the
   // job on an outage — a dropped share, a missing volume, a disk that is
@@ -232,6 +233,13 @@ function jobElapsed(job, isLive) {
   var pauseReason = job.progress && job.progress.pause_reason;
   if (pauseReason && (job.status === 'pausing' || job.status === 'paused')) {
     html += '<div class="job-pause-banner">' + escapeHtml(pauseReason) + '</div>';
+  }
+  if (isLive && job.pausable && job.type === 'video-proxy') {
+    html += '<div class="job-provenance">Pausing stops conversion. Resume starts this clip from the beginning.</div>';
+  }
+  if (isLive && (job.type === 'folder-health' || job.type === 'library-discovery') &&
+      (job.status === 'pausing' || job.status === 'paused')) {
+    html += '<div class="job-provenance">Resume repeats the interrupted folder check.</div>';
   }
   if (isLive && job.progress && job.progress.space_warning) {
     html += '<div class="job-pause-banner">' + escapeHtml(job.progress.space_warning) + '</div>';
@@ -403,4 +411,26 @@ function auditLink(job) {
   const hash = cfg.check && !['all', 'photos', 'outstanding'].includes(cfg.check) ? '#' + encodeURIComponent(cfg.check) : '';
   return '<a class="job-audit-link" href="/audit?' + escapeAttr(params.toString() + hash) + '">' +
     'Open audit results <span aria-hidden="true">→</span></a>';
+}
+
+/** @param {JobsRow} job */
+function renderRecovery(job) {
+  const recovery = job.recovery;
+  if (!recovery) return '';
+  if (recovery.reason) return '<div class="job-recovery">' + escapeHtml(recovery.reason) + '</div>';
+  const child = recovery.child || state.activeJobs.concat(state.historyJobs)
+    .find(row => row.parent_job_id === job.id && row.type === job.type)?.id;
+  if (child) return '<div class="job-recovery"><button class="btn-retry" data-show-job="' +
+    escapeAttr(child) + '">Show later run</button></div>';
+  if (!recovery.restart) return '';
+  const pending = state.restarting.has(job.id);
+  const label = job.status === 'completed' ? 'Run again' : recovery.resume ? 'Resume job' : 'Restart job';
+  let note = recovery.resume ? 'Starts a new run and reuses valid results. Counts start over.'
+    : 'Starts over with the saved choices and current library settings.';
+  if (job.type === 'fetch-labels') note += ' The downloaded list becomes the active species list.';
+  if (job.type === 'sharpness') note += ' Group favorites may be flagged.';
+  if (job.type === 'catalog-backup') note = 'Creates a new backup of the current catalog.';
+  return '<div class="job-recovery"><button class="btn-retry" data-restart-job="' + escapeAttr(job.id) +
+    '"' + (pending ? ' disabled' : '') + '>' + (pending ? 'Starting…' : label) + '</button>' +
+    '<span>' + escapeHtml(note) + '</span></div>';
 }

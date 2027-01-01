@@ -229,7 +229,7 @@ def create_duplicates_blueprint(
             resolved: list[JsonDict] = []
             skipped: list[JsonDict] = []
             for index, digest in enumerate(hashes):
-                if op.runner.cancellation_requested(op.id):
+                if op.runner.is_cancelled(op.id):
                     break
                 op.progress("Resolving duplicates", index, len(hashes), unit="groups")
                 group = duplicate_resolution.bulk_resolve_by_folder(op.db, [digest], folder)
@@ -260,7 +260,7 @@ def create_duplicates_blueprint(
 
     def trash_batches(op: Operation, targets: list[int], summary: JsonDict) -> str:
         for index in range(0, len(targets), 25):
-            if op.runner.cancellation_requested(op.id):
+            if op.runner.is_cancelled(op.id):
                 break
             chunk = targets[index:index + 25]
             if not index:

@@ -85,7 +85,7 @@ class Operation:
             self.runner.update_step(self.id, step, progress=data)
 
     def bundle_progress(self, phase: str, current: int, total: int) -> None:
-        self.check()
+        self.ctx.checkpoint(self.job)
         self.progress(phase, current, total, unit="results")
 
     def checkpoint_result(self, **values: Any) -> None:
@@ -112,7 +112,8 @@ class Operation:
 
 
 def start(ctx: JobLaunch, kind: str, inputs: Any, work: Callable[[Operation], JsonDict],
-          *, config: JsonDict | None = None, exclusive: bool = False) -> ResponseReturnValue:
+          *, config: JsonDict | None = None, exclusive: bool = False,
+          pausable: bool | None = None) -> ResponseReturnValue:
     """Capture only submitted values. Reopen the review projection on the worker."""
     app = cast(Any, current_app)._get_current_object()
     review = request.headers.get("X-Vireo-Review") or None
@@ -134,7 +135,8 @@ def start(ctx: JobLaunch, kind: str, inputs: Any, work: Callable[[Operation], Js
 
     job_id, joined, existing = ctx.runner.start_singleton(
         kind, run, singleton_key=key, workspace_id=ctx.workspace_id,
-        config={**(config or {}), "operation_key": signature},
+        config={**(config or {}), "operation_key": signature, "review": review},
+        lineage=g.get("recovery_lineage"), pausable=pausable,
     )
     if joined and existing and (existing.get("config") or {}).get("operation_key") != signature:
         return json_error("Another operation of this kind is running. Check Jobs before starting another.", 409)
@@ -189,7 +191,7 @@ def _delete_batches(op: Operation, action: Callable[[Database, JsonDict], Respon
     completed = deleted = 0
     op.progress(label, total=len(files), unit="files")
     for offset in range(0, len(files), 100):
-        if op.runner.cancellation_requested(op.id):
+        if op.runner.is_cancelled(op.id):
             break
         batch = files[offset:offset + 100]
         reply = current_app.make_response(action(op.db, {**body, "files": batch}))
@@ -214,8 +216,10 @@ def cache_action(get_db: GetDb, label: str, *, file_batches: bool = False) -> Ca
             if request.headers.get("Prefer") != "respond-async":
                 return action(get_db(), body)
 
+            batched = file_batches and isinstance(body.get("files"), list) and bool(body["files"])
+
             def work(op: Operation) -> JsonDict:
-                if file_batches and isinstance(body.get("files"), list) and body["files"]:
+                if batched:
                     return _delete_batches(op, action, body, label)
                 op.progress(label)
                 op.commit_phase()
@@ -229,6 +233,8 @@ def cache_action(get_db: GetDb, label: str, *, file_batches: bool = False) -> Ca
                     result.update(ok=False, summary=f"{label} · {message}", errors=[message])
                 return result
 
-            return operation_job(lambda ctx: start(ctx, "cache-cleanup", [label, body], work, exclusive=True))()
+            return operation_job(lambda ctx: start(
+                ctx, "cache-cleanup", [label, body], work, exclusive=True, pausable=batched,
+            ))()
         return dispatch
     return decorate
