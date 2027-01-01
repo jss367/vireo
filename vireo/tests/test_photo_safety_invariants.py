@@ -509,6 +509,44 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
             assert bool(error) == backup.exists() == (change != "none")
             assert _sha256(photo) == before
 
+    @precondition(lambda self: sys.platform != "win32")
+    @rule(data=st.data(), change=st.sampled_from(("none", "photo", "backup", "changes")))
+    def rewrite_photo_on_the_nas(self, data, change):
+        """The NAS replaces a photo only with the verified bytes, and keeps the original."""
+        from fake_nas import write_fake_ssh
+        from file_delta import describe_changes
+        from import_job.remote_view import RemoteDestination
+
+        photos = list(self._disk_snapshot())
+        if not photos:
+            return
+        source = Path(data.draw(st.sampled_from(sorted(photos))))
+        with tempfile.TemporaryDirectory(dir=self.root) as directory:
+            photo, backup = Path(directory, source.name), Path(directory, source.name + "_original")
+            shutil.copyfile(source, photo)
+            original = photo.read_bytes()
+            corrected = original[:40] + b"corrected time" + original[50:]
+            pieces = describe_changes(original, corrected)
+            before = _sha256(photo)
+            if change == "photo":
+                photo.write_bytes(b"edited since it was read")
+            elif change == "backup":
+                backup.write_bytes(b"an earlier backup")
+            elif change == "changes":
+                pieces = [*pieces, b"damaged in transit"]
+            found = {path: path.read_bytes() for path in Path(directory).iterdir()}
+            nas = RemoteDestination(
+                {"host": "nas", "user": "me", "port": 22, "ssh_bin": write_fake_ssh(Path(self.root))},
+                remote_root=directory, mount_root=directory)
+            try:
+                nas.rewrite(str(photo), str(backup), pieces,
+                            before=before, after=hashlib.sha256(corrected).hexdigest())
+                found = {photo: corrected, backup: original}
+                assert change == "none"
+            except OSError:
+                assert change != "none"
+            assert {path: path.read_bytes() for path in Path(directory).iterdir()} == found
+
     @rule(card=st.sampled_from(CARDS), content=st.binary(min_size=1, max_size=64))
     def copy_video_alongside_photos(self, card, content):
         """A same-name collision preserves both originals and all photo bytes."""

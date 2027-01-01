@@ -136,6 +136,26 @@ def parse_mount_output(text):
     return rows
 
 
+def mounted_from(path, run=subprocess.run):
+    """The server address of the SMB share ``path`` lies on, or None.
+
+    A share can be mounted from an address the saved target does not name,
+    for example over a VPN where the NAS's ``.local`` name does not resolve.
+    ``mount`` asks the server about each share, which takes over 10 seconds
+    while a slow link is busy, so this waits up to a minute.
+    """
+    try:
+        r = run(["mount"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    path = os.path.normpath(path)
+    found = [
+        row for row in parse_mount_output(r.stdout or "") if row["fs_type"] == "smbfs"
+        and (path == row["mount_point"] or path.startswith(row["mount_point"].rstrip("/") + "/"))
+    ]
+    return max(found, key=lambda row: len(row["mount_point"]))["host"] if found else None
+
+
 def _reverse_dns(ip):
     """Default resolver: PTR lookup with a hard 2s cap — gethostbyaddr has
     no timeout parameter and can hang for many seconds on networks that

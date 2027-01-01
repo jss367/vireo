@@ -8,7 +8,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 
@@ -351,10 +351,10 @@ def _timestamp_from_exif_group(exif_group):
         return None
 
 
-def _refresh_photo_metadata(db, photo, verified, primary):
+def _corrected_row(verified, primary):
     """Read the full metadata for the catalog only after checking image and time fields."""
-    metadata_path = verified.original.path
-    metadata = extract_metadata([metadata_path]).get(metadata_path)
+    content = verified.content_path
+    metadata = extract_metadata([content]).get(content)
     if not metadata:
         raise ValueError("Could not read the corrected metadata")
     exif = metadata.get("EXIF", {})
@@ -363,14 +363,14 @@ def _refresh_photo_metadata(db, photo, verified, primary):
     verified.check_paths()
     if (timestamp, offset) != (verified.after_time, verified.after_offset):
         raise ValueError("Catalog metadata differs from the verified capture time")
+    metadata, size, mtime = verified.catalog_file(metadata)
     updates = ["exif_data=?", "timestamp=?"]
     params = [json.dumps(metadata), timestamp]
     # An online companion can supply the time, never the missing RAW's identity.
     if primary:
-        stat = os.stat(metadata_path)
         updates.extend(["file_hash=?", "file_size=?", "file_mtime=?", "hash_status=NULL", "hash_checked_at=NULL"])
-        params.extend([verified.corrected_hash, stat.st_size, stat.st_mtime])
-    db.photos.update_capture_time(photo, updates, params)
+        params.extend([verified.corrected_hash, size, mtime])
+    return updates, params
 
 
 def _capture_time_command(exiftool, paths, photo_shift, target_offset_str):
@@ -391,25 +391,7 @@ def _capture_time_command(exiftool, paths, photo_shift, target_offset_str):
     return cmd
 
 
-def _write_capture_time(db, cmd, photo, paths, catalog_paths, minutes, target):
-    """Keep originals recoverable even when only part of a pair was written."""
-    primary = paths[0] == catalog_paths[0]
-    # A shared shift preserves the instant only for files with the same
-    # starting offset. Check companions before ExifTool touches either file.
-    before = parse_offset_minutes(_capture_offset(photo))
-    preserve = target and before is not None and parse_offset_minutes(target) == before + minutes
-    sources = [
-        verification.preflight(cmd[0], path, photo["file_hash"], _capture_datetime(photo), _capture_offset(photo))
-        if path == catalog_paths[0] else verification.preflight(
-            cmd[0], path, expected_offset=_capture_offset(photo) if preserve else None
-        )
-        for path in paths
-    ]
-    log.info(
-        "Running ExifTool capture-time adjustment for photo %s on %d file(s)",
-        photo["id"],
-        len(paths),
-    )
+def _run_exiftool(cmd):
     log.debug("ExifTool command: %s", cmd)
     result = subprocess.run(
         [*_exiftool_command(cmd[0]), *cmd[1:]],
@@ -426,9 +408,41 @@ def _write_capture_time(db, cmd, photo, paths, catalog_paths, minutes, target):
         # don't copy the read path's (0, 1) tolerance from
         # metadata.py, which only accepts 1 for partial batch output.
         raise RuntimeError((result.stderr or result.stdout or "ExifTool failed").strip())
-    checks = [verification.verify(cmd[0], source, minutes, target) for source in sources]
+
+
+def _write_capture_time(db, exiftool, photo, paths, catalog_paths, shift, nas=None):
+    """Keep originals recoverable even when only part of a pair was written.
+
+    ``nas`` (``capture_time_nas.NasFiles``) corrects copies on this computer
+    and sends the NAS only the bytes that differ. It answers ``covers`` with
+    False for files it cannot reach, and those are rewritten where they are.
+    """
+    minutes, target = shift
+    primary = paths[0] == catalog_paths[0]
+    # A shared shift preserves the instant only for files with the same
+    # starting offset. Check companions before ExifTool touches either file.
+    before = parse_offset_minutes(_capture_offset(photo))
+    preserve = target and before is not None and parse_offset_minutes(target) == before + minutes
+
+    def rewrite(files):
+        """Correct and verify ``files``: where to find each of ``paths``."""
+        sources = [
+            verification.preflight(
+                exiftool, file, photo["file_hash"], _capture_datetime(photo), _capture_offset(photo))
+            if path == catalog_paths[0] else verification.preflight(
+                exiftool, file, expected_offset=_capture_offset(photo) if preserve else None
+            )
+            for path, file in zip(paths, files, strict=True)
+        ]
+        log.info("Running ExifTool capture-time adjustment for photo %s on %d file(s)", photo["id"], len(files))
+        _run_exiftool(_capture_time_command(exiftool, files, minutes, target))
+        return [verification.verify(exiftool, source, minutes, target) for source in sources]
+
+    remote = nas is not None and nas.covers(paths)
+    with nas.corrected(paths, rewrite) if remote else nullcontext(rewrite(paths)) as checks:
+        updates, params = _corrected_row(checks[0], primary)
     with db.transaction():
-        _refresh_photo_metadata(db, photo, checks[0], primary)
+        db.photos.update_capture_time(photo, updates, params)
         if any(path in paths for path in catalog_paths[1:]):
             db.companion_pairing.delete_identities(photo["id"])
         changed_at = datetime.now(UTC).isoformat()
@@ -478,6 +492,12 @@ def _finish_backups(summary, verified, keep, cancelled, cancel_check, recovery_f
     return summary
 
 
+def _left_backup(paths, nas):
+    # The share can go on reporting an older listing for a while, so the NAS
+    # writer answers for the backups it made.
+    return any(os.path.lexists(p + "_original") for p in paths) or (nas is not None and nas.kept_backup(paths))
+
+
 def _selected_sources(db, photo_ids):
     photos = db.photos.capture_time_sources(photo_ids)
     if not photos or len(photos) != len(photo_ids) or len(set(photo_ids)) != len(photo_ids):
@@ -506,8 +526,11 @@ def adjust_capture_time(
     cancel_check=None,
     dependent_shifts=None,
     review_interrupted=None,
+    nas=None,
 ):
-    """Apply a capture-time correction to selected photos via ExifTool."""
+    """Apply a capture-time correction to selected photos via ExifTool.
+
+    ``nas`` (``capture_time_nas.NasFiles``) handles files on a saved NAS."""
     from metadata import find_exiftool
 
     exiftool = find_exiftool() or shutil.which("exiftool")
@@ -568,20 +591,16 @@ def adjust_capture_time(
                 progress_callback(index, total, photo["filename"])
             continue
 
-        cmd = _capture_time_command(exiftool, paths, photo_shift, output_offset)
         try:
-            verified.extend(_write_capture_time(db, cmd, photo, paths, catalog_paths, photo_shift, output_offset))
+            verified.extend(_write_capture_time(
+                db, exiftool, photo, paths, catalog_paths, (photo_shift, output_offset), nas))
             written += 1
             shifts_used.append(photo_shift)
-        except (subprocess.TimeoutExpired, RuntimeError, OSError, ValueError, sqlite3.Error) as exc:
-            log.warning("Capture-time adjustment failed for photo %s: %s", photo["id"], exc)
-            failed += 1
-            recovery_files |= any(os.path.lexists(p + "_original") for p in paths)
-            failures.append({"photo_id": photo["id"], "filename": photo["filename"], "error": str(exc)})
         except Exception as exc:  # broad: per-photo boundary; an unexpected error fails only this photo and is listed
-            log.exception("Unexpected capture-time adjustment error for photo %s", photo["id"])
+            expected = isinstance(exc, (subprocess.TimeoutExpired, RuntimeError, OSError, ValueError, sqlite3.Error))
+            log.warning("Capture-time adjustment failed for photo %s: %s", photo["id"], exc, exc_info=not expected)
             failed += 1
-            recovery_files |= any(os.path.lexists(p + "_original") for p in paths)
+            recovery_files |= _left_backup(paths, nas)
             failures.append({"photo_id": photo["id"], "filename": photo["filename"], "error": str(exc)})
         if progress_callback:
             progress_callback(index, total, photo["filename"])
@@ -592,4 +611,5 @@ def adjust_capture_time(
     summary = _capture_time_summary(
         written, skipped, failed, failures, shifts_used, target_offset_str,
     )
-    return _finish_backups(summary, verified, keep_backups, cancelled, cancel_check, recovery_files)
+    _finish_backups(summary, verified, keep_backups, cancelled, cancel_check, recovery_files)
+    return {**summary, **(nas.report() if nas is not None else {})}

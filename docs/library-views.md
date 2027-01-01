@@ -116,6 +116,8 @@ Choose **Actions → Adjust capture time** to change the time zone, shift the cl
 
 Vireo updates the original files. It first checks each source and saves a backup beside it with the suffix `_original`. It verifies the image data, embedded previews and capture times, then saves the corrected metadata and history in the catalog. Open **Metadata and XMP** in the Inspector to see the previous time and UTC offset for each file.
 
+Photos on a NAS you saved in Settings are corrected over SSH when Vireo can log in to it. Vireo downloads each photo, corrects and verifies the copy on this computer, and sends back only the bytes that changed. The NAS builds the corrected file from its own copy and keeps the original as the backup. If Vireo cannot log in, it rewrites the whole file through the network share, which is slower, and the job says why.
+
 By default, Vireo removes its temporary backups after the entire job passes verification. Select **Keep backups after verification** to keep the original bytes. If a correction fails or you cancel before cleanup, Vireo keeps all backups it created. An interrupted cleanup leaves the remaining backups in place.
 
 Check **Jobs** before retrying. Some files may already have changed. Vireo refuses to overwrite a previous backup. To restore a file, move the corrected file to a safe location, remove the `_original` suffix from the backup and rescan the folder. Applying the opposite time shift can restore the time but may leave a different file layout.

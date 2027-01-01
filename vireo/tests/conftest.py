@@ -433,18 +433,20 @@ def simulated_capture_verifier(monkeypatch):
 
     The verification tests use real backup pairs and the real verifier.
     """
-    from types import SimpleNamespace
-
     import capture_time
     import capture_time_verification as verification
+
+    class Simulated(verification.VerifiedFile):
+        def check_paths(self):
+            """No backup was written."""
 
     def simulate(exiftool, source, minutes, target):
         if source.path.endswith(".xmp"):
             tags = {"DateTimeOriginal": "2026:05:22 17:07:23", "OffsetTimeOriginal": target}
         else:
             tags = capture_time.extract_metadata([source.path])[source.path]["EXIF"]
-        return SimpleNamespace(
-            original=source, corrected_hash=source.digest, check_paths=lambda: None,
+        return Simulated(
+            original=source, original_identity=(), corrected_identity=(), corrected_hash=source.digest,
             before_time="2026-05-22T20:00:00", before_offset=None,
             after_time=capture_time._timestamp_from_exif_group(tags), after_offset=tags.get("OffsetTimeOriginal"),
         )

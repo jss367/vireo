@@ -856,7 +856,20 @@ def _capture_time(result: dict, config: dict) -> tuple[str, list[str]]:
             details.append("No backups removed. Check the files ending in _original before retrying.")
         elif result.get("backup_files"):
             details.append("Backups kept beside the originals with the suffix _original.")
-    return summary, details
+    return summary, details + _nas_writes(result)
+
+
+def _nas_writes(result: dict) -> list[str]:
+    """How a job that corrects photos on a NAS wrote them there."""
+    details = []
+    if files := _int(result, "nas_files"):
+        sent, size = (_human_bytes(_int(result, key)) for key in ("nas_sent_bytes", "nas_file_bytes"))
+        details.append(f"{_n(files, 'file')} corrected on the NAS over SSH, "
+                       f"sending {sent} of changes for {size} of photos")
+    if files := _int(result, "share_files"):
+        details.append(f"{_n(files, 'file')} sent whole through the network share, which is slower: "
+                       + str(result.get("share_reason")))
+    return details
 
 
 def _download(result: dict, config: dict) -> tuple[str, list[str]]:

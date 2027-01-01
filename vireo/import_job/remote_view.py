@@ -34,6 +34,7 @@ the NAS as ``remote_path/<sub>/<name>``. ``nas_path`` and
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import json
@@ -55,7 +56,7 @@ from import_job.copy_verify import DestReadCancelled
 from proc import no_window_kwargs
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Container, Iterable, Mapping
 
 log = logging.getLogger(__name__)
 
@@ -96,7 +97,7 @@ _ACCESS_ERRORS = (
 # stdin, answers JSON lines on stdout, flushed per line so the caller's
 # idle deadline restarts while a long hash makes progress.
 _REMOTE_PROGRAM = r'''
-import hashlib, json, os, stat, sys
+import base64, errno, hashlib, json, os, stat, sys
 def dec(s):
     return os.fsencode(s)
 def enc(b):
@@ -118,6 +119,69 @@ def requests():
         line = line.strip()
         if line:
             yield json.loads(line)
+def digest(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        while True:
+            b = f.read(1048576)
+            if not b: break
+            h.update(b)
+    return h.hexdigest()
+def identity(p):
+    st = os.lstat(p)
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+def build(source, target, pieces):
+    with open(source, "rb") as old, open(target, "xb") as new:
+        for piece in pieces:
+            if isinstance(piece, str):
+                new.write(base64.b64decode(piece))
+                continue
+            old.seek(piece[0])
+            left = piece[1]
+            while left:
+                b = old.read(min(left, 1048576))
+                if not b: raise EOFError("the original is shorter than expected")
+                new.write(b)
+                left -= len(b)
+        new.flush()
+        os.fsync(new.fileno())
+def holds(p, sha):
+    return os.path.lexists(p) and stat.S_ISREG(os.lstat(p).st_mode) and digest(p) == sha
+def swap(path, backup, temp, kept):
+    if kept:
+        os.replace(temp, path)
+        return
+    try:
+        os.link(path, backup)
+    except OSError as e:
+        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK) or os.path.lexists(backup): raise
+        os.rename(path, backup)
+    try:
+        os.replace(temp, path)
+    except OSError:
+        if os.path.lexists(path): os.unlink(backup)
+        else: os.rename(backup, path)
+        raise
+def rewrite(path, backup, temp, req):
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode): return "not_regular"
+    before = identity(path)
+    kept = os.path.lexists(backup)
+    if kept and not (req["resume"] and holds(backup, req["before"])): return "backup_exists"
+    if digest(path) != req["before"]: return "changed"
+    build(path, temp, req["pieces"])
+    if digest(temp) != req["after"]: return "mismatch"
+    new = os.lstat(temp)
+    # Setting a mode the folder already gave would drop a Synology ACL.
+    if new.st_mode != st.st_mode: os.chmod(temp, stat.S_IMODE(st.st_mode))
+    if (new.st_uid, new.st_gid) != (st.st_uid, st.st_gid):
+        try:
+            os.chown(temp, st.st_uid, st.st_gid)
+        except OSError:
+            pass
+    if identity(path) != before: return "changed"
+    swap(path, backup, temp, kept)
+    return "rewritten"
 op = sys.argv[1]
 if op == "list":
     d = dec(sys.argv[2])
@@ -208,6 +272,34 @@ elif op == "publish":
         except OSError as e:
             r.update(err(e)); r["result"] = "error"
         out(r)
+elif op == "rewrite":
+    for req in requests():
+        path, r = dec(req["path"]), {"path": req["path"]}
+        backup, temp = dec(req["backup"]), os.path.join(os.path.dirname(path), dec(req["temp"]))
+        try:
+            try:
+                r["result"] = rewrite(path, backup, temp, req)
+            except OSError:
+                if not req["resume"]: raise
+                r["result"] = "missing"
+            # The call being repeated may have finished, even just now.
+            if r["result"] != "rewritten" and req["resume"] and holds(backup, req["before"]) and holds(path, req["after"]):
+                r["result"] = "rewritten"
+            if r["result"] == "rewritten":
+                r.update(entry(req["path"], os.lstat(path)))
+                r["backup"] = entry(req["backup"], os.lstat(backup))
+        except FileExistsError:
+            r["result"] = "backup_exists"
+        except FileNotFoundError:
+            r["result"] = "missing"
+        except (OSError, EOFError) as e:
+            r.update(err(e)); r["result"] = "error"
+        finally:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+        out(r)
 elif op == "unlink":
     for req in requests():
         try:
@@ -246,6 +338,14 @@ else:
     sys.stderr.write("unknown operation " + op + "\n"); sys.exit(3)
 out({"end": True})
 '''
+
+_REWRITE_REFUSALS = {
+    "backup_exists": "a file ending in _original is already beside it. Review it before retrying",
+    "changed": "the file changed after it was read. Rescan it before retrying",
+    "mismatch": "the new file did not match the verified one",
+    "missing": "the file is no longer there",
+    "not_regular": "it is not a regular file",
+}
 
 
 class DestinationUnavailable(OSError):
@@ -482,6 +582,46 @@ class RemoteDestination:
         self._require_all([f for _s, f in pairs], out, "publish")
         return out
 
+    def rewrite(
+        self, path: str, backup: str, pieces: Iterable[tuple[int, int] | bytes],
+        *, before: str, after: str, resume: bool = False,
+    ) -> tuple[RemoteEntry, RemoteEntry]:
+        """Replace the NAS file ``path`` with one built from its own bytes.
+
+        ``pieces`` come from ``file_delta.describe_changes``. The NAS builds
+        the new file beside the old one and refuses to go on unless the old
+        file's sha256 is ``before`` and the new one's is ``after``. It then
+        gives the old file the second name ``backup`` and renames the new
+        file into place, so ``path`` names a complete file at every moment
+        and no existing ``backup`` is replaced.
+
+        Pass ``resume`` only to repeat a call whose answer was lost: a backup
+        holding ``before`` is then that call's own, and work it finished is
+        reported as done. Returns what the NAS lists for the new file and the
+        backup. Raises OSError when nothing was replaced.
+        """
+        request = {
+            "path": path, "backup": backup, "temp": f".vireo-rewrite-{secrets.token_hex(8)}.tmp",
+            "before": before, "after": after, "resume": resume,
+            "pieces": [base64.b64encode(p).decode("ascii") if isinstance(p, bytes) else list(p) for p in pieces],
+        }
+        records = self._call("rewrite", [], [request])
+        self._require_all([path], {r.get("path") for r in records}, "rewrite")
+        answer = records[0]
+        if answer["result"] != "rewritten":
+            reason = _REWRITE_REFUSALS.get(answer["result"]) or answer.get("detail") or answer["result"]
+            raise OSError(f"The NAS did not replace {path}: {reason}")
+        kept = answer["backup"]
+        return (RemoteEntry(path, answer["type"], int(answer["size"]), int(answer["mtime_ns"])),
+                RemoteEntry(backup, kept["type"], int(kept["size"]), int(kept["mtime_ns"])))
+
+    def remove(self, path: str) -> None:
+        """Remove one NAS file the caller has verified. Raises OSError unless it was removed."""
+        records = self._call("unlink", [], [{"path": path}])
+        if not records or not records[0].get("ok"):
+            detail = (records[0].get("detail") or "it is missing") if records else "no answer"
+            raise OSError(f"The NAS did not remove {path}: {detail}")
+
     def unlink(self, paths: Iterable[str]) -> None:
         """Remove NAS files (staged copies only). Missing files are fine."""
         paths = list(paths)
@@ -589,7 +729,7 @@ class RemoteDestination:
         return self._ssh_prefix() + [remote_cmd]
 
     def _call(
-        self, op: str, args: list[str], requests: list[dict[str, str]] | None = None, *,
+        self, op: str, args: list[str], requests: list[dict[str, Any]] | None = None, *,
         stop_requested: Callable[[], bool] | None = None,
     ) -> list[dict[str, Any]]:
         """Run one operation and return its answer lines (without the end line)."""
@@ -695,7 +835,7 @@ class RemoteDestination:
         return [ln for ln in text.split("\n") if ln.strip()], returncode, err_buf.decode("utf-8", "replace")
 
     @staticmethod
-    def _require_all(requested: Iterable[str], answered: Mapping[str, object], op: str) -> None:
+    def _require_all(requested: Iterable[str], answered: Container[str], op: str) -> None:
         """A reply that skipped a requested path is cut off, never "absent"."""
         missing = [p for p in requested if p not in answered]
         if missing:
