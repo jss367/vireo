@@ -8,6 +8,7 @@ fakes. Nothing here imports Flask or touches the database.
 import contextlib
 import ipaddress
 import os
+import posixpath
 import queue as _queue
 import re
 import secrets
@@ -148,7 +149,7 @@ def mounted_from(path, run=subprocess.run):
         r = run(["mount"], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    path = os.path.normpath(path)
+    path = posixpath.normpath(path)  # ``mount`` lists POSIX paths
     found = [
         row for row in parse_mount_output(r.stdout or "") if row["fs_type"] == "smbfs"
         and (path == row["mount_point"] or path.startswith(row["mount_point"].rstrip("/") + "/"))
