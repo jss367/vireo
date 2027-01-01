@@ -403,6 +403,31 @@ def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_phot
     assert db.photos.get(pid)["thumb_path"] is None
 
 
+def test_offline_original_does_not_pause_a_photo_with_a_usable_working_copy(client_with_photo, photo_share):
+    """An edited photo renders from its local working copy during an outage."""
+    import thumbnails
+    from app_paths import media_root
+    from wait import wait_for_job_via_client
+
+    app, db, pid = client_with_photo
+    thumb_dir = app.config["THUMB_CACHE_DIR"]
+    working_dir = os.path.join(media_root(thumb_dir), "working")
+    os.makedirs(working_dir, exist_ok=True)
+    Image.new("RGB", (800, 600), (20, 180, 20)).save(os.path.join(working_dir, f"{pid}.jpg"), "JPEG")
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET working_copy_path=? WHERE id=?", (f"working/{pid}.jpg", pid))
+    db.set_photo_edit_recipe(pid, {"rotation": 90})
+    db.commit()
+
+    photo_share.online = False
+    client = app.test_client()
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    job = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert job["status"] == "completed", job
+    assert job["result"]["generated"] == 1
+    assert thumbnails.get_thumb_path(pid, thumb_dir)
+
+
 def test_resume_looks_past_a_probe_wedged_on_the_old_mount(client_with_photo, monkeypatch):
     import threading
 

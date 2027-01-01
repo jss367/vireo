@@ -583,14 +583,21 @@ def render_unedited_raw_thumbnail(photo, cache_dir, size, quality, vireo_dir, fo
 
 def _render_batch_photo(db, photo, cache_dir, size, quality, vireo_dir, folders, volumes):
     folder = folders.get(photo["folder_id"])
-    if volumes:
-        volumes.check(folder)
     recipe = db.get_photo_edit_recipe(photo["id"])
+    source_photo = (db.photos.get(photo["id"]) or photo) if recipe else photo
+    # An edited non-RAW photo whose working copy satisfies the render is
+    # rendered from that local file (see recipe_render_source), so an offline
+    # original must not pause the job; a failed render re-checks below.
+    local_source = bool(
+        recipe and vireo_dir and not _is_raw_photo(source_photo)
+        and _working_copy_path_if_satisfies(source_photo, recipe, size, vireo_dir)
+    )
+    if volumes and not local_source:
+        volumes.check(folder)
     if vireo_dir and not recipe and _is_raw_photo(photo):
         return render_unedited_raw_thumbnail(
             photo, cache_dir, size, quality, vireo_dir, folders, volumes=volumes,
         )
-    source_photo = (db.photos.get(photo["id"]) or photo) if recipe else photo
     source_path = _recipe_source_path(source_photo, recipe, size, vireo_dir, folders)
     if recipe and _has_current_raw_failure(source_photo, source_path):
         return None
