@@ -622,6 +622,7 @@ class _ThumbPass:
     def _retry_with_companion(
         self, thumb: _ThumbPhoto, fallback_photo: PhotoRecord, folder_path: str | None,
     ) -> str | None:
+        self.volumes.check(folder_path, refresh=True)
         return self.retry_thumbnail_with_companion(
             self.thread_db, self.generate_thumbnail, fallback_photo,
             thumb.photo_id, thumb.photo_path, self.cache_dir, self.thumb_size,

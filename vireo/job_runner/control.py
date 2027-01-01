@@ -172,12 +172,14 @@ class JobControl:
     # Pause / resume / cancel probes
     # ------------------------------------------------------------------
 
-    def pause_job(self, job_id, *, cause=""):
+    def pause_job(self, job_id, *, cause="", accept_existing=False):
         """Request a cooperative pause at the job's next safe checkpoint.
 
         Returns True when this call started the pause. On a job that is
         already pausing or paused it returns False and adds ``cause`` to the
-        reasons it stays paused; see :meth:`resume_job`.
+        reasons it stays paused. With ``accept_existing``, report that case
+        as accepted too, so a caller can park without racing Resume between
+        this request and a second pause-state check.
 
         The public state moves to ``pausing`` immediately. The worker changes
         it to ``paused`` only at a cooperative checkpoint or after the worker
@@ -188,7 +190,7 @@ class JobControl:
             job = self._jobs.get(job_id)
             if job_id in self.pause_requested and job_id not in self.cancelled:
                 self._pause_causes.setdefault(job_id, set()).add(cause)
-                return False
+                return accept_existing
             if (
                 job is None
                 or job.get("status") != "running"

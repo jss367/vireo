@@ -448,7 +448,7 @@ def _photos_needing_thumbnails(db, photos, cache_dir, cancel_check, folders=None
 
 def _render_thumbnail_with_fallbacks(
     db, photo, source_photo, source_path, recipe, cache_dir, thumb_size,
-    thumb_quality, vireo_dir, folders,
+    thumb_quality, vireo_dir, folders, *, volumes=None,
 ):
     """Generate one photo's thumbnail, retrying the fallback sources.
 
@@ -516,31 +516,17 @@ def _render_thumbnail_with_fallbacks(
         and recipe
         and os.path.splitext(source_path)[1].lower() in RAW_EXTENSIONS
     ):
+        if volumes:
+            # Both fallback paths can record a persistent RAW decode failure.
+            volumes.check(folders.get(source_photo["folder_id"]), refresh=True)
         result_path = _retry_thumbnail_with_companion(
-            db,
-            source_photo,
-            source_path,
-            cache_dir,
-            thumb_size,
-            thumb_quality,
-            recipe,
-            folders.get(source_photo["folder_id"]),
+            db, source_photo, source_path, cache_dir, thumb_size, thumb_quality,
+            recipe, folders.get(source_photo["folder_id"]),
         )
-    if (
-        result_path is None
-        and recipe
-        and os.path.splitext(source_path)[1].lower() in RAW_EXTENSIONS
-    ):
-        result_path = _retry_thumbnail_with_working_copy(
-            db,
-            source_photo,
-            source_path,
-            cache_dir,
-            thumb_size,
-            thumb_quality,
-            recipe,
-            vireo_dir,
-        )
+        if result_path is None:
+            result_path = _retry_thumbnail_with_working_copy(
+                db, source_photo, source_path, cache_dir, thumb_size, thumb_quality, recipe, vireo_dir,
+            )
     return result_path
 
 
@@ -610,6 +596,7 @@ def _render_batch_photo(db, photo, cache_dir, size, quality, vireo_dir, folders,
         return None
     result = _render_thumbnail_with_fallbacks(
         db, photo, source_photo, source_path, recipe, cache_dir, size, quality, vireo_dir, folders,
+        volumes=volumes,
     )
     if result is None and volumes:
         volumes.check(folder, refresh=True)

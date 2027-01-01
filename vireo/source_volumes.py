@@ -84,9 +84,8 @@ class SourceVolumes:
         try:
             # A unique cause keeps a late probe from releasing a newer pause,
             # including another outage on this very same share.
-            if not (self.runner.pause_job(job_id, cause=recovered)
-                    or self.runner.pause_requested(job_id)
-                    or self.runner.cancellation_requested(job_id)):
+            accepted = self.runner.pause_job(job_id, cause=recovered, accept_existing=True)
+            if not accepted and not self.runner.cancellation_requested(job_id):
                 raise RuntimeError(reason) from outage
             threading.Thread(
                 target=self._watch, args=(root, reason, stopped, recovered), daemon=True, name="source-reconnect",

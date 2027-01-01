@@ -564,7 +564,7 @@ def test_share_loss_releases_mask_lock_before_retry(db, tmp_path, extraction, ph
             return None
         return render(*args, **kwargs)
 
-    def pause(job_id, *, cause):
+    def pause(job_id, *, cause, accept_existing):
         paused.append(not pipeline_locks._photo_mask_lock_for_tests(pid).locked())
         photo_share.online = True
         return True

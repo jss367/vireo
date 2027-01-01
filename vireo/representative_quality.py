@@ -328,8 +328,12 @@ def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
     cached = run.prepared.get(pid, kind)
     if cached and cached["box"] == candidate.box:
         return cached["evidence"]
+    folder = candidate.photo.get("folder_path")
     if volumes:
-        volumes.check(candidate.photo.get("folder_path"))
+        if not folder:
+            # Highlights can supply a fallback candidate with only its photo ID.
+            folder = run.db.photos.review_rows([pid]).get(pid, {}).get("folder_path")
+        volumes.check(folder)
     try:
         with capture_load_errors() as errors:
             result = inspect(run, candidate, taxon_class)
@@ -337,11 +341,11 @@ def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
         raise
     except (OSError, ValueError, RuntimeError) as exc:
         if volumes:
-            volumes.check(candidate.photo.get("folder_path"), refresh=True)
+            volumes.check(folder, refresh=True)
         log.warning("Could not compare photo %d: %s", pid, exc)
         return None
     if volumes and errors and not result:
-        volumes.check(candidate.photo.get("folder_path"), refresh=True)
+        volumes.check(folder, refresh=True)
     if result and pid not in run.unreliable:
         run.prepared.put(pid, kind, {"box": candidate.box, "evidence": result})
     return result

@@ -242,7 +242,7 @@ def test_detection_retries_before_recording_a_detector_run(client_with_photo, ph
             return None
         return []
 
-    def reconnect(job_id, *, cause):
+    def reconnect(job_id, *, cause, accept_existing):
         assert not db.model_runs.get_detector_run_photo_ids("megadetector-v6")
         photo_share.online = True
         return True
@@ -283,3 +283,78 @@ def test_cancel_during_disconnected_reclassification_preserves_old_predictions(
     runner.pause_job.assert_called_once()
     clear.assert_not_called()
     assert failed == 0
+
+
+def test_missing_candidate_folder_is_resolved_before_inspection(client_with_photo, photo_share):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import representative_quality
+
+    _, db, pid = client_with_photo
+    run = SimpleNamespace(db=db, prepared=Mock())
+    run.prepared.get.return_value = None
+    candidate = SimpleNamespace(pid=pid, photo={})
+    inspect = Mock()
+    photo_share.online = False
+    with pytest.raises(source_volumes.SourceOffline, match="/share"):
+        representative_quality.assess(
+            run, candidate, "Aves", inspect, volumes=source_volumes.SourceVolumes(None, {}),
+        )
+    inspect.assert_not_called()
+
+
+def test_resume_immediately_after_joining_a_pending_pause(client_with_photo, photo_share, monkeypatch):
+    app, _, _ = client_with_photo
+    client = app.test_client()
+    runner = app._job_runner
+    pause = runner.pause_job
+    photo_share.online = False
+
+    def race(job_id, **options):
+        assert pause(job_id)  # A user pause landed during the read.
+        accepted = pause(job_id, **options)
+        photo_share.online = True
+        assert runner.resume_job(job_id)
+        return accepted
+
+    monkeypatch.setattr(runner, "pause_job", race)
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    finished = wait_for_job_via_client(client, job_id)
+    assert finished["status"] == "completed", finished
+    assert finished["result"]["generated"] == 1
+
+
+def test_edited_raw_does_not_record_a_decode_failure_during_disconnect(
+    client_with_photo, photo_share, monkeypatch,
+):
+    import thumbnails
+
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    folder = Path(db.folders.get(db.photos.get(pid)["folder_id"])["path"])
+    (folder / "test.nef").write_bytes(b"raw")
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE photos SET filename='test.nef', extension='.nef', companion_path='test.jpg' WHERE id=?",
+            (pid,),
+        )
+        db.set_photo_edit_recipe(pid, {"rotation": 90})
+    attempts = []
+    render = thumbnails.generate_thumbnail
+
+    def disconnect(photo_id, source_path, *args, **kwargs):
+        attempts.append(source_path)
+        if len(attempts) == 1:
+            photo_share.online = False
+            return None
+        return render(photo_id, str(Path(source_path).with_suffix(".jpg")), *args, **kwargs)
+
+    monkeypatch.setattr(thumbnails, "generate_thumbnail", disconnect)
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    _paused(client, job_id)
+    assert len(attempts) == 1 and attempts[0].endswith(".nef")
+    assert db.photos.get(pid)["working_copy_failed_at"] is None
+    _resume(client, job_id, photo_share)
+    assert attempts == [attempts[0]] * 2
+    assert db.photos.get(pid)["working_copy_failed_at"] is None
