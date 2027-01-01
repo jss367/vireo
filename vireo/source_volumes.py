@@ -53,6 +53,9 @@ class SourceVolumes:
                     or self.runner.cancellation_requested(job_id)):
                 raise RuntimeError(reason) from outage
             self.checkpoint()
+            # Resume is the user's explicit "look again": drop any probe still
+            # wedged on the old mount so the retry actually reads the share.
+            volume_reachability.invalidate_caches()
         finally:
             self._reason(None)
             self.roots.clear()

@@ -405,6 +405,41 @@ def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_phot
     assert db.photos.get(pid)["thumb_path"] is None
 
 
+def test_resume_looks_past_a_probe_wedged_on_the_old_mount(client_with_photo, monkeypatch):
+    import threading
+
+    import source_volumes
+    import volume_reachability
+    from wait import wait_for_job_via_client
+
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    wedged = threading.Event()
+    calls = []
+
+    def classify(root):
+        calls.append(root)
+        if len(calls) == 1:
+            wedged.wait()  # stuck in I/O on the dropped share
+            return False
+        return True
+
+    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
+    monkeypatch.setattr(volume_reachability, "_classify_generic_root", classify)
+    monkeypatch.setattr(source_volumes, "_probe",
+                        lambda root: volume_reachability._probe_root_generic(root, 0.2))
+    try:
+        job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+        paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+        assert paused["status"] == "paused", paused
+        assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+        job = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+        assert job["status"] == "completed", job
+        assert job["result"]["generated"] == 1
+    finally:
+        wedged.set()
+
+
 def test_one_missing_file_on_reachable_share_does_not_pause(client_with_photo, monkeypatch):
     import volume_reachability
     from wait import wait_for_job_via_client
