@@ -331,10 +331,10 @@ def webview_errors(home, root):
 
 
 def system_actions(executable, root, home, original, diagnostics):
-    from macos_disposable import check_system_actions, test_volume
+    from macos_disposable import check_system_actions, photo_folder, test_volume
 
     with test_volume(root) as volume:
-        directory = volume / "Photos"
+        directory = photo_folder(volume)
         directory.mkdir()
         photo = directory / PHOTO
         photo.write_bytes(original.read_bytes())
