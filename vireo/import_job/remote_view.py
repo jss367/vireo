@@ -128,8 +128,9 @@ def digest(p):
             h.update(b)
     return h.hexdigest()
 def identity(p):
+    # The change time shows an edit that put the size and modification time back.
     st = os.lstat(p)
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 def build(source, target, pieces):
     with open(source, "rb") as old, open(target, "xb") as new:
         for piece in pieces:
@@ -147,7 +148,7 @@ def build(source, target, pieces):
         os.fsync(new.fileno())
 def holds(p, sha):
     return os.path.lexists(p) and stat.S_ISREG(os.lstat(p).st_mode) and digest(p) == sha
-def back_up(path, backup, st):
+def back_up(path, backup):
     try:
         os.link(path, backup)
         return
@@ -165,7 +166,11 @@ def back_up(path, backup, st):
             raise
     shutil.copystat(path, backup)
 def swap(path, backup, temp, kept, before, sha):
-    if not kept: back_up(path, backup, before)
+    if not kept:
+        back_up(path, backup)
+        # A new link moves the photo's change time. The backup is then the
+        # photo itself, so its digest below vouches for both.
+        if os.path.samefile(path, backup): before = identity(path)
     try:
         # Another program may have saved the photo since it was checked. Look
         # at the photo last: reading the backup takes as long as a save.
@@ -202,13 +207,10 @@ def rewrite(path, backup, temp, req):
 def drop_backup(req):
     path, backup = dec(req["path"]), dec(req["backup"])
     if not os.path.lexists(backup): return "backup is missing"
-    def state():
-        # The change time shows an edit that restored the modification time.
-        return [(identity(p), os.lstat(p).st_ctime_ns) for p in (path, backup)]
-    seen = state()
+    seen = identity(path), identity(backup)
     if not holds(path, req["after"]) or not holds(backup, req["before"]): return "changed"
     # Either file may have been replaced while the two were being read.
-    if state() != seen: return "changed"
+    if (identity(path), identity(backup)) != seen: return "changed"
     os.unlink(backup)
     return "removed"
 op = sys.argv[1]

@@ -440,6 +440,26 @@ def test_a_photo_saved_by_another_program_during_the_swap_is_kept(remote, progra
     assert backup(remote.path).read_bytes() == remote.old
 
 
+@pytest.mark.parametrize("links", [True, False])
+@pytest.mark.parametrize("step", ["build", "back_up", "digest"])
+def test_an_edit_that_restores_size_and_time_is_not_overwritten(remote, program, links, step):
+    if not links:
+        program.no_links()
+    run, edit = program.names[step], bytes(len(remote.old))
+
+    def edited_after(path, *args):
+        result = run(path, *args)
+        if step != "digest" or path == str(backup(remote.path)):
+            was = remote.path.stat()
+            remote.path.write_bytes(edit)
+            os.utime(remote.path, ns=(was.st_atime_ns, was.st_mtime_ns))
+        return result
+
+    program.names[step] = edited_after
+    assert program.rewrite() == "changed"
+    assert remote.path.read_bytes() == edit
+
+
 @pytest.mark.parametrize("edited", ["photo", "backup"])
 @pytest.mark.parametrize("replaced", [True, False])
 def test_an_edit_while_cleanup_reads_the_files_keeps_the_backup(remote, program, edited, replaced):
