@@ -7,6 +7,7 @@ first filesystem call, so they answer after one bounded probe.
 
 import os
 import sys
+import types
 
 import pytest
 import volume_reachability
@@ -265,3 +266,74 @@ def test_folder_check_marks_a_stalled_folder_missing_without_reading_it(app_and_
     db.rollback()
     assert db.folders.get(folder_id)["status"] == "missing"
     assert touched == []
+
+
+@pytest.fixture
+def slow_answers(monkeypatch, probes):
+    """Answers a stalled volume gives to the patient probe, in order; the last one repeats.
+
+    Time moves only when a probe or a wait spends it, so no test sleeps.
+    """
+    now = [1000.0]
+    answers = [False]
+
+    def probe(root, timeout):
+        assert root == STALLED
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        now[0] += 1.0 if answer else 10.0
+        return answer
+
+    monkeypatch.setattr(volume_reachability, "probe_root", probe)
+    clock = types.SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+    monkeypatch.setattr(volume_reachability, "time", clock)
+    return types.SimpleNamespace(answers=answers, now=now)
+
+
+def test_a_busy_volume_that_answers_late_keeps_its_folders(slow_answers, monkeypatch):
+    slow_answers.answers[:] = [False, True]
+    monkeypatch.setattr(os.path, "exists", lambda path: not path.endswith("gone"))
+    exists = volume_reachability.patient_exists(60)
+    assert exists(f"{STALLED}/Raw/2026")
+    assert not exists(f"{STALLED}/Raw/gone")
+
+
+def test_a_dead_volume_is_waited_for_once_in_a_pass(slow_answers, touched):
+    exists = volume_reachability.patient_exists(60)
+    assert not exists(f"{STALLED}/Raw/1")
+    waited = slow_answers.now[0]
+    assert 1060.0 <= waited <= 1070.0
+    assert not any(exists(f"{STALLED}/Raw/{number}") for number in range(2, 200))
+    assert slow_answers.now[0] == waited
+    assert touched == []
+
+
+def test_a_volume_that_drops_during_the_pass_is_noticed(slow_answers, monkeypatch):
+    slow_answers.answers[:] = [True, False]
+    monkeypatch.setattr(os.path, "exists", lambda path: True)
+    exists = volume_reachability.patient_exists(60)
+    assert exists(f"{STALLED}/Raw/1")
+    slow_answers.now[0] += 61
+    assert not exists(f"{STALLED}/Raw/2")
+
+
+def test_waiting_for_a_busy_volume_can_be_stopped(slow_answers):
+    def stop():
+        raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        volume_reachability.patient_exists(60, stop)(f"{STALLED}/Raw")
+
+
+def test_the_automatic_folder_check_keeps_folders_on_a_busy_volume(app_and_db, slow_answers, monkeypatch):
+    _app, db = app_and_db
+    folder_id = workspace_folders.add_folder(db, f"{STALLED}/Raw", name="Raw")
+    real = os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda path: str(path).startswith(STALLED) or real(path))
+    slow_answers.answers[:] = [False, True]
+    workspace_folders.check_folder_health(db, patience=60)
+    assert db.folders.get(folder_id)["status"] == "ok"
+    slow_answers.answers[:] = [False]
+    slow_answers.now[0] += 120
+    workspace_folders.check_folder_health(db, patience=60)
+    assert db.folders.get(folder_id)["status"] == "missing"
