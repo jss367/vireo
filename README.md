@@ -166,7 +166,8 @@ to edit a report without using an assistant. The summary leaves out photos,
 locations, paths and raw logs. Error clues are keyword matches and can be wrong.
 
 If you connected Claude Desktop or Codex in **Settings → Integrations → AI assistants**,
-the desktop buttons open a new chat for you to review and send. Keep Vireo
+the desktop buttons open a new chat for you to review and send. Vireo supplies
+the troubleshooting guide automatically when the assistant reads the case. Keep Vireo
 open. If the app doesn't open, use **Copy connected prompt**. A case expires
 after 30 minutes or when Vireo quits. Reopen Troubleshoot to start a fresh case.
 

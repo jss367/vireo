@@ -159,9 +159,9 @@ a default-instance catalog path. Design: `docs/plans/2026-10-17-mcp-server-desig
 
 Choose **Troubleshoot** on a failed or incomplete job in Jobs. The connected
 prompt includes a random case reference. Keep Vireo open and send the prompt
-in an assistant with Vireo connected. The optional
-[troubleshooting skill](../skills/vireo-troubleshoot/SKILL.md) explains how to
-interpret the evidence.
+in an assistant with Vireo connected. When the assistant calls `get_error_context`,
+Vireo includes the [troubleshooting guide](../skills/vireo-troubleshoot/SKILL.md)
+in the response. You can use it without installing a skill or downloading the source.
 
 These five read-only tools take the same `case_id`. The reference retrieves
 one snapshot from the running app through the authenticated

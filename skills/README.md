@@ -15,7 +15,10 @@ when to leave a photo undecided.
 
 ## Installing a skill
 
-Link the folder into the directory your assistant reads skills from, so it
+Vireo includes the troubleshooting guide with each case opened through
+`get_error_context`. No separate skill installation is needed for that workflow.
+
+To install a skill for direct use, link it into your assistant’s skills directory so it
 stays current with the checkout:
 
 ```bash

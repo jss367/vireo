@@ -28,6 +28,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from mcp import types as mcp_types
 from mcp.server.mcpserver import Image, MCPServer
@@ -754,6 +755,17 @@ def build_server(client: VireoClient):
     return server
 
 
+def _troubleshooting_guide():
+    """Use Vireo's bundled guide only, independent of the assistant's installed skills."""
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    path = root / "skills" / "vireo-troubleshoot" / "SKILL.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None  # Keep the diagnostic tools usable in an incomplete installation.
+    return text.split("---\n", 2)[-1].strip()
+
+
 def _register_troubleshooting_tools(server, client):
     """Only return reviewed fields. No raw logs, traces, paths or catalog access here."""
     read_only = mcp_types.ToolAnnotations(read_only_hint=True)
@@ -766,9 +778,13 @@ def _register_troubleshooting_tools(server, client):
     @server.tool(annotations=read_only)
     def get_error_context(case_id: str) -> dict:
         """Start a Vireo troubleshooting case from Jobs. Returns operation, outcome
-        and environment. Use only the scoped diagnostic tools for this task,
-        never assume files are safe, and ask before taking any action."""
-        return snapshot(case_id)["context"]
+        and environment with Vireo's troubleshooting guide. Use only the scoped
+        diagnostic tools, never assume files are safe, and ask before taking action."""
+        context = snapshot(case_id)["context"]
+        guide = _troubleshooting_guide()
+        if guide:
+            context["troubleshooting_guide"] = guide
+        return context
 
     @server.tool(annotations=read_only)
     def get_recent_errors(case_id: str) -> dict:

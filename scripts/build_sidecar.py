@@ -163,6 +163,7 @@ def main():
     sep = ";" if platform.system() == "Windows" else ":"
     vireo_dir = os.path.join(repo_root, "vireo")
 
+    troubleshooting = os.path.join(repo_root, "skills", "vireo-troubleshoot", "SKILL.md")
     build_commit = write_build_commit(repo_root)
 
     is_macos = platform.system() == "Darwin"
@@ -181,6 +182,7 @@ def main():
         # building. Frozen servers cannot rely on installed Python metadata.
         "--add-data", f"{os.path.join(repo_root, 'pyproject.toml')}{sep}.",
         "--add-data", f"{build_commit}{sep}.",
+        "--add-data", f"{troubleshooting}{sep}skills/vireo-troubleshoot",
         # Bundle Flask templates and static assets — destinations are
         # relative to _MEIPASS, and Flask resolves them relative to
         # os.path.dirname(__file__) which is _MEIPASS for the entry script.

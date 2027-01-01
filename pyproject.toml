@@ -79,7 +79,7 @@ debug = false
 cargo-manifest-args = ["--locked"]
 
 [tool.setuptools.packages.find]
-include = ["vireo*"]
+include = ["vireo*", "skills"]
 
 # Non-Python runtime assets. `packages.find` only discovers Python packages,
 # so without this a wheel / non-editable install ships *only* .py files:
@@ -88,6 +88,7 @@ include = ["vireo*"]
 # Flask has no templates or static assets at all. `test_packaging.py` asserts
 # these patterns still cover every tracked asset.
 [tool.setuptools.package-data]
+skills = ["vireo-troubleshoot/SKILL.md"]
 vireo = [
     "data/**/*.json",
     "data/denoise/*.txt",

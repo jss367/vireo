@@ -181,6 +181,15 @@ def test_troubleshooting_tools_only_return_selected_evidence(app_and_db, mcp, mo
     assert "secret" not in json.dumps(health)
 
 
+def test_desktop_troubleshooting_reads_only_the_bundled_guide(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert mcp_server._troubleshooting_guide() is None
+    skill = tmp_path / "skills" / "vireo-troubleshoot" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: test\n---\nBundled instructions", encoding="utf-8")
+    assert mcp_server._troubleshooting_guide() == "Bundled instructions"
+
+
 def test_troubleshooting_rejects_unknown_or_stale_cases(app_and_db, mcp, monkeypatch):
     app, _ = app_and_db
     server, _, transport = mcp
@@ -2302,6 +2311,11 @@ def test_stdio_session_against_a_served_app(app_and_db, tmp_path):
                 init = await session.initialize()
                 tools = await session.list_tools()
                 status = await session.call_tool("vireo_status", {})
+                context = await session.call_tool("get_error_context", {"case_id": case["case_id"]})
+                assert not context.is_error
+                guide = json.loads(context.content[0].text)["troubleshooting_guide"]
+                skill = REPO / "skills" / "vireo-troubleshoot" / "SKILL.md"
+                assert guide == skill.read_text(encoding="utf-8").split("---\n", 2)[2].strip()
                 report = await session.call_tool("prepare_issue_report", {"case_id": case["case_id"]})
                 assert not report.is_error
                 draft = json.loads(report.content[0].text)
