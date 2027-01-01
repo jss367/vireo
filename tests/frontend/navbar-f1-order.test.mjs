@@ -51,7 +51,7 @@ function harness({sheet = false, lightbox = false} = {}) {
   if (sheet) elements.shortcutsCheatSheet.classList.add('open');
   if (lightbox) elements.lightboxOverlay.classList.add('active');
   const ctx = vm.createContext({
-    HTMLElement: Element, HTMLInputElement: class extends Element {},
+    legacyNavigation: true, HTMLElement: Element, HTMLInputElement: class extends Element {},
     navigator: {platform: 'MacIntel'}, location: {pathname: '/library'},
     document: {body: new Element('BODY'), getElementById: id => elements[id] || null,
       createElement: () => new Element(), querySelector: selector => {
@@ -61,7 +61,7 @@ function harness({sheet = false, lightbox = false} = {}) {
       }, addEventListener: (type, fn) => { if (type === 'keydown') listeners.push(fn); }},
     Keymap: {pushEsc: () => 1, popEsc() {}, lockBodyScroll() {}, unlockBodyScroll() {}},
     navbarState: {shortcuts: {browse: {flag: 'F1'}}}, lbState: {visualTransitionPending: false},
-    vireoLightboxSession: {requestedPhotoId: () => 77}, Vireo: {pageHook: () => null},
+    vireoLightboxSession: {requestedPhotoId: () => 77, displayedPhotoId: () => 77}, Vireo: {pageHook: () => null},
     lightboxKeyMatchesConfiguredBrowseShortcut: () => false,
     _lbApplyFlag: (...args) => flags.push(args),
     fetch: url => { assert.equal(url, '/static/help.json'); fetches.push(url);
@@ -69,9 +69,11 @@ function harness({sheet = false, lightbox = false} = {}) {
     Fuse: class { search() { return []; } },
   });
   ctx.window = ctx;
+  vm.runInContext(read('vireo/static/keymap.js'), ctx);
+  listeners.length = 0;
   for (const src of schedule) {
     if (src === '/static/navbar-boot.js') {
-      vm.runInContext(moduleAsScript(read('vireo/static/shortcuts/labels.js')), ctx);
+      vm.runInContext(moduleAsScript(read('vireo/static/shortcuts/commands.js') + '\n' + read('vireo/static/shortcuts/labels.js')), ctx);
       vm.runInContext(functionSource('vireo/static/navbar-command-palette-open.js', 'bindCommandPaletteKeys')
         + '\n' + functionSource('vireo/static/navbar-tab-reorder-hotkeys.js', 'sheetControls')
         + '\n' + functionSource('vireo/static/navbar-tab-reorder-hotkeys.js', 'handleSheetKey')
@@ -126,7 +128,7 @@ test('Run Process uses the same reserved accelerator in the desktop menu and rec
   const rust = read('src-tauri/src/menu.rs');
   const key = rust.match(/ids::TOOLS_RUN_PIPELINE,\s*"[^"]+"\)\s*\.accelerator\("([^"]+)"\)/)?.[1];
   assert.ok(key);
-  const labels = moduleAsScript(read('vireo/static/shortcuts/labels.js'));
+  const labels = moduleAsScript(read('vireo/static/shortcuts/commands.js') + '\n' + read('vireo/static/shortcuts/labels.js'));
   const [reserved, {apply, applyNext}] = vm.runInNewContext(labels + '\n;[RUN_PROCESS_KEY, defaultsFor("pipeline_rapid_review")]');
   assert.equal(key.replace('CmdOrCtrl', 'Ctrl').toLowerCase(), reserved);
   assert.ok(![apply, applyNext].includes(reserved));

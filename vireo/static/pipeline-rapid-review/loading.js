@@ -95,14 +95,15 @@ export function registerRapidHistoryHooks() {
       return {provisional: true};
     },
     localHistoryStatus: function(operation) {
-      if (!rapid.history.length) return null;
+      const last = rapid.history.at(-1);
       return {
-        available: operation === 'undo' && rapid.seeded && !rapid.applying && !isQueuePromptOpen(),
-        description: 'Staged photo decision',
+        available: !!last && operation === 'undo' && rapid.seeded && !rapid.applying && !isQueuePromptOpen(),
+        description: last ? 'Staged decision for ' + (rapid.items.find(photo => photo.id === last.id)?.filename || 'photo ' + last.id)
+          : 'Leave Review queues to undo saved edits',
       };
     },
     changeLocalHistory: function(operation) {
-      if (operation !== 'undo' || !rapid.history.length) return null;
+      if (operation !== 'undo' || !rapid.history.length) return false;
       if (rapid.applying || !rapid.seeded || isQueuePromptOpen()) return false;
       undoLast();
       return true;

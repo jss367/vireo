@@ -145,10 +145,11 @@ export function changeLocalHistory(operation) {
 // gestures that group a drag into one history step.
 export function bindEditorHistoryEvents() {
   document.addEventListener('keydown', function(event) {
-    if (event.defaultPrevented || !editorHistoryOwnsEvent(event)) return;
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'z') return;
+    if (event.isComposing || event.defaultPrevented || !editorHistoryOwnsEvent(event)) return;
+    if (event.metaKey === event.ctrlKey || event.altKey || event.key.toLowerCase() !== 'z') return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (event.repeat) return;
     if (event.shiftKey) doRedo();
     else doUndo();
   }, true);

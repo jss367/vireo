@@ -1,6 +1,6 @@
 import { createPageSearch } from './navbar-page-search.js';
 import { vireoSyncNumberedNavigation } from './navbar-command-palette-open.js';
-import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
+import { _applyNavHotkeyHints, appendNavigationKeys } from './navbar-tab-reorder-hotkeys.js';
 
 /* ---------- Unified tab strip + ephemeral slot + overflow ---------- */
 // Browse always opens the Library, including from a tab that has not opened
@@ -397,7 +397,7 @@ function renderStrip(nextScrollKey = scrollKey) {
   watchStripOverflow();
   if (OVERMENU() && !OVERMENU().hidden) rebuildPagesMenu();
   if (vireoSyncNumberedNavigation) vireoSyncNumberedNavigation();
-  // Re-apply hotkey hints (underline + (key) suffix) — tabs are
+  // Refresh keyboard hints after the tabs are
   // built async, so the initial DOM-ready call doesn't see them.
   if (typeof _applyNavHotkeyHints === 'function') {
     _applyNavHotkeyHints();
@@ -450,13 +450,14 @@ function renderPageResults() {
     item.className = 'nav-overflow-item';
     if (page.id === cur) item.setAttribute('aria-current', 'page');
     item.textContent = page.label;
+    appendNavigationKeys(item, page.id);
     if (TABS.includes(page.id)) {
       const pin = document.createElement('span');
       pin.className = 'nav-page-pin';
       pin.title = 'Pinned tab';
       pin.setAttribute('aria-hidden', 'true');
       pin.textContent = '📌';
-      item.setAttribute('aria-description', 'Pinned tab');
+      item.setAttribute('aria-description', ['Pinned tab', item.getAttribute('aria-description')].filter(Boolean).join(' · '));
       item.appendChild(pin);
     }
     item.addEventListener('click', () => {

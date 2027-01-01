@@ -73,15 +73,13 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   pointer-events: none;
   margin: 0 -1px;
 }
-.navbar a .hk {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  text-decoration-color: var(--text-ghost);
+.nav-command-keys {
+  margin-left: auto; padding-left: 12px; flex: none; color: var(--text-muted);
+  font: 12px var(--font-mono, monospace);
 }
-.navbar a .hk-suffix {
-  color: var(--text-ghost);
-  font-size: 11px;
-  margin-left: 2px;
+.nav-command-keys + .nav-page-pin { margin-left: 0; }
+.nav-tab:focus-visible::after {
+  content: attr(aria-description); font-size: 11px; color: var(--text-secondary); margin-left: 5px;
 }
 .navbar .nav-spacer { flex: 1; }
 /* The icons use the nav links' color token, so each theme keeps them legible. */
@@ -1689,6 +1687,8 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 /* z-index sits above the lightbox stack (overlay 9999, close 10000, nav 10001)
    so the sheet remains visible when stacked over an active lightbox. */
 .shortcuts-overlay {
+  width: 100%; height: 100%; max-width: none; max-height: none; border: 0;
+  color: var(--text-primary); margin: 0; padding: 12px;
   display: none;
   position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
@@ -1703,7 +1703,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   border: 1px solid var(--border-primary);
   border-radius: 8px;
   padding: 24px;
-  width: 520px;
+  width: min(570px, 100%);
   max-height: 80vh;
   overflow-y: auto;
 }
@@ -1721,14 +1721,23 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   margin: 14px 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;
 }
 .sc-group-title:first-child { margin-top: 0; }
+.sc-tools {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  font-size: 13px; color: var(--text-secondary);
+}
+.sc-tools input[type=search] {
+  flex: 1; min-width: 160px; background: var(--bg-input); color: var(--text-primary);
+  border: 1px solid var(--border-secondary); border-radius: 5px; padding: 8px;
+}
 .sc-row {
-  display: flex; align-items: center; padding: 4px 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 0; border-bottom: 1px solid var(--border-primary);
 }
 .sc-key {
   background: var(--bg-tertiary); border: 1px solid var(--border-secondary);
   border-radius: 4px; padding: 2px 8px; font-size: 12px;
   font-family: monospace; color: var(--accent); min-width: 50px;
-  text-align: center; display: inline-block;
+  text-align: center; display: inline-block; margin: 1px 0;
 }
 .sc-label {
   font-size: 13px; color: var(--text-secondary); margin-left: 12px;

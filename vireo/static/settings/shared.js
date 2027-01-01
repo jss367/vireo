@@ -81,9 +81,9 @@ export function invalidateEditorsCache() {
   if (typeof window.invalidateEditorsCache === 'function') window.invalidateEditorsCache();
 }
 
-/** Tell the navbar whether Cmd/Ctrl+1-9 follow tab order or fixed pages. @param {string} mode */
-export function setNumberedNavigationMode(mode) {
-  window.vireoSetNumberedNavigationMode(mode);
+/** Tell the navbar whether Cmd/Ctrl+1-9 follow tab order or fixed pages. @param {string} mode @param {boolean} legacy */
+export function setNumberedNavigationMode(mode, legacy) {
+  window.vireoSetNumberedNavigationMode(mode, legacy);
 }
 
 /** The user's time format (vireo-time.js). @param {Date} date @param {Intl.DateTimeFormatOptions=} options */

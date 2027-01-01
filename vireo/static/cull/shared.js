@@ -1,3 +1,4 @@
+export {burstCommand} from '../burst-review/keyboard.js';
 // Shared burst controls, with page-local selection and save semantics.
 export {
   focusBurstFrame, pairReference, showBurstLayout, stageFrameDecision, stepBurstFrame,

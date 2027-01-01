@@ -124,6 +124,11 @@ SCHEMA = {
         "desc": "Retires oldest completed grouping undo snapshots above this payload budget. Photo edits remain undoable. "
                 "Snapshots awaiting redo are protected and may exceed the limit. 0 retains only snapshots awaiting redo.",
     },
+    "desktop_navigation_aliases": {
+        "type": "bool", "category": "Behavior", "scope": "global",
+        "label": "Legacy desktop navigation shortcuts",
+        "desc": "Keep the extra desktop shortcuts for Jobs, Dashboard, Folders and history, and Logs.",
+    },
     "numbered_navigation_mode": {
         "type": "enum",
         "enum": ["tab_order", "fixed_pages"],

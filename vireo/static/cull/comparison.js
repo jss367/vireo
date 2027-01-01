@@ -1,3 +1,4 @@
+import { burstCommand } from './shared.js';
 // The inspector stages exactly the same pins as the species overview. Applying
 // them (and recording each keeper) remains an explicit action on that overview.
 import { releaseCullDecision, setCullAction } from './actions.js';
@@ -108,12 +109,12 @@ export function bindCullBurst() {
     updatePins();
   });
   document.getElementById('cullInspection')?.addEventListener('keydown', e => {
-    if (e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement || !selected) return;
-    const key = e.key.toLowerCase();
+    if (!selected) return;
+    const key = burstCommand(e, 'cull');
     if (key === 'g' || key === 'c' || key === 'v') showBurstLayout(key === 'g' ? 'grid' : key === 'c' ? 'pair' : 'single');
     else if (key === 'arrowleft' || key === 'arrowright') stepBurstFrame(key === 'arrowleft' ? -1 : 1);
     else if (key === 'e') toggleEyes();
-    else if (key === 'p' || key === 'x' || key === 'u') stageFrameDecision(selected, key === 'p' ? 'keep' : key === 'x' ? 'reject' : 'clear');
+    else if (key === 'flag' || key === 'reject' || key === 'unflag') stageFrameDecision(selected, key === 'flag' ? 'keep' : key === 'reject' ? 'reject' : 'clear');
     else return;
     e.preventDefault();
   });

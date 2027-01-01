@@ -39,14 +39,28 @@ function reviewContext(values) {
 }
 async function main() {
   const flags = [];
+  // The inspector reads its keys through the shared burst command resolver
+  // (burst-review/keyboard.js), which the page reaches through shared.js.
+  class StubElement {
+    constructor(tagName) { this.tagName = tagName; this.isContentEditable = false; }
+    closest(selector) { return selector.split(',').some(s => s.trim() === this.tagName.toLowerCase()) ? this : null; }
+  }
   const inspect = reviewContext({
     inspectPhotoId: 10,
     setPipelineReviewFlag: (...args) => flags.push(args),
+    HTMLElement: StubElement,
+    document: {querySelector: () => null},
+    window: {
+      vireoShortcutDefaults: () => ({flag: 'p', reject: 'x', unflag: 'u'}),
+      matchesShortcut: (e, k) => !!k && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
+        e.key.toLowerCase() === k,
+    },
   });
-  for (const name of ['pipelineReviewBareKey', 'inspectKeyHandler']) vm.runInContext(fn(review, name), inspect);
-  inspect.inspectKeyHandler({key: 'p', target: {tagName: 'INPUT'}, preventDefault() {}, stopPropagation() {}});
+  vm.runInContext(fn('vireo/static/burst-review/keyboard.js', 'burstCommand'), inspect);
+  vm.runInContext(fn(review, 'inspectKeyHandler'), inspect);
+  inspect.inspectKeyHandler({key: 'p', target: new StubElement('INPUT'), preventDefault() {}, stopPropagation() {}});
   assert.deepEqual(flags, []);
-  inspect.inspectKeyHandler({key: 'p', target: {tagName: 'DIV'}, preventDefault() {}, stopPropagation() {}});
+  inspect.inspectKeyHandler({key: 'p', target: new StubElement('DIV'), preventDefault() {}, stopPropagation() {}});
   assert.deepEqual(flags, [[10, 'flagged']]);
   
 

@@ -239,17 +239,17 @@ def test_panel_toggles_frame_the_first_toolbar_row_even_when_controls_wrap(live_
             assert page.locator("#library main").bounding_box()["width"] == 1100
 
 
-def test_tab_temporarily_hides_and_restores_the_open_panels(live_server, page):
+def test_h_temporarily_hides_and_restores_the_open_panels(live_server, page):
     page.set_viewport_size({"width": 1360, "height": 800})
     cards = _open(live_server, page)
     sidebar = page.locator("#librarySidebar")
     inspector = page.locator("#libraryInspector")
     cards.first.locator("img").click()
-    page.keyboard.press("Tab")
+    page.keyboard.press("h")
     expect(sidebar).to_be_hidden()
     expect(inspector).to_be_hidden()
     expect(cards.first.locator("input")).to_be_checked()
-    page.keyboard.press("Tab")
+    page.keyboard.press("h")
     expect(sidebar).to_be_visible()
     expect(inspector).to_contain_text("1 photo selected")
 
@@ -259,12 +259,12 @@ def test_tab_temporarily_hides_and_restores_the_open_panels(live_server, page):
     page.locator("#toggleSidebar").click()
     expect(draft).to_have_value("Waterfowl")
     cards.first.locator("img").click()
-    page.keyboard.press("Tab")
+    page.keyboard.press("h")
     expect(inspector).to_be_hidden()
-    page.keyboard.press("Tab")
+    page.keyboard.press("h")
     expect(inspector).to_be_visible()
     expect(sidebar).to_be_hidden()
-    page.keyboard.press("Tab")
+    page.keyboard.press("h")
     expect(inspector).to_be_hidden()
     page.reload()
     expect(cards).to_have_count(5)

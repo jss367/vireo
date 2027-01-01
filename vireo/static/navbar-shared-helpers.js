@@ -1,4 +1,6 @@
-import { RUN_PROCESS_KEY } from './shortcuts/labels.js';
+import { RUN_PROCESS_KEY, photoKey } from './shortcuts/labels.js';
+import { formatShortcut } from './lightbox/keyboard.js';
+import { vireoNumberedNavigationPages } from './navbar-command-palette-open.js';
 import { navbarState } from './navbar-state.js';
 import { lbState } from './lightbox/shared-state.js';
 import { navigateToPage } from './navbar-tabs.js';
@@ -531,7 +533,6 @@ async function nativeMenuReviewOrToolCommand(command) {
       await nativeMenuSetWildlifeExcluded(true);
       break;
     case 'tools_run_pipeline':
-      if (window.Keymap?.captureNativeShortcut(RUN_PROCESS_KEY)) break;
       var startPipeline = Vireo.pageHook('startPipeline');
       if (startPipeline) await startPipeline();
       else navigateToPage('/pipeline');
@@ -586,8 +587,31 @@ async function nativeMenuReviewOrToolCommand(command) {
   return true;
 }
 
+// Native menus may consume the accelerator without a webview keydown. Send
+// it to the same recorder as a browser event, before executing any command.
+/** @param {string} command @param {string} [route] */
+function recordNativeCommand(command, route) {
+  if (!window.Keymap?.isDispatchPaused?.()) return false;
+  /** @type {Record<string,string>} */
+  const keys = {import_photos:'ctrl+i', import_folder:'ctrl+shift+i', export_selected:'ctrl+e',
+    photo_open_editor:'ctrl+shift+e', photo_copy_paths:'ctrl+alt+c', help_open_help:'f1',
+    tools_run_pipeline:RUN_PROCESS_KEY, find:'ctrl+f'};
+  let key = keys[command];
+  if (command === 'navigate' && route) {
+    const index = vireoNumberedNavigationPages().findIndex(page => page?.href === route);
+    /** @type {Record<string,string>} */
+    const aliases = {'/settings':'ctrl+,','/jobs':'ctrl+shift+j','/dashboard':'ctrl+shift+d',
+      '/library-tools':'ctrl+shift+w','/logs':'ctrl+shift+l'};
+    key = route === '/settings' || index < 0 ? aliases[route] : 'ctrl+' + (index + 1);
+  }
+  if (key) window.Keymap.captureNativeShortcut(key);
+  return true;
+}
+
 /** @type {NavbarApi['handleNativeMenuCommand']} */ export async function handleNativeMenuCommand(command, route) {
   try {
+    if (recordNativeCommand(command, route)) return;
+    if (document.querySelector('.shortcuts-overlay.open, #commandPalette:not([hidden])')) return;
     const decision = command.startsWith('review_accept') || command === 'review_reject';
     const photo = command.startsWith('photo_') || command === 'export_selected' ||
       command === 'review_mark_wildlife' || command === 'review_exclude_wildlife';
@@ -1234,6 +1258,17 @@ function localHistoryStatus(operation) {
   return pageStatus ? pageStatus(operation) : null;
 }
 
+/** @param {VireoHistoryOperation} operation */
+function historyBinding(operation) {
+  if (location.pathname === '/pipeline/rapid-review') {
+    return operation === 'undo' ? navbarState.shortcuts?.pipeline_rapid_review?.undo ?? 'ctrl+z' : '';
+  }
+  if (location.pathname === '/library' || location.pathname === '/browse' || nativeMenuLightboxOpen()) {
+    return photoKey(navbarState.shortcuts?.browse, operation);
+  }
+  return operation === 'undo' ? 'ctrl+z' : 'ctrl+shift+z';
+}
+
 export function renderHistoryControls() {
   var blocked = historyBusy || historyPendingWrites > 0;
   /** @type {VireoHistoryOperation[]} */ (['undo', 'redo']).forEach(function(operation) {
@@ -1242,10 +1277,12 @@ export function renderHistoryControls() {
     button.disabled = blocked || !status.available;
     var label = operation === 'undo' ? 'Undo' : 'Redo';
     button.title = status.available ? label + ': ' + status.description : 'Nothing to ' + operation;
-    var modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
-    button.title += ' (' + modifier + (operation === 'undo' ? 'Z' : 'Shift+Z') + ')';
+    const key = historyBinding(operation);
+    if (key) button.title += ' (' + formatShortcut(key) + ')';
     button.setAttribute('aria-label', button.title);
-    button.setAttribute('aria-keyshortcuts', operation === 'undo' ? 'Control+z Meta+z' : 'Control+Shift+z Meta+Shift+z');
+    if (key) button.setAttribute('aria-keyshortcuts', key.startsWith('ctrl+') ?
+      'Control+' + key.slice(5) + ' Meta+' + key.slice(5) : key);
+    else button.removeAttribute('aria-keyshortcuts');
   });
   var status = localHistoryStatus('undo') || historyStatus.undo;
   /** @type {HTMLElement} */ (document.getElementById('undoMsg')).textContent = historyBusy ? 'Updating…' : (status.description || '');
@@ -1272,7 +1309,8 @@ export function vireoHistoryBusy() { return historyBusy; }
 
 /** @param {VireoHistoryOperation} operation @param {HTMLButtonElement} [btn] @param {number} [editId] */
 async function changeHistory(operation, btn, editId) {
-  if (historyBusy || historyPendingWrites) return false;
+  if (historyBusy || historyPendingWrites || document.querySelector(
+    '#cullInspection[open], .grm-overlay.open, .inspect-overlay.open, #queuePrompt:not([hidden])')) return false;
   var changeLocalHistory = Vireo.pageHook('changeLocalHistory');
   if (changeLocalHistory && editId == null) {
     var localResult = changeLocalHistory(operation);
@@ -1364,7 +1402,15 @@ Keymap.register('global', {name: 'redo_history', key: 'ctrl+shift+z', action: fu
 }});
 /** @param {Event} e @param {VireoHistoryOperation} operation */
 function historyShortcut(e, operation) {
-  if (location.pathname === '/browse' || location.pathname.indexOf('/edit') === 0) return false;
+  // The Library's grid and viewer handle their configured keys before this
+  // runs. Its other dialog panels bind no keys, so take the configured key here.
+  var libraryPanel = location.pathname === '/library' && document.querySelector('#viewDialog[open]') &&
+    !document.querySelector('dialog[open]:not(#viewDialog)') &&
+    Keymap.matchesShortcut(/** @type {KeyboardEvent} */ (e), photoKey(navbarState.shortcuts?.browse, operation));
+  if (!libraryPanel && (['/browse', '/library'].includes(location.pathname) || location.pathname.indexOf('/edit') === 0)) return false;
+  if (location.pathname === '/pipeline/rapid-review') return true;
+  if (nativeMenuLightboxOpen()) return false;
+  if (document.querySelector('#cullInspection[open], .grm-overlay.open, .inspect-overlay.open, #queuePrompt:not([hidden])')) return true;
   if (/** @type {HTMLElement | null} */ (document.querySelector('.modal-overlay.open, .grm-overlay.open, .inspect-overlay.open, .help-overlay.active, .folder-browser-overlay.open, .shortcuts-overlay.open'))) return false;
   e.stopImmediatePropagation();
   changeHistory(operation);

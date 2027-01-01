@@ -14,7 +14,7 @@ A **Filtered** label beside a section means it limits which photos you see. Hidi
 
 Use the back and forward arrows beside **All photos** to revisit views in this tab. They follow the same history as your browser and return you to your place in the grid. Choosing a new filter after going back replaces the forward history.
 
-The buttons at the ends of the Browse toolbar show or hide the **Library sidebar** on the left and the **Inspector** on the right. After clicking a photo, press **Tab** to hide the open panels temporarily. Press **Tab** again to bring back just those panels. When moving through controls with the keyboard, **Tab** still moves focus.
+The buttons at the ends of the Browse toolbar show or hide the **Library sidebar** on the left and the **Inspector** on the right. Press **H** in the grid to hide the open panels temporarily. Press **H** again to bring back just those panels. **Tab** always moves focus.
 
 Drag either vertical divider to resize its panel, or focus the divider and use the arrow keys. Double-click the divider to hide the panel. Reopening it restores its width. To reset the width, focus the divider and press **Enter**.
 
@@ -91,13 +91,17 @@ Double-click opens Quick view by default. For a larger image and the full set of
 
 ### Review with the keyboard
 
+Press **?** to see the active view’s shortcuts and what they affect. Search by key or action across views, or choose **Edit shortcuts** to change a binding. **Shortcuts** shows inherited photo keys, conflicts, and optional changes for older profiles. You can restore each suggested change on the same device.
+
+**P**, **X** and **U** work on photos. In a burst, Review queues, or Cull, check the staged decisions before applying them. **Identify** uses **A** to accept, **R** to reject and **S** to skip a prediction on the highlighted card. An older profile may still use **X** to reject predictions.
+
 With the **Flag** card field on, look for a green flag labeled **Picked** or a red X labeled **Rejected** below the thumbnail. Unflagged photos have no badge. The viewer uses the same colors for the active **Pick** and **Reject** buttons.
 
 Badges over a thumbnail mark virtual copies, photos submitted to iNaturalist, the **Best of all time** photo for a species, photos marked **No wildlife** and RAW and JPEG pairs. A pair badge names the file on screen first. After a visual search, a badge also shows how closely the photo matches. Badges stay on whichever card fields you choose, and each frame of an open stack shows its own.
 
-- Use the arrow keys to move through the grid. **Enter** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
+- Use the arrow keys to move through the grid. **Enter**, **V** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
 - Moving with an arrow key alone clears the checkboxes and moves focus. A dashed outline shows keyboard focus. With no boxes checked, review shortcuts act on the focused photo.
-- Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. In the viewer, **0** fits the photo to the window, so click the current star to clear the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
+- Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. **Shift+0** clears the rating in the grid and viewers. Upgraded profiles keep **0** as an extra grid shortcut. In viewers, **0** fits the photo to the window. If you need Shift to type numbers, assign another key to Clear rating in Shortcuts. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
 - Use **6–9** for red, yellow, green and blue labels. The **Color** row in **Actions** also offers purple and a way to clear the label, and so do the color buttons in the viewer.
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
 - Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.

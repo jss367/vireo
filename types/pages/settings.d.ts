@@ -54,7 +54,7 @@ interface Window {
   getThemeList?(): {id: string; name: string; description?: string; color?: string; icon?: string}[];
   setTheme(themeId: string): void;
   invalidateEditorsCache?(): void;
-  vireoSetNumberedNavigationMode(mode: string): void;
+  vireoSetNumberedNavigationMode(mode: string, legacy?: boolean): void;
   VIREO_EDITOR_PATH_PLACEHOLDER: string;
   VireoFilter?: SettingsFilterBar;
   VireoPipelineConfig: SettingsPipelineConfig;
@@ -119,6 +119,7 @@ interface SettingsConfig {
   pipeline?: Record<string,SettingsValue>;
   ingest?: Record<string,SettingsValue>;
   numbered_navigation_mode?: string;
+  desktop_navigation_aliases?: boolean;
   time_format?: string;
   keyboard_shortcuts?: Record<string,SettingsValue>;
 }

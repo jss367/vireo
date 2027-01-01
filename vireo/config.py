@@ -13,6 +13,7 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
+import keyboard_shortcuts
 import settings_source
 from app_paths import default_path
 from config_schema import deep_merge
@@ -263,68 +264,8 @@ DEFAULTS = {
         "last_import_destination": None,
     },
     "numbered_navigation_mode": "tab_order",
-    "keyboard_shortcuts": {
-        "navigation": {
-            "import": "",
-            "pipeline": "",
-            "pipeline_review": "",
-            "review": "",
-            "cull": "",
-            "browse": "",
-            "map": "",
-            "dashboard": "",
-            "storage": "",
-            "audit": "",
-            "id_conflicts": "",
-            "library_tools": "",
-            "shortcuts": "",
-            "settings": "",
-            "keywords": "",
-            "lightroom": "",
-        },
-        "review": {
-            "accept": "a",
-            "reject": "x",
-            "skip_pending": "s",
-        },
-        "pipeline_rapid_review": {
-            "forward": "arrowright",
-            "previous": "arrowleft",
-            "leave": "s",
-            "undo": "ctrl+z",
-            "apply": "ctrl+enter",
-            "applyNext": "ctrl+shift+enter",
-            "previousBurst": "arrowup",
-            "nextBurst": "arrowdown",
-            "grid": "g",
-            "pair": "c",
-            "single": "v",
-            "eyes": "e",
-            "exit": "escape",
-        },
-        "browse": {
-            "rate_0": "0",
-            "rate_1": "1",
-            "rate_2": "2",
-            "rate_3": "3",
-            "rate_4": "4",
-            "rate_5": "5",
-            "flag": "p",
-            "reject": "x",
-            "unflag": "u",
-            "undo": "ctrl+z",
-            "redo": "ctrl+shift+z",
-            "color_red": "6",
-            "color_yellow": "7",
-            "color_green": "8",
-            "color_blue": "9",
-            "select_all": "ctrl+a",
-            "compare": "c",
-            "zoom": "z",
-            "toggle_boxes": "b",
-            "toggle_ui": "h",
-        },
-    },
+    "desktop_navigation_aliases": True,
+    "keyboard_shortcuts": keyboard_shortcuts.DEFAULTS,
 }
 
 
@@ -407,13 +348,18 @@ def config_recovery_notice() -> dict[str, str] | None:
 
 
 # Old Rapid Review bindings remain per-view overrides only when customized.
-RAPID_SHARED_ACTIONS = {"pick": "flag", "reject": "reject", "clear": "unflag", "zoom": "zoom"}
+RAPID_SHARED_ACTIONS = keyboard_shortcuts.INHERITED
 
 
 def migrate_keyboard_shortcuts(shortcuts):
     """Upgrade saved actions before merging defaults. Preserve custom and unassigned keys."""
     if not isinstance(shortcuts, dict):
         return
+    browse = shortcuts.get("browse")
+    if isinstance(browse, dict) and browse.get("rate_0") == "0" and "clear_grid" not in browse:
+        # Keep the existing grid key without making Fit write a rating in viewers.
+        browse["clear_grid"] = "0"
+        browse["rate_0"] = "" if "shift+0" in browse.values() else "shift+0"
     navigation = shortcuts.get("navigation")
     if isinstance(navigation, dict) and "workspace" in navigation:
         # Folders and history replaces the Workspace page, so its binding moves there.

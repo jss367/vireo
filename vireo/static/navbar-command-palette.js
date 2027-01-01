@@ -1,3 +1,4 @@
+import { appendNavigationKeys } from './navbar-tab-reorder-hotkeys.js';
 import { handleNativeMenuCommand, nativeMenuActivePhotoIds, showBottomPanel, showToast } from './navbar-shared-helpers.js';
 import { createPageSearch } from './navbar-page-search.js';
 import { closeCommandPalette, revealCommandPalette } from './navbar-command-palette-open.js';
@@ -129,6 +130,7 @@ function render(query) {
       detail.textContent = description;
       row.appendChild(detail);
     }
+    appendNavigationKeys(row, p.id);
     if (pinnedSet.has(p.id)) {
       const pin = document.createElement('span');
       pin.className = 'cmd-palette-result-pinned';
@@ -177,6 +179,7 @@ document.addEventListener('DOMContentLoaded', () => {
     render(input.value);
   });
   input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (results.length === 0) return;
@@ -187,7 +190,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (results.length === 0) return;
       selectedIndex = (selectedIndex - 1 + results.length) % results.length;
       render(input.value);
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.repeat) {
       e.preventDefault();
       const target = results[selectedIndex];
       if (target) navigateTo(target);

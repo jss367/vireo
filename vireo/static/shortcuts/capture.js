@@ -5,11 +5,13 @@
 
 import { state } from './state.js';
 import { pauseKeymapDispatch, resumeKeymapDispatch } from './shared.js';
-import { findConflict, isBarePageShortcut, renderShortcutsEditor, saveShortcuts } from './editor.js';
+import { findConflict, renderShortcutsEditor, saveShortcuts, showConflict } from './editor.js';
 
 /** @param {HTMLElement} btn @param {string} ctx @param {string} action */
 export function startCapture(btn, ctx, action) {
-  if (state.capturingBtn) state.capturingBtn.classList.remove('capturing');
+  if (state.capturingBtn) return;
+  document.getElementById('shortcutConflict')?.replaceChildren();
+  btn.focus();
   state.capturingBtn = btn;
   btn.classList.add('capturing');
   btn.textContent = 'Press a key...';
@@ -22,31 +24,29 @@ export function startCapture(btn, ctx, action) {
 
   function endCapture() {
     document.removeEventListener('keydown', onKey, true);
+    btn.removeEventListener('blur', onBlur);
     resumeKeymapDispatch();
   }
 
   /** @param {KeyboardEvent} e */
   function onKey(e) {
+    if (e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.repeat || ['CapsLock','NumLock','ScrollLock','Fn','AltGraph'].includes(e.key)) return;
     if (['Control', 'Shift', 'Alt', 'Meta'].indexOf(e.key) !== -1) return;
 
-    var parts = [];
-    if (e.ctrlKey || e.metaKey) parts.push('ctrl');
-    if (e.shiftKey) parts.push('shift');
-    if (e.altKey) parts.push('alt');
-    parts.push(e.key.toLowerCase());
-    var keyStr = parts.length === 1 && e.key === 'Backspace' ? '' : parts.join('+');
-    var conflict = ctx === 'navigation' && isBarePageShortcut(keyStr)
-      ? 'Reserved page key' : findConflict(ctx, action, keyStr);
+    const chord = window.Keymap?.shortcutFromEvent(e);
+    if (!chord) return;
+    if (chord === 'escape') { onBlur(); return; }
+    const keyStr = chord === 'backspace' ? '' : chord;
+    const conflict = findConflict(ctx, action, keyStr);
     if (conflict) {
       btn.classList.remove('capturing');
       state.capturingBtn = null;
       endCapture();
-      btn.textContent = 'Conflict: ' + conflict;
-      btn.style.borderColor = 'var(--danger)';
-      btn.style.color = 'var(--danger)';
-      setTimeout(function() { renderShortcutsEditor(); }, 1500);
+      renderShortcutsEditor();
+      showConflict(ctx, action, keyStr);
       return;
     }
 

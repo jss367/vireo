@@ -2,20 +2,13 @@
 // ES module.
 
 import { renderAll } from './controls.js';
-import { grmSnapOneToOne } from './group-loupe.js';
 import { _grmVisibleItems, grmRefreshSelectedLoupe, grmSyncZoneCards } from './group-render.js';
 import { grmToggleLoupeOneToOne } from './group-resolution.js';
 import { closeGroupReview, grmState } from './group-session.js';
 import { loadPredictions } from './loading.js';
 import { toggleIdentifyEyes } from './comparison.js';
-import { safeFetch, showBurstLayout, showToast, stepBurstFrame } from './shared.js';
+import { handleBurstKey, safeFetch, showBurstLayout, showToast, stepBurstFrame } from './shared.js';
 import { state } from './state.js';
-
-/** @param {number} photoId */ function _grmGetZone(photoId) {
-  if (grmState.picks.has(photoId)) return 'picks';
-  if (grmState.rejects.has(photoId)) return 'rejects';
-  return 'candidates';
-}
 
 function _grmActionTargetIds() {
   /** @type {Record<number,boolean>} */ var visible = {};
@@ -32,44 +25,6 @@ function _grmActionTargetIds() {
     if (visible[selectedId]) ids.push(selectedId);
   }
   return ids;
-}
-
-function grmMoveUp() {
-  var ids = _grmActionTargetIds();
-  if (!ids.length) return;
-  ids.forEach(function(photoId) {
-    var zone = _grmGetZone(photoId);
-    if (zone === 'rejects') {
-      // rejects → candidates
-      grmState.rejects.delete(photoId);
-      grmState.cleared.add(photoId);
-    } else if (zone === 'candidates') {
-      // candidates → picks
-      grmState.cleared.delete(photoId);
-      grmState.picks.add(photoId);
-    }
-    // already in picks — do nothing
-  });
-  grmSyncZoneCards();
-}
-
-function grmMoveDown() {
-  var ids = _grmActionTargetIds();
-  if (!ids.length) return;
-  ids.forEach(function(photoId) {
-    var zone = _grmGetZone(photoId);
-    if (zone === 'picks') {
-      // picks → candidates
-      grmState.picks.delete(photoId);
-      grmState.cleared.add(photoId);
-    } else if (zone === 'candidates') {
-      // candidates → rejects
-      grmState.cleared.delete(photoId);
-      grmState.rejects.add(photoId);
-    }
-    // already in rejects — do nothing
-  });
-  grmSyncZoneCards();
 }
 
 export function grmMovePick() {
@@ -129,6 +84,11 @@ export function grmRemoveFromGroup() {
 export function grmUpdateApplyLabel() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('grmApplyBtn'));
   if (!btn) return;
+  const hint = document.getElementById('burstKeyTarget');
+  if (hint) {
+    const count = _grmActionTargetIds().length;
+    hint.textContent = count + (count === 1 ? ' photo selected' : ' photos selected');
+  }
   var picks = grmState.picks ? grmState.picks.size : 0;
   var rejects = grmState.rejects ? grmState.rejects.size : 0;
   var speciesEl = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
@@ -249,27 +209,10 @@ export function bindBurstGroupKeyboard() {
     if (e.target instanceof Element && e.target.closest(/** @type {'div'} */ ('.grm-mouse-help'))) return;
 
     if (grmState.applying) return;
-    if (e.key === ' ' && e.target instanceof HTMLButtonElement) return;
-    if (e.key === 'Escape') { closeGroupReview(); e.preventDefault(); return; }
-    if (e.key === 'ArrowUp') { grmMoveUp(); e.preventDefault(); return; }
-    if (e.key === 'ArrowDown') { grmMoveDown(); e.preventDefault(); return; }
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      stepBurstFrame(e.key === 'ArrowLeft' ? -1 : 1);
-      e.preventDefault(); return;
-    }
-    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      const key = e.key.toLowerCase();
-      if (key === 'g' || key === 'c' || key === 'v') {
-        showBurstLayout(key === 'g' ? 'grid' : key === 'c' ? 'pair' : 'single');
-        e.preventDefault(); return;
-      }
-      if (key === 'e') { toggleIdentifyEyes(); e.preventDefault(); return; }
-    }
-    if (e.key === 'Delete' || e.key === 'Backspace') { grmRemoveFromGroup(); e.preventDefault(); return; }
-    if (e.key === ' ') { grmMoveCandidate(); e.preventDefault(); return; }
-    if (e.key === '1') { grmSnapOneToOne(); e.preventDefault(); return; }
-    if (e.key && e.key.toLowerCase() === 'z') { grmToggleLoupeOneToOne(); e.preventDefault(); return; }
-    if (e.key && e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) { grmMovePick(); e.preventDefault(); return; }
-    if (e.key && e.key.toLowerCase() === 'x' && !e.ctrlKey && !e.metaKey && !e.altKey) { grmMoveReject(); e.preventDefault(); return; }
+    handleBurstKey(e, {
+      close: closeGroupReview, step: stepBurstFrame, layout: showBurstLayout, eyes: toggleIdentifyEyes,
+      zoom: grmToggleLoupeOneToOne, remove: grmRemoveFromGroup,
+      pick: grmMovePick, reject: grmMoveReject, clear: grmMoveCandidate,
+    });
   });
 }

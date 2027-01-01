@@ -162,7 +162,8 @@
   // Keyboard: F1 toggles the help modal. Esc is owned by the Keymap.pushEsc
   // stack (registered in openHelpModal) and is intentionally NOT handled here.
   document.addEventListener('keydown', function(e) {
-    if (e.key === 'F1') {
+    if (e.key === 'F1' && !e.defaultPrevented && !e.isComposing && !e.repeat && !e.shiftKey && !e.metaKey && !e.ctrlKey &&
+        !e.altKey && !document.querySelector('.shortcuts-overlay.open, #commandPalette:not([hidden]), dialog[open]')) {
       e.preventDefault();
       if (modal.classList.contains('active')) {
         window.closeHelpModal();

@@ -252,7 +252,7 @@ function lightboxHookHarness() {
     },
   });
   ctx.window = ctx;
-  const labels = readFileSync('vireo/static/shortcuts/labels.js', 'utf8');
+  const labels = readFileSync('vireo/static/shortcuts/commands.js', 'utf8') + '\n' + readFileSync('vireo/static/shortcuts/labels.js', 'utf8');
   vm.runInContext([pageHooks, moduleAsScript(labels), moduleAsScript(photoMenu), moduleAsScript(lightboxControls)].join('\n'), ctx);
   const register = hooks => ctx.Vireo.registerPageHooks(hooks);
   const build = () => ctx.buildLightboxContextMenu(11);

@@ -1,8 +1,8 @@
-import {defaultsFor, effectiveRapidBindings, photoKey, reservedPageKey, RAPID_SHARED, RUN_PROCESS_KEY, SHORTCUT_DEFAULTS, SHORTCUT_LABELS} from './shortcuts/labels.js';
+import {collision, commandRows, photoKey, SCOPE_LABELS, SHORTCUT_DEFAULTS, SHORTCUT_LABELS} from './shortcuts/labels.js';
 import { navbarState } from './navbar-state.js';
-import { vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
-import { NAV_ALL_PAGES, _navTabs, navigateToPage } from './navbar-tabs.js';
-import { formatShortcut, parseShortcut } from './lightbox/keyboard.js';
+import { legacyNavigation, vireoNumberedNavigationPages, vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
+import { NAV_ALL_PAGES, _navTabs, currentPageId, navigateToPage } from './navbar-tabs.js';
+import { formatShortcut } from './lightbox/keyboard.js';
 
 /* ---------- Pointer drag-reorder over the unified strip ---------- */
 /** @type {number | null} */ var _sheetEscToken = null;
@@ -151,107 +151,60 @@ function shortcutPages() {
   return NAV_ALL_PAGES.filter(page => Object.hasOwn(NAV_DEFAULTS, page.id));
 }
 
-// Replace the leading label text node of a dynamic .nav-tab anchor
-// with a label fragment, preserving sibling elements (badge, close
-// button, etc.). Returns true if a label node was found+replaced.
-/** @param {HTMLElement} link @param {DocumentFragment} fragment */
-function replaceTabLabel(link, fragment) {
-  // Remove any existing .hk / .hk-suffix from a previous run
-  var hk = /** @type {HTMLElement | null} */ (link.querySelector('.hk'));
-  if (hk && hk.parentNode === link) hk.remove();
-  var hkSuf = /** @type {HTMLElement | null} */ (link.querySelector('.hk-suffix'));
-  if (hkSuf && hkSuf.parentNode === link) hkSuf.remove();
-  // Find the leading text node and replace it.
-  for (const n of link.childNodes) {
-    if (n.nodeType === 3 /* Node.TEXT_NODE */ && (n.textContent || '').trim().length > 0) {
-      link.replaceChild(fragment, n);
-      return true;
-    }
+/** @param {string} id */
+export function navigationKeys(id) {
+  const index = vireoNumberedNavigationPages().findIndex(page => page?.id === id);
+  const keys = index >= 0 ? ['ctrl+' + (index + 1)] : [];
+  const custom = navbarState.shortcuts?.navigation?.[id];
+  if (custom) keys.push(custom);
+  if (window.__TAURI_INTERNALS__) {
+    /** @type {Record<string,string>} */
+    const aliases = {import:'ctrl+i', settings:'ctrl+,', jobs:'ctrl+shift+j', dashboard:'ctrl+shift+d',
+      library_tools:'ctrl+shift+w', logs:'ctrl+shift+l', export:'ctrl+e'};
+    if (aliases[id] && (legacyNavigation || !aliases[id].startsWith('ctrl+shift+'))) keys.push(aliases[id]);
   }
-  return false;
+  return [...new Set(keys)].map(formatShortcut).join(' / ');
 }
 
-/** @param {Record<string,string>} navShortcuts */
-function applyHotkeyHints(navShortcuts) {
-  const hrefToAction = Object.fromEntries(shortcutPages().map(page => [page.href, page.id]));
-  var navLinks = /** @type {NodeListOf<HTMLAnchorElement>} */ (document.querySelectorAll('.navbar a[href]:not(.brand):not(.nav-icon):not([data-tab])'));
-  for (const link of navLinks) {
-    var href = link.getAttribute('href');
-    var action = link.dataset.navId || hrefToAction[href || ''];
-    if (!action) continue;
-    link.querySelector('.hk-suffix')?.remove();
-    const highlighted = link.querySelector('.hk');
-    if (highlighted) {
-      highlighted.replaceWith(highlighted.textContent || '');
-      link.normalize();
-    }
-    var keyStr = navShortcuts[action];
-    if (!keyStr) continue;
-
-    var isDynamicTab = link.classList.contains('nav-tab');
-    var label;
-    if (isDynamicTab) {
-      // Dynamic tabs have label as a leading text node; siblings are
-      // badge / close-button spans we must preserve.
-      var labelNode = null;
-      for (const cn of link.childNodes) {
-        if (cn.nodeType === 3 && (cn.textContent || '').trim().length > 0) {
-          labelNode = cn; break;
-        }
-      }
-      label = labelNode ? (labelNode.textContent || '').trim() : (link.textContent || '').trim();
-    } else {
-      label = (link.textContent || '').trim();
-    }
-
-    var sc = parseShortcut(keyStr);
-    // Only do inline highlight for single bare keys (no modifiers)
-    if (!sc.ctrl && !sc.meta && !sc.shift && !sc.alt && sc.key.length === 1) {
-      var idx = label.toLowerCase().indexOf(sc.key.toLowerCase());
-      if (idx !== -1) {
-        if (isDynamicTab) {
-          // Build a DocumentFragment so we don't clobber siblings
-          var frag = document.createDocumentFragment();
-          if (idx > 0) frag.appendChild(document.createTextNode(label.substring(0, idx)));
-          var hkSpan = document.createElement('span');
-          hkSpan.className = 'hk';
-          hkSpan.textContent = label.charAt(idx);
-          frag.appendChild(hkSpan);
-          if (idx + 1 < label.length) {
-            frag.appendChild(document.createTextNode(label.substring(idx + 1)));
-          }
-          replaceTabLabel(link, frag);
-        } else {
-          // Legacy linger anchors: safe to replace innerHTML.
-          link.innerHTML = escapeHtml(label.substring(0, idx)) +
-            '<span class="hk">' + escapeHtml(label.charAt(idx)) + '</span>' +
-            escapeHtml(label.substring(idx + 1));
-        }
-        continue;
-      }
-    }
-    // Suffix: append (key) after label
-    if (isDynamicTab) {
-      var frag2 = document.createDocumentFragment();
-      frag2.appendChild(document.createTextNode(label + ' '));
-      var sufSpan = document.createElement('span');
-      sufSpan.className = 'hk-suffix';
-      sufSpan.textContent = '(' + formatShortcut(keyStr) + ')';
-      frag2.appendChild(sufSpan);
-      replaceTabLabel(link, frag2);
-    } else {
-      link.innerHTML = escapeHtml(label) + ' <span class="hk-suffix">(' +
-        escapeHtml(formatShortcut(keyStr)) + ')</span>';
-    }
-  }
+/** @param {HTMLElement} item @param {string} id */
+export function appendNavigationKeys(item, id) {
+  const keys = navigationKeys(id);
+  if (!keys) return;
+  const hint = document.createElement('kbd');
+  hint.className = 'nav-command-keys';
+  hint.textContent = keys;
+  hint.setAttribute('aria-hidden', 'true');
+  item.appendChild(hint);
+  item.setAttribute('aria-description', keys);
 }
+
+function applyHotkeyHints() {
+  for (const link of document.querySelectorAll('#navTabStrip .nav-tab[data-nav-id]')) {
+    const id = link.getAttribute('data-nav-id') || '';
+    const label = NAV_ALL_PAGES.find(page => page.id === id)?.label || '';
+    const keys = navigationKeys(id);
+    link.setAttribute('title', keys ? label + ' (' + keys + ')' : label);
+    link.setAttribute('aria-description', keys);
+  }
+  for (const cap of document.querySelectorAll('[data-photo-key], [data-command-key]')) {
+    const key = cap.getAttribute('data-command-key') || photoKey(navbarState.shortcuts?.browse, cap.getAttribute('data-photo-key') || '');
+    cap.textContent = formatShortcut(key);
+  }
+  const command = document.querySelector('.nav-cmd-hint');
+  if (command) command.setAttribute('title', 'Open command palette (' + formatShortcut('ctrl+k') + ')');
+  const numbers = document.getElementById('shortcutNumbers');
+  if (numbers) numbers.textContent = vireoNumberedNavigationPages().map((page, index) =>
+    page ? formatShortcut('ctrl+' + (index + 1)) + ' ' + page.label : '').filter(Boolean).join(' · ');
+}
+
+document.addEventListener('vireo:navigation-keys', applyHotkeyHints);
 
 // CSS selector for any open overlay/modal. The legacy dispatcher used this
 // to bail out before navigating; the new Keymap dispatcher has no such
 // built-in suppression, so each registered nav action checks it itself
 // (Option B from the migration review). Without this, pressing a configured
 // navigation chord while the lightbox is open would close it AND navigate.
-export var OVERLAY_SELECTOR = '.lightbox-overlay.active, .pipeline-overlay.active, .similar-overlay.active, .modal-overlay.open, .grm-overlay.open, .inspect-overlay.open, .shortcuts-overlay.open, .help-overlay.active, .report-overlay.active, #viewDialog[open], #queuePrompt:not([hidden])';
+export var OVERLAY_SELECTOR = '.lightbox-overlay.active, .pipeline-overlay.active, .similar-overlay.active, .modal-overlay.open, .grm-overlay.open, .inspect-overlay.open, .shortcuts-overlay.open, .help-overlay.active, .report-overlay.active, dialog[open], .vireo-ctx-menu, #commandPalette:not([hidden]), #queuePrompt:not([hidden])';
 
 /** @type {Map<string, KeymapShortcut>} */
 const navBindings = new Map();
@@ -305,7 +258,7 @@ function setupNavKeydown(navShortcuts) {
 // by other scripts would race the fetch and dispatch on the wrong scope.
 var _path = location.pathname;
 /** @type {string | null} */ var _pageCtx = null;
-if (_path === '/browse') _pageCtx = 'browse';
+if (_path === '/browse' || _path === '/library') _pageCtx = 'browse';
 else if (_path === '/review') _pageCtx = 'review';
 else if (_path.startsWith('/pipeline/rapid-review')) _pageCtx = 'pipeline_rapid_review';
 if (_pageCtx && window.Keymap && window.Keymap.setScope) {
@@ -323,9 +276,9 @@ if (_pageCtx && window.Keymap && window.Keymap.setScope) {
 fetch('/api/config')
   .then(function(r) { return r.ok ? r.json() : null; })
   .then(function(cfg) { return scriptsLoaded.then(function() { return cfg; }); })
-  .then(function(/** @type {{numbered_navigation_mode: string; keyboard_shortcuts?: Record<string,Record<string,string>>} | null} */ cfg) {
+  .then(function(/** @type {{numbered_navigation_mode: string; desktop_navigation_aliases?: boolean; keyboard_shortcuts?: Record<string,Record<string,string>>} | null} */ cfg) {
     if (!cfg) return;
-    vireoSetNumberedNavigationMode(cfg.numbered_navigation_mode);
+    vireoSetNumberedNavigationMode(cfg.numbered_navigation_mode, cfg.desktop_navigation_aliases);
     if (!savedInEditor) applyBindings(cfg.keyboard_shortcuts || {});
   })
   .catch(function() { /* The default shortcuts stay in place. */ });
@@ -347,150 +300,105 @@ function applyBindings(shortcuts) {
     for (key in shortcuts.navigation) navShortcuts[key] = shortcuts.navigation[key] || '';
   }
   for (key in navShortcuts) {
-    navShortcuts[key] = reservedPageKey(navShortcuts[key], shortcuts) ? '' : navShortcuts[key] || '';
+    const binding = navShortcuts[key] || '';
+    navShortcuts[key] = collision('navigation', key, binding, shortcuts) ? '' : binding;
   }
   // Store for other scripts to access
-  navbarState.shortcuts = navbarState.shortcuts || shortcuts;
-  navbarState.shortcuts.navigation = navShortcuts;
+  navbarState.shortcuts = {...shortcuts, navigation: navShortcuts};
 
   // Expose so renderStrip() (in another IIFE) can re-apply hints
   // after dynamic tab anchors are inserted.
-  _applyNavHotkeyHints = function() { applyHotkeyHints(navShortcuts); };
-  applyHotkeyHints(navShortcuts);
+  _applyNavHotkeyHints = applyHotkeyHints;
+  applyHotkeyHints();
   setupNavKeydown(navShortcuts);
 }
 
-/* ---------- Shortcuts Cheat Sheet (?) ---------- */
-/** @type {Record<string,Record<string,string>>} */ var SC_LABELS = {
-  global: {
-    _title: 'Global',
-    run_process: 'Run Process (desktop)',
-    open_shortcuts: 'Open keyboard shortcuts',
-    command_palette: 'Open command palette',
-    next_tab: 'Next tab',
-    previous_tab: 'Previous tab',
-    close_tab: 'Close current tab',
-    help: 'Open help',
-  },
-  navigation: SHORTCUT_LABELS.navigation || {},
-  review: SHORTCUT_LABELS.review || {},
-  pipeline_rapid_review: SHORTCUT_LABELS.pipeline_rapid_review || {},
-  browse: {
-    ...SHORTCUT_LABELS.browse,
-    _title: 'Browse',
-    open: 'Open focused photo',
-    flag: 'Save pick', reject: 'Save rejection', unflag: 'Clear saved flag',
-  },
-  misses: {
-    _title: 'Possible misses',
-    next: 'Next miss',
-    previous: 'Previous miss',
-    extend_next: 'Extend selection to next miss',
-    extend_previous: 'Extend selection to previous miss',
-    flag: 'Flag focused or selected photo',
-    reject: 'Reject focused or selected photo',
-    unflag: 'Clear photo flag',
-    open: 'Open focused photo',
-    clear_selection: 'Clear selection',
-  },
-  lightbox: {
-    _title: 'Lightbox',
-    next: 'Next photo',
-    previous: 'Previous photo',
-    flag: 'Flag current photo',
-    reject: 'Reject current photo',
-    unflag: 'Clear pick/reject flag',
-    rate_1: 'Rate 1 star', rate_2: 'Rate 2 stars', rate_3: 'Rate 3 stars',
-    rate_4: 'Rate 4 stars', rate_5: 'Rate 5 stars',
-    zoom: 'Toggle 1:1 zoom',
-    zoom_in: 'Zoom in',
-    zoom_out: 'Zoom out',
-    fit: 'Fit to screen',
-    details: 'Toggle photo details',
-    toggle_boxes: 'Toggle detection boxes',
-    toggle_ui: 'Toggle photo-only view',
-    fullscreen: 'Toggle fullscreen photo',
-    close_return: 'Close and return',
-  },
-};
-
-/** @type {NavShortcutDefaults} */ var SC_DEFAULTS = {
-  global: {
-    run_process: RUN_PROCESS_KEY,
-    open_shortcuts: '?',
-    command_palette: 'ctrl+k',
-    next_tab: 'ctrl+tab',
-    previous_tab: 'ctrl+shift+tab',
-    close_tab: 'ctrl+w',
-    help: 'f1',
-  },
-  navigation: NAV_DEFAULTS,
-  review: defaultsFor('review'),
-  browse: {open: 'enter'},
-  misses: {
-    next: 'arrowright',
-    previous: 'arrowleft',
-    extend_next: 'shift+j',
-    extend_previous: 'shift+k',
-    open: 'enter',
-    clear_selection: 'escape',
-  },
-  lightbox: {
-    next: 'arrowright',
-    previous: 'arrowleft',
-    zoom_in: '+',
-    zoom_out: '-',
-    fit: '0',
-    details: 'i',
-    fullscreen: 'f',
-    close_return: 'g',
-  },
-};
-
-/** @param {Record<string,Record<string,string>>} shortcuts @param {string} ctx @param {string} action */
-function sheetShortcutValue(shortcuts, ctx, action) {
-  if (ctx === 'pipeline_rapid_review') return effectiveRapidBindings(shortcuts)[action];
-  if (ctx === 'browse' && action !== 'open') return photoKey(shortcuts.browse, action);
-  if (ctx === 'global' || ctx === 'browse') return SC_DEFAULTS[ctx]?.[action] ?? '';
-  if (ctx === 'misses' || ctx === 'lightbox') {
-    return SC_DEFAULTS[ctx]?.[action] ?? photoKey(shortcuts.browse, action);
-  }
-  return shortcuts[ctx]?.[action] ?? SC_DEFAULTS[ctx]?.[action] ?? '';
+// Resolve the active surface when help opens, before the sheet takes focus.
+function currentSurface() {
+  if (document.querySelector('.lightbox-overlay.active')) return 'lightbox';
+  if (document.querySelector('#cullInspection[open]')) return 'cull';
+  if (document.querySelector('.grm-overlay.open')) return 'burst';
+  if (document.querySelector('.inspect-overlay.open')) return 'inspector';
+  if (document.querySelector('#browseCompareOverlay.active')) return 'compare';
+  if (document.querySelector('#viewDialog[open]')) return 'viewer';
+  const page = currentPageId();
+  if (page === 'browse') return 'grid';
+  if (page === 'edit') return 'editor';
+  if (page === 'cull') return 'compare';
+  return page;
 }
 
-/** @param {Record<string,Record<string,string>>} shortcuts @param {string} ctx @param {string} action */
-function shortcutSource(shortcuts, ctx, action) {
-  if (ctx === 'pipeline_rapid_review' && action in RAPID_SHARED && !(action in (shortcuts[ctx] || {}))) return 'Photo shortcut';
-  if (ctx === 'lightbox' || ctx === 'misses') return action in (SC_DEFAULTS[ctx] || {}) ? 'Fixed' : 'Photo shortcut';
-  if (ctx === 'global' || (ctx === 'browse' && action === 'open')) return 'Fixed';
+// Resolve the selection before showModal moves focus away from the photo.
+function shortcutTarget() {
+  if (sheetSurface === 'review') return document.getElementById('predictionTarget')?.textContent || 'No pending prediction';
+  if (sheetSurface === 'burst') return (document.getElementById('burstKeyTarget')?.textContent || '') +
+    ' · Decisions are staged until Apply. Catalog undo is unavailable here.';
+  if (sheetSurface === 'pipeline_rapid_review') return 'Decisions are staged until Apply. ' +
+    (document.getElementById('undoBtn')?.title || '');
+  if (sheetSurface === 'cull') return 'Stage changes to the current frame. Release removes a manual decision.';
+  if (sheetSurface === 'lightbox') {
+    const cue = document.getElementById('lightboxFlagScope');
+    return cue && !cue.hidden ? 'Only the displayed photo · ' + cue.textContent : 'Only the displayed photo';
+  }
+  if (['viewer','inspector'].includes(sheetSurface)) return 'Only the displayed photo · Changes save immediately';
+  if (sheetSurface === 'grid' || sheetSurface === 'misses') {
+    const count = sheetSurface === 'grid' ? Vireo.pageHook('getActiveSelection')?.()?.length || 0 :
+      document.querySelectorAll('.miss-card.selected').length || (document.querySelector('.miss-card.focused') ? 1 : 0);
+    return count ? count + (count === 1 ? ' photo' : ' photos') + ' · Changes save immediately' :
+      'Focus or select a photo to use photo shortcuts.';
+  }
   return '';
 }
 
+let sheetSurface = '';
 function renderSheet() {
-  var shortcuts = navbarState.shortcuts || {};
-  var html = '';
-  for (var ctx in SC_LABELS) {
-    var labels = SC_LABELS[ctx];
-    if (!labels) continue;
-    html += '<div class="sc-group-title">' + labels._title + '</div>';
-    for (var action in labels) {
-      if (action === '_title') continue;
-      var key = sheetShortcutValue(shortcuts, ctx, action);
-      var source = shortcutSource(shortcuts, ctx, action);
-      html += '<div class="sc-row">' +
-        '<span class="sc-key">' + escapeHtml(formatShortcut(key || '')) + '</span>' +
-        '<span class="sc-label">' + labels[action] + '</span>' +
-        (source ? '<small style="color:var(--text-muted)">' + source + '</small>' : '') +
-        '</div>';
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('shortcutSearch'));
+  const query = input.value.trim().toLowerCase();
+  const all = /** @type {HTMLInputElement} */ (document.getElementById('shortcutAll')).checked || !!query;
+  const rows = commandRows(navbarState.shortcuts || {});
+  const staged = sheetSurface === 'lightbox' && document.getElementById('lightboxFlagScope')?.hasAttribute('data-staged');
+  if (staged) {
+    for (const row of rows) {
+      if (row.scope !== 'lightbox') continue;
+      if (row.action === 'flag') row.label = 'Stage pick';
+      if (row.action === 'reject') row.label = 'Stage rejection';
+      if (row.action === 'unflag') row.label = 'Clear staged decision';
     }
   }
-  /** @type {HTMLElement} */ (document.getElementById('shortcutsSheetContent')).innerHTML = html;
+  vireoNumberedNavigationPages().forEach((page,index) => {
+    if (page) rows.push({scope:'navigation', label:'Go to ' + page.label, key:'ctrl+' + (index+1), action:'', ctx:''});
+  });
+  const sections = [sheetSurface, 'global', 'navigation', ...all ? Object.keys(SCOPE_LABELS) : []];
+  let html = '';
+  for (const scope of new Set(sections)) {
+    if (!SCOPE_LABELS[scope] || (scope === 'desktop' && !window.__TAURI_INTERNALS__)) continue;
+    let contents = '';
+    for (const row of rows) {
+      if (row.scope !== scope) continue;
+      if (scope === 'lightbox' && sheetSurface === scope && !all) {
+        if (row.ctx === 'browse' && document.getElementById('lightboxFlagScope')?.hidden &&
+            /^(flag|reject|unflag|rate_|color_)/.test(row.action)) continue;
+        if (['undo','redo'].includes(row.action) && document.querySelector('.grm-overlay.open, .inspect-overlay.open')) continue;
+      }
+      if (scope === 'desktop' && !legacyNavigation && /^ctrl\+shift\+[jdwl]$/.test(row.key)) continue;
+      if (!all && scope === 'global' && row.key.endsWith('+z') &&
+          ['burst','inspector','cull','pipeline_rapid_review','viewer','grid','lightbox'].includes(sheetSurface)) continue;
+      const keys = row.key.split(' ').map(formatShortcut);
+      if (query && !(query.length === 1 ? keys.some(key => key.toLowerCase() === query) :
+        [SCOPE_LABELS[scope], row.label, row.key, ...keys].join(' ').toLowerCase().includes(query))) continue;
+      const cap = keys.map(k => '<kbd class="sc-key">' + escapeHtml(k) + '</kbd>').join(' ');
+      contents += '<div class="sc-row"><span class="sc-label">' + escapeHtml(row.label) + '</span><span>' + cap + '</span></div>';
+    }
+    if (contents) html += '<h4 class="sc-group-title">' + SCOPE_LABELS[scope] + '</h4>' + contents;
+  }
+  const list = document.getElementById('shortcutsSheetContent');
+  if (list) list.innerHTML = html || '<p>No matching shortcuts.</p>';
 }
 
 /** The sheet's controls a keyboard user can reach, in reading order. */
 function sheetControls() {
   var sheet = /** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet'));
-  return /** @type {HTMLElement[]} */ (Array.from(sheet.querySelectorAll('button, a[href]')));
+  return /** @type {HTMLElement[]} */ (Array.from(sheet.querySelectorAll('button, input, a[href]')));
 }
 
 // Focus goes to the sheet's close button and comes back when the sheet
@@ -502,8 +410,19 @@ export function openShortcutsSheet(returnFocusTo) {
   if (alreadyOpen) Keymap.popEsc(_sheetEscToken ?? -1);
   _sheetEscToken = Keymap.pushEsc(function() { closeShortcutsSheet(); });
   if (!alreadyOpen) _sheetReturnFocus = returnFocusTo || document.activeElement;
+  sheetSurface = currentSurface();
+  const target = document.getElementById('shortcutTarget');
+  if (target) target.textContent = shortcutTarget();
+  const sheet = /** @type {HTMLDialogElement} */ (document.getElementById('shortcutsCheatSheet'));
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('shortcutSearch'));
+  input.value = '';
+  const all = /** @type {HTMLInputElement} */ (document.getElementById('shortcutAll'));
+  all.checked = false;
+  input.addEventListener('input', renderSheet);
+  all.addEventListener('change', renderSheet);
   renderSheet();
-  /** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet')).classList.add('open');
+  sheet.classList.add('open');
+  if (!sheet.open) sheet.showModal();
   if (!alreadyOpen) Keymap.lockBodyScroll();
   sheetControls()[0]?.focus();
 }
@@ -511,7 +430,9 @@ export function openShortcutsSheet(returnFocusTo) {
 export function closeShortcutsSheet() {
   var wasOpen = !!_sheetEscToken;
   if (wasOpen) { Keymap.popEsc(_sheetEscToken ?? -1); _sheetEscToken = null; }
-  /** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet')).classList.remove('open');
+  const sheet = /** @type {HTMLDialogElement} */ (document.getElementById('shortcutsCheatSheet'));
+  sheet.classList.remove('open');
+  sheet.close();
   if (wasOpen) Keymap.unlockBodyScroll();
   var back = _sheetReturnFocus;
   _sheetReturnFocus = null;
@@ -532,6 +453,7 @@ function handleSheetKey(e) {
     controls[index < 0 ? 0 : (index + step + controls.length) % controls.length]?.focus();
     return;
   }
+  if (e.target instanceof HTMLInputElement) return;
   if (index >= 0 && (e.key === 'Enter' || e.key === ' ')) return;
   e.preventDefault();
 }
@@ -539,25 +461,24 @@ function handleSheetKey(e) {
 // The '?' shortcuts sheet. Bound by navbar-boot.js after the command palette's
 // keys and before the lightbox's, the classic scripts' order.
 export function bindShortcutsSheetKeys() {
-  // Listen for ? key. Esc is owned by the Keymap.pushEsc stack — this listener
-  // only opens the sheet on '?' and consumes non-Esc keys while the sheet is
-  // open so page handlers (rating, navigation, etc.) don't also fire.
+  document.getElementById('shortcutEditLink')?.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    closeShortcutsSheet();
+    navigateToPage('/shortcuts');
+  });
   document.addEventListener('keydown', function(e) {
-    if (/** @type {HTMLElement} */ (e.target).tagName === 'INPUT' || /** @type {HTMLElement} */ (e.target).tagName === 'TEXTAREA' || /** @type {HTMLElement} */ (e.target).tagName === 'SELECT') return;
-    if (/** @type {HTMLElement | null} */ (document.querySelector('.pipeline-overlay.active, .similar-overlay.active, .modal-overlay.open, .grm-overlay.open, .inspect-overlay.open, .help-overlay.active'))) return;
-    var lightboxOverlay = /** @type {HTMLElement} */ (document.getElementById('lightboxOverlay'));
-    if (lightboxOverlay && (document.fullscreenElement === lightboxOverlay || document.webkitFullscreenElement === lightboxOverlay)) return;
-    // When sheet is open, consume non-Esc keys so page handlers don't fire.
-    // Esc is handled by the Keymap.pushEsc stack and must reach the dispatcher.
-    if (/** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet')).classList.contains('open')) {
-      if (e.key === 'Escape') return;
-      handleSheetKey(e);
+    if (e.defaultPrevented || e.isComposing || window.Keymap?.isDispatchPaused?.()) return;
+    if (document.getElementById('shortcutsCheatSheet')?.classList.contains('open')) {
+      if (e.key !== 'Escape') handleSheetKey(e);
       return;
     }
-    if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault();
-      openShortcutsSheet();
-    }
-  });
+    if (e.key !== '?' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+        e.target.closest('input:not([type=checkbox]), textarea, select, [role=textbox]'))) return;
+    if (document.querySelector('.modal-overlay.open, .help-overlay.active, .report-overlay.active, .vireo-ctx-menu, #commandPalette:not([hidden]), #queuePrompt:not([hidden])')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openShortcutsSheet();
+  }, true);
 }
-

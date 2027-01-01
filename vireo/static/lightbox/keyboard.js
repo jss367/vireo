@@ -3,6 +3,8 @@ import { doRedo, doUndo } from '../navbar-shared-helpers.js';
 import { navbarState } from '../navbar-state.js';
 import { lbState } from './shared-state.js';
 import { vireoLightboxSession, vireoLightboxViewport } from './state.js';
+import { color } from '../navbar-photo-menu.js';
+import { _lbGuardMarks } from './state.js';
 import { applyLightboxRating } from './ratings.js';
 import { toggleLightboxDetails } from './details.js';
 import { _lbApplyFlag } from './flags.js';
@@ -13,11 +15,6 @@ import {
 } from './navigation.js';
 import { closeLightbox, toggleLightboxZoom } from './controls.js';
 
-// NOTE: Page navigation shortcuts (Cmd+1..0, Cmd+Shift+D/W/L, Cmd+,) are
-// handled by the native menu bar when running inside the Tauri desktop shell.
-// See src-tauri/src/menu.rs for the menu definition.
-// If adding JS-based navigation shortcuts, guard with:
-//   if (window.__TAURI_INTERNALS__) return;
 // True when the key event's target is a field where typing/arrows must edit
 // the field instead of driving lightbox shortcuts. Checkboxes and radios are
 // deliberately NOT editable: the View menu's toggles keep focus after a
@@ -57,7 +54,7 @@ function lightboxHasKeyboard() {
 
 /** @param {KeyboardEvent} e @param {boolean} editable */
 function handleArrowKey(e, editable) {
-  if (editable || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return false;
+  if (editable || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return false;
   lightboxNav(e.key === 'ArrowRight' ? 1 : -1);
   consumeKey(e);
   return true;
@@ -135,7 +132,7 @@ function handleFlagKey(e, editable) {
   else if (matchesShortcut(e, unflagKey)) lbFlag = 'none';
   var pid = vireoLightboxSession.requestedPhotoId();
   if (lbFlag === null || pid == null) return false;
-  _lbApplyFlag(pid, lbFlag);
+  if (vireoLightboxSession.displayedPhotoId() === pid) _lbApplyFlag(pid, lbFlag);
   consumeKey(e);
   return true;
 }
@@ -160,12 +157,16 @@ function handleZoomStepKey(e, editable) {
 
 /** @param {KeyboardEvent} e */
 function onLightboxKeydown(e) {
-  if (!lightboxHasKeyboard()) return;
+  if (e.isComposing || e.defaultPrevented || !lightboxHasKeyboard()) return;
   // A form field keeps its keys: arrows inside one (e.g. the mask-variant
   // <select>) change its value, not the photo, and modals opened from the
   // lightbox (e.g. iNaturalist) need '-' / '0' as literal input.
   var editable = _lbKeyTargetEditable(e.target);
-  if (!editable && (location.pathname === '/browse' || location.pathname === '/library')) {
+  if (!editable && e.repeat && !['ArrowLeft','ArrowRight','+','=','-','_'].includes(e.key)) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) consumeKey(e);
+    return;
+  }
+  if (!editable && location.pathname !== '/pipeline/rapid-review') {
     const browse = navbarState.shortcuts?.browse;
     if (matchesShortcut(e, photoKey(browse, 'undo'))) {
       consumeKey(e);
@@ -193,64 +194,42 @@ function onLightboxKeydown(e) {
       const binding = photoKey(navbarState.shortcuts?.browse, 'rate_' + value);
       if (matchesShortcut(e, binding)) {
         consumeKey(e);
-        applyLightboxRating(value);
+        const id = vireoLightboxSession.displayedPhotoId();
+        if (id != null && id === vireoLightboxSession.requestedPhotoId()) applyLightboxRating(value);
         return;
       }
+    }
+  }
+  if (!editable) {
+    for (const label of ['red','yellow','green','blue']) {
+      if (!matchesShortcut(e, photoKey(navbarState.shortcuts?.browse, 'color_' + label))) continue;
+      consumeKey(e);
+      const id = vireoLightboxSession.displayedPhotoId();
+      if (id != null && id === vireoLightboxSession.requestedPhotoId() && !_lbGuardMarks()) void color([id], label);
+      return;
     }
   }
   handleZoomStepKey(e, editable);
 }
 
-/* ---------- Ctrl+Tab / Ctrl+Shift+Tab — cycle navbar tabs ---------- */
-/** @param {KeyboardEvent} e */
-function cycleNavTabs(e) {
-  if (e.key !== 'Tab' || !e.ctrlKey || e.altKey || e.metaKey) return;
-  e.preventDefault();
-  var navLinks = Array.from(/** @type {NodeListOf<HTMLAnchorElement>} */ (document.querySelectorAll('#navTabStrip .nav-tab[href]')));
-  if (!navLinks.length) return;
-  var activeIdx = -1;
-  for (var i = 0; i < navLinks.length; i++) {
-    if (navLinks[i]?.classList.contains('active')) { activeIdx = i; break; }
-  }
-  var dir = e.shiftKey ? -1 : 1;
-  var next = (activeIdx + dir + navLinks.length) % navLinks.length;
-  var link = navLinks[next]; if (link) window.location.href = link.href;
-}
-
-// The lightbox's keys and Ctrl+Tab tab cycling. Bound by navbar-boot.js last
-// among the navbar's document keydown listeners, the classic scripts' order:
-// the lightbox handler stops propagation for the keys it takes.
 export function bindLightboxKeyboard() {
   document.addEventListener('keydown', onLightboxKeydown);
-  document.addEventListener('keydown', cycleNavTabs);
 }
 
-/* ---------- Keyboard Shortcut Helpers (global) ---------- */
 /** @param {string} str */ export function parseShortcut(str) {
-  var parts = str.toLowerCase().split('+');
-  var key = /** @type {string} */ (parts.pop());
-  var mods = {ctrl: false, meta: false, shift: false, alt: false};
-  parts.forEach(function(m) { if (m === 'ctrl' || m === 'meta' || m === 'shift' || m === 'alt') mods[m] = true; });
-  return {key: key, ctrl: mods.ctrl, meta: mods.meta, shift: mods.shift, alt: mods.alt};
+  return Keymap.parseShortcut(str);
 }
 
-export function matchesShortcut(/** @type {KeyboardEvent} */ e, /** @type {string | undefined} */ shortcutStr) {
-  if (!shortcutStr) return false;
-  var sc = parseShortcut(shortcutStr);
-  if (e.key.toLowerCase() !== sc.key) return false;
-  var wantCtrl = sc.ctrl || sc.meta;
-  var hasCtrl = e.ctrlKey || e.metaKey;
-  if (wantCtrl !== hasCtrl) return false;
-  if (sc.shift !== e.shiftKey) return false;
-  if (sc.alt !== e.altKey) return false;
-  return true;
+/** @param {KeyboardEvent} e @param {string | undefined} shortcutStr */
+export function matchesShortcut(e, shortcutStr) {
+  return !!shortcutStr && Keymap.matchesShortcut(e, shortcutStr);
 }
 
 /** @param {string} str */ export function formatShortcut(str) {
   if (!str) return 'Unassigned';
   const command = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   /** @type {Record<string,string>} */
-  const names = {ctrl: command, meta: command, arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', ' ': 'Space'};
+  const names = {control: 'Ctrl', space: 'Space', plus: '+', backslash: '\\', escape: 'Esc', ctrl: command, meta: command, arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', ' ': 'Space'};
   return str.split('+').map(function(p) {
     if (Object.hasOwn(names, p)) return names[p];
     return p.charAt(0).toUpperCase() + p.slice(1);

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import catalog_backups
 import filter_shortcuts
+import keyboard_shortcuts
 from app_paths import media_root
 from config import config_value, read_raw_config_file, settings_write_lock
 from flask import Blueprint, g, jsonify, make_response, request
@@ -526,36 +527,48 @@ def _keep_install_local_settings(payload: JsonDict, current_raw: JsonDict) -> No
             schema.set_dotted(payload, secret_key, existing)
 
 
-def _apply_config_keyboard_shortcuts(body: JsonDict, current: JsonDict) -> None:
-    """Merge a ``/api/config`` body's valid keyboard shortcuts into ``current``."""
+def _apply_config_keyboard_shortcuts(
+    body: JsonDict, current: JsonDict, *, allow_conflicts: bool = False
+) -> str | None:
+    """Validate the complete draft before replacing any saved keyboard shortcuts.
+
+    ``allow_conflicts`` keeps conflicting assignments the way loading does, so
+    a restored backup with older bindings stays available for correction.
+    """
     import config as cfg
 
-    # Handle keyboard_shortcuts with validation
-    if "keyboard_shortcuts" in body:
-        shortcuts = body["keyboard_shortcuts"]
-        if isinstance(shortcuts, dict):
-            shortcuts = {
-                ctx_name: {
-                    action: key.strip().lower() for action, key in actions.items()
-                    if isinstance(key, str)
-                }
-                for ctx_name, actions in shortcuts.items() if isinstance(actions, dict)
-            }
-            cfg.migrate_keyboard_shortcuts(shortcuts)
-            valid_contexts = cfg.DEFAULTS["keyboard_shortcuts"]
-            validated = {}
-            for ctx_name, actions in shortcuts.items():
-                if ctx_name in valid_contexts and isinstance(actions, dict):
-                    validated[ctx_name] = {}
-                    allowed = valid_contexts[ctx_name].keys()
-                    if ctx_name == "pipeline_rapid_review":
-                        allowed = allowed | cfg.RAPID_SHARED_ACTIONS.keys()
-                    for action, key_str in actions.items():
-                        if action in allowed and isinstance(key_str, str):
-                            validated[ctx_name][action] = key_str.strip().lower()
-            current["keyboard_shortcuts"] = cfg._deep_merge(
-                cfg.DEFAULTS["keyboard_shortcuts"], validated
-            )
+    raw = body.get("keyboard_shortcuts", {})
+    if "keyboard_shortcuts" not in body:
+        return None
+    if not isinstance(raw, dict) or not all(isinstance(row, dict) for row in raw.values()):
+        return "Expected a mapping of keyboard shortcuts"
+    if not all(isinstance(key, str) for row in raw.values() for key in row.values()):
+        return "Expected a shortcut string"
+    try:
+        shortcuts = {
+            ctx: {action: keyboard_shortcuts.normalize(key) for action, key in actions.items()}
+            for ctx, actions in raw.items()
+        }
+    except ValueError as exc:
+        return str(exc)
+    cfg.migrate_keyboard_shortcuts(shortcuts)
+    defaults = keyboard_shortcuts.DEFAULTS
+    validated = {}
+    for ctx, actions in defaults.items():
+        allowed = set(actions)
+        if ctx == "pipeline_rapid_review":
+            allowed.update(keyboard_shortcuts.INHERITED)
+        validated[ctx] = {k: v for k, v in shortcuts.get(ctx, {}).items() if k in allowed}
+    candidate = cfg._deep_merge(defaults, validated)
+    errors = {} if allow_conflicts else keyboard_shortcuts.conflicts(candidate)
+    # An unrelated edit must not force the user to reset an older assignment.
+    if errors and current.get("keyboard_shortcuts"):
+        existing = keyboard_shortcuts.conflicts(current["keyboard_shortcuts"])
+        errors = {k: v for k, v in errors.items() if existing.get(k) != v}
+    if errors:
+        return next(iter(errors.values()))
+    current["keyboard_shortcuts"] = candidate
+    return None
 
 
 def _apply_config_remote_targets(body: JsonDict, current: JsonDict) -> None:
@@ -906,7 +919,9 @@ def create_settings_blueprint(
                 confirmation = _shared_quota_confirmation(previous, body["media_cache_max_mb"], body)
                 if confirmation is not None:
                     return confirmation
-            _apply_config_keyboard_shortcuts(body, current)
+            invalid = _apply_config_keyboard_shortcuts(body, current)
+            if invalid is not None:
+                return json_error(invalid, status=400)
             _apply_config_remote_targets(body, current)
             invalid = _apply_config_filter_shortcuts(body, current)
             if invalid is not None:
@@ -1289,6 +1304,17 @@ def create_settings_blueprint(
 
         errors = _schema_import_errors(payload, get_db)
         _structured_import_errors(payload, errors)
+        if not errors and "keyboard_shortcuts" in payload:
+            normalized: JsonDict = {}
+            # Keep conflicts on import: older backups can carry bindings that
+            # loading preserves, and rejecting them would block the restore.
+            issue = _apply_config_keyboard_shortcuts(
+                payload, normalized, allow_conflicts=True
+            )
+            if issue:
+                errors["keyboard_shortcuts"] = issue
+            else:
+                payload.update(normalized)
         _normalize_imported_export_presets(payload, errors)
         _normalize_imported_filter_shortcuts(payload, errors)
 

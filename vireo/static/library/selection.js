@@ -16,7 +16,8 @@ document.addEventListener('photo:metadatachanged',event => {
   for (const id of event.detail?.photoIds || []) void pairs.refreshMetadata(id).catch(failure);
 });
 window.addEventListener('keydown', event => {
-  if (!pairs.isOpen()) return;
+  if (!pairs.isOpen() || event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+      document.querySelector('.shortcuts-overlay.open, #commandPalette:not([hidden])')) return;
   if (event.key === 'ArrowLeft') pairs.step(-1);
   else if (event.key === 'ArrowRight') pairs.step(1);
   else if (event.key === 'Escape') pairs.close();

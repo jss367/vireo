@@ -178,6 +178,25 @@ var REVIEW_GRID_BATCH = 60;
 var reviewGridViewKey = '';
 /** @type {IntersectionObserver|null} */ var reviewGridMoreObserver = null;
 
+/** The keyboard target and the count are derived from the same card members
+ * used by reviewCardRequest. Never act on a card that has not been rendered.
+ * @param {ReviewPrediction[]} items */
+export function predictionTarget(items) {
+  return items.find(p => p.status === 'pending' && !reviewEvidenceBlocksAccept(p.id));
+}
+
+function markPredictionTarget() {
+  const hint = document.getElementById('predictionTarget');
+  if (!hint) return;
+  const first = predictionTarget(reviewGridItems);
+  const card = first && document.querySelector('#grid [data-pred-id="' + first.id + '"]');
+  if (!first || !card) { hint.textContent = ''; return; }
+  card.classList.add('keyboard-target');
+  const count = reviewCardMembers(first).filter(p => p.status === 'pending').length;
+  hint.textContent = (first.filename || getConsensusSpecies(first)) + ' · ' + count +
+    (count === 1 ? ' prediction' : ' predictions') + ' · Accept and reject save now';
+}
+
 export function renderGrid() {
   var items = getVisibleItems();
   var grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
@@ -233,6 +252,7 @@ function showMoreReviewCards() {
 
 /** Say how many cards are built, and build more when the reader nears the end. */
 function renderReviewGridMore() {
+  markPredictionTarget();
   var more = /** @type {HTMLElement} */ (document.getElementById('gridMore'));
   if (!more) return;
   var remaining = reviewGridItems.length - reviewGridRendered;

@@ -427,6 +427,8 @@ async function _postConfigSnapshot(gen) {
 function loadDisplayConfig(cfg) {
   var navigation = /** @type {HTMLSelectElement} */ (document.getElementById('cfgNumberedNavigationMode'));
   var clock = /** @type {HTMLSelectElement} */ (document.getElementById('cfgTimeFormat'));
+  const aliases = /** @type {HTMLInputElement} */ (document.getElementById('cfgDesktopNavigationAliases'));
+  aliases.checked = cfg.desktop_navigation_aliases !== false;
   navigation.value = cfg.numbered_navigation_mode === 'fixed_pages' ? 'fixed_pages' : 'tab_order';
   clock.value = cfg.time_format === '12h' || cfg.time_format === '24h' ? cfg.time_format : 'system';
   applyDisplayConfig(readDisplayConfig());
@@ -434,14 +436,15 @@ function loadDisplayConfig(cfg) {
 
 function readDisplayConfig() {
   return {
+    desktop_navigation_aliases: /** @type {HTMLInputElement} */ (document.getElementById('cfgDesktopNavigationAliases')).checked,
     numbered_navigation_mode: /** @type {HTMLSelectElement} */ (document.getElementById('cfgNumberedNavigationMode')).value,
     time_format: /** @type {HTMLSelectElement} */ (document.getElementById('cfgTimeFormat')).value,
   };
 }
 
-/** @param {{numbered_navigation_mode: string; time_format: string}} display */
+/** @param {{numbered_navigation_mode: string; desktop_navigation_aliases: boolean; time_format: string}} display */
 function applyDisplayConfig(display) {
-  setNumberedNavigationMode(display.numbered_navigation_mode);
+  setNumberedNavigationMode(display.numbered_navigation_mode, display.desktop_navigation_aliases);
   setTimeFormat(display.time_format);
 }
 

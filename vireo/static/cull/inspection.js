@@ -40,18 +40,27 @@ function flipCullCrops() {
   cullFlipIndex = 1 - cullFlipIndex;
 }
 
-/** Bind the flip button, the dialog's F key and its cleanup on close. */
+function backOutOfInspection() {
+  if (!cullInspection.classList.contains('cull-expanded')) return cullInspection.close();
+  cullInspection.classList.remove('cull-expanded');
+  cullInspectEsc = pushEsc(backOutOfInspection);
+}
+
+/** F expands the dialog. Shift+F flips the crops. */
 export function bindCullInspection() {
   bindCullBurst();
   cullFlip.addEventListener('click', flipCullCrops);
   cullInspection.addEventListener('keydown', e => {
     e.stopPropagation();
+    if (e.defaultPrevented || e.isComposing || e.repeat || e.target instanceof HTMLInputElement) return;
     if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
-      flipCullCrops();
+      if (e.shiftKey) flipCullCrops();
+      else cullInspection.classList.toggle('cull-expanded');
     }
   });
   cullInspection.addEventListener('close', () => {
+    cullInspection.classList.remove('cull-expanded');
     clearCullBurst();
     if (state.cullCompareState && state.cullDirty) renderCullComparison();
     clearCullInspectionPair();
@@ -217,7 +226,7 @@ export function openCullInspection(id, reference) {
   }
   if (!cullInspection.open) {
     cullInspection.showModal();
-    cullInspectEsc = pushEsc(() => cullInspection.close());
+    cullInspectEsc = pushEsc(backOutOfInspection);
   }
   const alternatives = frames.filter(frame => frame.id !== id && frame.comparable_quality);
   alternatives.sort((a, b) => (b.comparable_quality?.detail ?? 0) - (a.comparable_quality?.detail ?? 0));

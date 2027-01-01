@@ -116,3 +116,30 @@ test('native menu updates use the same destinations and finish in order', async 
   assert(h.press('J', {shiftKey: true}));
   assert.equal(h.window.location.href, '/jobs');
 });
+
+test('disabling legacy desktop shortcuts updates native and browser handling together', async () => {
+  const states = [];
+  const h = harness(async (_, args) => states.push(args.legacy));
+  await h.api.vireoSetNumberedNavigationMode('tab_order', false);
+  assert.equal(h.press('J', {shiftKey:true}), false);
+  assert.equal(h.press('W'), false);
+  assert.equal(h.window.location.href, '');
+  assert.ok(h.press('1'));
+  await h.api.vireoSetNumberedNavigationMode('tab_order', true);
+  assert.ok(h.press('J', {shiftKey:true}));
+  assert.deepEqual(states,[false,true]);
+});
+
+test('only literal Control cycles the strip, using normal navigation and Browse context', () => {
+  const h = harness();
+  const ids = ['keywords','storage','browse'];
+  h.api.document.querySelectorAll = () => ids.map(id => ({
+    classList:{contains:() => id === 'storage'}, getAttribute:() => id,
+  }));
+  assert.equal(h.press('Tab'), false);
+  assert.equal(h.press('Tab',{ctrlKey:true,metaKey:false,altKey:true}), false);
+  assert.ok(h.press('Tab',{ctrlKey:true,metaKey:false}));
+  assert.equal(h.window.location.href,'/browse?photo_id=42');
+  assert.ok(h.press('Tab',{ctrlKey:true,metaKey:false,shiftKey:true}));
+  assert.equal(h.window.location.href,'/keywords');
+});

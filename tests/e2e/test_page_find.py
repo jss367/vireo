@@ -123,7 +123,8 @@ def test_find_does_not_interrupt_shortcut_capture(live_server, page, entry):
     expect(page.locator("#pageFindPanel")).to_be_hidden()
     expect(page.locator(".shortcut-key-btn.capturing")).to_have_count(0)
     import_page_modules(page, "shortcuts", ["state"])
-    assert page.evaluate("pageModules.state.state.currentShortcuts.navigation.browse") == "ctrl+f"
+    assert page.evaluate("pageModules.state.state.currentShortcuts.navigation.browse") == ""
+    expect(page.locator("#shortcutConflict")).to_contain_text("Find in the active view")
 
 
 def test_find_updates_when_details_open_or_close(live_server, page):

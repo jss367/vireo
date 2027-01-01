@@ -11,7 +11,8 @@ entry module after the shared navbar:
 
 | File | Responsibility |
 | --- | --- |
-| `labels.js` | Each context's title and action labels (`SHORTCUT_LABELS`) and default bindings (`SHORTCUT_DEFAULTS`) |
+| `commands.js` | Generated from `vireo/keyboard_shortcuts.py` with `python vireo/keyboard_shortcuts.py`. Contains defaults, active views, reserved keys and inheritance. |
+| `labels.js` | Resolves shared photo shortcuts, effective command rows and conflicts for the editor and help. |
 | `state.js` | The `state` object: the bindings being edited and the button capturing a key |
 | `shared.js` | The boundary with shared code: `safeFetch`, `parseShortcut` / `formatShortcut`, and pausing and resuming the `Keymap` dispatcher |
 | `editor.js` | Rendering the editor, conflict and bare-key checks, resets, saving to `/api/config`, and the first load |
@@ -28,8 +29,12 @@ inline handlers, and one delegated listener reads them.
   (`pauseKeymapDispatch(onKey)`), so a navigation binding cannot navigate
   away, and the native Find command can complete the capture
   (`vireo/tests/page_find_dom.cjs` runs `capture.js` against a mock DOM).
-- A bare letter for a navigation binding that a page uses is cleared
-  (`isBarePageShortcut`), both when captured and when loaded.
+- Page shortcuts require a modifier. A conflicting older assignment stays
+  visible for correction. The navbar skips it during registration.
+- Settings import and save validate the effective bindings before writing.
+  The editor offers reversible changes for recognized older assignments.
+  Escape cancels recording, Backspace clears, and Reset restores a shared
+  key for a queue override.
 - Presence, not truthiness, decides whether a binding is set: an explicit
   `''` stays unassigned instead of falling back to the default.
 

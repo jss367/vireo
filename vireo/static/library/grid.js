@@ -272,7 +272,8 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
       if (!event.repeat && !select.pending()) void compare([...selected]);
       return true;
     }
-    const edit = photos && reviewKey(event);
+    const edit = photos && (matches(event, 'clear_grid')
+      ? /** @type {const} */ ({action:'rating',value:0}) : reviewKey(event));
     if (edit) {
       if (select.pending()) return true;
       const ids = targets();
@@ -282,12 +283,12 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     }
     if (!plain(event)) return false;
     if (event.key.startsWith('Arrow')) void move(event.key, event.shiftKey).catch(failure);
-    else if (event.shiftKey || !row) return false;
+    else if (event.shiftKey || !row || event.repeat) return false;
     else if (event.key === 'i' && photos) inspect(row.id);
     else if (event.key === ' ' && photos) {
       select.toggle(row);
       if (!selected.size) focusCheckbox();
-    } else if (event.key === 'e' || event.key === 'f' ||
+    } else if (event.key === 'e' || event.key === 'v' || event.key === 'f' ||
              (event.key === 'Enter' && event.target instanceof HTMLInputElement)) {
       select.start(row);
       const frame = document.activeElement?.closest('.lv-frame');
