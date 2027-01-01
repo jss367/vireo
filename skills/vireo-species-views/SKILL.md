@@ -1,6 +1,6 @@
 ---
 name: vireo-species-views
-description: Find, edit, and export the best recent photos of a named bird or other animal from Vireo. Use when the user says they just photographed a species and want the best shots, wants a set of views to check an ID, or invokes /vireo-species-views. Chooses distinct views, brings out identifying details, and exports them with available location metadata.
+description: Find, edit, and export the best recent photos of a named bird or other animal from Vireo. Use when the user says they just photographed a species and want the best shots, wants a set of views to check an ID, or invokes /vireo-species-views. Chooses distinct views, brings out identifying details, and respects the photographer's export settings.
 ---
 
 # Export the best views of a species from Vireo
@@ -14,10 +14,12 @@ The set supports an identification, so covering different views matters more
 than a row of similar pretty frames. A soft frame of a spread wing is worth more
 than a fifth sharp profile.
 
-This writes one edit per chosen photo, or a virtual copy when the photo already
-carries an edit, and the exported files. Do not change flags, ratings, species
-labels or highlights unless the user asks. Do not import photos. If they are not
-in Vireo yet, say so.
+For advice or identification alone, show the selected views and stop before
+saving edits or exporting files. For a requested edited set, save one edit
+per chosen photo and use a virtual copy for variations on existing edits.
+Leave flags, ratings, species labels and highlights alone unless asked.
+If the photos are missing from Vireo, say so and leave import to a separate
+request.
 
 ## 1. Find the session
 
@@ -154,29 +156,19 @@ rendered RAW, especially after lifting shadows.
 
 ## 4. Export
 
-1. Call `list_export_presets()`. Use the preset the user names, otherwise one
-   named `Main`, otherwise the only one.
-2. Choose the folder: the one the user named, otherwise the preset's. When the
-   preset's `destination` is empty it means beside each original, so use
-   `~/Pictures/Vireo exports` unless the user wants that. Name the subfolder
-   after the species and date.
-3. Call
-   `preview_export(photo_ids=[...], preset="...", destination="...", subfolder="...")`.
-   Location is included by default; turn it off only when the user asks. Check
-   `destination_folders`, `file_count`, `skipped`, `renamed` and
-   `without_coordinates`, and tell the user the destination. Preview a virtual
-   copy separately with its `version_id`.
-4. Call `start_export(token="...")`, then
-   `get_job(job_id="...", wait_seconds=50)` until it is completed, failed or
-   cancelled.
-5. Check the result: `exported` equals the number of photos, `errors` is empty,
-   and `written` under `metadata.categories.location` matches the photos that
-   have coordinates. Use `result.files` as the list of what was written. When
-   you can run exiftool, confirm the GPS tags on the files. Never add
-   coordinates yourself.
-6. Open every finished file. Check the framing, the intended subject,
-   exposure and fine detail against the approved version. Resolve any
-   discrepancy before delivery.
+Follow the delivery checks in `get_workflow_guide(name="vireo-export")`.
+Use `list_export_presets()` to find the requested settings. Honor the
+photographer's chosen destination and naming rules. If no destination is
+clear, ask before writing beside originals or creating a folder.
+
+Preview the exact versions with `preview_export`. Leave location as the
+preset specifies unless the photographer requests an override. Without
+a preset, omit GPS by default. Verify `metadata.requested_fields` before
+starting, especially on older versions. Tell the photographer where files
+will go and whether coordinates will be written. Use only the reviewed
+token for `start_export`, check the job's actual files and errors, and inspect
+each finished image. When location was requested, verify the available
+coordinates and distinguish place estimates from measured GPS.
 
 ## 5. Show the set and report
 
@@ -188,7 +180,7 @@ give the folder path. Then report, in prose:
   underwing is not shown")
 - any photo included as a record shot despite softness or small size
 - photos exported with the user's own edit, unchanged
-- photos without location data
+- whether location was included and, if requested, which photos lacked it
 
 If the photos show marks that do not fit the species the user named, say what
 you see and which photo shows it. Do not relabel anything. End by saying that

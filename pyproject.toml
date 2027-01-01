@@ -88,7 +88,7 @@ include = ["vireo*", "skills"]
 # Flask has no templates or static assets at all. `test_packaging.py` asserts
 # these patterns still cover every tracked asset.
 [tool.setuptools.package-data]
-skills = ["vireo-troubleshoot/SKILL.md"]
+skills = ["vireo-*/SKILL.md"]
 vireo = [
     "data/**/*.json",
     "data/denoise/*.txt",

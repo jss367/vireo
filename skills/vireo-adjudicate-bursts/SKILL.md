@@ -11,6 +11,10 @@ The ranking is provisional. Vireo never names a keeper itself, because the
 measurements cannot see head angle, wing position, a catchlight, or whether the
 detector found the right animal. You look at those and decide.
 
+For advice or comparison only, report your choices without writing flags.
+Keep the requested scope, including any selection within a larger folder.
+Use neighboring photos outside the selection only as context.
+
 ## Rules
 
 1. **Judge focus only from `focus_crop`.** It shows unresized pixels. Use
@@ -82,7 +86,7 @@ detector found the right animal. You look at those and decide.
    A rear view can capture the strongest behavior. Keep distinct worthwhile
    moments, including a portrait and an action frame when both succeed.
    A frame that lost the comparison is not a reject for that alone.
-9. **Write the flags.** Call
+9. **For authorized flag changes,** Call
    `set_flag(photo_ids=[...], flag="flagged", source="...", reason="...")` for
    picks and the same with `flag="rejected"` for rejects. Make one call per
    burst and flag, so each is one Undo step.
@@ -110,17 +114,17 @@ Run Process only when the user asks for it or accepts your offer.
 ## Repairing a frame after a move
 
 An archive move alone does not justify Re-classify. Use ordinary Process for
-missing primary measurements. For a different animal, use the selected-subject
-job in the headless API. Send the chosen detection in `subject_overrides` to
-`POST /api/v1/photos/burst-evidence`. Check the verification estimate first,
-then send the same request with `analyze=true`. A selected measurement can be
-complete while the primary remains unmeasured. Use the job's
-`verified_comparison` when a network share requires a fresh check on each read.
+missing primary measurements. For a different animal, inspect that
+detection with `view_photo(photo_id=..., view="subject", detection_id=...)`.
+If its measurements are missing, use **Analyze missing selected subjects**
+in Vireo's Best Batch comparison after checking the verification estimate
+and confirming the scope. Defer the comparison if the action is unavailable.
+A selected measurement can be complete while the primary remains unmeasured.
 
 Collect only `repair_frames` returned for automatic frame failures. Stop for
 inspection on a changed or unavailable original, an unfinished transfer, a
 checksum mismatch, a reviewer box, or missing job evidence. Never guess from
-error text. Apply these rules to direct HTTP requests too.
+error text.
 
 Preview the batch with `preview_process`, the matching `photo_ids`, the
 returned `repair_frames` map and `reclassify=true`. Keep the requested mask

@@ -60,3 +60,10 @@ def test_skill_calls_real_tools(path):
 @pytest.mark.parametrize("path", SKILL_FILES, ids=lambda path: path.parent.name)
 def test_skill_is_listed_in_the_readme(path):
     assert f"({path.parent.name}/SKILL.md)" in (SKILLS / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", SKILL_FILES, ids=lambda path: path.parent.name)
+def test_shared_skills_leave_storage_and_export_choices_to_the_photographer(path):
+    text = path.read_text(encoding="utf-8")
+    assert not re.search(r"(?:~/|/Users/|/Volumes/|/home/|[A-Za-z]:\\Users\\)", text)
+    assert not re.search(r"""\bpreset\s*=\s*["']Main["']|\binclude_location\s*=\s*true\b""", text, re.I)
