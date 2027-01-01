@@ -71,6 +71,22 @@ def test_subspecies_names_stay_and_do_not_make_a_merge(species, monkeypatch):
     assert [(k["name"], k["species"]) for k in found["kept"]] == [("Audubon's warbler", "Yellow-rumped Warbler")]
 
 
+@pytest.mark.parametrize("keyword", [
+    "Phylloscopus collybita tristis",  # listed by iNaturalist
+    "Phylloscopus collybita ssp. caucasicus",  # not listed
+    "Phylloscopus tristis",  # listed under another genus or species name
+])
+def test_a_scientific_subspecies_name_stays(species, monkeypatch, keyword):
+    db, add = species
+    add(15282, "Phylloscopus collybita", "Common Chiffchaff",
+        {"Common chiffchaff": 2, "Phylloscopus collybita": 1, keyword: 1})
+    _inaturalist(monkeypatch, {15282: "Common Chiffchaff"},
+                 {15282: ["Phylloscopus collybita tristis", "Siberian Chiffchaff", "Phylloscopus tristis"]})
+    found = review(db)
+    assert [k["name"] for k in found["merges"][0]["keywords"]] == ["Common chiffchaff", "Phylloscopus collybita"]
+    assert [k["name"] for k in found["kept"]] == [keyword]
+
+
 def test_a_misspelling_is_familiar_and_a_pet_name_is_not(species, monkeypatch):
     db, add = species
     add(3582, "Gymnorhina tibicen", "Australian Magpie", {"Australian magpie": 2, "Maggie": 1},
@@ -130,17 +146,18 @@ def test_names_are_read_in_batches_and_subspecies_filed_under_their_species(monk
     def get(url, params, timeout):
         calls.append((url.rsplit("/v1/")[1], params.get("page")))
         if "taxon_id" not in params:
-            return Reply([{"id": int(i), "preferred_common_name": f"Bird {i}" if i != "2" else None}
+            return Reply([{"id": int(i), "name": f"Avis {i}", "preferred_common_name": f"Bird {i}" if i != "2" else None}
                           for i in url.rsplit("/", 1)[1].split(",")])
         if params["taxon_id"].startswith("1,") and params["page"] == 1:
-            return Reply([{"id": 900 + n, "preferred_common_name": f"Form {n}", "ancestor_ids": [50, 1, 900 + n]}
+            return Reply([{"id": 900 + n, "name": f"Avis una {n}", "preferred_common_name": f"Form {n}", "ancestor_ids": [50, 1, 900 + n]}
                           for n in range(200)])
-        return Reply([{"id": 2000, "preferred_common_name": None, "ancestor_ids": [1]}])
+        return Reply([{"id": 2000, "name": "Avis una ultima", "preferred_common_name": None, "ancestor_ids": [1]}])
 
     monkeypatch.setattr(inat.requests, "get", get)
     names, subspecies = inat.current_species_names([*range(1, 32), 1])
     assert len(names) == 30 and 2 not in names and names[31] == "Bird 31"
-    assert list(subspecies) == [1] and len(subspecies[1]) == 200
+    assert list(subspecies) == [1] and len(subspecies[1]) == 401
+    assert {"Form 0", "Avis una 0", "Avis una ultima"} <= set(subspecies[1])
     assert [page for _, page in calls] == [None, 1, 2, None, 1]
 
     def broken(*args, **kwargs):
@@ -156,10 +173,10 @@ def test_every_subspecies_is_read_or_the_lookup_fails(monkeypatch, total):
     """A subspecies left out would be offered as another name of its species."""
     def page(path, **params):
         if path != "taxa":
-            return [(1, "Bird", [1])]
+            return [(1, "Avis una", "Bird", [1])]
         first = (params["page"] - 1) * params["per_page"]
         last = first + params["per_page"]
-        return [(n, f"Form {n}", [1, n]) for n in range(first, last if total is None else min(last, total))]
+        return [(n, f"Avis una {n}", None, [1, n]) for n in range(first, last if total is None else min(last, total))]
 
     monkeypatch.setattr(inat, "_taxa_page", page)
     if total is None:

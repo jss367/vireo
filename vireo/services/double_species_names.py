@@ -8,8 +8,9 @@ taxonomy lists every English name a species has without saying which one
 iNaturalist prefers.
 
 A name iNaturalist gives a subspecies ("Audubon's warbler") links to the
-species too, because the taxonomy has no subspecies. It says more than the
-species' name does, so it is kept.
+species too, because the taxonomy has no subspecies. So does a scientific name
+with a part after the species ("Setophaga coronata auduboni"). Each says more
+than the species' name does, so it is kept.
 """
 
 from __future__ import annotations
@@ -42,6 +43,11 @@ def _listed(name: str, known: Iterable[str]) -> bool:
     return any(mine == other or SequenceMatcher(None, mine, other).ratio() >= MISSPELLED for other in known)
 
 
+def _is_finer(name: str, scientific: str, subspecies: set[str]) -> bool:
+    """Whether the name is for something within the species, such as a subspecies."""
+    return _letters(name) in subspecies or name.casefold().startswith(f"{scientific.casefold()} ")
+
+
 def _member(row: JsonDict) -> JsonDict:
     return {"id": row["id"], "name": row["name"], "photo_count": row["photo_count"]}
 
@@ -72,14 +78,16 @@ def review(db: Database, *, library: bool = False) -> JsonDict:
     for taxon_id, rows in species.items():
         inat_id = rows[0]["inat_id"]
         name = current.get(inat_id) or rows[0]["common_name"] or rows[0]["name"]
-        finer = {_letters(n) for n in subspecies.get(inat_id, ())} - {_letters(name)}
-        kept += [{**_member(row), "species": name} for row in rows if _letters(row["name"]) in finer]
-        same = [row for row in rows if _letters(row["name"]) not in finer]
+        scientific = rows[0]["scientific_name"]
+        below = {_letters(n) for n in subspecies.get(inat_id, ())} - {_letters(name)}
+        finer = {row["id"] for row in rows if _is_finer(row["name"], scientific, below)}
+        kept += [{**_member(row), "species": name} for row in rows if row["id"] in finer]
+        same = [row for row in rows if row["id"] not in finer]
         if len(same) < 2:
             continue
-        known = on_record[taxon_id] | {_letters(name), _letters(rows[0]["scientific_name"])}
+        known = on_record[taxon_id] | {_letters(name), _letters(scientific)}
         merges.append({
-            "scientific_name": rows[0]["scientific_name"],
+            "scientific_name": scientific,
             "name": apply_species_case_convention(name, convention),
             "target_id": same[0]["id"], "keywords": [_member(row) for row in same],
             "unfamiliar": [row["name"] for row in same if not _listed(row["name"], known)],
