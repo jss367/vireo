@@ -159,6 +159,10 @@ def _special(kind: str, cfg: JsonDict, workspace: int) -> Launch | None:
             body = {key: cfg[key] for key in PROCESS_FIELDS}
             if cfg.get("expected_run") is not None:
                 body["expected_run"] = cfg["expected_run"]
+                # Path exclusions narrowed the original folder scope; the saved
+                # collection already leaves those photos out, and a described
+                # collection run does not take them.
+                body["exclude_paths"] = []
             return Launch("/api/jobs/pipeline", body, True)
     return None
 
