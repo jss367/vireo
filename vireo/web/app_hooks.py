@@ -107,7 +107,7 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "move_cleanup.source_cleanup", "media.api_cancel_edit_preview",
 }) | READ_ONLY_POST_ENDPOINTS | frozenset({
     # Explicit diagnostic action, but its MCP tool calls only read the catalog.
-    "system.api_system_mcp_check",
+    "system.api_system_mcp_check", "system.preview_troubleshooting",
 }) | frozenset({
     # Writes Claude Desktop's own settings file, never the catalog, so a
     # NAS send has nothing to protect from it.

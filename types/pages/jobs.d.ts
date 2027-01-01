@@ -82,6 +82,7 @@ interface JobsTakeover {tagsApplied:boolean;chained:boolean;by:string|null;bySta
 interface JobsSourceCleanup {checking?:boolean;state?:string;file_count?:number;xmp_count?:number;message?:string;error?:string|null;files?:{name:string;size:number}[];review_token?:string;confirmed?:boolean;busy?:boolean;directories?:string[];trashed?:number;failures?:{path:string;error:string}[]}
 // The shared globals the page's shared.js reads.
 interface Window {
+  __TAURI_INTERNALS__?: {invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>};
   photoThumbnailUrl(photo: {id: number}): string;
   submitToInat(id: number, comparison: JobsComparison & {preparation: string}): Promise<unknown>;
   Vireo: VireoPageHookRegistry & {pollWhileVisible: VisiblePoll};

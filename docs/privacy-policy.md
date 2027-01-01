@@ -1,6 +1,6 @@
 # Privacy Policy
 
-*Effective date: December 28, 2026*
+*Effective date: January 1, 2027*
 
 Vireo analyzes wildlife photos on your computer. This policy explains what the app stores there and when it contacts other services.
 
@@ -33,6 +33,8 @@ Vireo contacts external services in the following ways:
 - **Google Maps Platform** — Only if you configure a Google Maps API key, Vireo uses Google's Geocoding, Maps JavaScript, and Places APIs. It can turn photo coordinates into place names, provide location autocomplete, and show nearby parks, landmarks, and administrative areas while you review photo locations. These features send the relevant photo coordinates, search text, and selected place details to Google. If you do not provide a key, these Google-powered features are inactive.
 
 - **Map tile providers** — When you open the Map page, or review photo locations without a Google Maps key, Vireo loads the Leaflet library from `unpkg.com` and downloads map tiles from third-party providers (OpenStreetMap, Esri/ArcGIS World Imagery, OpenTopoMap). The map auto-fits to your photos' coordinate markers, so the resulting tile requests can reveal the regions of the world where your geotagged photos are located. The marker positions themselves are computed and rendered locally; only the tile-coordinate requests reach those providers.
+
+- **Troubleshooting with an assistant** — When you open a connected chat from Jobs, Vireo passes a troubleshooting request and a temporary case reference to the assistant app. After you send the request, your assistant can read the job summary and check current system health. Its service may receive those details. You can also copy a summary to paste into a chat yourself. The troubleshooting tools exclude photos, coordinates, paths and raw logs. Other tools you have connected to the assistant keep their existing permissions.
 
 - **Bug reports** — Vireo lets you review an issue before opening GitHub. Opening a prefilled issue sends your description and, if selected, your Vireo version, operating system and architecture to GitHub in the URL. Your browser may save the URL in its history. You can edit the draft on GitHub before posting it publicly. You can also download a separate diagnostics file with recent logs, job history, library details, system information and redacted settings. Vireo keeps this file on your device. Check it for private information such as file paths before sharing it.
 

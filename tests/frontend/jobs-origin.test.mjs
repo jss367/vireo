@@ -343,3 +343,14 @@ test('a live job shows why it paused for disk space, or that space is low', () =
   assert.match(card({status: 'running', progress: {space_warning: 'Low disk space: 9 GB free'}}), /job-pause-banner">Low disk space: 9 GB free/);
   assert.doesNotMatch(card({status: 'completed', progress: {space_warning: 'Low disk space: 9 GB free'}}), /Low disk space/);
 });
+
+test('troubleshooting is scoped to failed and incomplete jobs, even in history lists', () => {
+  const {context} = harness();
+  for (const job of [row({status: 'failed', id: 'a"b'}), row({coverage_incomplete: true})]) {
+    const card = context.renderJobCard(job);
+    assert.ok(card.includes('data-troubleshoot="' + context.escapeAttr(job.id) + '"'));
+  }
+  for (const status of ['completed', 'running', 'cancelled']) {
+    assert.doesNotMatch(context.renderJobCard(row({status})), /data-troubleshoot/);
+  }
+});

@@ -6,6 +6,7 @@ mod navigation;
 mod recovery;
 mod sidecar;
 mod tray;
+mod troubleshoot;
 mod uninstall;
 mod update_channel;
 mod updater;
@@ -441,6 +442,7 @@ pub fn run() {
             sync_navigation_shortcuts,
             set_job_progress,
             open_external_url,
+            troubleshoot::open_troubleshooting_chat,
             update_status,
             restart_to_update,
             update_channel::update_channel,

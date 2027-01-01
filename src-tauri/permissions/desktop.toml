@@ -11,7 +11,7 @@ identifier = "allow-local-main"
 description = "Keep the main window's existing desktop commands available."
 commands.allow = [
   "preview_uninstall", "apply_uninstall", "get_server_port",
-  "sync_navigation_shortcuts", "set_job_progress", "open_external_url",
+  "sync_navigation_shortcuts", "set_job_progress", "open_external_url", "open_troubleshooting_chat",
   "update_status", "restart_to_update", "respond_update_restart",
 ]
 

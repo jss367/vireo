@@ -155,6 +155,32 @@ origins). URL names, user-info, paths, queries and fragments are refused. HTTP
 redirects and environment proxies are disabled. Status does not read or report
 a default-instance catalog path. Design: `docs/plans/2026-10-17-mcp-server-design.md`.
 
+## Troubleshooting a job
+
+Choose **Troubleshoot** on a failed or incomplete job in Jobs. The connected
+prompt includes a random case reference. Keep Vireo open and send the prompt
+in an assistant with Vireo connected. The optional
+[troubleshooting skill](../skills/vireo-troubleshoot/SKILL.md) explains how to
+interpret the evidence.
+
+These five read-only tools take the same `case_id`. The reference retrieves
+one snapshot from the running app through the authenticated
+`GET /api/v1/troubleshooting/<case_id>` route. Vireo keeps up to 64 cases
+in memory. A reference expires after 30 minutes or on restart.
+
+| Tool | Evidence |
+| --- | --- |
+| `get_error_context` | Job type, outcome, app version, operating system and recorded import counts when available |
+| `get_recent_errors` | Categories from the selected job's retained errors, based on keyword matches |
+| `get_job_logs` | Up to 40 recorded steps in plan order, with statuses and error categories |
+| `get_system_health` | Current catalog check, free space on Vireo volumes, identification readiness and ExifTool availability |
+| `prepare_issue_report` | Suggested title and body for the user to review, with no external request |
+
+A case does not grant extra permissions or restrict an assistant's existing
+tools. The troubleshooting tools omit raw messages, paths, photos, credentials
+and coordinates. A null health reading means the check was unavailable.
+Current readings cannot establish conditions during the job.
+
 ## Discovering a running instance
 
 When the Vireo sidecar starts (either as part of the Tauri GUI or directly

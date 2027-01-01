@@ -20,6 +20,7 @@
     "../vireo/static/jobs/shared.js",
     "../vireo/static/jobs/source-cleanup.js",
     "../vireo/static/jobs/state.js",
-    "../vireo/static/jobs/steps.js"
+    "../vireo/static/jobs/steps.js",
+    "../vireo/static/jobs/troubleshoot.js"
   ]
 }

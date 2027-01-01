@@ -1,5 +1,17 @@
 [
   {
+    "question": "How can I troubleshoot a failed job?",
+    "category": "Getting Started",
+    "keywords": [
+      "error",
+      "jobs",
+      "report issue",
+      "Claude",
+      "Codex"
+    ],
+    "answer": "In Jobs, choose Troubleshoot on a failed job or one that completed with gaps. Review the summary, then copy a prompt for any chat or prepare a GitHub issue for review. If you connected an assistant in Settings, open a prefilled chat or copy the connected prompt. Keep Vireo open while the assistant checks the case. Reopen Troubleshoot for a new reference after 30 minutes."
+  },
+  {
     "question": "How do I choose the best photo of a species for Life List or a year?",
     "category": "Browsing",
     "keywords": [

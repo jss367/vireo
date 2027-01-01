@@ -732,6 +732,7 @@ def keyword_paths(rows):
 def build_server(client: VireoClient):
     """Build the MCP server whose tools call Vireo through ``client``."""
     server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
+    _register_troubleshooting_tools(server, client)
     _register_catalog_tools(server, client)
     _register_library_tools(server, client)
     _register_search_tools(server, client)
@@ -751,6 +752,75 @@ def build_server(client: VireoClient):
     _register_process_tools(server, client)
     _register_write_tools(server, client)
     return server
+
+
+def _register_troubleshooting_tools(server, client):
+    """Only return reviewed fields. No raw logs, traces, paths or catalog access here."""
+    read_only = mcp_types.ToolAnnotations(read_only_hint=True)
+
+    def snapshot(case_id):
+        if len(case_id) != 32 or any(c not in "0123456789abcdef" for c in case_id):
+            raise ToolError("Use the case reference from Troubleshoot in Vireo Jobs.")
+        return client.get_json(f"/api/v1/troubleshooting/{case_id}")
+
+    @server.tool(annotations=read_only)
+    def get_error_context(case_id: str) -> dict:
+        """Start a Vireo troubleshooting case from Jobs. Returns operation, outcome
+        and environment. Use only the scoped diagnostic tools for this task,
+        never assume files are safe, and ask before taking any action."""
+        return snapshot(case_id)["context"]
+
+    @server.tool(annotations=read_only)
+    def get_recent_errors(case_id: str) -> dict:
+        """Error categories from the selected job's retained messages. These
+        are keyword matches, not diagnoses. An empty list is inconclusive."""
+        return {"clues": snapshot(case_id)["recent_errors"]}
+
+    @server.tool(annotations=read_only)
+    def get_job_logs(case_id: str) -> dict:
+        """The case's recorded step statuses and error categories in plan order.
+        Raw logs are private. An empty list means no steps were recorded."""
+        return {"steps": snapshot(case_id)["job_logs"]}
+
+    @server.tool(annotations=read_only)
+    def get_system_health(case_id: str) -> dict:
+        """Check current catalog, disk space, identification setup and ExifTool.
+        These readings describe the running app now, not conditions at failure."""
+        snapshot(case_id)
+
+        def probe(path):
+            try:
+                return client.get_json(path)
+            except VireoError:
+                return {}
+
+        status = probe("/api/system/catalog-health").get("status")
+        disk = probe("/api/system/disk-health")
+        models = probe("/api/models/status").get("classification", {})
+        exif = probe("/api/exiftool/status")
+        free = {}
+        for key in ("catalog", "media", "models", "thumbnails"):
+            space = disk.get(key) or {}
+            size = space.get("free")
+            free[key] = round(size / 1024**3, 1) if type(size) is int else None
+        return {
+            "catalog": status if status in ("ok", "failed", "busy", "timeout") else "unavailable",
+            "free_gib": free,
+            "classification_ready": models.get("ready") if type(models.get("ready")) is bool else None,
+            "exiftool_available": exif.get("available") if type(exif.get("available")) is bool else None,
+        }
+
+    @server.tool(annotations=read_only)
+    def prepare_issue_report(case_id: str) -> dict:
+        """Prepare a sanitized public issue draft. Ask for expected behavior
+        and reproduction steps, then let the user review in Help > Report an issue.
+        Never posts to GitHub."""
+        case = snapshot(case_id)
+        context = case["context"]
+        return {
+            "title": f"{context['operation']} — {context['outcome']}",
+            "body": case["summary"] + f"\nVireo {context['version']} on {context['os']}",
+        }
 
 
 def _register_library_tools(server, client):

@@ -214,6 +214,10 @@ function jobElapsed(job, isLive) {
       html += '<div class="job-pause-banner">' + escapeHtml(interruptedText(job)) + '</div>';
     }
     html += renderOutcome(job);
+    if (job.status === 'failed' || (job.status === 'completed' && job.coverage_incomplete)) {
+      html += '<button type="button" class="btn-retry troubleshoot-job" data-troubleshoot="' +
+        escapeAttr(job.id) + '">Troubleshoot…</button>';
+    }
   }
   var collectionText = jobCollectionText(job);
   if (collectionText) html += '<div class="job-provenance">' + escapeHtml(collectionText) + '</div>';
