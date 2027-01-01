@@ -999,7 +999,12 @@ class SpeciesCurationRepository:
         ).fetchall()
 
     def get_life_list_keywords(self):
-        """Accepted names and identities, with stable root spellings first.
+        """Accepted names and identities, the name to show for each taxon first.
+
+        A keyword spelled like the taxon's common name comes first. Names of
+        subspecies link to their species, so without that rule a species with
+        a "Sitka black-tailed deer" keyword could be titled that instead of
+        "Mule deer". Stable root spellings follow.
 
         Read catalog-wide so a paging request or a different workspace picks
         the same name even when only one alias has visible photos.
@@ -1008,7 +1013,8 @@ class SpeciesCurationRepository:
             f"""SELECT k.name AS species, t.id AS taxon_id
                FROM keywords k LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                WHERE k.is_species = 1 OR k.type = 'taxonomy'
-               ORDER BY (k.parent_id IS NOT NULL), k.id""",
+               ORDER BY (k.name = t.common_name COLLATE NOCASE) IS NOT 1,
+                        (k.parent_id IS NOT NULL), k.id""",
         ).fetchall()
 
     def get_life_list_selections(self, species_names=None):

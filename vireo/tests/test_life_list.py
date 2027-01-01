@@ -1961,6 +1961,32 @@ def test_life_list_species_page_rejects_invalid_taxon_discriminator(life_app, ta
     assert response.status_code == 400
 
 
+@pytest.mark.parametrize("common_name, shown", [
+    ("Mule Deer", "Mule deer"),
+    # Without a keyword spelled like the common name, the root keyword stays the title.
+    ("Black-tailed Deer", "Sitka black-tailed deer"),
+])
+def test_life_list_titles_a_species_by_its_own_name_over_a_subspecies(life_app, common_name, shown):
+    """A subspecies keyword links to its species but does not rename it."""
+    app, db, ids = life_app
+    parent = db.keywords.add("Mammals")
+    subspecies = db.keywords.add("Sitka black-tailed deer", is_species=True)
+    species = db.keywords.add("Mule deer", parent_id=parent, is_species=True)
+    taxon_id = db.conn.execute(
+        "INSERT INTO taxa (name, common_name, rank) VALUES ('Odocoileus hemionus', ?, 'species')", (common_name,),
+    ).lastrowid
+    db.conn.executemany("UPDATE keywords SET taxon_id = ? WHERE id = ?", [(taxon_id, subspecies), (taxon_id, species)])
+    photo = photo_ingest.add_photo(
+        db, folder_id=ids["folder"], filename="deer.jpg", extension=".jpg",
+        file_size=1000, file_mtime=500.0, timestamp="2026-05-01T09:00:00",
+    )
+    keyword_tagging.tag_photo(db, photo, species)
+    db.commit()
+
+    entry, = (e for e in _get_life_list(app)["species"] if e["taxon_id"] == taxon_id)
+    assert entry["species"].lower() == shown.lower()
+
+
 def test_video_alias_joins_photo_taxon_without_replacing_best(life_app, tmp_path, monkeypatch):
     from repositories.videos import list_clips
     from video_import import import_videos
