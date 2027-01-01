@@ -8,6 +8,9 @@ import AppKit
 import ApplicationServices as ax
 import Quartz
 
+# How long a control may be missing before moving focus to rebuild the tree.
+STALE_TREE_SECONDS = 4
+
 
 def preflight():
     session = Quartz.CGSessionCopyCurrentDictionary()
@@ -56,13 +59,22 @@ class Desktop:
         self.app = ax.AXUIElementCreateApplication(process.pid)
         ax.AXUIElementSetMessagingTimeout(self.app, 2)
 
-    def wait(self, description, probe, timeout=15):
+    def wait(self, description, probe, timeout=15, *, refresh=False):
+        """Poll until probe answers. Pass refresh=True for a control on the page.
+
+        WebKit can keep an old AXChildren tree after the page changes, so a
+        control that is on screen stays missing until keyboard focus moves.
+        """
         deadline = time.monotonic() + timeout
+        next_refresh = time.monotonic() + STALE_TREE_SECONDS
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError(f"Vireo exited while waiting for {description} (code {self.process.returncode})")
             if result := probe():
                 return result
+            if refresh and time.monotonic() >= next_refresh:
+                self.refresh_focus()
+                next_refresh = time.monotonic() + STALE_TREE_SECONDS
             time.sleep(0.15)
         raise TimeoutError(f"Timed out waiting for {description}")
 
@@ -86,7 +98,7 @@ class Desktop:
             item = self.find_id(name)
             return item if attr(item, "Enabled") else None
 
-        return self.wait(f"#{name}", ready, timeout)
+        return self.wait(f"#{name}", ready, timeout, refresh=True)
 
     def named(self, name, role="AXButton", within="viewDialog"):
         def lookup():
@@ -99,7 +111,8 @@ class Desktop:
                 ):
                     return item
 
-        return self.wait(f"{name!r} in #{within}" if isinstance(within, str) else repr(name), lookup)
+        description = f"{name!r} in #{within}" if isinstance(within, str) else repr(name)
+        return self.wait(description, lookup, refresh=True)
 
     def fill(self, field, text):
         check(ax.AXUIElementSetAttributeValue(field, "AXFocused", True), "focus field")
@@ -170,7 +183,7 @@ class Desktop:
                 (e for e in descendants(root) if attr(e, "Role") == "AXStaticText" and attr(e, "Value") == value), None
             )
 
-        return self.wait(repr(value), lookup)
+        return self.wait(repr(value), lookup, refresh=True)
 
     def click(self, name, role="AXButton", within=None):
         press(self.named(name, role, within))

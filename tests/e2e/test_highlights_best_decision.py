@@ -129,7 +129,16 @@ def test_making_a_top_highlight_settles_a_tie_within_the_folder(live_server, pag
     first = _hawk_row(page).locator(".highlights-card").first
     assert int(first.get_attribute("data-photo-id")) == hawks[1]
 
+    # The row reads the same before and after the folder loads, and a click on
+    # the old rows is refused, so wait for the folder's own rows.
     page.select_option("#folderSelect", str(park_id))
+    page.wait_for_function(
+        """folder => {
+          const {state} = window.pageModules.state;
+          return state.loadedHighlightsScope.includes('folder_id=' + folder);
+        }""",
+        arg=park_id, timeout=5000,
+    )
     expect(_hawk_row(page).locator(".bucket-decision")).to_contain_text(
         "never compared", timeout=5000,
     )

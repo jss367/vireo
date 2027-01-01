@@ -17,7 +17,7 @@ def visit(ui, page, control):
     print(f"Check View → {page}")
     ui.menu(page)
     if page in ("Keywords", "Cull", "Dashboard"):
-        ui.wait(page, lambda: ui.find_id(control) or ui.find_id("libraryMaintenance"))
+        ui.wait(page, lambda: ui.find_id(control) or ui.find_id("libraryMaintenance"), refresh=True)
         if not ui.find_id(control):
             if page == "Keywords":
                 ui.click("Manage keywords", within="toolSummary")
@@ -33,7 +33,7 @@ def visit(ui, page, control):
                         None,
                     )
 
-                press(ui.wait("Cull review", start_review))
+                press(ui.wait("Cull review", start_review, refresh=True))
     ui.control(control)
 
 

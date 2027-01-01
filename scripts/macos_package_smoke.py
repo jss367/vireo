@@ -130,11 +130,15 @@ def import_and_flag(ui, source):
     from macos_accessibility import attr, descendants, press
 
     print("Complete first run without downloading models")
-    press(ui.control("skipLink", timeout=45))
+    # The link is on screen before the page's script handles its clicks. The
+    # script enables the download button last, so wait for that first.
+    ui.control("downloadBtn", timeout=45)
+    press(ui.control("skipLink"))
     ui.wait(
         "empty library",
         lambda: any(attr(e, "Value") == "Your library is empty" for e in descendants(ui.find_id("viewResults"))),
         timeout=30,
+        refresh=True,
     )
     print("Add one photo in place through Library folders")
     ui.expand("Folders")
