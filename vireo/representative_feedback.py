@@ -14,6 +14,7 @@ from pathlib import Path
 
 from artifact_flight import atomic_write_bytes
 from representative_quality import WEIGHTS, catalog_comparison, personalized, prominence
+from row_bursts import row_bursts
 
 PREFIX = "representatives.v1."
 
@@ -121,9 +122,7 @@ def apply(feedback, entry):
         # Promote a reviewed burst mate without spending a second slot on
         # the old lead of its moment.
         if preferred.get("burst_mate"):
-            from highlights_payload import _row_bursts
-
-            bursts = _row_bursts(photos)
+            bursts = row_bursts(photos)
             burst = bursts.get(preferred["id"])
             if burst is not None:
                 for photo in photos:
