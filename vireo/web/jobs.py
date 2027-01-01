@@ -365,6 +365,7 @@ def create_jobs_blueprint(
     @background_job
     def api_job_thumbnails(ctx: JobLaunch) -> ResponseReturnValue:
         def work(job: JobDict) -> dict[str, int]:
+            from source_volumes import SourceVolumes
             from thumbnails import generate_all
 
             thread_db = ctx.thread_db()
@@ -380,10 +381,14 @@ def create_jobs_blueprint(
 
             job["_start_time"] = time.time()
             thumb_cache_dir = get_thumb_cache_dir()
+
+            def cancelled() -> bool:
+                return ctx.runner.is_cancelled(job["id"])
+
             return generate_all(
                 thread_db, thumb_cache_dir, progress_callback=progress_cb,
                 vireo_dir=media_root(thumb_cache_dir),
-                cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
+                cancel_check=cancelled, volumes=SourceVolumes(ctx.runner, job, cancelled),
             )
 
         return ctx.start("thumbnails", work, pausable=True)

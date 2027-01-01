@@ -70,7 +70,7 @@ def catalog_inputs(db, ids, rows=None, copies=None):
     return {pid: _digest((rows[pid], evidence[pid], copies.get(pid))) for pid in ids}
 
 
-def candidate_inputs(run, ids):
+def candidate_inputs(run, ids, *, volumes=None):
     """Fingerprint each photo's catalog rows and files, and register them for reuse."""
     rows = run.db.photos.publication_inputs(ids)
     copies = run.db.photo_versions.publication_copies(ids)
@@ -79,6 +79,10 @@ def candidate_inputs(run, ids):
         return None
     recipes = run.db.edits.get_photo_recipes(ids)
     media_dir = run.media_dir
+    if volumes:
+        for folder in dict.fromkeys(rows[pid]["folder_path"] for pid in ids):
+            run.checkpoint()
+            volumes.check(folder)
 
     def files(pid):
         return _files(media_dir, rows[pid], recipes.get(pid), copies.get(pid, ()))
@@ -90,6 +94,10 @@ def candidate_inputs(run, ids):
         stamps = pool.map(files, ids, buffersize=8) if len(ids) > 1 else map(files, ids)
         for pid, sources in zip(ids, stamps, strict=True):
             run.checkpoint()
+            if volumes and len(sources[0]) == 1:
+                # A path without a file identity can mean the share dropped
+                # after the initial probe. Stop submitting more file stats.
+                volumes.check(rows[pid]["folder_path"], refresh=True)
             if run.prepared:
                 run.prepared.register(pid, catalog[pid], sources, recipes.get(pid))
             inputs.append(_digest((catalog[pid], sources)))

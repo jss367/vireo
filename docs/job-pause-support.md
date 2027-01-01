@@ -67,6 +67,15 @@ restart button. Automatic jobs remain under the control of their scheduler.
 | Publish a website | During preparation, before the final replacement of published files |
 | Scan folders, repair metadata, import in place, import photos, process pipelines | Existing coordinated checkpoints |
 
+## Disconnected photo storage
+
+A folder scan generates thumbnails only for photos it found. If the drive or
+network share stops responding during thumbnail generation or a species photo
+comparison, Vireo pauses the job and names the volume in Jobs. Reconnect it
+and choose **Resume** on the job. Vireo checks the volume again and retries
+the interrupted photo or species comparison. Completed work stays in place.
+A single missing photo on a reachable drive does not pause the job.
+
 ## Low disk space
 
 A Process run pauses itself when less than 2 GB is free (2% on a disk smaller

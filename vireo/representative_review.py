@@ -15,6 +15,7 @@ from representative_quality import assess, catalog_comparison, decide_pair, diff
 from services import decision_history
 from services.species_choices import choose_best
 from site_selections import _digest, _settings, candidate_inputs
+from source_volumes import SourceOffline
 
 
 def read(db, key, default=None):
@@ -118,7 +119,7 @@ def options(pair):
     return [pair, *pair.get("alternatives", [])]
 
 
-def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
+def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volumes=None):
     photos = entry["photos"]
     first = photos[0]
     feedback = preferences(db)
@@ -142,11 +143,11 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
         raise ValueError("Choose a cache folder before comparing species.")
     run.prepared.begin_review(entry)
     ids = [p["id"] for p in field]
-    stamps = candidate_inputs(run, ids)
+    stamps = candidate_inputs(run, ids, volumes=volumes)
     if not stamps:
         return None, old_id, 0, len(ids)
     indexed = dict(zip(ids, stamps, strict=True))
-    candidates = run._candidates(field, False, db.photo_versions.publication_copies(ids))
+    candidates = run._candidates(field, False, db.photo_versions.publication_copies(ids), volumes=volumes)
     old = next((c for c in candidates if c.pid == old_id), None)
     if not old:
         run.prepared.save()
@@ -161,7 +162,9 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
     evidence = {}
     for candidate in finalists:
         checkpoint()
-        result = assess(run, candidate, (entry.get("taxonomic_class") or {}).get("name"), inspect_frame)
+        result = assess(
+            run, candidate, (entry.get("taxonomic_class") or {}).get("name"), inspect_frame, volumes=volumes,
+        )
         if result:
             evidence[candidate.pid] = dict(result, stamp=indexed[candidate.pid])
     run.prepared.save()
@@ -201,7 +204,7 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint):
     return pair, old_id, checked, missed
 
 
-def review(db, cache, checkpoint, progress, touched=None, species=None):
+def review(db, cache, checkpoint, progress, touched=None, species=None, *, volumes=None):
     touched = set(touched) if touched is not None else None
     checkpoint()
     # A decision while a different species was being measured must win over
@@ -214,10 +217,19 @@ def review(db, cache, checkpoint, progress, touched=None, species=None):
         checkpoint()
         progress(stats["species"], len(buckets), entry["species"])
         before = int(revisions.get(PREFIX + "revision." + key, 0))
-        if read(db, "revision." + key, 0) != before:
-            continue
         burst_map = _row_bursts(entry["photos"])
-        pair, old_id, checked, missed = compare(db, cache, entry, key, touched or set(), burst_map, weights, checkpoint)
+        # Never replace a pending suggestion with an incomplete comparison
+        # because the drive disappeared. A decision during the pause wins.
+        while read(db, "revision." + key, 0) == before:
+            try:
+                pair, old_id, checked, missed = compare(
+                    db, cache, entry, key, touched or set(), burst_map, weights, checkpoint, volumes=volumes,
+                )
+                break
+            except SourceOffline as outage:
+                volumes.pause(outage)
+        else:
+            continue
         checkpoint()
         with db.transaction(immediate=True):
             if read(db, "revision." + key, 0) == before:

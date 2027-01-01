@@ -36,6 +36,7 @@ from render_source import (
 from render_source import (
     working_copy_path_if_satisfies as _working_copy_path_if_satisfies,
 )
+from source_volumes import SourceOffline
 
 log = logging.getLogger(__name__)
 
@@ -548,7 +549,7 @@ def _is_raw_photo(photo):
     return os.path.splitext(filename)[1].lower() in RAW_EXTENSIONS
 
 
-def render_unedited_raw_thumbnail(photo, cache_dir, size, quality, vireo_dir, folders):
+def render_unedited_raw_thumbnail(photo, cache_dir, size, quality, vireo_dir, folders, *, volumes=None):
     """Thumbnail an unedited RAW from its camera rendering.
 
     The original is read first: its default decode is the embedded camera
@@ -573,6 +574,9 @@ def render_unedited_raw_thumbnail(photo, cache_dir, size, quality, vireo_dir, fo
         )
         if result:
             return result
+    if volumes:
+        # An unmount can look like every RAW needs a working-copy stand-in.
+        volumes.check(folder_path, refresh=True)
     stand_in = get_canonical_image_path(photo, vireo_dir, folders)
     if (
         not original
@@ -591,8 +595,29 @@ def render_unedited_raw_thumbnail(photo, cache_dir, size, quality, vireo_dir, fo
     )
 
 
+def _render_batch_photo(db, photo, cache_dir, size, quality, vireo_dir, folders, volumes):
+    folder = folders.get(photo["folder_id"])
+    if volumes:
+        volumes.check(folder)
+    recipe = db.get_photo_edit_recipe(photo["id"])
+    if vireo_dir and not recipe and _is_raw_photo(photo):
+        return render_unedited_raw_thumbnail(
+            photo, cache_dir, size, quality, vireo_dir, folders, volumes=volumes,
+        )
+    source_photo = (db.photos.get(photo["id"]) or photo) if recipe else photo
+    source_path = _recipe_source_path(source_photo, recipe, size, vireo_dir, folders)
+    if recipe and _has_current_raw_failure(source_photo, source_path):
+        return None
+    result = _render_thumbnail_with_fallbacks(
+        db, photo, source_photo, source_path, recipe, cache_dir, size, quality, vireo_dir, folders,
+    )
+    if result is None and volumes:
+        volumes.check(folder, refresh=True)
+    return result
+
+
 def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=None,
-                 cancel_check=None):
+                 cancel_check=None, *, photo_ids=None, volumes=None):
     """Generate thumbnails for photos that don't have one yet.
 
     Only processes photos missing thumbnails, so re-running is fast.
@@ -602,8 +627,9 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
         cache_dir: thumbnail cache directory
         progress_callback: optional callable(current, total)
         config: optional config dict; if None, loads from disk
-        vireo_dir: optional path to ~/.vireo/; when set, working copies
-            are preferred over original files as thumbnail source
+        vireo_dir: media directory for working copies
+        photo_ids: photos reported by a scan, or None for library maintenance
+        volumes: pause the job and retry the same photo on a source outage
     """
     import config as cfg
     user_cfg = config or cfg.load()
@@ -612,8 +638,12 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
 
     os.makedirs(cache_dir, exist_ok=True)
 
-    photos = db.photos.list_page(per_page=999999)
-    folders = {f["id"]: f["path"] for f in db.folders.tree()}
+    if photo_ids is None:
+        photos = db.photos.list_page(per_page=999999)
+        folders = db.folders.paths_by_id({p["folder_id"] for p in photos})
+    else:
+        photos = db.photos.scan_thumbnail_rows(photo_ids)
+        folders = {p["folder_id"]: p["folder_path"] for p in photos}
 
     # Filter to only photos needing thumbnails
     needed = _photos_needing_thumbnails(db, photos, cache_dir, cancel_check, folders)
@@ -630,34 +660,22 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
         return result
 
     log.info("Generating %d thumbnails (%d already cached)", total, skipped)
+    if volumes and progress_callback:
+        progress_callback(0, total)
 
     generated = 0
     failed = 0
-    for i, photo in enumerate(needed):
+    while generated + failed < total:
         if cancel_check and cancel_check():
             break
-        # Resolve source via the single canonical-path helper when we
-        # have a vireo_dir; fall back to a raw folder+filename join for
-        # callers that don't pass it.
-        recipe = db.get_photo_edit_recipe(photo["id"])
-        source_photo = db.photos.get(photo["id"]) if recipe else photo
-        if source_photo is None:
-            source_photo = photo
-        source_path = _recipe_source_path(
-            source_photo, recipe, thumb_size, vireo_dir, folders,
-        )
-        if recipe and _has_current_raw_failure(source_photo, source_path):
-            failed += 1
+        photo = needed[generated + failed]
+        try:
+            result_path = _render_batch_photo(
+                db, photo, cache_dir, thumb_size, thumb_quality, vireo_dir, folders, volumes,
+            )
+        except SourceOffline as outage:
+            volumes.pause(outage)
             continue
-        if vireo_dir and not recipe and _is_raw_photo(photo):
-            result_path = render_unedited_raw_thumbnail(
-                photo, cache_dir, thumb_size, thumb_quality, vireo_dir, folders,
-            )
-        else:
-            result_path = _render_thumbnail_with_fallbacks(
-                db, photo, source_photo, source_path, recipe, cache_dir,
-                thumb_size, thumb_quality, vireo_dir, folders,
-            )
         if result_path is not None:
             generated += 1
             # Record on-disk presence in the photos table so the dashboard's
@@ -670,7 +688,7 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
             failed += 1
 
         if progress_callback:
-            progress_callback(i + 1, total)
+            progress_callback(generated + failed, total)
 
     if failed:
         log.warning("Thumbnail generation: %d of %d failed", failed, total)

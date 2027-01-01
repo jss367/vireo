@@ -135,6 +135,60 @@ def test_keep_remembers_pair_and_only_revisits_affected_species(flock):
     assert next(iter(review.entries(db).values()))["photos"][0]["id"] == old
 
 
+def test_share_drop_during_comparison_retries_species_on_resume(flock, monkeypatch):
+    import volume_reachability
+
+    client, db, _, old, _ = flock
+    online = True
+    inspected = []
+    inspect = review.inspect_frame
+
+    def disconnect(run, candidate, taxon_class):
+        nonlocal online
+        inspected.append(candidate.pid)
+        if len(inspected) == 1:
+            online = False
+            raise ValueError("source file missing")
+        return inspect(run, candidate, taxon_class)
+
+    monkeypatch.setattr(review, "inspect_frame", disconnect)
+    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
+    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: online)
+    job_id = client.post(URL + "/review", json={"species": NAME}).json["job_id"]
+    paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert paused["status"] == "paused", paused
+    assert "/share" in paused["progress"]["pause_reason"]
+    assert inspected == [old]
+    assert not review.records(db, "pending")
+    assert not representative_jobs._review_lock.locked()
+    online = True
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    job = wait_for_job_via_client(client, job_id)
+    assert job["status"] == "completed", job
+    assert job["result"]["suggested"] == 1
+    assert job["result"]["unavailable"] == 0
+    assert inspected[:2] == [old, old]
+
+
+def test_offline_review_keeps_pending_comparison_on_cancel(flock, monkeypatch):
+    import site_selections
+    import volume_reachability
+
+    client, db, _, _, _ = flock
+    pending = _check(client)
+    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
+    monkeypatch.setattr(volume_reachability, "probe_root", lambda root, **kw: False)
+    files = []
+    monkeypatch.setattr(site_selections, "_files", lambda *args: files.append(args))
+    job_id = client.post(URL + "/review", json={"species": NAME}).json["job_id"]
+    paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert paused["status"] == "paused", paused
+    assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 200
+    assert wait_for_job_via_client(client, job_id)["status"] == "cancelled"
+    assert not files
+    assert review.records(db, "pending")[0]["token"] == pending["token"]
+
+
 def test_changed_original_blocks_acceptance(flock, tmp_path):
     client, db, cache, old, new = flock
     pair = _check(client)

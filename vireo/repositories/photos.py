@@ -31,6 +31,7 @@ from repositories.photo_sql import (
     REVIEWED_GPS_EXISTS,
     location_keyword_exists_sql,
 )
+from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.retained_regions import retained_region_sql
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from sql_chunks import chunked
@@ -387,6 +388,26 @@ class PhotoRepository:
             for row in rows:
                 result[row["id"]] = row
         return result
+
+    def scan_thumbnail_rows(self, photo_ids):
+        """The scan's surviving library photos, even if their drive just went offline.
+
+        Include the folder path in the snapshot. A later folder-health update
+        must not turn a missing path into a filename relative to the process.
+        """
+        workspace = self.workspace_id
+        columns = ", ".join(f"p.{c.strip()}" for c in self.photo_cols.split(","))
+        rows = []
+        for chunk in self._chunks(photo_ids):
+            marks = ",".join("?" for _ in chunk)
+            rows.extend(self.conn.execute(
+                f"""SELECT {columns}, f.path AS folder_path
+                    FROM photos p JOIN folders f ON f.id = p.folder_id
+                    WHERE p.id IN ({marks}) AND {photo_visible_in_workspace_sql("p.id")}
+                    ORDER BY p.folder_id, p.id""",
+                [*chunk, workspace, workspace],
+            ))
+        return rows
 
     def publication_inputs(self, photo_ids: list[int]) -> dict[int, dict]:
         """Visible render and ranking inputs beyond the subject evidence signature."""

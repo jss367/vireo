@@ -111,6 +111,7 @@ class _ScanJobRun:
         # vanished under a dropped mount), which is what a progress bar
         # needs but overstates the result line.
         self.indexed = 0
+        self.thumbnail_ids: set[int] = set()
         # Files cataloged without metadata because ExifTool timed out on them.
         self.metadata_timed_out = 0
 
@@ -228,6 +229,13 @@ class _ScanJobRun:
         self.eta.begin_root(idx)
         self._publish(phase, job["progress"]["current"], job["progress"]["total"], phase)
 
+    def photo_merged(self, old_id: int, new_id: int | None, path: str | None) -> None:
+        # Pairing can also merge unrelated photos elsewhere in the catalog.
+        if old_id in self.thumbnail_ids:
+            self.thumbnail_ids.remove(old_id)
+            if new_id is not None:
+                self.thumbnail_ids.add(new_id)
+
     def scan_root(self, root: str) -> bool:
         """Scan one root, recording any failure; return True when cancelled."""
         from scanner import ScanControl, ScanHooks, ScanOptions
@@ -251,6 +259,8 @@ class _ScanJobRun:
                 ),
                 hooks=ScanHooks(
                     progress=self.progress_cb, status=self.status_cb,
+                    photo=lambda photo_id, path: self.thumbnail_ids.add(photo_id),
+                    photo_merged=self.photo_merged,
                     sidecar_error=self.sidecar_failures.record,
                 ),
                 control=ScanControl(
@@ -379,15 +389,8 @@ class _ScanJobRun:
     def finish(self, photo_count: int) -> JsonDict:
         """Close a scan that ran to the end: its step, thumbnails, rollup."""
         self.record_scan_step(photo_count)
-        # Skip the thumbnail phase when EVERY requested root's scan
-        # raised. generate_all() walks the whole library looking
-        # for missing thumbnails — running it after a total scan
-        # failure does a long, unrelated pass and delays the
-        # failure feedback the user actually needs. When at least
-        # one root's scan succeeded we still run thumbs so those
-        # newly-indexed photos get covered. Cache-invalidation
-        # failures do NOT gate this decision: the scan for that
-        # root did produce indexed photos that need thumbnails.
+        # Report a total scan failure immediately. Cache invalidation
+        # failures still leave indexed photos that need thumbnails.
         all_roots_failed = (
             bool(self.roots_list) and len(self.scan_failed_roots) == len(self.roots_list)
         )
@@ -435,7 +438,7 @@ class _ScanJobRun:
         job = self.job
         self.runner.update_step(job["id"], "thumbnails", status="running")
 
-        # Auto-generate thumbnails for new photos only
+        from source_volumes import SourceVolumes
         from thumbnails import generate_all
 
         log.info("Generating thumbnails...")
@@ -444,7 +447,8 @@ class _ScanJobRun:
         thumb_result = generate_all(
             self.thread_db, self.config["THUMB_CACHE_DIR"],
             progress_callback=self.thumb_cb, vireo_dir=self.vireo_dir,
-            cancel_check=self.cancel_check,
+            cancel_check=self.cancel_check, photo_ids=self.thumbnail_ids,
+            volumes=SourceVolumes(self.runner, job, self.cancel_check),
         )
         from thumbnails import format_summary as thumb_summary
         summary = thumb_summary(thumb_result)
