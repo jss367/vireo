@@ -287,7 +287,7 @@ def account_species(login, area=None):
 
 
 TAXA_PER_REQUEST = 30  # the most IDs iNaturalist's taxa endpoint takes at once
-SUBSPECIES_PAGES = 5  # of 200, for one batch of species
+SUBSPECIES_PAGES = 50  # of 200: iNaturalist answers no search past 10,000 results
 
 
 def _taxa_page(path, **params):
@@ -305,7 +305,8 @@ def current_species_names(taxon_ids):
 
     Returns ``({taxon ID: English name}, {taxon ID: [subspecies names]})``. A
     species without an English name is left out of the first. Only taxon IDs
-    are sent.
+    are sent. Raises ``InatApiError`` instead of returning part of the
+    subspecies: a caller would take a missing one for another name of the species.
     """
     names, subspecies = {}, {}
     ids = list(dict.fromkeys(taxon_ids))
@@ -320,4 +321,6 @@ def current_species_names(taxon_ids):
                     subspecies.setdefault(species, []).append(name)
             if len(rows) < 200:
                 break
+        else:
+            raise InatApiError("iNaturalist lists too many subspecies to read them all.")
     return names, subspecies

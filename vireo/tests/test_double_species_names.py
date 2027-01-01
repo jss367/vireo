@@ -149,3 +149,21 @@ def test_names_are_read_in_batches_and_subspecies_filed_under_their_species(monk
     monkeypatch.setattr(inat.requests, "get", broken)
     with pytest.raises(inat.InatApiError, match="species names"):
         inat.current_species_names([1])
+
+
+@pytest.mark.parametrize("total", [1_250, None])
+def test_every_subspecies_is_read_or_the_lookup_fails(monkeypatch, total):
+    """A subspecies left out would be offered as another name of its species."""
+    def page(path, **params):
+        if path != "taxa":
+            return [(1, "Bird", [1])]
+        first = (params["page"] - 1) * params["per_page"]
+        last = first + params["per_page"]
+        return [(n, f"Form {n}", [1, n]) for n in range(first, last if total is None else min(last, total))]
+
+    monkeypatch.setattr(inat, "_taxa_page", page)
+    if total is None:
+        with pytest.raises(inat.InatApiError, match="too many subspecies"):
+            inat.current_species_names([1])
+    else:
+        assert len(inat.current_species_names([1])[1][1]) == total
