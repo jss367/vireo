@@ -29,6 +29,8 @@ const scripts = FIRST.concat(
     .filter(name => name.endsWith('.js') && name !== 'boot.js' && !FIRST.includes(name)).sort(),
 ).map(name => 'vireo/static/pipeline-review/' + name);
 assert(scripts.length > 10, 'Pipeline Review modules must exist');
+// shared.js re-exports the shared burst key resolver the inspector uses.
+scripts.push('vireo/static/burst-review/keyboard.js');
 
 const IN_SCOPE = 1;
 const HIDDEN = 2;
@@ -85,6 +87,10 @@ function makePage() {
       readOptions: () => ({matchCase: false, wholeWord: false}),
       toggle() {}, renderOptions() {},
     },
+    // The navbar's shortcut matcher and defaults (keymap.js, shortcuts/labels.js).
+    vireoShortcutDefaults: () => ({flag: 'p', reject: 'x', unflag: 'u'}),
+    matchesShortcut: (e, k) => !!k && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
+      e.key.toLowerCase() === k,
     showToast: (msg, kind) => toasts.push([msg, kind]),
     openLightbox: (...args) => lightboxOpens.push(args),
     safeFetch: async (url, opts) => {
@@ -102,6 +108,7 @@ function makePage() {
   };
   const ctx = vm.createContext({
     console, setTimeout: fn => { fn(); return 0; }, clearTimeout() {},
+    HTMLElement: class {},
     window: windowStub,
     location,
     document: {
