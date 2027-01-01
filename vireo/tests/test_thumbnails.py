@@ -380,6 +380,128 @@ def test_generate_all_retries_when_raw_thumbnail_short_edge_is_smaller(
         assert img.size == (267, 400)
 
 
+def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_photo, monkeypatch, photo_share):
+    import thumbnails
+    from wait import wait_for_job_via_client
+
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    render = MagicMock()
+    monkeypatch.setattr(thumbnails, "generate_thumbnail", render)
+    photo_share.online = False
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert paused["status"] == "paused", paused
+    assert "/share" in paused["progress"]["pause_reason"]
+    assert paused["progress"]["total"] == 1
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    again = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert again["status"] == "paused", again
+    assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 200
+    assert wait_for_job_via_client(client, job_id)["status"] == "cancelled"
+    render.assert_not_called()
+    assert db.photos.get(pid)["thumb_path"] is None
+
+
+def test_offline_original_does_not_pause_a_photo_with_a_usable_working_copy(client_with_photo, photo_share):
+    """An edited photo renders from its local working copy during an outage."""
+    import thumbnails
+    from app_paths import media_root
+    from wait import wait_for_job_via_client
+
+    app, db, pid = client_with_photo
+    thumb_dir = app.config["THUMB_CACHE_DIR"]
+    working_dir = os.path.join(media_root(thumb_dir), "working")
+    os.makedirs(working_dir, exist_ok=True)
+    Image.new("RGB", (800, 600), (20, 180, 20)).save(os.path.join(working_dir, f"{pid}.jpg"), "JPEG")
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET working_copy_path=? WHERE id=?", (f"working/{pid}.jpg", pid))
+    db.set_photo_edit_recipe(pid, {"rotation": 90})
+    db.commit()
+
+    photo_share.online = False
+    client = app.test_client()
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    job = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert job["status"] == "completed", job
+    assert job["result"]["generated"] == 1
+    assert thumbnails.get_thumb_path(pid, thumb_dir)
+
+
+def test_resume_looks_past_a_probe_wedged_on_the_old_mount(client_with_photo, monkeypatch):
+    import threading
+
+    import volume_reachability
+    from wait import wait_for_job_via_client
+
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    wedged = threading.Event()
+    calls = []
+
+    def classify(root):
+        calls.append(root)
+        if len(calls) == 1:
+            wedged.wait()  # stuck in I/O on the dropped share
+            return False
+        return True
+
+    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
+    monkeypatch.setattr(volume_reachability, "_classify_generic_root", classify)
+    gate = volume_reachability.VolumeReachability(
+        probe=lambda root: volume_reachability._probe_root_generic(root, 0.2),
+    )
+    monkeypatch.setattr(volume_reachability, "photo_sources", gate)
+    try:
+        job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+        paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+        assert paused["status"] == "paused", paused
+        assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+        job = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+        assert job["status"] == "completed", job
+        assert job["result"]["generated"] == 1
+    finally:
+        wedged.set()
+
+
+def test_one_missing_file_on_reachable_share_does_not_pause(client_with_photo, monkeypatch, photo_share):
+    from wait import wait_for_job_via_client
+
+    app, db, pid = client_with_photo
+    folder_id = db.photos.get(pid)["folder_id"]
+    with db.transaction():
+        photo_ingest.add_photo(db, folder_id, "missing.jpg", ".jpg", 100, 1.0)
+    client = app.test_client()
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    job = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert job["result"]["failed"] == 1 and job["result"]["generated"] == 1
+    assert job["progress"]["current"] == 2
+
+
+def test_raw_thumbnail_rechecks_the_share_before_using_a_stand_in(client_with_photo, monkeypatch, photo_share):
+    import thumbnails
+    from wait import wait_for_job_via_client
+
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    folder = db.folders.get(db.photos.get(pid)["folder_id"])
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET filename='test.nef', extension='.nef', working_copy_path=? WHERE id=?",
+                        (os.path.join(folder["path"], "test.jpg"), pid))
+
+    def camera(*args, **kwargs):
+        photo_share.online = False
+        return None
+
+    monkeypatch.setattr(thumbnails, "camera_rendering_source", camera)
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert paused["status"] == "paused", paused
+    assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 200
+    assert wait_for_job_via_client(client, job_id)["status"] == "cancelled"
+    assert not thumbnails.get_thumb_path(pid, app.config["THUMB_CACHE_DIR"])
+
+
 def test_generate_all_creates_missing(tmp_path):
     """generate_all generates thumbnails for photos without them."""
     from db import Database

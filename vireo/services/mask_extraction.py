@@ -23,6 +23,7 @@ from detection_id import detection_prompt_runtime, require_original_box
 from primary_comparison import measurement_inputs
 from repositories.masks_features import MaskQuality, PipelineFeatures
 from services import detection_store, subject_masks
+from source_volumes import SourceOffline, SourceVolumes
 
 if TYPE_CHECKING:
     from sqlite3 import Row
@@ -171,6 +172,7 @@ class _MaskExtractionRun:
         db: Database, options: MaskExtractionOptions,
     ) -> None:
         self.runner = runner
+        self.volumes = SourceVolumes(runner, job)
         self.thread_db = db
         self.job = job
         self.verification = {"reads": 0, "bytes": 0}
@@ -182,7 +184,7 @@ class _MaskExtractionRun:
         self.min_detector_conf = options.min_detector_conf
 
     def run(self) -> JsonDict:
-        deps = self.deps = _import_mask_extraction_deps()
+        self.deps = _import_mask_extraction_deps()
         runner = self.runner
         job = self.job
 
@@ -201,7 +203,7 @@ class _MaskExtractionRun:
         else:
             photos = self._workspace_candidates()
 
-        folders = {f["id"]: f["path"] for f in self.thread_db.folders.tree()}
+        folders = self.thread_db.folders.paths_by_id({p["folder_id"] for p in photos})
         self.total = len(photos)
         self._reset_counts()
         job["_start_time"] = time.time()
@@ -213,39 +215,11 @@ class _MaskExtractionRun:
             folder_path = folders.get(photo["folder_id"], "")
             image_path = os.path.join(folder_path, photo["filename"])
 
-            photo_mask_lock = self._acquire_photo_mask_lock(photo_id)
-            if photo_mask_lock is None:
+            processed = self.volumes.retry(self._extract_one, i, photo, image_path)
+            if processed is None:
                 break
-            item = _MaskPhoto(i, photo, photo_id, image_path)
-            try:
-                if not self._extract_verified_photo(item):
-                    continue
-            except deps.ResourceWaitCancelled:
-                # Job cancelled while waiting for the CPU inference
-                # lease. Bail out of the loop immediately instead of
-                # marking every remaining photo as a mask failure
-                # (which would then reopen the source, preprocess it,
-                # and hit the same cancellation on the next iteration).
-                log.info(
-                    "extract-masks cancelled while waiting for inference resources",
-                )
-                break
-            except Exception as error:  # broad: per-photo boundary; the failure is counted and listed in the job errors
-                self.failed += 1
-                log.warning(
-                    "Mask extraction failed for photo %s", photo_id, exc_info=True
-                )
-                job["errors"].append(
-                    f"Photo {photo_id}: {error if isinstance(error, deps.PromptFrameError) else 'mask extraction failed'}"
-                )
-                try:
-                    deps.rollback_failed_mask_photo(self.thread_db, photo_id)
-                finally:
-                    if item.mask_file_stage is not None:
-                        item.mask_file_stage.restore()
-            finally:
-                photo_mask_lock.release()
-
+            if not processed:
+                continue
             self._push_progress(
                 i,
                 photo["filename"]
@@ -256,6 +230,46 @@ class _MaskExtractionRun:
             )
 
         return self._result()
+
+    def _extract_one(self, i: int, photo: JsonDict, image_path: str) -> bool | None:
+        """Only park after releasing the photo lock and any verification snapshot."""
+        deps = self.deps
+        photo_id = photo["id"]
+        self.volumes.check(os.path.dirname(image_path))
+        photo_mask_lock = self._acquire_photo_mask_lock(photo_id)
+        if photo_mask_lock is None:
+            return None
+        item = _MaskPhoto(i, photo, photo_id, image_path)
+        try:
+            return self._extract_verified_photo(item)
+        except SourceOffline:
+            raise
+        except deps.ResourceWaitCancelled:
+            # Job cancelled while waiting for the CPU inference
+            # lease. Bail out of the loop immediately instead of
+            # marking every remaining photo as a mask failure
+            # (which would then reopen the source, preprocess it,
+            # and hit the same cancellation on the next iteration).
+            log.info(
+                "extract-masks cancelled while waiting for inference resources",
+            )
+            return None
+        except Exception as error:  # broad: per-photo boundary; the failure is counted and listed in the job errors
+            self.failed += 1
+            log.warning(
+                "Mask extraction failed for photo %s", photo_id, exc_info=True
+            )
+            self.job["errors"].append(
+                f"Photo {photo_id}: {error if isinstance(error, deps.PromptFrameError) else 'mask extraction failed'}"
+            )
+            try:
+                deps.rollback_failed_mask_photo(self.thread_db, photo_id)
+            finally:
+                if item.mask_file_stage is not None:
+                    item.mask_file_stage.restore()
+        finally:
+            photo_mask_lock.release()
+        return True
 
     def _reset_counts(self) -> None:
         """Zero the per-photo outcome counters the job result reports."""
@@ -385,6 +399,7 @@ class _MaskExtractionRun:
             item.image_path, longest_edge=self.proxy_longest_edge,
         )
         if proxy is None:
+            self.volumes.check(os.path.dirname(item.image_path), refresh=True)
             self.unreadable += 1
             return False
 

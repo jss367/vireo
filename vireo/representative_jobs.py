@@ -9,6 +9,7 @@ from db import Database
 from job_runner.lineage import JobLineage
 from job_runner.work_control import SerializedWork
 from representative_review import read, review
+from source_volumes import SourceVolumes
 
 log = logging.getLogger(__name__)
 # Two jobs may arrive together, e.g. confirmation while processing a card.
@@ -31,7 +32,8 @@ def start(runner, path, catalog, cache, *, touched=None, species=None, lineage=N
             closing(Database(path, initialize_schema=False)) as db,
         ):
             db.verify_catalog_key(catalog)
-            return review(db, cache, control.checkpoint, progress, touched, species)
+            volumes = SourceVolumes(runner, job, control.checkpoint)
+            return review(db, cache, control.checkpoint, progress, touched, species, volumes=volumes)
 
     return runner.start(
         "representatives",

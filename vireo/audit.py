@@ -531,7 +531,23 @@ def _commit_hash_checks(db, pending, stats, *, retrying=False):
     return retry
 
 
-def _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback):
+def _hash_if_present(photo):
+    if not os.path.exists(os.path.join(photo["folder_path"], photo["filename"])):
+        return None
+    return _read_hash(photo)
+
+
+def _verified_read(photo, volumes, *, before_pause=None, retrying=False):
+    read = _read_hash if retrying else _hash_if_present
+    if not volumes:
+        return read(photo)
+    return volumes.read(
+        photo["folder_path"], read, photo, before_pause=before_pause,
+        failed=lambda result: result is None or result[1] is None,
+    )
+
+
+def _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback, volumes):
     retry = _commit_hash_checks(db, pending, stats)
     pending.clear()
     for row in retry:
@@ -544,11 +560,11 @@ def _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause
                 stats["cancelled"] = True
                 return
         # Retries are rare. Publish each verdict before the next checkpoint.
-        _commit_hash_checks(db, [_read_hash(row)], stats, retrying=True)
+        _commit_hash_checks(db, [_verified_read(row, volumes, retrying=True)], stats, retrying=True)
 
 
 def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *,
-                  record=True, missing_cb=None):
+                  record=True, missing_cb=None, volumes=None):
     """Re-hash each available library photo and compare against the stored SHA-256.
 
     Verdicts per photo (stored in photos.hash_status):
@@ -593,7 +609,7 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
     }
 
     def flush():
-        _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback)
+        _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback, volumes)
 
     for i, photo in enumerate(photos):
         # Publish the completed prefix before parking.
@@ -609,15 +625,15 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
         if progress_cb:
             progress_cb(i + 1, total, photo["filename"])
 
-        path = os.path.join(photo["folder_path"], photo["filename"])
-        if not os.path.exists(path):
+        verdict = _verified_read(photo, volumes, before_pause=flush)
+        if verdict is None:
             stats["missing"] += 1
             if missing_cb:
                 missing_cb({"photo_id": photo["id"], "filename": photo["filename"],
                             "folder_path": photo["folder_path"]})
             continue
 
-        pending.append(_read_hash(photo))
+        pending.append(verdict)
         if len(pending) == 100:
             flush()
             if stats["cancelled"]:

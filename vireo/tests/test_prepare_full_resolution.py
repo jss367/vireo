@@ -496,15 +496,15 @@ def test_preparation_skips_concurrently_deleted_photos(
 
     monkeypatch.setattr(offline_cache, "cache_photo_original", cache_with_deletion)
     if deletion_stage == "before_turn":
-        original_tree = FolderRepository.tree
+        original_paths = FolderRepository.paths_by_id
 
-        def folder_tree_with_deletion(self, *args, **kwargs):
-            result = original_tree(self, *args, **kwargs)
+        def folder_paths_with_deletion(self, *args, **kwargs):
+            result = original_paths(self, *args, **kwargs)
             if not deleted:
                 delete_selected()
             return result
 
-        monkeypatch.setattr(FolderRepository, "tree", folder_tree_with_deletion)
+        monkeypatch.setattr(FolderRepository, "paths_by_id", folder_paths_with_deletion)
     elif deletion_stage == "after_copy":
         original_copy = offline_cache._copy_atomic
 
@@ -663,15 +663,15 @@ def test_preparation_rejects_recycled_photo_id(client_with_photo, monkeypatch, s
             other_db.close()
 
     if stage == "before_turn":
-        original_tree = FolderRepository.tree
+        original_paths = FolderRepository.paths_by_id
 
         def replace_before_turn(self, *args, **kwargs):
-            result = original_tree(self, *args, **kwargs)
+            result = original_paths(self, *args, **kwargs)
             if not replacement_bytes:
                 replace_photo()
             return result
 
-        monkeypatch.setattr(FolderRepository, "tree", replace_before_turn)
+        monkeypatch.setattr(FolderRepository, "paths_by_id", replace_before_turn)
     elif stage == "after_copy":
         original_copy = offline_cache._copy_atomic
 

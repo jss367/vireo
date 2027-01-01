@@ -445,7 +445,7 @@ class Publication:
             self.reported = current
             self.progress(self.checked, self.skipped, self.candidate_total, filename)
 
-    def _candidates(self, photos, chosen, copies=None):
+    def _candidates(self, photos, chosen, copies=None, *, volumes=None):
         ids = [p["id"] for p in photos]
         rows = self.db.photos.review_rows(ids)
         regions = detection_store.get_detections_for_photos(self.db, ids, self.floor)
@@ -472,6 +472,8 @@ class Publication:
             fixed = chosen and len(photos) == 1
             if row["quality_score"] is None and (not fixed or not (boxes or photo.get("edit_recipe"))):
                 sample = self._sample(row, boxes)
+                if volumes and pid in self.unreliable:
+                    volumes.check(row["folder_path"], refresh=True)
                 if sample:
                     score, box, detected = sample
                 elif not (chosen or photo.get("edit_recipe") or versions):

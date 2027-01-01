@@ -25,6 +25,7 @@ from db import Database
 from flask import Blueprint, Response, g, jsonify, request
 from job_contract import ProgressInterval, counted_items, progress_event
 from job_runner.history import JobHistoryUnavailable
+from source_volumes import SourceVolumes
 from web import job_recovery
 from web.background_jobs import make_background_job
 from web.request_args import reject_visual_collection, too_many_photo_ids
@@ -380,10 +381,14 @@ def create_jobs_blueprint(
 
             job["_start_time"] = time.time()
             thumb_cache_dir = get_thumb_cache_dir()
+
+            def cancelled() -> bool:
+                return ctx.runner.is_cancelled(job["id"])
+
             return generate_all(
                 thread_db, thumb_cache_dir, progress_callback=progress_cb,
                 vireo_dir=media_root(thumb_cache_dir),
-                cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
+                cancel_check=cancelled, volumes=SourceVolumes(ctx.runner, job, cancelled),
             )
 
         return ctx.start("thumbnails", work, pausable=True)
@@ -508,6 +513,7 @@ def create_jobs_blueprint(
                 should_cancel=lambda: ctx.runner.cancellation_requested(job["id"]),
                 pause_requested=lambda: ctx.runner.pause_requested(job["id"]),
                 pause_callback=lambda: ctx.runner.is_cancelled(job["id"]),
+                volumes=SourceVolumes(ctx.runner, job, lambda: ctx.checkpoint(job)),
             )
 
         return ctx.start("verify-hashes", work, pausable=True)
@@ -649,7 +655,10 @@ def create_jobs_blueprint(
                 with ctx.download_progress(job):
                     download_model(plan["model_id"], progress_callback=download)
             with closing(ctx.thread_db()) as db:
-                return build_index(db, plan, directory, lambda: ctx.checkpoint(job), report)
+                return build_index(
+                    db, plan, directory, lambda: ctx.checkpoint(job), report,
+                    volumes=SourceVolumes(ctx.runner, job, lambda: ctx.checkpoint(job)),
+                )
 
         job_id, joined, _ = ctx.runner.start_singleton(
             "visual-index", work, singleton_key=plan["catalog"], workspace_id=ctx.workspace_id,

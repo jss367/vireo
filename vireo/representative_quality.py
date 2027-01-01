@@ -12,7 +12,7 @@ from contextlib import ExitStack
 import cv2
 import numpy as np
 from export import load_export_image
-from image_loader import RAW_DECODE_ALIGNED, load_image
+from image_loader import RAW_DECODE_ALIGNED, capture_load_errors, load_image
 from publication_quality import Pose, localized, measure, native_focus, projected, projected_mask
 from resource_ledger import ResourceWaitCancelled
 
@@ -322,19 +322,30 @@ def inspect_frame(run, candidate, taxon_class):
     )
 
 
-def assess(run, candidate, taxon_class, inspect=inspect_frame):
+def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
     pid = candidate.pid
     kind = "representative-5-" + str(taxon_class)
     cached = run.prepared.get(pid, kind)
     if cached and cached["box"] == candidate.box:
         return cached["evidence"]
+    folder = candidate.photo.get("folder_path")
+    if volumes:
+        if not folder:
+            # Highlights can supply a fallback candidate with only its photo ID.
+            folder = run.db.photos.review_rows([pid]).get(pid, {}).get("folder_path")
+        volumes.check(folder)
     try:
-        result = inspect(run, candidate, taxon_class)
+        with capture_load_errors() as errors:
+            result = inspect(run, candidate, taxon_class)
     except InterruptedError, ResourceWaitCancelled:
         raise
     except (OSError, ValueError, RuntimeError) as exc:
+        if volumes:
+            volumes.check(folder, refresh=True)
         log.warning("Could not compare photo %d: %s", pid, exc)
         return None
+    if volumes and errors and not result:
+        volumes.check(folder, refresh=True)
     if result and pid not in run.unreliable:
         run.prepared.put(pid, kind, {"box": candidate.box, "evidence": result})
     return result

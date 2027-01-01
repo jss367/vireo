@@ -12,6 +12,7 @@ from config import config_value
 from pipeline_stages.context import PipelineRun
 from retained_regions import clears_floor
 from services import detection_store, pipeline_scope
+from source_volumes import SourceVolumes
 
 if TYPE_CHECKING:
     import threading
@@ -295,6 +296,8 @@ class _DetectPass:
         self.processed_ids = processed_ids
         self.reused_ids = set()
         batch_options: dict[str, Any] = {"repair": run.params.repair} if run.params.repair else {}
+        if run.job.get("pausable") and not run.params.repair:
+            batch_options["volumes"] = SourceVolumes(run.runner, run.job, run.control.pause_checkpoint)
         start_time = time.time()
         floor = detection_store.detector_floor(self.thread_db, None)
         rebuilt_with_animal = 0

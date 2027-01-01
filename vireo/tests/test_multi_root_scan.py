@@ -26,6 +26,67 @@ def _wait_for_terminal(client, job_id):
     return wait_for_job_via_client(client, job_id)
 
 
+def test_scan_only_checks_thumbnails_for_its_own_photos(app_and_db, tmp_path):
+    """A backlog elsewhere never turns a folder scan into a library repair."""
+    app, db = app_and_db
+    client = app.test_client()
+    other, trip = tmp_path / "trip-extra", tmp_path / "trip"
+    _make_photo(other, "elsewhere.jpg")
+    _make_photo(trip / "day-1", "bird.jpg")
+
+    def scan(root):
+        response = client.post("/api/jobs/scan", json={"root": str(root), "incremental": True})
+        job = _wait_for_terminal(client, response.json["job_id"])
+        assert job["status"] == "completed", job
+        return job["result"]["thumbnails"]
+
+    assert scan(other)["generated"] == 1
+    cache = app.config["THUMB_CACHE_DIR"]
+    other_id = db.photos.list_page()[0]["id"]
+    unrelated = os.path.join(cache, f"{other_id}.jpg")
+    os.unlink(unrelated)
+    assert scan(trip)["generated"] == 1
+    assert not os.path.exists(unrelated)
+    assert scan(trip)["skipped"] == 1
+    assert not os.path.exists(unrelated)
+
+
+def test_scan_pauses_on_share_loss_and_retries_same_photo(app_and_db, tmp_path, monkeypatch, photo_share):
+    import thumbnails
+
+    app, _ = app_and_db
+    client = app.test_client()
+    root = tmp_path / "trip"
+    for i in range(6):
+        _make_photo(root, f"photo-{i}.jpg")
+
+    calls = []
+    real = thumbnails.generate_thumbnail
+
+    def render(pid, *args, **kwargs):
+        calls.append(pid)
+        if len(calls) == 2:
+            photo_share.online = False
+            return None
+        return real(pid, *args, **kwargs)
+
+    monkeypatch.setattr(thumbnails, "generate_thumbnail", render)
+    job_id = client.post("/api/jobs/scan", json={"root": str(root)}).json["job_id"]
+    paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert paused["status"] == "paused", paused
+    assert "/share" in paused["progress"]["pause_reason"]
+    assert paused["progress"]["current"] == 1
+    assert len(calls) == 2
+    photo_share.online = True
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    job = _wait_for_terminal(client, job_id)
+    assert job["status"] == "completed", job
+    assert job["result"]["thumbnails"]["generated"] == 6
+    assert job["result"]["thumbnails"]["failed"] == 0
+    assert not job["progress"].get("pause_reason")
+    assert calls[1] == calls[2] and len(calls) == 7 and len(set(calls)) == 6
+
+
 def test_scan_handles_multiple_roots_serially(app_and_db, tmp_path):
     """POST /api/jobs/scan with a list of roots scans them all in one job."""
     app, db = app_and_db
@@ -425,11 +486,7 @@ def test_failed_root_does_not_inflate_cumulative_progress(app_and_db, tmp_path, 
 
 
 def test_thumbnails_skipped_when_all_roots_fail(app_and_db, tmp_path, monkeypatch):
-    """If every scan root fails, the thumbnail phase must be skipped.
-    generate_all() walks the whole library looking for missing thumbs;
-    running it after a total scan failure does a long unrelated pass
-    that delays failure feedback and does work the user didn't ask for.
-    When at least one root succeeds, thumbs still run normally."""
+    """If every scan root fails, report the failure without a thumbnail pass."""
     app, _ = app_and_db
     client = app.test_client()
 

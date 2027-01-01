@@ -169,3 +169,25 @@ def test_download_failure_does_not_start_indexing(library, monkeypatch):
     assert "Model download unavailable" in str(job["errors"])
     assert not db.library.has_visual_index("BioCLIP")
     assert client.get(SETUP).json["pending"] == 3
+
+
+def test_index_waits_for_missing_drive_before_marking_photos_failed(library, photo_share, monkeypatch):
+    client, _, _ = library
+    calls = []
+
+    def read(photo, *args, **kwargs):
+        calls.append(photo["id"])
+        if len(calls) == 1:
+            photo_share.online = False
+            return None
+        return Image.new("RGB", (20, 20))
+
+    monkeypatch.setattr(image_loader, "load_working_image", read)
+    job_id = client.post(START, json=client.get(SETUP).json).json["job_id"]
+    job = wait_for_job_via_client(client, job_id, terminal={"paused", "failed", "completed"})
+    assert job["status"] == "paused" and len(calls) == 1
+    photo_share.online = True
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    finished = wait_for_job_via_client(client, job_id)
+    assert finished["result"]["indexed"] == 3 and finished["result"]["failed"] == 0
+    assert calls[0] == calls[1]

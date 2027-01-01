@@ -16,6 +16,27 @@ from services import keyword_tagging, photo_ingest, workspace_folders
 
 
 @pytest.fixture
+def photo_share(monkeypatch):
+    """Treat the test photos as one independently disconnectable NAS."""
+    import volume_reachability
+
+    class Share:
+        online = True
+        probes = 0
+        now = 0.0
+
+        def probe(self, root, **kwargs):
+            self.probes += 1
+            return self.online
+
+    share = Share()
+    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: (["/share"], True))
+    gate = volume_reachability.VolumeReachability(probe=share.probe, clock=lambda: share.now)
+    monkeypatch.setattr(volume_reachability, "photo_sources", gate)
+    return share
+
+
+@pytest.fixture
 def custom_model_dir(tmp_path):
     """Local model with a real preprocessing config and stub encoder files."""
     folder = tmp_path / "Custom model"
