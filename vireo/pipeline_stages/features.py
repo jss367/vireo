@@ -16,12 +16,12 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 import analysis_moves
 import numpy as np
 from config import config_value
-from detection_id import UnverifiedReviewerBox, detection_prompt_runtime, require_original_box
+from detection_id import COMPANION_FRAME_RUNTIME, UnverifiedReviewerBox, detection_prompt_runtime, require_original_box
 from pipeline_locks import (
     acquire_photo_mask,
 )
 from pipeline_stages.context import PipelineRun
-from pipeline_stages.outcomes import StageOutcomes
+from pipeline_stages.outcomes import PhotoIssues, StageOutcomes
 from primary_comparison import measurement_inputs
 from repositories.masks_features import MaskQuality, PipelineFeatures
 from resource_ledger import (
@@ -303,6 +303,16 @@ class _MaskPhoto:
     frame_id: str | None = None
 
 
+_OFFLINE = "Source offline. Reconnect the drive or network folder and run Process again."
+_RESCUE = "Could not score the subject box. Check the original and run Process again."
+_DETAIL = "Could not measure subject detail. Check the original and run Process again."
+_CACHE = "The cached mask was unreadable or misaligned. Run Process again to rebuild it."
+_COMPANION = (
+    "The saved subject box may be from a differently cropped JPEG. "
+    "Reclassify the RAW or draw the subject on the original, then extract features again."
+)
+
+
 class _MaskPass:
     """State shared across one extract_masks stage run."""
 
@@ -321,6 +331,7 @@ class _MaskPass:
     ) -> None:
         self.run = run
         self.outcomes = StageOutcomes()
+        self.issues = PhotoIssues()
         self.verification = {"reads": 0, "bytes": 0}
         self.failures: list[dict[str, Any]] = []
         self.staged_mask_file = staged_mask_file
@@ -533,7 +544,11 @@ class _MaskPass:
         already_masked_ids, at_risk_dropped_ids = (
             self._dropped_mask_outcomes(dropped)
         )
-        for photo_id in at_risk_dropped_ids:
+        for photo in dropped:
+            photo_id = photo["id"]
+            if photo_id not in at_risk_dropped_ids:
+                continue
+            self.issues.record("source_offline", _OFFLINE, photo_id, photo["filename"])
             self.outcomes.record(photo_id, "source_offline")
             self.failures.append({"photo_id": photo_id, "reason": "source_offline"})
         for photo_id in already_masked_ids:
@@ -541,6 +556,8 @@ class _MaskPass:
         self.em_preflight_unreadable = len(at_risk_dropped_ids)
         self.em_preflight_masked = len(already_masked_ids)
         self.em_preflight_unscored = self._dropped_unscored_rescues(dropped, already_masked_ids)
+        if self.issues.count:
+            self._publish_issues()
         # Publish so eye_keypoints (later downstream) sees
         # the same offline set without having to re-probe
         # every folder from scratch.
@@ -567,7 +584,8 @@ class _MaskPass:
             # collection worklist.
             self.run.stages["extract_masks"]["status"] = "failed"
             self.em_offline_latched = True
-        log.warning(
+        log.log(
+            logging.ERROR if self.issues.count else logging.WARNING,
             "Extract-masks: dropped %d photo(s) from %d "
             "offline folder(s); source not reachable.",
             len(dropped_ids), len(still_offline_folder_ids),
@@ -589,6 +607,7 @@ class _MaskPass:
                 continue
             dets = self._qualifying_detections(p)
             if dets and self.thread_db.subjects.analysis(dets[0]["id"]) is None:
+                self.issues.record("rescue_unscored", _RESCUE, p["id"], p["filename"])
                 count += 1
         return count
 
@@ -979,6 +998,43 @@ class _MaskPass:
             image_path=os.path.join(folder_path, photo["filename"]),
         )
 
+    def _publish_issues(self) -> None:
+        self.run.runner.update_step(
+            self.run.job["id"], "extract_masks", error_count=self.issues.count,
+            photo_issues=self.issues.snapshot(),
+        )
+
+    def _record_failure(self, item: _MaskPhoto, error: Exception) -> None:
+        details = analysis_moves.failure_details(error)
+        self.failures.append({"photo_id": item.photo_id, **details})
+        cause = details["reason"]
+        message = f"Mask extraction failed. Example from {item.photo['filename']}: {type(error).__name__}: {error}"
+        outcome = "failed"
+        if isinstance(error, UnverifiedReviewerBox):
+            cause = outcome = "reviewer_box_needs_confirmation"
+            message = "Confirm the subject box in Audit → Subject evidence and run Process again."
+        elif item.detector_runtime == COMPANION_FRAME_RUNTIME:
+            cause = "companion_box"
+            message = _COMPANION
+        self.outcomes.record(item.photo_id, outcome, error)
+        self.issues.record(cause, message, item.photo_id, item.photo["filename"])
+        self._publish_issues()
+        log.error("Mask extraction failed for photo %s (%s): %s",
+                  item.photo_id, item.photo["filename"], error, exc_info=True)
+
+    def _record_unreadable(self, item: _MaskPhoto, *, offline: bool) -> None:
+        cause = "source_offline" if offline else "unreadable"
+        message = _OFFLINE if offline else "Could not read the original. Check the file and run Process again."
+        self.outcomes.record(item.photo_id, cause)
+        self.failures.append({"photo_id": item.photo_id, "reason": cause})
+        self._record_issue(item, cause, message)
+
+    def _record_issue(self, item: _MaskPhoto, cause: str, message: str) -> None:
+        self.issues.record(cause, message, item.photo_id, item.photo["filename"])
+        self._publish_issues()
+        if item.photo["folder_id"] not in self.em_offline_folder_ids or self.issues.groups[cause]["count"] == 1:
+            log.error("Feature extraction issue for photo %s (%s): %s", item.photo_id, item.photo["filename"], message)
+
     def _report_photo_progress(self, i: int) -> None:
         run = self.run
         self.processed = i + 1
@@ -990,7 +1046,7 @@ class _MaskPass:
         summary = {"summary": f"{needs_confirmation} reviewer boxes to confirm in Audit → Subject Evidence"} if needs_confirmation else {}
         run.runner.update_step(run.job["id"], "extract_masks", **summary,
                            progress={"current": self.processed, "total": self.total},
-                           error_count=self.em_failed + self.em_unreadable)
+                           error_count=self.issues.count)
         run.emit_progress(
             run.runner, run.job["id"], run.stages, "extract_masks",
             "Extracting features (SAM2 + DINOv2)",
@@ -1075,12 +1131,7 @@ class _MaskPass:
                     raise
                 continue
             except Exception as error:  # broad: per-photo boundary; one photo's failure is counted and the batch continues
-                self.failures.append({"photo_id": item.photo_id, **analysis_moves.failure_details(error)})
-                if isinstance(error, UnverifiedReviewerBox):
-                    self.outcomes.record(item.photo_id, "reviewer_box_needs_confirmation", error)
-                else:
-                    self.outcomes.record(item.photo_id, "failed", error)
-                    log.warning("Mask extraction failed for photo %s", item.photo_id, exc_info=True)
+                self._record_failure(item, error)
                 self.em_failed += 1
                 # A failed write can leave this connection inside a
                 # stale WAL snapshot. Without a rollback, every later
@@ -1117,6 +1168,7 @@ class _MaskPass:
             return
         if item.photo["folder_id"] in self.em_offline_folder_ids:
             self.rescue_unscored += 1
+            self._record_issue(item, "rescue_unscored", _RESCUE)
             return
         from subjects import analyze_photo
 
@@ -1136,6 +1188,7 @@ class _MaskPass:
             self.rescue_scored += 1
         else:
             self.rescue_unscored += 1
+            self._record_issue(item, "rescue_unscored", _RESCUE)
 
     def _verified_original(self, item: _MaskPhoto) -> Any:
         return analysis_moves.reading(
@@ -1173,18 +1226,10 @@ class _MaskPass:
         # Check the offline latch after the local mask cache so an unreachable
         # source still counts as masked when its cached result is usable.
         if item.photo["folder_id"] in self.em_offline_folder_ids:
-            self.outcomes.record(item.photo_id, "source_offline")
             self.em_unreadable += 1
             self.em_offline_unreadable += 1
-            self.processed = i + 1
-            run.stages["extract_masks"]["count"] = self.processed
-            run.runner.update_step(
-                run.job["id"], "extract_masks",
-                progress={
-                    "current": self.processed, "total": self.total,
-                },
-                error_count=self.em_failed + self.em_unreadable,
-            )
+            self._record_unreadable(item, offline=True)
+            self._report_photo_progress(i)
             return _NEXT_PHOTO
 
         # First true cache miss: ensure SAM2 + DINOv2 weights
@@ -1201,9 +1246,8 @@ class _MaskPass:
             # failure, but a share that dropped mid-run
             # will fail every remaining read the same way.
             self._count_unreadable_source(item)
-            self.outcomes.record(item.photo_id, "unreadable")
-            self.failures.append({"photo_id": item.photo_id, "reason": "unreadable"})
-            self.processed = i + 1
+            self._record_unreadable(item, offline=item.photo["folder_id"] in self.em_offline_folder_ids)
+            self._report_photo_progress(i)
             return _NEXT_PHOTO
         if run.control.should_abort_without_pause(run.abort):
             return _STOP
@@ -1523,6 +1567,7 @@ class _MaskPass:
             )
         if not measured:
             self.detail_unreadable += 1
+            self._record_issue(item, "detail_unreadable", _DETAIL)
             self._latch_offline_folder(item)
         return measured
 
@@ -1548,6 +1593,7 @@ class _MaskPass:
             return False
         if item.photo["folder_id"] in self.em_offline_folder_ids:
             self.detail_unreadable += 1
+            self._record_issue(item, "detail_unreadable", _DETAIL)
             return False
         with self._timed("detail"):
             from detection_id import prompt_frame_id
@@ -1565,9 +1611,11 @@ class _MaskPass:
             self.thread_db.commit_with_retry()
             if dropped:
                 self.mask_cache_invalidated += 1
+                self._record_issue(item, "mask_cache_invalidated", _CACHE)
             return dropped
         if measured is None:
             self.detail_unreadable += 1
+            self._record_issue(item, "detail_unreadable", _DETAIL)
             self._latch_offline_folder(item)
             return False
         if not isinstance(measured, dict):
@@ -1830,9 +1878,12 @@ class _MaskPass:
         if needs_confirmation:
             secondary.append(f"[extract_masks] {needs_confirmation} reviewer boxes need confirmation. "
                              "Open Audit → Subject evidence to find the photos, confirm their boxes, and run Process again.")
-        if em_failed > needs_confirmation:
+        companion = self.issues.groups.get("companion_box", {}).get("count", 0)
+        if companion:
+            secondary.append(f"[extract_masks] {companion} of {em_total_candidates} photos need new subject boxes. {_COMPANION}")
+        if em_failed > needs_confirmation + companion:
             secondary.append(
-                f"[extract_masks] {em_failed - needs_confirmation} of {em_total_candidates} photos "
+                f"[extract_masks] {em_failed - needs_confirmation - companion} of {em_total_candidates} photos "
                 f"failed mask extraction"
             )
         if self.detail_unreadable > 0:

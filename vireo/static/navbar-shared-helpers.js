@@ -1040,15 +1040,52 @@ function restoreLogLines() {
   } catch(ex) { /* Storage can be disabled; the server log below still loads. */ }
 
   savedLogs.forEach(function(l) { addLpLine(l, true); });
-  /** @type {number | null} */ var lastTime = savedLogs.length ? (savedLogs[savedLogs.length - 1]?.time || 0) : null;
-  fetch('/api/logs/recent?count=200')
-    .then(function(r) { return r.json(); })
-    .then(function(/** @type {NavLogRecord[]} */ logs) {
-      logs.forEach(function(l) {
-        if (lastTime === null || l.time > lastTime) addLpLine(l, true);
-      });
-      lpApplyFilter();
-    });
+  refreshLogLines();
+}
+
+// WARNING+ and ERROR+ have their own bounded histories. Apply the same
+// threshold to the live queue so routine messages cannot evict a failure.
+var logLoadGeneration = 0;
+var logThreshold = 0;
+function logMinimum() {
+  const level = /** @type {HTMLSelectElement} */ (document.getElementById('lpLevelFilter')).value;
+  return level === 'ERROR' || level === 'WARNING' ? level : '';
+}
+
+async function refreshLogLines() {
+  const generation = ++logLoadGeneration;
+  const minimum = logMinimum();
+  logThreshold = LEVEL_ORDER[minimum] || 0;
+  const url = '/api/logs/recent?count=200' + (minimum ? '&minimum=' + minimum : '');
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Log history unavailable');
+    /** @type {NavLogRecord[]} */
+    const recent = await response.json();
+    if (generation !== logLoadGeneration) return;
+    // SSE can deliver the tail before this response. Merge it once and
+    // keep older local lines when the server has just restarted.
+    const seen = new Set(recent.map(line => JSON.stringify([line.time, line.level, line.message])));
+    const local = lpLines.concat(_lpPending).filter(line => !seen.has(JSON.stringify([line.time, line.level, line.message])));
+    _lpPending = [];
+    const lines = recent.concat(local).filter(acceptLogLine).sort((a,b) => a.time - b.time).slice(-lpMaxLines);
+    const container = /** @type {HTMLElement} */ (document.getElementById('lpContent'));
+    lpLines = lines;
+    lpVisible = 0;
+    const order = _lpMinOrder();
+    container.replaceChildren(...lines.map(line => _lpMakeLineEl(line, order)));
+    if (/** @type {HTMLInputElement} */ (document.getElementById('lpAutoScroll')).checked) {
+      container.scrollTop = container.scrollHeight;
+    }
+    updateLogPanelCount();
+  } catch {
+    if (generation === logLoadGeneration) showToast('Could not refresh recent logs. Showing available lines.', 'error');
+  }
+}
+
+/** @param {NavLogRecord} line */
+function acceptLogLine(line) {
+  return (LEVEL_ORDER[line.level] || 0) >= logThreshold;
 }
 
 function init() {
@@ -1404,6 +1441,7 @@ export function toggleBottomPanel() {
   // Start/stop SSE and polling based on panel visibility
   if (isOpen) {
     startLogStream();
+    refreshLogLines();
     // Fast poll while panel open; pause slow nav poll to avoid double-polling
     _navJobPollTimer = stopJobPoll(_navJobPollTimer);
     if (!_jobPollTimer) { pollJobs(); _jobPollTimer = startJobPoll(2000); }
@@ -1934,6 +1972,10 @@ function _lpMakeLineEl(record, minOrder) {
 function updateLogPanelCount() {
   var count = String(lpLines.length);
   var prefix = _lpMinOrder() ? lpVisible + ' of ' : '';
+  if (logThreshold) {
+    count = String(lpVisible);
+    prefix = 'Recent matches · ';
+  }
   /** @type {HTMLElement} */ (document.getElementById('lpCount')).textContent = prefix + count;
   /** @type {HTMLElement} */ (document.getElementById('logsBadge')).textContent = count;
 }
@@ -1947,7 +1989,7 @@ function removeLogPanelLine(node) {
 function _lpFlush() {
   _lpFlushScheduled = false;
   if (_lpPending.length === 0) return;
-  var batch = _lpPending;
+  var batch = _lpPending.filter(acceptLogLine);
   _lpPending = [];
   var container = /** @type {HTMLElement} */ (document.getElementById('lpContent'));
   if (!container) return;
@@ -1979,9 +2021,7 @@ function _lpFlush() {
 /** @param {NavLogRecord} record @param {boolean} [bulk] */
 export function addLpLine(record, bulk) {
   if (bulk) {
-    // Restore/backfill path: synchronous so callers that immediately
-    // run lpApplyFilter() afterwards see the final DOM. Still bounded,
-    // still no per-line scroll.
+    // Restore the saved tail synchronously without scrolling per line.
     if (lpLines.length >= lpMaxLines) {
       lpLines.shift();
       var firstB = /** @type {HTMLElement} */ (document.getElementById('lpContent')).firstChild;
@@ -1994,6 +2034,7 @@ export function addLpLine(record, bulk) {
     updateLogPanelCount();
     return;
   }
+  if (!acceptLogLine(record)) return;
   _lpPending.push(record);
   // Bound the queue independent of rAF. A hidden/minimized tab pauses
   // requestAnimationFrame while the EventSource keeps delivering, so
@@ -2012,6 +2053,7 @@ export function addLpLine(record, bulk) {
 }
 
 export function lpApplyFilter() {
+  refreshLogLines();
   lpVisible = 0;
   var minLevel = /** @type {HTMLSelectElement} */ (document.getElementById('lpLevelFilter')).value;
   var minOrder = LEVEL_ORDER[minLevel] || 0;
