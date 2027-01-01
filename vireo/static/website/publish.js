@@ -1,6 +1,7 @@
 import {sourceRequest,describeSource} from './source.js';
 // Website publishing: options, the preflight summary, the folder browser, and the job.
 
+import { offerMeasuring } from './measure.js';
 import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
@@ -154,8 +155,8 @@ function renderPublishPrivacy() {
     summary.append(note);
   }
   showLabelChecks(summary, data.label_checks);
-  listItems(summary, 'Species whose photo was picked before Vireo measured it. Run Process to compare their photos',
-    data.unmeasured || []);
+  listItems(summary, 'Species whose photo was picked before Vireo measured its sharpness', data.unmeasured || []);
+  if (data.unmeasured?.length) offerMeasuring(summary, () => ({...publishRequestOptions(), ...sourceRequest()}));
 }
 
 /** @param {HTMLElement} parent @param {WebsiteLabelChecks|undefined} checks */

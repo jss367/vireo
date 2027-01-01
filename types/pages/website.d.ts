@@ -16,6 +16,9 @@ interface WebsitePublishProgress extends VireoEtaProgress {
 }
 interface WebsiteJobStreamCallbacks {onComplete:(done:unknown)=>void;onProgress?:(progress:unknown)=>void;onError?:()=>void;quietError?:boolean}
 declare class VireoFolderBrowser {constructor(options:{overlayId:string;defaultMode:string;modes:Record<string,{title:string;multiple:boolean;showCounts:boolean;startPath:()=>string;onSelect:(path:string)=>void}>});sequence:number;open(mode:string,options?:{skipInitialBrowse:boolean}):void}
+// What a publish would have to measure, and the Process stages that do it.
+interface WebsiteContenders {photo_ids:number[];species:number;no_animal:string[];offline:string[];process:Record<string,unknown>}
+interface WebsiteProcessPlan {run:Record<string,unknown>;time_hint?:string|null}
 interface Window {
   photoThumbnailUrl(photo:WebsitePhoto|null|undefined):string;
   showToast?(message:string,kind?:string):void;

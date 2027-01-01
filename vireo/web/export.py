@@ -27,6 +27,7 @@ from services import (
     library_sources,
     site_front_page,
     site_source,
+    website_contenders,
 )
 from services.photo_versions import export_version_options
 from web.app_hooks import claim_search_lane
@@ -1103,6 +1104,32 @@ def create_export_blueprint(
             "data_file_count": 3,
             "page_count": _publish_site_page_count(life_list, highlights, options, points),
         })
+
+    @blueprint.route("/api/website/contenders", methods=["POST"])
+    def api_website_contenders() -> ResponseReturnValue:
+        """The photos to measure for the species a publish would pick unmeasured.
+
+        Takes the body of a publish request. ``process`` holds the stage
+        settings of a Process run that measures ``photo_ids`` and changes no
+        species name, flag or review result.
+        """
+        options, error = _parse_publish_site_options(request.get_json(silent=True))
+        if error:
+            return json_error(error)
+        if not options.get("species_preset"):
+            return json_error("Choose a photo selection before measuring its species.")
+        db = get_db()
+        claim_search_lane(db)
+        checked = SelectionReview(db)
+        try:
+            body = request.get_json()
+            _, members = site_source.resolve(db, body)
+            rules = site_source.view_rules(db, body)
+            site_source.bind(db, members)
+            _build_publish_site_payloads(db, options, checked, rules=rules)
+        except ValueError as exc:
+            return json_error(str(exc))
+        return jsonify(website_contenders.choose(db, checked.unmeasured_moments))
 
     @blueprint.route("/api/jobs/publish-site", methods=["POST"])
     @background_job
