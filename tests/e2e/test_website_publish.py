@@ -501,7 +501,11 @@ def test_published_field_guide_from_disk(live_server, page, tmp_path):
     expect(page.locator("article .genus .count")).to_have_text("1 species")
     page.locator("article .tile").filter(has_text="Red-tailed Hawk").click()
     page.locator("dialog .species-link").click()
+    # The species page opens its own viewer once its script has run. Escape
+    # pressed before that closes nothing.
+    expect(page.locator(".viewer-caption")).to_be_visible()
     page.keyboard.press("Escape")
+    expect(page.locator("dialog.viewer")).to_be_hidden()
     expect(page.locator(".portfolio img").first).to_be_visible()
     page.locator(".crumbs").get_by_text("Birds").click()
     expect(page.locator("h1")).to_have_text("Birds")
