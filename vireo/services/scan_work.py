@@ -397,6 +397,10 @@ class _ScanJobRun:
             thumb_result = None
         else:
             thumb_result = self.generate_thumbnails()
+            if self.cancel_only_check():
+                # The scan itself finished, so its counts stand. Leave out the
+                # timing: a partial thumbnail pass says nothing about speed.
+                return {"photos_indexed": photo_count, "thumbnails": thumb_result, "cancelled": True}
 
         # Mixed-outcome rollup: any failed root => job is "failed".
         # JobRunner._run_job dedupes job["errors"] by exact string
@@ -440,10 +444,15 @@ class _ScanJobRun:
         thumb_result = generate_all(
             self.thread_db, self.config["THUMB_CACHE_DIR"],
             progress_callback=self.thumb_cb, vireo_dir=self.vireo_dir,
+            cancel_check=self.cancel_check,
         )
         from thumbnails import format_summary as thumb_summary
-        self.runner.update_step(job["id"], "thumbnails", status="completed",
-                                summary=thumb_summary(thumb_result))
+        summary = thumb_summary(thumb_result)
+        if self.cancel_only_check():
+            self.runner.update_step(job["id"], "thumbnails", status="cancelled",
+                                    summary=f"{summary} (cancelled)")
+        else:
+            self.runner.update_step(job["id"], "thumbnails", status="completed", summary=summary)
         return thumb_result
 
     def thumb_cb(self, current: int, total: int) -> None:
