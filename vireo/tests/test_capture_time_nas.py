@@ -440,6 +440,31 @@ def test_a_photo_saved_by_another_program_during_the_swap_is_kept(remote, progra
     assert backup(remote.path).read_bytes() == remote.old
 
 
+@pytest.mark.parametrize("edited", ["photo", "backup"])
+@pytest.mark.parametrize("replaced", [True, False])
+def test_an_edit_while_cleanup_reads_the_files_keeps_the_backup(remote, program, edited, replaced):
+    remote.rewrite()
+    kept = backup(remote.path)
+    file = remote.path if edited == "photo" else kept
+    holds = program.names["holds"]
+
+    def edited_after_reading(path, digest):
+        result = holds(path, digest)
+        if os.fsdecode(path) == str(file):
+            was, target = file.stat(), file.with_name("edit") if replaced else file
+            target.write_bytes(bytes(was.st_size))
+            os.utime(target, ns=(was.st_atime_ns, was.st_mtime_ns))
+            if replaced:
+                os.replace(target, file)
+        return result
+
+    program.names["holds"] = edited_after_reading
+    assert program.names["drop_backup"]({
+        "path": str(remote.path), "backup": str(kept), "before": sha(remote.old), "after": sha(remote.new),
+    }) == "changed"
+    assert kept.exists()
+
+
 def test_without_hard_links_the_photo_never_loses_its_name(remote, program, monkeypatch):
     program.no_links()
     replace, seen = os.replace, []

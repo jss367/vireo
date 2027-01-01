@@ -202,7 +202,13 @@ def rewrite(path, backup, temp, req):
 def drop_backup(req):
     path, backup = dec(req["path"]), dec(req["backup"])
     if not os.path.lexists(backup): return "backup is missing"
+    def state():
+        # The change time shows an edit that restored the modification time.
+        return [(identity(p), os.lstat(p).st_ctime_ns) for p in (path, backup)]
+    seen = state()
     if not holds(path, req["after"]) or not holds(backup, req["before"]): return "changed"
+    # Either file may have been replaced while the two were being read.
+    if state() != seen: return "changed"
     os.unlink(backup)
     return "removed"
 op = sys.argv[1]
