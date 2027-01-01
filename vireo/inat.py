@@ -284,3 +284,45 @@ def account_species(login, area=None):
         raise InatApiError("iNaturalist returned incomplete observation data.") from exc
     return {"login": account["login"], "taxon_ids": sorted(covered),
             "refreshed_at": datetime.now(UTC).isoformat()}
+
+
+TAXA_PER_REQUEST = 30  # the most IDs iNaturalist's taxa endpoint takes at once
+BELOW_SPECIES = "subspecies,variety,form"
+SUBSPECIES_PAGES = 50  # of 200: iNaturalist answers no search past 10,000 results
+
+
+def _taxa_page(path, **params):
+    try:
+        response = requests.get(f"{INAT_API}/{path}", params={"locale": "en", **params}, timeout=INAT_TIMEOUT)
+        response.raise_for_status()
+        return [(row["id"], row["name"], row.get("preferred_common_name"), row.get("ancestor_ids") or [])
+                for row in response.json()["results"]]
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise InatApiError(f"Could not read species names from iNaturalist: {exc}") from exc
+
+
+def current_species_names(taxon_ids):
+    """What iNaturalist calls these species now, and the subspecies it names under them.
+
+    Returns ``({taxon ID: English name}, {taxon ID: [subspecies names]})``. The
+    subspecies include varieties and forms, by scientific and English name. A
+    species without an English name is left out of the first. Only taxon IDs
+    are sent. Raises ``InatApiError`` instead of returning part of the
+    subspecies: a caller would take a missing one for another name of the species.
+    """
+    names, subspecies = {}, {}
+    ids = list(dict.fromkeys(taxon_ids))
+    for start in range(0, len(ids), TAXA_PER_REQUEST):
+        batch = ids[start:start + TAXA_PER_REQUEST]
+        joined = ",".join(map(str, batch))
+        names.update((taxon, name) for taxon, _, name, _ in _taxa_page(f"taxa/{joined}") if name)
+        for page in range(1, SUBSPECIES_PAGES + 1):
+            rows = _taxa_page("taxa", taxon_id=joined, rank=BELOW_SPECIES, per_page=200, page=page)
+            for _, scientific, name, ancestors in rows:
+                for species in set(batch).intersection(ancestors):
+                    subspecies.setdefault(species, []).extend(filter(None, (scientific, name)))
+            if len(rows) < 200:
+                break
+        else:
+            raise InatApiError("iNaturalist lists too many subspecies to read them all.")
+    return names, subspecies

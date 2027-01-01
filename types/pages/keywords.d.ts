@@ -8,6 +8,8 @@ interface KeywordMergePreview {error?:string;options:KeywordMergeOptions;resolve
 interface KeywordMergeOverrides {name?:string;parent_id?:number|null;type?:string;place_id?:string|null;coordinates?:{latitude:number|null;longitude:number|null}|null;species?:{taxon_id:number|null;source_taxon_id:number|null}|null}
 interface KeywordMutation {error?:string;message?:string;merged?:boolean;keyword?:KeywordRecord}
 interface KeywordLocationMatch {source_path:string[];source_count:number;target_path:string[];name:string;place_id:string;combined_count:number;conflicting_photo_count:number;source_id:number;target_id:number}
+interface KeywordDoubleName {scientific_name:string;name:string;target_id:number;keywords:{id:number;name:string;photo_count:number}[];unfamiliar:string[]}
+interface KeywordDoubleNames {merges:KeywordDoubleName[];kept:{id:number;name:string;photo_count:number;species:string}[]}
 interface KeywordLeafletMap {remove():void;invalidateSize():void;fitBounds(bounds:unknown,options:{padding:[number,number];maxZoom:number}):void}
 interface KeywordLeafletLayer {addTo(map:KeywordLeafletMap):KeywordLeafletLayer;remove():void;bindTooltip(text:string):KeywordLeafletLayer}
 interface KeywordLeaflet {map(element:HTMLElement,options:{attributionControl:boolean;zoomAnimation?:boolean}):KeywordLeafletMap;tileLayer(url:string,options:{attribution:string;maxZoom:number}):KeywordLeafletLayer;layerGroup(layers:KeywordLeafletLayer[]):KeywordLeafletLayer;marker(point:[number,number],options:{title:string;zIndexOffset:number}):KeywordLeafletLayer;circleMarker(point:[number,number],options:{radius:number;color:string;weight:number;fillOpacity:number}):KeywordLeafletLayer;latLngBounds(points:[number,number][]):unknown}

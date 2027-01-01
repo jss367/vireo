@@ -243,3 +243,42 @@ def test_merge_context_menu_keeps_one_rows_name_and_the_others_place(live_server
         'Whatcom Falls Park', 'location', 'whatcom-falls')
     assert survivor['parent_id'] is None
     assert errors == []
+
+
+def test_double_names_review_merges_only_the_checked_species(live_server, page):
+    db = live_server['db']
+    photos = live_server['data']['photos']
+    ids = {}
+    for inat_id, names in ((472766, ('Common kestrel', 'Eurasian kestrel')), (3582, ('Australian magpie', 'Maggie'))):
+        taxon = db.conn.execute(
+            "INSERT INTO taxa(name, common_name, rank, inat_id) VALUES (?, ?, 'species', ?)",
+            (f'Taxon {inat_id}', names[0], inat_id)).lastrowid
+        for name in names:
+            ids[name] = db.keywords.add(name, is_species=True)
+            db.conn.execute('UPDATE keywords SET taxon_id = ? WHERE id = ?', (taxon, ids[name]))
+            keyword_tagging.tag_photo(db, photos[0], ids[name])
+    db.commit()
+
+    def entry(name, members, unfamiliar):
+        return {'scientific_name': 'x', 'name': name, 'target_id': ids[members[0]], 'unfamiliar': unfamiliar,
+                'keywords': [{'id': ids[m], 'name': m, 'photo_count': 1} for m in members]}
+
+    page.route('**/api/keywords/double-names*', lambda route: route.fulfill(json={
+        'merges': [entry('Eurasian kestrel', ['Common kestrel', 'Eurasian kestrel'], []),
+                   entry('Australian magpie', ['Australian magpie', 'Maggie'], ['Maggie'])],
+        'kept': [{'id': 1, 'name': "Audubon's warbler", 'photo_count': 1, 'species': 'Yellow-rumped Warbler'}],
+    }))
+    page.goto(live_server['url'] + '/keywords')
+    page.get_by_role('button', name='Review species with two names').click()
+    review = page.locator('#kwDoubleNames')
+    expect(review.get_by_role('checkbox', name='Eurasian kestrel')).to_be_checked()
+    expect(review.get_by_role('checkbox', name='Australian magpie')).not_to_be_checked()
+    expect(review).to_contain_text("Audubon's warbler (Yellow-rumped Warbler)")
+    review.get_by_role('button', name='Merge names of 1 species').click()
+    expect(review).to_contain_text('Merged.')
+    expect(review.get_by_role('button', name='Merge names')).to_be_disabled()
+    page.locator('#kwSearch').fill('kestrel')
+    expect(page.locator('#kwBody tr')).to_have_count(1)
+    db.rollback()
+    left = {r['name'].lower() for r in db.conn.execute('SELECT name FROM keywords WHERE taxon_id IS NOT NULL')}
+    assert {'eurasian kestrel', 'australian magpie', 'maggie'} <= left and 'common kestrel' not in left

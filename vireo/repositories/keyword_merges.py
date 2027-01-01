@@ -16,6 +16,8 @@ writer before a merge revalidates its preview. Nothing here commits; the
 merges run inside the caller's ``db.transaction()``.
 """
 
+import json
+
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import keyword_photo_scope
 
@@ -38,6 +40,33 @@ class KeywordMergeRepository:
         """The columns the location-match preview reads, for every keyword."""
         return self.conn.execute(
             'SELECT id, name, parent_id, type, is_species, place_id FROM keywords'
+        ).fetchall()
+
+    def names_of_shared_species(self, workspace_id, *, library=False):
+        """The keywords on photos whose species has at least two of them, with photo counts."""
+        scope, params = keyword_photo_scope(workspace_id, library=library)
+        return self.conn.execute(
+            f"""WITH named AS (
+                  SELECT k.id, k.name, t.id AS taxon_id, t.inat_id, t.name AS scientific_name,
+                         t.common_name, counted.photo_count,
+                         COUNT(*) OVER (PARTITION BY t.id) AS keywords
+                  FROM (SELECT pk.keyword_id, COUNT(DISTINCT pk.photo_id) AS photo_count
+                        FROM photo_keywords pk JOIN photos p ON p.id = pk.photo_id {scope}
+                        GROUP BY pk.keyword_id) counted
+                  JOIN keywords k ON k.id = counted.keyword_id
+                  JOIN taxa t ON t.inat_id = COALESCE(k.source_taxon_id,
+                       (SELECT inat_id FROM taxa WHERE id = k.taxon_id))
+                  WHERE (k.type = 'taxonomy' OR k.is_species = 1) AND t.rank = 'species')
+                SELECT * FROM named WHERE keywords > 1
+                ORDER BY taxon_id, photo_count DESC, id""", params,
+        ).fetchall()
+
+    def common_names(self, taxon_ids):
+        """``(taxon id, English name)`` for every name Vireo's taxonomy lists for these taxa."""
+        return self.conn.execute(
+            """SELECT taxon_id, name FROM taxa_common_names
+               WHERE locale = 'en' AND taxon_id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(list(taxon_ids)),),
         ).fetchall()
 
     def name_and_parent(self, keyword_id):

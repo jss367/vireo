@@ -20,6 +20,7 @@ photo scope and Browse links.
 | `render.js` | `render()`: the table rows, the empty state, the stats line and the unlinked count |
 | `filters.js` | The records/groups toggle and "Edit individual records", the search box, the type filter buttons, and column sorting |
 | `location-review.js` | The location-match review panel: `loadLocationMatches` and combining a keyword into its linked place |
+| `double-names.js` | The review of species stored under several names: iNaturalist's names, and merging the chosen species one at a time |
 | `selection.js` | Row and select-all checkboxes, `updateSelectAllCheckbox`, and the bulk bar |
 | `merge-state.js` | The merge dialog's elements (its state is in `state.js`) |
 | `merge-helpers.js` | `osmLink`, `formatCoords`, `speciesTitle` / `speciesSubtitle`, and the `mergeChoice` radio markup |
