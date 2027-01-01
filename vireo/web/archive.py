@@ -112,7 +112,10 @@ def create_archive_blueprint(
             finally:
                 db.close()
 
-        return ctx.start("archive-analysis", work, pausable=True)
+        saved = {"parent": parent} if parent is not None else options
+        return ctx.start("archive-analysis", work, pausable=True, config={
+            "options": {**saved, "reverse": body.get("reverse") is True, "exclude": body.get("exclude")},
+        })
 
     @bp.post("/run")
     @background_job

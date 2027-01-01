@@ -30,7 +30,8 @@ runs the selected process in the archive instead of staging.
 | `source-cleanup.js` | Original-folder cleanup after a date-organized move (`state.sourceCleanupReviews`), and the confirm checkbox listener |
 | `import-retry.js` | Import Retry, Resume and Restart: in-place restart eligibility and takeover, archive retry gates, `importResumeTakeover` (mirrors `import_resume_takeover` in `services/imports.py`), hints, and the retry request body |
 | `import-parts.js` | "Import the remaining N photos" on a split import that stopped early, or a link to the later run that took them |
-| `job-card.js` | The job card: header controls (pause/resume/cancel), meta, the retry/resume row, pause and interrupted banners, the link to the original audit run and its photo scope, and finished results |
+| `recovery.js` | Start or open a follow-up from history and pause or resume eligible jobs in the filtered active list |
+| `job-card.js` | The job card: header controls (pause/resume/cancel), meta, import controls and server-provided recovery actions, pause and interrupted banners, the link to the original audit run and its photo scope, and finished results |
 | `outcome.js` | Finished summaries, details and links. Only display server-authored prose. A recent iNaturalist comparison can reopen the standard review dialog with the original account, species and signed suggestion. |
 | `steps.js` | A job's step tree: progress bars, throughput and ETA, current file, errors, repair lists, and recent files |
 | `polling.js` | `fetchJobs()` (`/api/jobs`) and `fetchHistory()` (`/api/jobs/history`) |
@@ -50,7 +51,8 @@ never authorizes cancellation of a different job. This page writes no
 
 The other files only declare functions and initialize passive state. Boot
 calls `bindJobListClicks()` (`list.js`), `bindSourceCleanupConfirm()`
-(`source-cleanup.js`), `bindDetailPaneActions()` (`actions.js`) and
+(`source-cleanup.js`), `bindDetailPaneActions()` (`actions.js`),
+`bindRecovery()` (`recovery.js`) and
 `bindPartsRecovery()` (`import-parts.js`), binds the polling Retry button and
 the type, status and origin filters (the first two used to carry `onchange="applyFilters()"`),
 then loads both lists when visible. Active jobs refresh every two seconds
@@ -61,6 +63,13 @@ Extract features groups failures by cause as they happen. Each group keeps
 three example filenames and links to the first 100 affected photos in the
 Library. The step tree preserves these groups in History. Earlier results
 can show a saved exception as an example alongside the failed photo IDs.
+
+The server supplies `recovery` on eligible history rows. Resume on a live
+job continues that worker. Resume from history creates a linked run that
+reuses valid saved results. Restart and Run again also start linked runs.
+The server rechecks eligibility and returns the existing child for duplicate
+requests. Bulk controls send only the visible eligible IDs. The runner
+skips jobs that changed state and preserves automatic pauses.
 
 A failed step shows its error. Only the job can offer recovery actions such
 as Retry import or Resume. The runner cannot retry an individual step.

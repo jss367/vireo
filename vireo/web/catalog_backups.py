@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from services.catalog_backups import BackupBusy, list_backups
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ def create_catalog_backups_blueprint(
 
     @blueprint.route("/api/catalog-backups", methods=["POST"])
     def api_catalog_backup_now() -> ResponseReturnValue:
-        job_id, joined = catalog_backups.start_backup(kind="manual")
+        job_id, joined = catalog_backups.start_backup(kind="manual", lineage=g.get("recovery_lineage"))
         return jsonify({"job_id": job_id, "joined": joined})
 
     @blueprint.route("/api/catalog-backups/<name>/restore", methods=["POST"])

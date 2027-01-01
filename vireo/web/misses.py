@@ -416,7 +416,9 @@ def create_misses_blueprint(
             updated = result.get_json().get("updated", 0)
             return op.response(result, f"Recomputed possible misses · {updated:,} photos updated")
 
-        return start_operation(ctx, "recompute-misses", body, work, exclusive=True)
+        from web.job_recovery import MISS_FIELDS
+        config = {"filters": body} if body.keys() <= MISS_FIELDS and not body.get("save_defaults") else {}
+        return start_operation(ctx, "recompute-misses", body, work, exclusive=True, config=config)
 
     def recompute(db: Database, body: JsonDict, op: Operation | None = None) -> ResponseReturnValue:
         from misses import compute_misses_for_workspace, preview_misses_for_workspace
@@ -429,7 +431,7 @@ def create_misses_blueprint(
 
         def progress(current: int, total: int) -> None:
             if op:
-                op.check()
+                op.ctx.checkpoint(op.job)
                 op.progress("Checking photos for possible misses", current, total)
 
         def save() -> None:

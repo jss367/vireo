@@ -1183,6 +1183,10 @@ class JobRunner:
         """Resume a pausing or paused job; see ``JobControl.resume_job``."""
         return self._control.resume_job(job_id, cause=cause)
 
+    def control_many(self, ids, workspace, *, resume):
+        """Request pauses or withdraw manual pauses for the supplied jobs."""
+        return self._control.control_many(ids, workspace, resume=resume)
+
     def is_cancelled(self, job_id):
         """Wait through a cooperative pause, then report cancellation.
 

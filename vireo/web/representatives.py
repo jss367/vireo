@@ -9,7 +9,7 @@ import representative_jobs
 import representative_review as review
 import representative_updates as updates
 from db import Database
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 from job_runner.work_control import JobCancelled
 from web.background_jobs import JobLaunch, make_background_job
 from web.responses import json_error
@@ -75,7 +75,8 @@ def create_representatives_blueprint(get_db: GetDb, get_runner: GetRunner, path:
         if species is not None and (not isinstance(species, str) or not species.strip()):
             return json_error("Choose a species or review the library.", 400)
         return jsonify(job_id=representative_jobs.start(get_runner(), path, get_db().catalog_key,
-                                                       cache, species=species.strip() if species else None))
+                                                       cache, lineage=g.get("recovery_lineage"),
+                                                       species=species.strip() if species else None))
 
     @bp.post("/preference")
     def preference() -> ResponseReturnValue:

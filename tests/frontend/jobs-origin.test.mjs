@@ -373,3 +373,25 @@ test('ERROR+ recovers earlier errors, ignores routine traffic and rejects a stal
   assert.deepEqual(lines.items, ['mask failed','drive disconnected']);
   assert.equal(context._lpPending.length, 0);
 });
+
+test('history distinguishes cold recovery, a fresh start, and a later run', () => {
+  const {context, state} = harness();
+  const stopped = row({type: 'previews', status: 'failed', recovery: {restart: true, resume: true},
+    result: {interrupted: true}});
+  assert.match(context.renderJobCard(stopped), />Resume job</);
+  assert.match(context.renderJobCard({...stopped, recovery: {restart: true}}), />Restart job</);
+  assert.doesNotMatch(context.renderJobCard({...stopped, recovery: {reason: 'Review files'}}), /data-restart-job/);
+  state.restarting.add(stopped.id);
+  assert.match(context.renderJobCard(stopped), /disabled>Starting/);
+  state.historyJobs.push(row({id: 'child', type: 'previews', parent_job_id: stopped.id}));
+  assert.match(context.renderJobCard(stopped), /data-show-job="child"/);
+});
+
+test('bulk controls skip queued, finishing and automatically paused jobs', () => {
+  const {context} = harness();
+  const jobs = ['queued', 'running', 'pausing', 'paused'].map(status => row({id: status, status, pausable: true}));
+  jobs.push(row({status: 'running', pausable: true, cancellable: false}),
+    row({status: 'paused', pausable: true, progress: {pause_reason: 'Offline'}}));
+  assert.deepEqual([...context.bulkTargets(jobs, 'pause')], ['running']);
+  assert.deepEqual([...context.bulkTargets(jobs, 'resume')], ['pausing', 'paused']);
+});

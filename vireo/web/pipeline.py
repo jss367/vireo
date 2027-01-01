@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from config import config_value, read_raw_config_file, settings_write_lock
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from job_runner.history import TERMINAL_STATUSES
 from jobs import SLOT_CAP
 from photo_payload import (
@@ -43,6 +43,7 @@ from services.local_folder import (
 from services.local_workspace import stage_boundary_lock
 from services.pipeline_launch import (
     apply_no_model_auto_skip,
+    process_inputs,
     resolve_remote_archive_target,
 )
 from services.pipeline_scope import folder_photo_ids
@@ -594,6 +595,8 @@ def create_pipeline_blueprint(
                 if conflict:
                     return json_error(conflict, 409)
             kwargs: JsonDict = dict(config=job_config, workspace_id=active_ws, runtime_warning=runtime_warning)
+            if g.get("recovery_lineage"):
+                kwargs["lineage"] = g.recovery_lineage
             if "library_manifest" in body:
                 token = body["library_manifest"]
                 work = library_actions.guard_job(db, db_path, token, "process", work)
@@ -2639,12 +2642,11 @@ class _PipelineLaunch:
             if selection["excluded_count"]:
                 return self.json_error("Reviewed photos require a new preview", 409)
         described = plan_params(self.body, None, pending["photo_ids"], None, None)
-        mismatch = process_runs.expected_run_error(
-            self.body["expected_run"],
-            process_runs.describe_run(self.db, described, pending["photo_ids"], self.body),
-        )
+        actual = process_runs.describe_run(self.db, described, pending["photo_ids"], self.body)
+        mismatch = process_runs.expected_run_error(self.body["expected_run"], actual)
         if mismatch is not None:
             return self.json_error(*mismatch)
+        self.body["expected_run"] = actual
         self.pending_folder_collection = pending
         self.collection_id = None
         self.described_params = described
@@ -3099,23 +3101,19 @@ class _PipelineLaunch:
     def job_config(self, params: PipelineParams) -> JsonDict:
         """The job's ``config``, which the Jobs page and stage blocker read."""
         job_config = {
-            "model_ids": params.model_ids,
-            "raw_subject_analysis": params.raw_subject_analysis,
+            **process_inputs(params),
             "source": self.source,
             "sources": self.sources,
-            "collection_id": self.collection_id,
             "collection_name": self.collection_name,
             "destination": self.destination,
             "local_processing": self.local_processing,
             "process_id": self.process_id,
-            "skip_classify": params.skip_classify,
-            "skip_extract_masks": params.skip_extract_masks,
-            "skip_eye_keypoints": params.skip_eye_keypoints,
-            "skip_regroup": params.skip_regroup,
-            "review_mode": params.review_mode,
-            "miss_enabled": params.miss_enabled,
-            "eye_detect_override": params.eye_detect_override,
+            "recoverable": not (self.source or self.sources or self.destination or self.local_processing
+                                or self.remote_archive_config or self.source_snapshot_id or params.library_targets
+                                or "repair_frames" in self.body or g.get("library_review")),
         }
+        if job_config["recoverable"] and "expected_run" in self.body:
+            job_config["expected_run"] = self.body["expected_run"]
         # Preserve the caller's original folder_ids alongside the derived
         # ad-hoc collection_id so the Jobs page can show both what the user
         # selected (folder subtree) and the collection the run was pinned to

@@ -628,7 +628,7 @@ def create_job_launchers_blueprint(
             config={
                 "place_id": place_id,
                 "place_name": place_name,
-                "taxon_groups": taxon_groups,
+                "taxon_groups": taxon_groups, "name": name, "observation_filter": observation_filter,
             },
         )
 
@@ -1021,7 +1021,7 @@ def create_job_launchers_blueprint(
             "offline-cache",
             work,
             pausable=True,
-            config={"photo_ids": photo_ids},
+            config={"photo_ids": photo_ids, "preparation_token": body.get("preparation_token")},
         )
 
     def release_targets(
@@ -1195,7 +1195,7 @@ def create_job_launchers_blueprint(
             "prepare-full-resolution",
             work,
             pausable=True,
-            config={"photo_ids": photo_ids},
+            config={"photo_ids": photo_ids, "preparation_token": body.get("preparation_token")},
             extra={"total": len(photo_ids)},
         )
 
@@ -1449,10 +1449,7 @@ def create_job_launchers_blueprint(
             "classify",
             work,
             pausable=True,
-            config={
-                "collection_id": collection_id,
-                "model_name": params.model_name,
-            },
+            config=vars(params).copy(),
             runtime_warning=runtime_warning,
         )
 
