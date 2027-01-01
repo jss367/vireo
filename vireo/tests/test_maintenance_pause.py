@@ -576,12 +576,9 @@ def test_final_file_write_pauses_after_completion(
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
             return real_run(cmd, *args, **kwargs)
 
-        def refresh(database, photo, verified, primary):
-            database.conn.execute("UPDATE photos SET rating=2 WHERE id=?", (photo["id"],))
-
         monkeypatch.setattr(capture_time.shutil, "which", which)
         monkeypatch.setattr(capture_time.subprocess, "run", run)
-        monkeypatch.setattr(capture_time, "_refresh_photo_metadata", refresh)
+        monkeypatch.setattr(capture_time, "_corrected_row", lambda verified, primary: (["rating=?"], [2]))
         monkeypatch.setattr(capture_time.verification, "preflight", lambda exe, path, *args: SimpleNamespace(
             path=path, digest="test",
         ))

@@ -74,6 +74,23 @@ class VerifiedFile:
     after_time: str
     after_offset: str | None
 
+    @property
+    def content_path(self):
+        """A file holding the corrected photo's bytes."""
+        return self.original.path
+
+    def catalog_file(self, metadata):
+        """``(metadata, size, mtime)`` of the corrected photo at its catalog path."""
+        info = os.stat(self.original.path)
+        return metadata, info.st_size, info.st_mtime
+
+    def digests(self):
+        """The digests the corrected file and its backup have now."""
+        return _digest(self.original.path), _digest(self.original.backup)
+
+    def remove_backup(self):
+        os.unlink(self.original.backup)
+
     def check_paths(self):
         if (_identity(self.original.path) != self.corrected_identity
                 or _identity(self.original.backup) != self.original_identity):
@@ -161,16 +178,15 @@ def remove_verified_backups(files, cancel_check=None):
             item.check_paths()
             # A writer can preserve size and mtime. Verify both copies before
             # deleting the first backup, outside the catalog transaction.
-            if (_digest(item.original.path) != item.corrected_hash
-                    or _digest(item.original.backup) != item.original.digest):
+            if item.digests() != (item.corrected_hash, item.original.digest):
                 raise ValueError(f"File contents changed after verification for {item.original.path}")
             item.check_paths()
         for item in files:
             if cancel_check and cancel_check():
                 return removed, "Cleanup canceled"
             item.check_paths()
-            os.unlink(item.original.backup)
+            item.remove_backup()
             removed += 1
-    except (OSError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         return removed, str(exc)
     return removed, None

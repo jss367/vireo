@@ -543,10 +543,12 @@ def create_jobs_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             from capture_time import adjust_capture_time
+            from capture_time_nas import NasFiles
             from services.audit_jobs import bind_review
 
             job["_start_time"] = time.time()
             job["progress"]["total"] = len(photo_ids)
+            nas = NasFiles()
 
             def progress_cb(current: int, total: int, filename: str) -> None:
                 job["progress"]["current"] = current
@@ -560,7 +562,8 @@ def create_jobs_blueprint(
                         "total": total,
                         "current_file": filename,
                         "rate": _rate(job, current),
-                        "phase": "Adjusting capture time",
+                        "phase": "Adjusting capture time" + (
+                            ", sending whole files: " + nas.problem if nas.problem else ""),
                     },
                 )
 
@@ -579,6 +582,7 @@ def create_jobs_blueprint(
                         keep_backups=keep_backups,
                         progress_callback=progress_cb,
                         cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
+                        nas=nas,
                     )
 
         return ctx.start(

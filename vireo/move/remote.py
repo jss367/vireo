@@ -251,14 +251,21 @@ def ssh_base_args(remote):
     first move from a freshly configured target doesn't fail host-key
     verification. Keepalives end a connection whose link went silent. Port
     and identity file are added only when set.
+
+    ``host_key_alias`` is set when ``host`` is another address of a known
+    target. Only the key already recorded for that target is accepted there.
     """
-    args = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+    alias = remote.get("host_key_alias")
+    args = ["-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=" + ("yes" if alias else "accept-new"),
             "-o", "ConnectTimeout=10",
             # A link that silently drops (Wi-Fi roam, a VPN tunnel stalling)
             # otherwise leaves ssh waiting on TCP for many minutes; with
             # keepalives it exits after about a minute without an answer, so
             # the move can retry instead of hanging until the stall watchdog.
             "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
+    if alias:
+        args += ["-o", f"HostKeyAlias={alias}"]
     port = remote.get("port") or 22
     with contextlib.suppress(TypeError, ValueError):
         if int(port) != 22:

@@ -629,3 +629,26 @@ def test_key_auth_works_argv_still_negotiates_pubkey():
     argv = run.calls[0]
     assert "PubkeyAuthentication=no" not in argv
     assert "PreferredAuthentications=password" not in argv
+
+
+def test_mounted_from_names_the_server_of_the_closest_share():
+    listing = (
+        "/dev/disk3s1 on / (apfs, local, journaled)\n"
+        "//me@100.64.0.9/Photography on /Volumes/Photography (smbfs, nodev, nosuid)\n"
+        "//me@other.local/Raw on /Volumes/Photography/Raw Files (smbfs, nodev, nosuid)\n"
+    )
+
+    def run(cmd, **_options):
+        return subprocess.CompletedProcess(cmd, 0, stdout=listing, stderr="")
+
+    assert remote_setup.mounted_from("/Volumes/Photography", run=run) == "100.64.0.9"
+    assert remote_setup.mounted_from("/Volumes/Photography/2026/a.NEF", run=run) == "100.64.0.9"
+    assert remote_setup.mounted_from("/Volumes/Photography/Raw Files/a.NEF", run=run) == "other.local"
+    assert remote_setup.mounted_from("/Volumes/Photography 2/a.NEF", run=run) is None
+
+
+def test_mounted_from_is_none_when_the_share_never_answers():
+    def run(cmd, **options):
+        raise subprocess.TimeoutExpired(cmd, options["timeout"])
+
+    assert remote_setup.mounted_from("/Volumes/Photography", run=run) is None
