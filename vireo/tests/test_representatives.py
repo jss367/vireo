@@ -435,6 +435,34 @@ def test_agent_choice_is_scoped_and_supersedes_a_pending_comparison(flock):
     assert len(data["choices"]) == 1 and data["choices"][0]["preferred"] == old
 
 
+def test_feedback_pair_accepts_a_taxon_alias_but_not_another_taxon(flock):
+    import representative_feedback as feedback
+
+    client, db, cache, old, new = flock
+    other = new - 1
+    with db.transaction():
+        (name_kw,) = db.conn.execute("SELECT id FROM keywords WHERE name = ?", (NAME,)).fetchone()
+        alias = db.keywords.add("Spatula clypeata", is_species=True)
+        different = db.keywords.add("Mallard", is_species=True)
+        taxon, other_taxon = (
+            db.conn.execute("INSERT INTO taxa (name, rank) VALUES (?, 'species')", (n,)).lastrowid
+            for n in ("Spatula clypeata", "Anas platyrhynchos")
+        )
+        db.conn.executemany("UPDATE keywords SET taxon_id = ? WHERE id = ?",
+                            [(taxon, name_kw), (taxon, alias), (other_taxon, different)])
+        keyword_tagging.untag_photo(db, new, name_kw)
+        keyword_tagging.tag_photo(db, new, alias)
+        keyword_tagging.untag_photo(db, other, name_kw)
+        keyword_tagging.tag_photo(db, other, different)
+    data = {"version": 1, "choices": [], "excluded": []}
+    item = feedback.record_pair(data, db.species_curation, NAME, new, old, "Clear head", "visibility")
+    assert item["taxon_id"] == taxon and item["preferred"] == new
+    item = feedback.record_pair(data, db.species_curation, "Spatula clypeata", old, new, "More body", "visibility")
+    assert item["taxon_id"] == taxon and len(data["choices"]) == 1
+    with pytest.raises(ValueError):
+        feedback.record_pair(data, db.species_curation, NAME, other, old, "Wrong bird", "visibility")
+
+
 def test_website_and_review_agree_on_personalized_full_resolution_evidence(flock, monkeypatch):
     from publication import Candidate
 

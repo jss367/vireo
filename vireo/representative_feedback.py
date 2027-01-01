@@ -151,7 +151,12 @@ def _signals(row):
 
 def record(data, rows, species, preferred, other, reason, criterion=None):
     """One vote per pair. Reversing a preference replaces the earlier vote."""
-    photos = {r["id"]: r for r in rows if r["species"].casefold() == species.casefold()}
+    # A photo may carry an alias (common or scientific keyword) of the same
+    # taxon, as the Life List groups them. Unlinked species match by name.
+    named = [r for r in rows if r["species"].casefold() == species.casefold()]
+    taxa = {r["taxon_id"] for r in named if r["taxon_id"]}
+    photos = {r["id"]: r for r in rows if r["taxon_id"] in taxa}
+    photos.update((r["id"], r) for r in named)
     if preferred == other or preferred not in photos or other not in photos:
         raise ValueError("Choose two distinct confirmed photos of the same species in this catalog.")
     a, b = photos[preferred], photos[other]
