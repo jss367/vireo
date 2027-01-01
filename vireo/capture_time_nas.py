@@ -21,7 +21,7 @@ import logging
 import os
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
@@ -78,7 +78,8 @@ class NasVerifiedFile(VerifiedFile):
         return tuple(found[path].sha256 for path in paths)
 
     def remove_backup(self) -> None:
-        self.nas.remove(self.listed[1].name)
+        self.nas.remove_backup(
+            self.listed[0].name, self.listed[1].name, before=self.original.digest, after=self.corrected_hash)
 
     def check_paths(self) -> None:
         found = self.nas.stat_paths(entry.name for entry in self.listed)
@@ -123,10 +124,13 @@ class NasFiles:
         self._connected: dict[str, RemoteDestination | None] = {}
         self._backups: set[str] = set()
         self.problem: str | None = None
-        """Why files on a saved NAS are being rewritten whole, if they are."""
-        self.files = self.whole_files = self.file_bytes = self.sent_bytes = 0
+        """Why the files ``covers`` last refused must go through their NAS's share."""
+        self._unusable: dict[str, str] = {}
+        self._share_reason: str | None = None
+        self.files = self.share_files = self.file_bytes = self.sent_bytes = 0
 
     def _destination(self, paths: list[str]) -> RemoteDestination | None:
+        self.problem = None
         for target in self._targets:
             probe = RemoteDestination({}, remote_root=target["remote_path"], mount_root=target["mount_path"])
             if not all(probe.covers(path) for path in paths):
@@ -137,7 +141,8 @@ class NasFiles:
                 except (DestinationUnavailable, RemoteToolError) as exc:
                     log.warning("Correcting photos on %s through its share: %s", target["name"], exc)
                     self._connected[target["id"]] = None
-                    self.problem = f"{target['name']} could not be used over SSH ({exc})"
+                    self._unusable[target["id"]] = f"{target['name']} could not be used over SSH ({exc})"
+            self.problem = self._unusable.get(target["id"])
             return self._connected[target["id"]]
         return None
 
@@ -146,7 +151,8 @@ class NasFiles:
         if self._destination(paths) is not None:
             return True
         if self.problem:
-            self.whole_files += len(paths)
+            self.share_files += len(paths)
+            self._share_reason = self.problem
         return False
 
     def kept_backup(self, paths: list[str]) -> bool:
@@ -160,9 +166,9 @@ class NasFiles:
             out["nas_files"] = self.files
             out["nas_file_bytes"] = self.file_bytes
             out["nas_sent_bytes"] = self.sent_bytes
-        if self.whole_files:
-            out["share_files"] = self.whole_files
-            out["share_reason"] = self.problem
+        if self.share_files:
+            out["share_files"] = self.share_files
+            out["share_reason"] = self._share_reason
         return out
 
     def _retry[T](self, attempt: Callable[[bool], T]) -> T:
@@ -223,15 +229,19 @@ class NasFiles:
         with open(local.backup, "rb") as old, open(local.path, "rb") as new:
             pieces = file_delta.describe_changes(old.read(), new.read())
         source = nas.nas_path(path)
-        # A lost connection leaves it unknown whether the NAS made the backup.
         self._backups.add(path)
         try:
             listed = self._retry(lambda again: nas.rewrite(
                 source, source + "_original", pieces,
                 before=local.digest, after=check.corrected_hash, resume=again))
-        except OSError as exc:
-            if not isinstance(exc, DestinationUnavailable):
-                self._backups.discard(path)
+        except DestinationUnavailable:
+            raise
+        except OSError:
+            # An earlier attempt whose answer was lost may have made the
+            # backup, and this refusal does not say. Only the NAS can rule it out.
+            with suppress(OSError, RuntimeError):
+                if nas.stat_paths([source + "_original"])[source + "_original"] is None:
+                    self._backups.discard(path)
             raise
         self.files += 1
         self.file_bytes += listed[0].size

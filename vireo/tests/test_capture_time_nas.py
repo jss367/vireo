@@ -5,6 +5,8 @@ is a symlink to that folder, so the catalog and the NAS name files differently.
 Only ExifTool is simulated.
 """
 
+import base64
+import errno
 import hashlib
 import json
 import os
@@ -22,7 +24,7 @@ import file_delta
 import metadata
 import pytest
 from fake_nas import write_fake_ssh
-from import_job.remote_view import DestinationUnavailable, RemoteDestination, RemoteToolError
+from import_job.remote_view import _REMOTE_PROGRAM, DestinationUnavailable, RemoteDestination, RemoteToolError
 from job_summaries import describe_result
 from move.remote import ssh_base_args
 from services import photo_ingest, workspace_folders
@@ -208,7 +210,7 @@ def test_an_unreachable_nas_falls_back_to_the_share_and_says_why(db, nas, photos
     assert "nas_files" not in result
     assert result["share_files"] == 2
     details = describe_result("capture-time", result)["details"]
-    assert any("2 files sent whole through the network share" in d and "Test NAS could not be used over SSH" in d
+    assert any("Used the network share for 2 files" in d and "Test NAS could not be used over SSH" in d
                for d in details)
 
 
@@ -358,11 +360,151 @@ def test_rewrite_resumes_between_the_backup_and_the_swap(remote):
     assert entry.size == len(remote.new)
 
 
-def test_remove_reports_a_file_it_did_not_remove(remote):
-    remote.view.remove(str(remote.path))
-    assert not remote.path.exists()
-    with pytest.raises(OSError, match="missing"):
-        remote.view.remove(str(remote.path))
+@pytest.mark.parametrize(("changed", "message"), [(None, None), ("photo", "changed"), ("backup", "changed"),
+                                                   ("gone", "missing")])
+def test_a_backup_is_removed_only_while_both_files_hold_what_was_verified(remote, changed, message):
+    remote.rewrite()
+    kept = backup(remote.path)
+    if changed == "gone":
+        kept.unlink()
+    elif changed:
+        # Same size and modification time, which a listing cannot tell apart.
+        file = kept if changed == "backup" else remote.path
+        was = file.stat()
+        file.write_bytes(bytes(reversed(file.read_bytes())))
+        os.utime(file, ns=(was.st_atime_ns, was.st_mtime_ns))
+
+    def remove():
+        remote.view.remove_backup(str(remote.path), str(kept), before=sha(remote.old), after=sha(remote.new))
+
+    if changed is None:
+        remove()
+        assert not kept.exists()
+    else:
+        with pytest.raises(OSError, match=message):
+            remove()
+        assert kept.exists() == (changed != "gone")
+
+
+@pytest.fixture
+def program(remote, monkeypatch):
+    """The NAS program's own functions, so that a test can act between two steps."""
+    names = {}
+    exec(_REMOTE_PROGRAM.partition("op = sys.argv[1]")[0], names)
+    temp = remote.path.with_name("temp")
+
+    def rewrite():
+        try:
+            return names["rewrite"](str(remote.path), str(backup(remote.path)), str(temp), {
+                "before": sha(remote.old), "after": sha(remote.new), "resume": False,
+                "pieces": [base64.b64encode(remote.new).decode()]})
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def no_links(*_args):
+        raise OSError(errno.EPERM, "no hard links")
+
+    return SimpleNamespace(names=names, rewrite=rewrite, no_links=lambda: monkeypatch.setattr(os, "link", no_links))
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_a_photo_saved_by_another_program_during_the_swap_is_kept(remote, program, links):
+    if not links:
+        program.no_links()
+    back_up = program.names["back_up"]
+
+    def edited_after_backup(*args):
+        back_up(*args)
+        edit = remote.path.with_name("edit")
+        edit.write_bytes(b"someone's edit")
+        os.replace(edit, remote.path)
+
+    program.names["back_up"] = edited_after_backup
+    assert program.rewrite() == "changed"
+    assert remote.path.read_bytes() == b"someone's edit"
+    assert backup(remote.path).read_bytes() == remote.old
+
+
+def test_without_hard_links_the_photo_never_loses_its_name(remote, program, monkeypatch):
+    program.no_links()
+    replace, seen = os.replace, []
+
+    def watched(*args):
+        seen.append((remote.path.read_bytes(), backup(remote.path).read_bytes()))
+        replace(*args)
+
+    monkeypatch.setattr(os, "replace", watched)
+    monkeypatch.setattr(os, "rename", lambda *_args: pytest.fail("the photo was moved away"))
+    assert program.rewrite() == "rewritten"
+    assert seen == [(remote.old, remote.old)]
+    assert (remote.path.read_bytes(), backup(remote.path).read_bytes()) == (remote.new, remote.old)
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_a_backup_made_during_the_swap_is_not_replaced(remote, program, links):
+    if not links:
+        program.no_links()
+    build = program.names["build"]
+
+    def backed_up_elsewhere(*args):
+        build(*args)
+        backup(remote.path).write_bytes(b"someone else's")
+
+    program.names["build"] = backed_up_elsewhere
+    with pytest.raises(FileExistsError):
+        program.rewrite()
+    assert remote.path.read_bytes() == remote.old
+    assert backup(remote.path).read_bytes() == b"someone else's"
+
+
+@pytest.mark.parametrize("finished_elsewhere", [True, False])
+def test_a_failed_swap_removes_only_a_spare_backup(remote, program, monkeypatch, finished_elsewhere):
+    def fail(temp, path):
+        if finished_elsewhere:
+            remote.path.unlink()
+            remote.path.write_bytes(remote.new)
+        raise OSError(errno.EIO, "failed")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError, match="failed"):
+        program.rewrite()
+    assert backup(remote.path).exists() == finished_elsewhere
+    assert remote.old in {path.read_bytes() for path in remote.path.parent.iterdir()}
+
+
+def test_a_refused_retry_still_reports_the_backup_a_lost_attempt_made(db, nas, photos, monkeypatch):
+    rewrite, calls = RemoteDestination.rewrite, []
+
+    def lost_then_edited(self, path, *args, **options):
+        calls.append(path)
+        if len(calls) == 1:
+            rewrite(self, path, *args, **options)
+            Path(path).write_bytes(b"edited since")
+            raise DestinationUnavailable("connection reset")
+        return rewrite(self, path, *args, **options)
+
+    monkeypatch.setattr(RemoteDestination, "rewrite", lost_then_edited)
+    monkeypatch.setattr(capture_time.os.path, "lexists", lambda path: False)
+    result = correct(db, nas, photos[:1], keep=False)
+    assert (result["failed"], result["backup_files"], len(calls)) == (1, True, 2), result
+
+
+def test_an_upload_the_nas_stops_reading_ends_at_the_deadline(remote, monkeypatch):
+    monkeypatch.setenv("FAKE_SSH_MODE", "hang")
+    remote.view.idle_timeout = 1
+    with pytest.raises(DestinationUnavailable, match="did not answer"):
+        remote.rewrite(pieces=[bytes(4_000_000)])
+
+
+def test_one_unusable_nas_does_not_explain_other_files(nas, monkeypatch, tmp_path):
+    monkeypatch.setattr(capture_time_nas, "resolve_ssh_bin", lambda _configured: None)
+    assert not nas.files.covers([str(nas.mount / "trip/one.NEF")])
+    assert nas.files.problem
+    assert not nas.files.covers([str(tmp_path / "elsewhere/a.NEF")])
+    assert nas.files.problem is None
+    report = nas.files.report()
+    assert report["share_files"] == 1
+    assert "no ssh program" in report["share_reason"]
 
 
 def test_no_ssh_program_is_a_reason_not_a_crash(nas, monkeypatch):

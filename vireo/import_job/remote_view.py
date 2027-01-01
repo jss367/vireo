@@ -97,7 +97,7 @@ _ACCESS_ERRORS = (
 # stdin, answers JSON lines on stdout, flushed per line so the caller's
 # idle deadline restarts while a long hash makes progress.
 _REMOTE_PROGRAM = r'''
-import base64, errno, hashlib, json, os, stat, sys
+import base64, errno, hashlib, json, os, shutil, stat, sys
 def dec(s):
     return os.fsencode(s)
 def enc(b):
@@ -147,20 +147,33 @@ def build(source, target, pieces):
         os.fsync(new.fileno())
 def holds(p, sha):
     return os.path.lexists(p) and stat.S_ISREG(os.lstat(p).st_mode) and digest(p) == sha
-def swap(path, backup, temp, kept):
-    if kept:
-        os.replace(temp, path)
-        return
+def back_up(path, backup, st):
     try:
         os.link(path, backup)
+        return
     except OSError as e:
-        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK) or os.path.lexists(backup): raise
-        os.rename(path, backup)
+        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK): raise
+    # No hard links here. Opening with "x" cannot replace another backup, and
+    # the photo keeps its own name throughout.
+    with open(path, "rb") as old, open(backup, "xb") as new:
+        try:
+            shutil.copyfileobj(old, new, 1048576)
+            new.flush()
+            os.fsync(new.fileno())
+        except OSError:
+            os.unlink(backup)
+            raise
+    shutil.copystat(path, backup)
+def swap(path, backup, temp, kept, before, sha):
+    if not kept: back_up(path, backup, before)
     try:
+        # Another program may have saved the photo since it was checked.
+        if identity(path) != before or (not kept and digest(backup) != sha): raise ValueError()
         os.replace(temp, path)
-    except OSError:
-        if os.path.lexists(path): os.unlink(backup)
-        else: os.rename(backup, path)
+    except (OSError, ValueError):
+        # Only a backup that duplicates what the photo's name still holds may go.
+        if not kept and os.path.lexists(path) and (os.path.samefile(path, backup) or identity(path) == before):
+            os.unlink(backup)
         raise
 def rewrite(path, backup, temp, req):
     st = os.lstat(path)
@@ -180,8 +193,17 @@ def rewrite(path, backup, temp, req):
         except OSError:
             pass
     if identity(path) != before: return "changed"
-    swap(path, backup, temp, kept)
+    try:
+        swap(path, backup, temp, kept, before, req["before"])
+    except ValueError:
+        return "changed"
     return "rewritten"
+def drop_backup(req):
+    path, backup = dec(req["path"]), dec(req["backup"])
+    if not os.path.lexists(backup): return "backup is missing"
+    if not holds(path, req["after"]) or not holds(backup, req["before"]): return "changed"
+    os.unlink(backup)
+    return "removed"
 op = sys.argv[1]
 if op == "list":
     d = dec(sys.argv[2])
@@ -299,6 +321,14 @@ elif op == "rewrite":
                 os.unlink(temp)
             except OSError:
                 pass
+        out(r)
+elif op == "drop_backup":
+    for req in requests():
+        r = {"path": req["path"]}
+        try:
+            r["result"] = drop_backup(req)
+        except OSError as e:
+            r.update(err(e)); r["result"] = "error"
         out(r)
 elif op == "unlink":
     for req in requests():
@@ -591,9 +621,11 @@ class RemoteDestination:
         ``pieces`` come from ``file_delta.describe_changes``. The NAS builds
         the new file beside the old one and refuses to go on unless the old
         file's sha256 is ``before`` and the new one's is ``after``. It then
-        gives the old file the second name ``backup`` and renames the new
-        file into place, so ``path`` names a complete file at every moment
-        and no existing ``backup`` is replaced.
+        gives the old file the second name ``backup`` (or copies it there on
+        a filesystem without hard links) and renames the new file into place,
+        so ``path`` names a complete file at every moment and no existing
+        ``backup`` is replaced. If another program saves the photo meanwhile,
+        its version stays and the original stays in ``backup``.
 
         Pass ``resume`` only to repeat a call whose answer was lost: a backup
         holding ``before`` is then that call's own, and work it finished is
@@ -615,12 +647,20 @@ class RemoteDestination:
         return (RemoteEntry(path, answer["type"], int(answer["size"]), int(answer["mtime_ns"])),
                 RemoteEntry(backup, kept["type"], int(kept["size"]), int(kept["mtime_ns"])))
 
-    def remove(self, path: str) -> None:
-        """Remove one NAS file the caller has verified. Raises OSError unless it was removed."""
-        records = self._call("unlink", [], [{"path": path}])
-        if not records or not records[0].get("ok"):
-            detail = (records[0].get("detail") or "it is missing") if records else "no answer"
-            raise OSError(f"The NAS did not remove {path}: {detail}")
+    def remove_backup(self, path: str, backup: str, *, before: str, after: str) -> None:
+        """Remove ``backup`` while it still holds ``before`` and ``path`` holds ``after``.
+
+        The NAS reads both files again in the same call, because sizes and
+        times do not show every change. Raises OSError unless it was removed.
+        """
+        records = self._call("drop_backup", [], [
+            {"path": path, "backup": backup, "before": before, "after": after}])
+        self._require_all([path], {r.get("path") for r in records}, "drop_backup")
+        result = records[0]["result"]
+        if result == "changed":
+            raise OSError(f"Files changed after verification for {path}. Kept {backup}")
+        if result != "removed":
+            raise OSError(f"The NAS did not remove {backup}: {records[0].get('detail') or result}")
 
     def unlink(self, paths: Iterable[str]) -> None:
         """Remove NAS files (staged copies only). Missing files are fine."""
@@ -777,7 +817,7 @@ class RemoteDestination:
     ) -> tuple[list[str], int, str]:
         """Write the requests and read the answer until EOF, a stop, or the idle deadline.
 
-        The pipes are read on threads, not with ``selectors``: on Windows
+        The pipes are used on threads, not with ``selectors``: on Windows
         ``select()`` takes only sockets, never subprocess pipes.
         """
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
@@ -797,17 +837,26 @@ class RemoteDestination:
                 if is_out:
                     last[0] = time.monotonic()
 
+        def write(stream: IO[bytes], data: memoryview) -> None:
+            # A large request on a slow link takes minutes. Each part that
+            # leaves restarts the idle deadline, and one that cannot ends it.
+            sent = 0
+            try:
+                while sent < len(data):
+                    sent += os.write(stream.fileno(), data[sent:sent + 65536])
+                    last[0] = time.monotonic()
+                stream.close()
+            except (OSError, ValueError):  # BrokenPipeError, or EINVAL on Windows when ssh already exited
+                pass
+
+        request = memoryview(payload.encode("utf-8", "surrogateescape"))
+        writer = threading.Thread(target=write, args=(proc.stdin, request), daemon=True)
         readers = [
             threading.Thread(target=read, args=(proc.stdout, out_buf, True), daemon=True),
             threading.Thread(target=read, args=(proc.stderr, err_buf, False), daemon=True),
         ]
-        for reader in readers:
-            reader.start()
-        try:
-            proc.stdin.write(payload.encode("utf-8", "surrogateescape"))
-            proc.stdin.close()
-        except OSError:  # BrokenPipeError, or EINVAL on Windows when ssh already exited
-            pass
+        for thread in (*readers, writer):
+            thread.start()
         finished = False
         try:
             while any(reader.is_alive() for reader in readers):
@@ -830,6 +879,7 @@ class RemoteDestination:
                     proc.wait()
                 for reader in readers:
                     reader.join(timeout=1)
+            writer.join(timeout=1)
         returncode = proc.wait()
         text = out_buf.decode("utf-8", "surrogateescape")
         return [ln for ln in text.split("\n") if ln.strip()], returncode, err_buf.decode("utf-8", "replace")
