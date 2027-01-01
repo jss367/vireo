@@ -330,6 +330,31 @@ def test_the_catalog_keeps_the_old_time_when_the_nas_file_was_edited_after_the_s
         assert backup(nas.trip / "one.NEF").exists()
 
 
+def test_an_edit_while_a_touched_file_is_reread_is_noticed(db, nas, photos, monkeypatch):
+    file, hash_files, read = nas.trip / "one.NEF", RemoteDestination.hash_files, capture_time.extract_metadata
+
+    def rewrite_in_place(data):
+        was = file.stat()
+        file.write_bytes(data)
+        os.utime(file, ns=(was.st_atime_ns, was.st_mtime_ns))
+
+    def touched(files):
+        rewrite_in_place(file.read_bytes())
+        return read(files)
+
+    def edited_after_reading(self, paths, **options):
+        found = hash_files(self, paths, **options)
+        rewrite_in_place(bytes(file.stat().st_size))
+        return found
+
+    monkeypatch.setattr(capture_time, "extract_metadata", touched)
+    monkeypatch.setattr(RemoteDestination, "hash_files", edited_after_reading)
+    before = dict(row(db, photos[0]))
+    result = correct(db, nas, photos[:1])
+    assert (result["updated"], result["failed"]) == (0, 1), result
+    assert dict(row(db, photos[0])) == before
+
+
 @pytest.fixture
 def remote(nas):
     """One NAS file, its replacement, and a call that rewrites it."""
@@ -526,10 +551,10 @@ def test_an_edit_while_cleanup_reads_the_files_keeps_the_backup(remote, program,
                 os.replace(target, file)
         return result
 
+    request = {"path": str(remote.path), "backup": str(kept), "before": sha(remote.old), "after": sha(remote.new)}
+    assert program.names["rewritten"](remote.path, kept, request)
     program.names["holds"] = edited_after_reading
-    assert program.names["drop_backup"]({
-        "path": str(remote.path), "backup": str(kept), "before": sha(remote.old), "after": sha(remote.new),
-    }) == "changed"
+    assert program.names["drop_backup"](request) == "changed"
     assert kept.exists()
 
 

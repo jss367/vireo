@@ -210,13 +210,16 @@ def rewrite(path, backup, temp, req):
     except ValueError:
         return "changed"
     return "rewritten"
+def rewritten(path, backup, req):
+    if not (os.path.lexists(path) and os.path.lexists(backup)): return False
+    seen = identity(path), identity(backup)
+    if not holds(path, req["after"]) or not holds(backup, req["before"]): return False
+    # Either file may have been replaced while the two were being read.
+    return (identity(path), identity(backup)) == seen
 def drop_backup(req):
     path, backup = dec(req["path"]), dec(req["backup"])
     if not os.path.lexists(backup): return "backup is missing"
-    seen = identity(path), identity(backup)
-    if not holds(path, req["after"]) or not holds(backup, req["before"]): return "changed"
-    # Either file may have been replaced while the two were being read.
-    if (identity(path), identity(backup)) != seen: return "changed"
+    if not rewritten(path, backup, req): return "changed"
     os.unlink(backup)
     return "removed"
 op = sys.argv[1]
@@ -320,7 +323,7 @@ elif op == "rewrite":
                 if not req["resume"]: raise
                 r["result"] = "missing"
             # The call being repeated may have finished, even just now.
-            if r["result"] != "rewritten" and req["resume"] and holds(backup, req["before"]) and holds(path, req["after"]):
+            if r["result"] != "rewritten" and req["resume"] and rewritten(path, backup, req):
                 r["result"] = "rewritten"
             if r["result"] == "rewritten":
                 r.update(entry(req["path"], os.lstat(path)))

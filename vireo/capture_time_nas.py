@@ -81,15 +81,19 @@ class NasVerifiedFile(VerifiedFile):
         self.nas.remove_backup(
             self.listed[0].name, self.listed[1].name, before=self.original.digest, after=self.corrected_hash)
 
-    def check_paths(self) -> None:
+    def _seen_now(self) -> list[tuple[object, ...] | None]:
         found = self.nas.stat_paths(entry.name for entry in self.listed)
-        now = [found[entry.name] for entry in self.listed]
-        if all(entry is not None and entry.unchanged_key == listed.unchanged_key
-               for entry, listed in zip(now, self.listed, strict=True)):
+        return [entry and entry.unchanged_key for entry in (found[e.name] for e in self.listed)]
+
+    def check_paths(self) -> None:
+        now = self._seen_now()
+        if now == [entry.unchanged_key for entry in self.listed]:
             return
         # An equal size and time can hide an edit, and a NAS can touch a file
-        # without changing its bytes. The contents decide.
-        if tuple(now) != self.listed or self.digests() != (self.corrected_hash, self.original.digest):
+        # without changing its bytes. The contents decide, if they hold still
+        # while they are read.
+        if (None in now or self.digests() != (self.corrected_hash, self.original.digest)
+                or self._seen_now() != now):
             raise ValueError(f"Files changed after verification for {self.original.path}")
 
 
