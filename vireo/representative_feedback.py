@@ -213,6 +213,14 @@ def sync_published(data, repo, path):
         scientific = (item.get("scientific") or "").casefold()
         found = [r for r in by_photo.get(pid, ()) if r["species"].casefold() == item["name"].casefold()
                  or (scientific and (r["scientific_name"] or "").casefold() == scientific)]
+        # A photo tagged with several keywords of one taxon (common and
+        # scientific aliases) yields one row per keyword; keep one per taxon.
+        found.sort(key=lambda r: r["species"].casefold() != item["name"].casefold())
+        linked = {}
+        for r in found:
+            if r["taxon_id"] is not None:
+                linked.setdefault(r["taxon_id"], r)
+        found = [r for r in found if r["taxon_id"] is None or linked[r["taxon_id"]] is r]
         if len(found) != 1:
             raise ValueError(f"Check the catalog and the published photo for {item['name']} ({pid}).")
         row = found[0]

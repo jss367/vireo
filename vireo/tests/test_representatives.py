@@ -542,6 +542,36 @@ def test_published_guide_is_a_baseline_never_a_vote_or_permanent_lock(flock, tmp
     assert review.records(db, "approved")[0]["current"]["id"] == published
 
 
+def test_published_photo_with_both_taxon_aliases_counts_once_but_two_taxa_do_not(flock, tmp_path):
+    import representative_feedback as feedback
+
+    _, db, _, old, new = flock
+    other = new - 1
+    with db.transaction():
+        (name_kw,) = db.conn.execute("SELECT id FROM keywords WHERE name = ?", (NAME,)).fetchone()
+        alias = db.keywords.add("Spatula clypeata", is_species=True)
+        different = db.keywords.add("Mallard", is_species=True)
+        taxon, other_taxon = (
+            db.conn.execute("INSERT INTO taxa (name, rank) VALUES (?, 'species')", (n,)).lastrowid
+            for n in ("Spatula clypeata", "Anas platyrhynchos")
+        )
+        db.conn.executemany("UPDATE keywords SET taxon_id = ? WHERE id = ?",
+                            [(taxon, name_kw), (taxon, alias), (other_taxon, different)])
+        keyword_tagging.tag_photo(db, old, alias)
+        keyword_tagging.tag_photo(db, other, different)
+    guide = tmp_path / "guide-data.js"
+    row = dict(name=NAME, scientific="Spatula clypeata", photos=[{"id": str(old)}])
+    guide.write_text("const vireoGuide = " + json.dumps({"families": [], "others": [row]}) + ";\n")
+    data = {"version": 1, "choices": [], "excluded": []}
+    assert feedback.sync_published(data, db.species_curation, guide) == {"published": 1}
+    (item,) = data["published"]
+    assert item["taxon_id"] == taxon and item["preferred"] == old and item["species"] == NAME
+    row = dict(name=NAME, scientific="Anas platyrhynchos", photos=[{"id": str(other)}])
+    guide.write_text("const vireoGuide = " + json.dumps({"families": [], "others": [row]}) + ";\n")
+    with pytest.raises(ValueError, match="Check the catalog"):
+        feedback.sync_published(data, db.species_curation, guide)
+
+
 def test_publication_preference_expires_the_old_preparation_even_if_weights_stay_the_same():
     from photo_preparation import _ranking
 
