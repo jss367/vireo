@@ -180,6 +180,84 @@ def test_scan_job_cancel_is_forwarded_to_scanner(app_and_db, tmp_path, monkeypat
     assert thumb_step["status"] == "skipped", thumb_step
 
 
+def _start_scan_held_at_first_thumbnail(client, root, monkeypatch):
+    """Start a scan whose thumbnail step waits inside its first photo.
+
+    Returns the job id, the event that lets the photo finish, and the list of
+    photo ids the step has rendered.
+    """
+    import thumbnails
+
+    reached, release = threading.Event(), threading.Event()
+    rendered = []
+    real = thumbnails.generate_thumbnail
+
+    def held(photo_id, *args, **kwargs):
+        rendered.append(photo_id)
+        reached.set()
+        assert release.wait(timeout=synchronization_timeout(10.0)), "thumbnail was never released"
+        return real(photo_id, *args, **kwargs)
+
+    # The scanner makes no thumbnails for JPEGs; only the job's own step does.
+    monkeypatch.setattr(thumbnails, "generate_thumbnail", held)
+    resp = client.post("/api/jobs/scan", json={"root": root})
+    assert resp.status_code == 200, resp.get_json()
+    assert reached.wait(timeout=synchronization_timeout(10.0)), "thumbnail step did not start"
+    return resp.get_json()["job_id"], release, rendered
+
+
+def test_cancel_stops_the_thumbnail_step(app_and_db, tmp_path, monkeypatch):
+    """Cancel during thumbnails stops after the photo in hand and keeps the scan's counts."""
+    app, _ = app_and_db
+    client = app.test_client()
+    root = str(tmp_path / "a")
+    for i in range(4):
+        _make_photo(root, f"{i}.jpg")
+
+    job_id, release, rendered = _start_scan_held_at_first_thumbnail(client, root, monkeypatch)
+    try:
+        assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 200
+    finally:
+        release.set()
+
+    data = _wait_for_terminal(client, job_id)
+    assert data["status"] == "cancelled", data
+    assert len(rendered) == 1, rendered
+    assert data["result"]["cancelled"] is True
+    assert data["result"]["photos_indexed"] == 4
+    steps = {s["id"]: s for s in data["steps"]}
+    assert steps["scan"]["status"] == "completed", steps
+    assert steps["thumbnails"]["status"] == "cancelled", steps
+    assert steps["thumbnails"]["summary"].endswith("(cancelled)"), steps
+
+
+def test_pause_holds_the_thumbnail_step_until_resumed(app_and_db, tmp_path, monkeypatch):
+    """Pause during thumbnails holds the next photo, and resume finishes the rest."""
+    app, _ = app_and_db
+    client = app.test_client()
+    root = str(tmp_path / "a")
+    for i in range(3):
+        _make_photo(root, f"{i}.jpg")
+
+    job_id, release, rendered = _start_scan_held_at_first_thumbnail(client, root, monkeypatch)
+    try:
+        assert client.post(f"/api/jobs/{job_id}/pause").status_code == 200
+    finally:
+        release.set()
+    deadline = time.time() + synchronization_timeout(10.0)
+    while client.get(f"/api/jobs/{job_id}").get_json()["status"] != "paused":
+        assert time.time() < deadline, "the thumbnail step never paused"
+        time.sleep(0.02)
+    assert len(rendered) == 1, rendered
+
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    data = _wait_for_terminal(client, job_id)
+    assert data["status"] == "completed", data
+    steps = {s["id"]: s for s in data["steps"]}
+    assert steps["thumbnails"]["status"] == "completed", steps
+    assert len(set(rendered)) >= 3, rendered
+
+
 def test_single_root_string_still_works(app_and_db, tmp_path):
     """Back-compat: posting {"root": "..."} (singular) still works."""
     app, db = app_and_db
