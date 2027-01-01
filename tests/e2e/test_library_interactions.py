@@ -572,7 +572,8 @@ def test_review_reconciles_filtered_selection_and_undo_restores_last_photo(live_
     add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     cards.first.locator("input").check()
-    page.keyboard.press("0")
+    # Clear rating defaults to Shift+0; plain 0 fits the viewer to the window.
+    page.keyboard.press("Shift+Digit0")
     expect(page.locator("#viewResults")).to_contain_text("No matching photos")
     expect(page.locator("#selectedCount")).to_be_hidden()
     page.keyboard.press("ControlOrMeta+z")

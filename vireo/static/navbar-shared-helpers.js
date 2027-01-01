@@ -1402,7 +1402,12 @@ Keymap.register('global', {name: 'redo_history', key: 'ctrl+shift+z', action: fu
 }});
 /** @param {Event} e @param {VireoHistoryOperation} operation */
 function historyShortcut(e, operation) {
-  if (['/browse', '/library'].includes(location.pathname) || location.pathname.indexOf('/edit') === 0) return false;
+  // The Library's grid and viewer handle their configured keys before this
+  // runs. Its other dialog panels bind no keys, so take the configured key here.
+  var libraryPanel = location.pathname === '/library' && document.querySelector('#viewDialog[open]') &&
+    !document.querySelector('dialog[open]:not(#viewDialog)') &&
+    Keymap.matchesShortcut(/** @type {KeyboardEvent} */ (e), photoKey(navbarState.shortcuts?.browse, operation));
+  if (!libraryPanel && (['/browse', '/library'].includes(location.pathname) || location.pathname.indexOf('/edit') === 0)) return false;
   if (location.pathname === '/pipeline/rapid-review') return true;
   if (nativeMenuLightboxOpen()) return false;
   if (document.querySelector('#cullInspection[open], .grm-overlay.open, .inspect-overlay.open, #queuePrompt:not([hidden])')) return true;

@@ -30,7 +30,8 @@ def _check(cards):
 
 def _go(page, name):
     page.locator("#navOverflowBtn").click()
-    page.locator("#navPageResults button").filter(has_text=re.compile("^" + re.escape(name) + "(?:📌)?$")).click()
+    # The row's name excludes its hidden shortcut hint and pin.
+    page.locator("#navPageResults").get_by_role("button", name=name, exact=True).click()
 
 
 def _back(page):
