@@ -39,6 +39,7 @@ The data folder holds more than `vireo.db`:
 | Item | What it is |
 | --- | --- |
 | `vireo.db` | The catalog. |
+| `vireo.db.representatives-*.json` | Private comparison notes, published photo IDs and website exclusions for each catalog. Copy and restore these beside the matching database, including when you use a custom database path. The filename starts with your database filename. |
 | `vireo.db-wal`, `vireo.db-shm` | Recent catalog changes that have not been folded into `vireo.db` yet. They appear while Vireo is running. A copy of `vireo.db` without them can be missing your latest work. |
 | `config.json` | Your settings, including API tokens you entered. Treat a backup that contains it as private. |
 | `masks` | The subject outlines made by Process. Making them again takes hours on a large library. |

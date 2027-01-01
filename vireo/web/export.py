@@ -938,14 +938,17 @@ def create_export_blueprint(
     ) -> tuple[JsonDict, JsonDict]:
         from highlights_payload import species_site_payloads
         from publication import preparation_status
+        from representative_feedback import site_policy
 
+        feedback = site_policy(db)
         if options.get("species_preset"):
             life_list, gallery = species_site_payloads(
-                db, options, settle=checked.settle, rules=rules,
+                db, options, settle=checked.settle, rules=rules, feedback=feedback,
                 front_page=front_page.photo_ids if front_page else (),
             )
             if launch is not None and launch.get("selection_token") != _selection_token(life_list, gallery):
                 raise ValueError("Species choices changed. Review the website selection again.")
+            life_list["meta"]["publication_preferences_applied"] = True
             return life_list, gallery
         full = launch is not None and options["auto_prepare"]
         preparation = preparation_status(db, config["THUMB_CACHE_DIR"]) if options["auto_prepare"] and not full else None
@@ -953,7 +956,7 @@ def create_export_blueprint(
             life_list = build_life_list_payload(
                 db,
                 photos_per_species=None if full else options["photos_per_species"],
-                include_lineage=True, preparation=preparation,
+                include_lineage=True, preparation=preparation, feedback=feedback,
             )
         else:
             life_list = _empty_published_life_list(
@@ -964,11 +967,12 @@ def create_export_blueprint(
                 scope="workspace",
                 min_quality=0.0,
                 limit_per_bucket=options["limit_per_bucket"],
-            ), all_candidates=full, preparation=preparation)
+            ), all_candidates=full, preparation=preparation, feedback=feedback)
         else:
             highlights = _empty_published_highlights(
                 options["limit_per_bucket"],
             )
+        life_list["meta"]["publication_preferences_applied"] = True
         return life_list, highlights
 
     def _selection_token(life_list: JsonDict, highlights: JsonDict) -> str:

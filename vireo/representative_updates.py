@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app_paths import media_root
 from artifact_flight import atomic_write_bytes
+from representative_feedback import excluded, preferences
 from representative_quality import render
 from representative_review import entries, pending, verify_files, write
 
@@ -28,6 +29,8 @@ def _check(db, cache, pair):
     pending(db, pair["key"], pair["token"], "approved")
     verify_files(db, cache, pair, approved=True)
     entry = entries(db, species=pair["species"]).get(pair["key"])
+    if entry and excluded(preferences(db), entry):
+        raise ValueError(f"{pair['species']} is excluded from the website.")
     if not entry or not entry["photos"] or entry["photos"][0]["id"] != pair["proposed"]["id"]:
         raise ValueError(f"{pair['species']} has changed. Review the current representative first.")
 

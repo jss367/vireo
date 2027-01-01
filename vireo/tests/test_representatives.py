@@ -321,3 +321,204 @@ def test_concurrent_dismissal_survives_a_background_pass(flock):
     review.review(db, cache, lambda: None, dismiss_while_checking)
     assert not review.records(db, "pending")
     assert not review.read(db, "examples")
+
+
+def test_offline_feedback_trains_and_applies_before_the_site_limit(flock):
+    import representative_feedback as feedback
+    from highlights_payload import HighlightsQuery, build_life_list_payload, selected_species_photos
+
+    client, db, cache, old, new = flock
+    path = feedback.location(db._db_path, db.catalog_key)
+    with db.transaction():
+        choose_best(db, NAME, old, source="codex")
+        db.conn.execute("UPDATE folders SET status='missing'")
+    rows = db.species_curation.get_life_list_candidates(photo_ids=[old, new], include_offline_folders=True)
+    with feedback.edit(path) as data:
+        for _ in range(2):
+            feedback.record(data, rows, NAME, new, old, "The branch hides the body", "visibility")
+        assert len(data["choices"]) == 1
+        with pytest.raises(ValueError):
+            feedback.record(data, rows, NAME, new, 9999999, "Not a member")
+    policy = feedback.site_policy(db)
+    assert policy["weights"]["visibility"] > quality.WEIGHTS["visibility"]
+    assert client.get(URL).json["examples"] == 1
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='ok'")
+    assert build_life_list_payload(db, 1)["species"][0]["best"]["id"] == old
+    life = build_life_list_payload(db, 1, feedback=policy)
+    assert life["species"][0]["best"]["id"] == new
+    assert "branch hides" not in json.dumps(life)
+    rows, _ = selected_species_photos(db, HighlightsQuery(scope="workspace"), 1, feedback=policy)
+    assert [p["id"] for p in rows[0]["photos"]] == [new]
+    assert _scan(db, cache)["suggested"] == 0
+    assert not review.records(db, "approved")
+    with db.transaction():
+        choose_best(db, NAME, old, source="User")
+    assert build_life_list_payload(db, 1, feedback=policy)["species"][0]["best"]["id"] == old
+
+
+def test_exclusions_are_reversible_and_website_only(flock):
+    import representative_feedback as feedback
+    from highlights_payload import build_highlights_payload, build_life_list_payload
+
+    client, db, cache, old, new = flock
+    route = URL + "/exclusion"
+    assert client.post(route, json={"species": "Unknown", "exclude": True}).status_code == 409
+    assert client.post(route, json={"species": NAME, "exclude": "yes"}).status_code == 400
+    pair = _check(client)
+    review.decide(db, cache, pair["key"], pair["token"], True)
+    assert client.post(route, json={"species": NAME, "exclude": True}).status_code == 200
+    assert client.get(URL).json["excluded"] == [NAME]
+    policy = feedback.site_policy(db)
+    assert build_life_list_payload(db, 1, feedback=policy)["species"] == []
+    assert build_highlights_payload(db, feedback=policy)["buckets"] == []
+    assert build_life_list_payload(db, 1)["species"][0]["best"]["id"] == new
+    with pytest.raises(ValueError, match="excluded"):
+        updates.stage(db, cache, [(pair["key"], pair["token"])], lambda: None, lambda: None)
+    assert client.post(route, json={"species": NAME, "exclude": False}).status_code == 200
+    assert client.get(URL).json["excluded"] == []
+    assert build_life_list_payload(db, 1, feedback=feedback.site_policy(db))["species"][0]["best"]["id"] == new
+
+
+def test_mask_gap_and_crop_reduce_body_visibility_without_assuming_missing_points_are_hidden():
+    points = {"eye": (.2, .5), "breast": (.62, .4), "belly": (.8, .6)}
+    mask = Image.new("L", (100, 100), 255)
+    assert quality.body_visibility(points, None, mask) == 1
+    assert quality.body_visibility({}, None, mask) is None
+    assert quality.body_visibility(points, None, None) is None
+    mask.paste(0, (31, 0, 61, 100))
+    assert quality.body_visibility(points, None, mask) < .6
+    assert quality.body_visibility(points, {"crop": dict(x=0, y=0, w=.45, h=1)}, None) < .6
+    legacy = {k: 0.2 for k in quality.WEIGHTS if k not in {"prominence", "visibility"}}
+    assert sum(quality.personalized([legacy]).values()) == pytest.approx(1)
+    assert "visibility" not in quality.difference({"features": legacy}, {"features": _features(1)})
+
+
+def test_filled_subject_area_does_not_credit_sky_between_wings():
+    import numpy as np
+
+    sky = np.zeros((100, 100), dtype=bool)
+    sky[40:50, 30:70] = True
+    assert quality.subject_area(BOX, sky, None) == pytest.approx(.04)
+    assert quality.subject_area(BOX, sky, {"crop": BOX}) == pytest.approx(.01)
+    assert quality.subject_area(BOX, None, None) == .25
+
+
+def test_catalog_shortlist_does_not_auto_promote_unmeasured_silhouette():
+    import representative_feedback as feedback
+
+    first = dict(id=1, filename="flight.jpg", subject_size=.003, crop_complete=1., subject_y_median=60, subject_clip_low=.04, highlight_score=.69)
+    other = dict(id=2, filename="sky.jpg", subject_size=.37, crop_complete=.86, subject_y_median=146, highlight_score=.45)
+    assert quality.catalog_comparison([first, other], quality.WEIGHTS)
+    entry = dict(species=NAME, photos=[first, other])
+    assert feedback.apply(dict(choices=[], excluded=[], weights=quality.WEIGHTS), entry)
+    assert entry["photos"][0]["id"] == 1
+
+
+def test_agent_choice_is_scoped_and_supersedes_a_pending_comparison(flock):
+    import representative_feedback as feedback
+
+    client, db, cache, old, new = flock
+    pair = _check(client)
+    rows = db.species_curation.get_life_list_candidates(photo_ids=[old, new])
+    path = feedback.location(db._db_path, db.catalog_key)
+    with feedback.edit(path) as data:
+        feedback.record(data, rows, NAME, new, old, "Clear head", "pose")
+        with pytest.raises(ValueError, match="Another reviewer"), feedback.edit(path):
+            pass
+    assert client.post(URL + "/decide", json={**pair, "action": "use"}).status_code == 409
+    entry = dict(species=NAME, photos=[dict(id=old, filename="a.jpg")])
+    assert feedback.choice(data, entry) is None
+    assert feedback.choice(data, dict(entry, photos=[dict(id=new, filename="reused-id.jpg")])) is None
+    with feedback.edit(path) as data:
+        feedback.record(data, rows, NAME, old, new, "More body", "visibility")
+    assert len(data["choices"]) == 1 and data["choices"][0]["preferred"] == old
+
+
+def test_website_and_review_agree_on_personalized_full_resolution_evidence(flock, monkeypatch):
+    from publication import Candidate
+
+    _, db, cache, old, new = flock
+    run = review.publication(db, cache)
+    current, challenger = (Candidate({"id": pid}, .5, BOX) for pid in (old, new))
+    # The body-visibility difference is a close call before explicit feedback.
+    frames = {pid: dict(id=pid, features=_features(.5), usable=True, pixels=500, stamp=pid) for pid in (old, new)}
+    frames[new]["features"]["visibility"] = 1.
+    assert not quality.decide_pair(frames[old], [frames[new]], quality.WEIGHTS, ())
+    run.representative_weights = quality.personalized([{"visibility": 1.}] * 10)
+    decision = quality.decide_pair(frames[old], [frames[new]], run.representative_weights, ())
+    assert decision["proposed"]["id"] == new
+    monkeypatch.setattr(quality, "assess", lambda run, c, cls: frames[c.pid])
+    ready = [current, challenger]
+    run._representative(ready, [current.photo, challenger.photo], "Aves")
+    assert ready[0].pid == new
+
+
+def test_user_decisions_hold_in_the_website_preset_and_new_photos_can_still_compete(flock, monkeypatch):
+    import representative_feedback as feedback
+    from highlights_payload import HighlightsQuery, selected_species_photos
+
+    _, db, cache, old, new = flock
+    with db.transaction():
+        choose_best(db, NAME, old, source="codex")
+    pair = _scan(db, cache)
+    assert pair["suggested"] == 1
+    (item,) = review.records(db, "pending")
+    review.decide(db, cache, item["key"], item["token"], False)
+    assert _scan(db, cache)["suggested"] == 0
+    policy = feedback.site_policy(db)
+    assert policy["choices"][-1]["preferred"] == old
+    inspect = review.inspect_frame
+
+    def stronger(run, candidate, taxon_class):
+        evidence = inspect(run, candidate, taxon_class)
+        if candidate.pid == new - 1:
+            evidence["features"] = _features(.96)
+        return evidence
+
+    monkeypatch.setattr(review, "inspect_frame", stronger)
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET rating=4, timestamp='2024-01-01T01:01:01' WHERE id=?", (new - 1,))
+    assert _scan(db, cache, touched=[new - 1])["suggested"] == 1
+    (pending,) = review.records(db, "pending")
+    assert pending["proposed"]["id"] == new - 1
+    rows, _ = selected_species_photos(db, HighlightsQuery(scope="workspace"), 1, feedback=policy)
+    assert rows[0]["photos"][0]["id"] == old
+
+
+def test_published_guide_is_a_baseline_never_a_vote_or_permanent_lock(flock, tmp_path):
+    import representative_feedback as feedback
+    from highlights_payload import HighlightsQuery, selected_species_photos
+
+    client, db, cache, old, new = flock
+    published = old + 1
+    with db.transaction():
+        choose_best(db, NAME, old, source="codex")
+    guide = tmp_path / "guide-data.js"
+    row = dict(name=NAME, photos=[{"id": str(published)}])
+    guide.write_text("const vireoGuide = " + json.dumps({"families": [], "others": [row]}) + ";\n")
+    path = feedback.location(db._db_path, db.catalog_key)
+    with feedback.edit(path) as data:
+        assert feedback.sync_published(data, db.species_curation, guide) == {"published": 1}
+    assert client.get(URL).json["examples"] == 0
+    rows, _ = selected_species_photos(db, HighlightsQuery(scope="workspace"), 1, feedback=feedback.site_policy(db))
+    assert rows[0]["photos"][0]["id"] == published
+    guide.write_text(guide.read_text().replace(NAME, "Unrelated species"))
+    with pytest.raises(ValueError, match="Check the catalog"), feedback.edit(path) as data:
+        feedback.sync_published(data, db.species_curation, guide)
+    pair = _check(client)
+    assert pair["current"]["id"] == published and pair["proposed"]["id"] == new
+    review.decide(db, cache, pair["key"], pair["token"], True)
+    rows, _ = selected_species_photos(db, HighlightsQuery(scope="workspace"), 1, feedback=feedback.site_policy(db))
+    assert rows[0]["photos"][0]["id"] == new
+    assert review.records(db, "approved")[0]["current"]["id"] == published
+
+
+def test_publication_preference_expires_the_old_preparation_even_if_weights_stay_the_same():
+    from photo_preparation import _ranking
+
+    photos = [{"id": 1}, {"id": 2}]
+    before = _ranking({}, photos)
+    saved = _ranking({"best_decision": {"kind": "publication", "photo_id": 1}}, photos)
+    replaced = _ranking({"best_decision": {"kind": "publication", "photo_id": 2}}, photos)
+    assert len({before, saved, replaced}) == 3

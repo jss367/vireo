@@ -111,6 +111,7 @@ def test_tools_are_the_documented_set(mcp):
         "get_species_evidence", "preview_species_assignment", "apply_species_assignment",
         "list_assignment_conflicts", "review_species_assignment", "reject_region", "restore_region",
         "best_of_each_species", "choose_best_photo",
+        "start_representative_review", "get_representative_review", "record_representative_preference",
         "get_edit", "suggest_crop", "suggest_tone", "view_edit", "save_edit", "save_edit_copy",
         "list_export_presets", "preview_export", "start_export", "get_job",
         "list_processes", "preview_process", "start_process", "cancel_process",
@@ -1849,6 +1850,32 @@ def _eagles(db):
         ids.append(pid)
     db.commit()
     return ids
+
+
+def test_representative_tools_require_a_confirmed_pair_in_the_active_catalog(mcp, monkeypatch):
+    import representative_jobs
+
+    server, db, transport = mcp
+    old, new = _eagles(db)
+    species = "Bald Eagle"
+    query = call(server, "get_representative_review", species=species)
+    assert query["pending"] == [] and query["examples"] == 0
+    assert "destination" not in query and not query["excluded"]
+    tool = "record_representative_preference"
+    args = dict(catalog=query["catalog"], species=species, preferred=old, other=new,
+                reason="More of the body is visible.", criterion="visibility", user_confirmed=True)
+    for change in ({"user_confirmed": False}, {"catalog": db.catalog_key + 1}, {"criterion": "unknown"},
+                   {"other": old}, {"species": "Osprey"}):
+        assert call_error(server, tool, **{**args, **change})
+    assert call(server, "get_representative_review", species=species)["examples"] == 0
+    assert call(server, tool, **args)["preferred"] == old
+    updated = call(server, "get_representative_review", species=species)
+    assert updated["examples"] == 1 and updated["weights"]["visibility"] > query["weights"]["visibility"]
+    assert db.species_curation.get_highlights(species) == {}
+    monkeypatch.setattr(representative_jobs, "start", lambda *args, **kwargs: "job-1")
+    assert call(server, "start_representative_review", species=species)["job_id"] == "job-1"
+    assert transport.calls[-1][3] == {"species": species}
+    assert call_error(server, "start_representative_review", species=" ")
 
 
 def test_best_tools_list_choose_and_scope_by_date(mcp):

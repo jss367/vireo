@@ -636,6 +636,14 @@ def _bucket_unanalyzed_count(photos):
     return tail
 
 
+def _include_on_site(feedback, entry):
+    if feedback is None:
+        return True
+    from representative_feedback import apply
+
+    return apply(feedback, entry)
+
+
 def _mark_automatic_highlights(decision, notes, species):
     """A displayed explanation can predate a manual confirmation or reorder."""
     if not decision or decision["kind"] != "highlight":
@@ -643,6 +651,8 @@ def _mark_automatic_highlights(decision, notes, species):
     for pid in decision["contender_ids"]:
         latest = next((n for n in reversed(notes.get(pid, ())) if n["species"] == species), None)
         source = ((latest or {}).get("source") or "").strip()
+        # Older reviewers used display names such as "Claude Opus 5.6 (claude-opus-5-6)".
+        source = re.sub(r"^Claude [\w. ]+ \((claude-[\w.-]+)\)$", r"\1", source, flags=re.I)
         if not re.fullmatch(r"(?:claude|codex|(?:codex )?gpt|chatgpt|gemini)(?:-[\w.]+)*", source, re.I):
             return
     decision["agent_selected"] = True
@@ -1842,7 +1852,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     }
 
 
-def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False, preparation=None):
+def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False, preparation=None, feedback=None):
     """The first page of every section.
 
     ``split_unidentified`` is the Highlights page's shape
@@ -1851,6 +1861,8 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False, all_ca
     """
     query = query or HighlightsQuery()
     ranked = ranked_highlights(db, query)
+    if feedback:
+        ranked["buckets"] = [b for b in ranked["buckets"] if _include_on_site(feedback, b)]
     if split_unidentified:
         ranked = with_undecided_split(ranked)
     limit = max(1, min(int(query.limit_per_bucket), 100))
@@ -2367,6 +2379,7 @@ def build_life_list_payload(
     include_lineage=False,
     selected_entries: set[tuple[str, int | None]] | None = None,
     preparation=None,
+    feedback=None,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
     if include_videos and trip is None:
@@ -2409,6 +2422,8 @@ def build_life_list_payload(
     distinct_photo_ids = set()
     distinct_video_ids = set()
     for identity, entry in buckets.items():
+        if not _include_on_site(feedback, entry):
+            continue
         photos = entry["photos"]
         if selected_entries is None or (entry["species"], entry["taxon_id"]) in selected_entries:
             distinct_photo_ids.update(p["id"] for p in photos)
@@ -2465,7 +2480,7 @@ def _with_always(photos, row_photos, always):
     return [*photos, *(p for p in row_photos if p["id"] in always and p["id"] not in picked)]
 
 
-def selected_species_photos(db, query, count, *, settle=None, other_limit=None, always=()):
+def selected_species_photos(db, query, count, *, settle=None, other_limit=None, always=(), feedback=None):
     """One ordered selection for Highlights export and both website sections.
 
     Take the first N distinct moments per row, as in the collapsed photo
@@ -2476,6 +2491,10 @@ def selected_species_photos(db, query, count, *, settle=None, other_limit=None, 
     ``always`` holds photo ids a row shows after its own selection.
     """
     ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
+
+    if feedback:
+        for section in ("buckets", "undecided"):
+            ranked[section] = [b for b in ranked[section] if _include_on_site(feedback, b)]
 
     def selected(row, photos=None, *, limit=count):
         if photos is None:
@@ -2586,7 +2605,7 @@ def _checklist_only(db, settle):
     return settle_listed
 
 
-def species_site_payloads(db, options, *, settle=None, rules=None, front_page=()):
+def species_site_payloads(db, options, *, settle=None, rules=None, front_page=(), feedback=None):
     """The page switches project one selection. Preparing edits cannot change it.
 
     ``rules`` are the source view's, read only for the species groups it is
@@ -2610,7 +2629,7 @@ def species_site_payloads(db, options, *, settle=None, rules=None, front_page=()
         settle = _checklist_only(db, settle)
     always = set(front_page)
     buckets, other = selected_species_photos(db, query, count, settle=settle, other_limit=gallery_limit,
-                                             always=always)
+                                             always=always, feedback=feedback)
 
     def limited(limit):
         if limit == count:

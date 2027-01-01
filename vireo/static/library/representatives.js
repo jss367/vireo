@@ -175,6 +175,12 @@ async function start(species) {
   await openReview(job.job_id);
 }
 
+/** @param {string} species @param {boolean} exclude */
+async function setExclusion(species,exclude) {
+  await request(base+'/exclusion',{species,exclude});
+  await openReview();
+}
+
 /** @param {string} [watch] */
 async function openReview(watch) {
   panel('Species photo review');
@@ -198,16 +204,25 @@ async function openReview(watch) {
   const status = node('p');
   const name = entry('Species name');
   const single = button('Check species',()=>start(name.value.trim()));
-  single.disabled = true;
-  name.addEventListener('input',()=>{ single.disabled = !name.value.trim(); });
+  const exclude = button('Exclude from website',()=>setExclusion(name.value.trim(),true));
+  single.disabled = exclude.disabled = true;
+  name.addEventListener('input',()=>{ single.disabled = exclude.disabled = !name.value.trim(); });
   const check = button('Check whole library',()=>start());
-  tools.append(name,single,check,label);
+  tools.append(name,single,exclude,check,label);
   container.replaceChildren(tools,node('small','Uses confirmed species, available originals and installed eye models. ' +
     'A full review can take hours. You can close this dialog and follow progress in Jobs.'),status);
   const last = data.last;
   if (last && !last.species) status.textContent = 'No confirmed species matched the last check.';
   else if (last) status.textContent = 'Last check · ' + last.species + ' species · ' + last.compared +
-    ' finalists compared · ' + last.unavailable + ' unavailable or inconclusive · ' + data.examples + ' recorded preferences';
+    ' finalists compared · ' + last.unavailable + ' unavailable or inconclusive';
+  if (data.examples) container.append(node('small',data.examples === 1 ?
+    'Ranking uses one recorded comparison.' : 'Ranking uses ' + data.examples + ' recorded comparisons.'));
+  for (const species of data.excluded || []) {
+    const line = node('div','','lv-tools');
+    line.append(node('small',species + ' is excluded from website exports.'),
+      button('Include again',()=>setExclusion(species,false)));
+    container.append(line);
+  }
   proposals(data.pending,container);
   website(data,container);
   const jobId = watch || data.active[0];

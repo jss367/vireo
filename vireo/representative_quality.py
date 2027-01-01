@@ -4,6 +4,7 @@ Rank the finished images on the same scale. Keep the focus measurement on
 the original: sharpening a preview must not manufacture a better eye.
 """
 
+import logging
 import math
 import os
 from contextlib import ExitStack
@@ -13,11 +14,16 @@ import numpy as np
 from export import load_export_image
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from publication_quality import Pose, localized, measure, native_focus, projected, projected_mask
+from resource_ledger import ResourceWaitCancelled
+
+log = logging.getLogger(__name__)
 
 # Only compare independently measurable attributes. A missing landmark is
 # neutral. Its absence does not establish that the animal is looking away.
+MIN_GAIN = 0.065
 WEIGHTS = dict(
-    detail=0.13, resolution=0.11, exposure=0.12, background=0.17, framing=0.09, focus=0.19, face=0.05, pose=0.14
+    detail=0.10, resolution=0.09, exposure=0.11, background=0.14, framing=0.07,
+    focus=0.17, face=0.04, pose=0.11, prominence=0.06, visibility=0.11,
 )
 REASONS = {
     "detail": "more detail at display size",
@@ -28,6 +34,8 @@ REASONS = {
     "focus": "a sharper eye in the original",
     "face": "more visible detail around the eye",
     "pose": "a clearer view of the head and bill",
+    "visibility": "more of the body visible without obstruction",
+    "prominence": "a more prominent subject in the original frame",
 }
 
 
@@ -39,26 +47,75 @@ def personalized(examples):
     """
     weights = WEIGHTS.copy()
     for delta in examples[-200:]:
-        gap = sum(weights[k] * delta[k] for k in weights)
+        gap = sum(weights[k] * delta.get(k, 0.0) for k in weights)
         step = 0.035 / (1 + math.exp(5 * gap))
         for key in weights:
             base = WEIGHTS[key]
-            weights[key] = min(1.4 * base, max(0.6 * base, 0.98 * weights[key] + 0.02 * base + step * delta[key]))
+            weights[key] = min(1.4 * base, max(0.6 * base, 0.98 * weights[key] + 0.02 * base + step * delta.get(key, 0.0)))
     total = sum(weights.values())
     return {k: v / total for k, v in weights.items()}
 
 
 def score(features, weights):
-    return sum(features[k] * w for k, w in weights.items())
+    return sum(features.get(k, 0.5) * w for k, w in weights.items())
 
 
 def explain(new, old, weights):
-    gains = {k: (new[k] - old[k]) * weights[k] for k in weights}
+    gains = {k: (new.get(k, 0.5) - old.get(k, 0.5)) * weights[k] for k in weights}
     order = sorted(gains, key=gains.__getitem__, reverse=True)
     return (
         [REASONS[k] for k in order if gains[k] >= 0.01][:3],
         [REASONS[k] for k in reversed(order) if gains[k] <= -0.015][:2],
     )
+
+
+def shared_weights(old, new, weights):
+    """Missing measurements do not vote in a comparison or teach a preference."""
+    shared = {k: w for k, w in weights.items() if k in old["features"] and k in new["features"]}
+    if not (old.get("measured") and new.get("measured")):
+        shared.pop("focus", None)
+    if not (old.get("eye") and new.get("eye")):
+        shared.pop("pose", None)
+        shared.pop("face", None)
+    return shared
+
+
+def difference(preferred, other):
+    return {
+        k: preferred["features"][k] - other["features"][k]
+        for k in shared_weights(preferred, other, WEIGHTS)
+    }
+
+
+def prominence(area):
+    """Reward a readable subject in the source, saturating before a tight portrait."""
+    return min(1.0, math.sqrt(max(0.0, area)) / 0.30)
+
+
+def body_visibility(points, recipe, mask):
+    """Estimate how much of a bird's torso is visible in the final composition.
+
+    Sample lines to confidently detected body parts. A gap in the silhouette
+    (e.g. a crossing branch) counts even if the model predicts the hidden
+    landmark. Never infer an obstruction from a missing landmark alone.
+    """
+    eye = points.get("eye")
+    torso = [points[k] for k in ("breast", "back", "belly", "upper_spine", "lower_spine") if k in points]
+    if not eye or len(torso) < 2:
+        return None
+    ends = torso + [points[k] for k in ("tail_tip", "left_wing_tip", "right_wing_tip") if k in points]
+    crop = (recipe or {}).get("crop") or dict(x=0, y=0, w=1, h=1)
+    if mask is None and not (recipe or {}).get("crop"):
+        return None
+    visible = []
+    for target in ends:
+        for step in range(1, 11):
+            x, y = (a + (b - a) * step / 10 for a, b in zip(eye, target, strict=True))
+            inside = crop["x"] <= x < crop["x"] + crop["w"] and crop["y"] <= y < crop["y"] + crop["h"]
+            if inside and mask is not None:
+                inside = mask.getpixel((int(x * mask.width), int(y * mask.height))) > 127
+            visible.append(inside)
+    return sum(visible) / len(visible)
 
 
 def _face(image, point, recipe, box):
@@ -122,12 +179,63 @@ def distractions(box, animals):
     return min(1.0, largest / (box["w"] * box["h"]))
 
 
+def exposure(median, clipping):
+    return math.exp(-abs(median - 119) / 105 - 4 * clipping)
+
+
+def catalog_evidence(photo) -> dict:
+    """Cheap first pass on existing Process measurements. Never fabricate an eye or body."""
+    features = {}
+    if (area := photo.get("subject_size")) is not None:
+        features["prominence"] = prominence(area)
+    if (detail := photo.get("subject_detail")) is not None:
+        features["detail"] = detail / (detail + 8000)
+    if (light := photo.get("subject_y_median")) is not None:
+        features["exposure"] = exposure(light, (photo.get("subject_clip_high") or 0) + (photo.get("subject_clip_low") or 0))
+    if (crop := photo.get("crop_complete")) is not None:
+        features["framing"] = crop
+    return dict(id=photo["id"], features=features, usable=bool(features), pixels=0, stamp=photo["id"])
+
+
+def catalog_comparison(photos, weights):
+    """Compare eligible photos in the same tier without reading any files."""
+    if len(photos) < 2:
+        return None
+    old = catalog_evidence(photos[0])
+    if not old["usable"]:
+        return None
+    others = (catalog_evidence(p) for p in photos[1:])
+    # Require several independent observations on both sides. Original or
+    # rendered measurements take over during full-resolution comparison.
+    measured = (item for item in others if len(item["features"].keys() & old["features"].keys()) >= 3)
+    return decide_pair(old, measured, weights, ())
+
+
+def subject_area(box, foreground, recipe):
+    """Estimate source area actually occupied by the animal after cropping.
+
+    Bounding rectangles include empty sky between wings. Scale by the
+    retained foreground, capped at the original detection. An untrusted or
+    missing mask cannot inflate the estimate.
+    """
+    area = box["w"] * box["h"]
+    if foreground is None:
+        return area
+    crop = (recipe or {}).get("crop") or dict(w=1, h=1)
+    visible = float(foreground.mean()) * crop["w"] * crop["h"]
+    return min(area, visible)
+
+
 def appearance(image, box, recipe, mask, eye, pixels, focus, pose):
     import detector
 
     region = projected(box, recipe)
     foreground = projected_mask(mask, recipe, image.size)
     look = measure(image, region, foreground=foreground)
+    area = subject_area(box, foreground, recipe)
+    # Strong silhouette edges are poor evidence of feather detail when
+    # there are too few actual source pixels to support a display crop.
+    span = math.sqrt(pixels * area / (box["w"] * box["h"])) if pixels else None
     edges = np.abs(np.diff(np.asarray(image.convert("L"), dtype=float), axis=1))
     x, y, w, h = (region[k] for k in "xywh")
     if foreground is None:
@@ -142,14 +250,15 @@ def appearance(image, box, recipe, mask, eye, pixels, focus, pose):
     distraction = distractions(region, (d["box"] for d in animals))
     margin = min(x, y, 1 - x - w, 1 - y - h)
     features = dict(
-        detail=look.detail / (look.detail + 8000),
-        resolution=min(1.0, math.sqrt(pixels) / 1600) if pixels else 0.5,
-        exposure=math.exp(-abs(look.median - 119) / 105 - 4 * look.clipping),
+        detail=look.detail / (look.detail + 8000) * (min(1.0, span / 800) if span is not None else 1.0),
+        resolution=min(1.0, span / 1600) if span is not None else 0.5,
+        exposure=exposure(look.median, look.clipping),
         background=(1 - 0.45 * distraction) / (1 + clutter / 6),
         framing=min(1.0, max(0.0, margin / 0.07)) * min(1.0, math.sqrt(w * h) / 0.32),
         focus=focus if focus is not None else 0.5,
         face=_face(image, eye, recipe, region),
         pose=pose,
+        prominence=prominence(area),
     )
     return {k: round(float(v), 5) for k, v in features.items()}, bool(look.usable)
 
@@ -194,6 +303,10 @@ def inspect_frame(run, candidate, taxon_class):
             features, usable = appearance(
                 image, box, version.recipe, mask, eye, pixels, focus, profile(pose, points, box)
             )
+        if taxon_class == "Aves":
+            visibility = body_visibility(points, version.recipe, mask)
+            if visibility is not None:
+                features["visibility"] = round(visibility, 5)
     return dict(
         pixels=round(pixels),
         id=candidate.pid,
@@ -207,3 +320,55 @@ def inspect_frame(run, candidate, taxon_class):
         eye=eye,
         center=eye or [box["x"] + box["w"] / 2, box["y"] + box["h"] / 2],
     )
+
+
+def assess(run, candidate, taxon_class, inspect=inspect_frame):
+    pid = candidate.pid
+    kind = "representative-5-" + str(taxon_class)
+    cached = run.prepared.get(pid, kind)
+    if cached and cached["box"] == candidate.box:
+        return cached["evidence"]
+    try:
+        result = inspect(run, candidate, taxon_class)
+    except InterruptedError, ResourceWaitCancelled:
+        raise
+    except (OSError, ValueError, RuntimeError) as exc:
+        log.warning("Could not compare photo %d: %s", pid, exc)
+        return None
+    if result and pid not in run.unreliable:
+        run.prepared.put(pid, kind, {"box": candidate.box, "evidence": result})
+    return result
+
+
+def decide_pair(current, others, weights, declined, bursts=None) -> dict | None:
+    """Abstain on a near tie or when the gain is just a score without an explanation."""
+    bursts = bursts or {}
+    ranked = []
+    for new in others:
+        if not new["usable"] or new["stamp"] in declined:
+            continue
+        # Compare only shared measurements. An undetected eye is not evidence
+        # that the other subject is better focused.
+        shared = shared_weights(current, new, weights)
+        improvement = score(new["features"], shared) - score(current["features"], shared)
+        if improvement >= MIN_GAIN:
+            ranked.append((improvement, new, shared))
+    if not ranked:
+        return None
+    # Keep a small choice of distinct moments. Among nearly equal frames
+    # prefer one with room for a larger crop.
+    choices = []
+    while ranked and len(choices) < 3:
+        best = max(item[0] for item in ranked)
+        tied = [item for item in ranked if item[0] >= best - 0.01]
+        _, new, shared = max(tied, key=lambda item: (item[1]["pixels"], item[0]))
+        reasons, tradeoffs = explain(new["features"], current["features"], shared)
+        if reasons:
+            choices.append(dict(current=current, proposed=new, reasons=reasons, tradeoffs=tradeoffs))
+        burst = bursts.get(new.get("id"))
+        ranked = [
+            item for item in ranked if item[1] is not new and (burst is None or bursts.get(item[1]["id"]) != burst)
+        ]
+    if not choices:
+        return None
+    return dict(choices[0], alternatives=choices[1:])

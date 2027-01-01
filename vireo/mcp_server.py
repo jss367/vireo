@@ -144,6 +144,11 @@ detection_id=...). Use preview_species_assignment, then apply_species_assignment
 with the unchanged selection, provenance and returned token. Preserve existing
 identifications; model confidence is not a probability of correct identification.
 
+For website representatives, use start_representative_review for a single
+confirmed species and get_representative_review for Vireo's comparisons.
+Use record_representative_preference only for a choice the photographer
+explicitly made. Never submit your own ranking as the photographer's feedback.
+
 Best photos: best_of_each_species lists one photo per species for a folder, a
 collection, a date range or the whole library. Each species has a decision
 saying why its first photo leads: highlight (it is a highlight of the species
@@ -739,6 +744,7 @@ def build_server(client: VireoClient):
     _register_region_tools(server, client)
     _register_best_tools(server, client)
     _register_best_choice_tools(server, client)
+    _register_representative_tools(server, client)
     _register_edit_tools(server, client)
     _register_save_tools(server, client)
     _register_export_tools(server, client)
@@ -1281,7 +1287,7 @@ def _register_import_review_tools(server, client):
         Track members are provisional. Never transfer labels solely from a track.
         Suggestions always require review. Never infer absence from a missing subject.
         """
-        params = dict(expected_workspace_id=expected_catalog_id, run_key=run_key, task=task)
+        params: dict[str, object] = dict(expected_workspace_id=expected_catalog_id, run_key=run_key, task=task)
         if group_key is not None:
             params.update(group_key=group_key, proposals=int(proposals))
         else:
@@ -1316,7 +1322,7 @@ def _register_import_proposals(server, client, path):
         wrong_subject, lost_keeper or uncertain. Problems pause the action and reopen
         the photo. Use the ordinary guarded undo separately to revert an edit.
         """
-        body = dict(expected_workspace_id=expected_catalog_id, run_key=run_key, token=token, operation="reveal")
+        body: dict[str, object] = dict(expected_workspace_id=expected_catalog_id, run_key=run_key, token=token, operation="reveal")
         if any(v is not None for v in (photo_id, result, expected_revision)):
             body.update(operation="audit", actor="agent", photo_id=photo_id, result=result,
                         expected_revision=expected_revision)
@@ -1454,7 +1460,7 @@ def _register_region_tools(server, client):
         label and its unreviewed species predictions are removed
         (``predictions_removed`` and ``notice`` in the result).
         """
-        body = {"verdict": None}
+        body: dict[str, str | None] = {"verdict": None}
         if reason:
             body["reason"] = reason
         if source:
@@ -1600,6 +1606,63 @@ def _register_best_choice_tools(server, client):
             body["source"] = source
         data = client.post_json("/api/species-best/choose", body)
         return _pick(data, ("choice_id", "species", "photo_id", "over", "source", "reason", "superseded"))
+
+
+def _register_representative_tools(server, client):
+    read_only = mcp_types.ToolAnnotations(read_only_hint=True)
+    write = mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False)
+
+    @server.tool(annotations=write)
+    def start_representative_review(species: str) -> dict:
+        """Ask Vireo to compare one confirmed species across the active catalog.
+
+        This can take minutes and replaces old suggestions for that species.
+        Follow job_id with get_job, then use get_representative_review.
+        No choice is accepted and no photo is published.
+        """
+        if not species.strip():
+            raise VireoError("Enter a confirmed species name.")
+        return client.post_json("/api/representatives/review", {"species": species.strip()})
+
+    @server.tool(annotations=read_only)
+    def get_representative_review(species: str) -> dict:
+        """Read Vireo's pending and approved pairs, reasons, tradeoffs and weights.
+
+        A close call or missing evidence can leave the list empty. Focus is
+        meaningful only if measured is true on both photos. Face and pose
+        require both eyes to be located, one on each animal. Visibility
+        estimates the unobstructed body in the final crop. Use view_photo and
+        focus_crop to check uncertain results.
+        """
+        name = species.strip().casefold()
+        if not name:
+            raise VireoError("Enter a confirmed species name.")
+        data = client.get_json("/api/representatives", {"species": species.strip()})
+        result = _pick(data, ("catalog", "published", "automatic", "examples", "weights", "active"))
+        result["excluded"] = any(item.casefold() == name for item in data["excluded"])
+        for key in ("pending", "approved"):
+            result[key] = [pair for pair in data[key] if pair["species"].casefold() == name]
+        return result
+
+    @server.tool(annotations=write)
+    def record_representative_preference(
+        catalog: int, species: str, preferred: int, other: int, reason: str,
+        user_confirmed: bool, criterion: str | None = None,
+    ) -> dict:
+        """Record the photographer's explicit choice between two confirmed photos.
+
+        Use catalog from get_representative_review. Set user_confirmed only
+        for a choice made by the photographer. Never submit an agent's own
+        ranking. Give their reason in up to 500 characters. If they named a
+        particular quality, use its key from weights, e.g. visibility for a
+        less obstructed body. Otherwise omit criterion. Reversing a pair
+        replaces its vote. This affects future reviews and exports, leaves
+        Highlights alone and does not publish anything.
+        """
+        return client.post_json("/api/representatives/preference", {
+            "catalog": catalog, "species": species, "preferred": preferred, "other": other,
+            "reason": reason, "user_confirmed": user_confirmed, "criterion": criterion,
+        })
 
 
 def _register_edit_tools(server, client):

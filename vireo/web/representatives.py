@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import closing
 from typing import TYPE_CHECKING
 
+import representative_feedback as feedback
 import representative_jobs
 import representative_review as review
 import representative_updates as updates
@@ -29,7 +30,8 @@ def _item(body: JsonDict) -> tuple[str, str]:
 def _summary(pair: JsonDict) -> JsonDict:
     summary = {k: pair[k] for k in ("key", "token", "species", "reasons", "tradeoffs", "checked", "missed", "total")}
     for role in ("current", "proposed"):
-        summary[role] = {k: pair[role][k] for k in ("id", "filename", "date", "eye", "center", "automatic")}
+        fields = ("id", "filename", "date", "eye", "center", "automatic", "features", "measured")
+        summary[role] = {k: pair[role][k] for k in fields}
     return summary
 
 
@@ -55,10 +57,16 @@ def create_representatives_blueprint(get_db: GetDb, get_runner: GetRunner, path:
         active = [j["id"] for j in get_runner().list_jobs()
                   if j["type"] in ("representatives", "website-updates") and j["status"] in
                   ("running", "paused", "queued", "pausing") and j.get("workspace_id") == db.catalog_key]
-        return jsonify(pending=[_summary(p) for pair in pairs for p in review.options(pair)], active=active,
+        policy = feedback.preferences(db)
+        name = request.args.get("species", "").strip().casefold()
+        published = next((c["preferred"] for c in policy.get("published", ()) if c["species"].casefold() == name), None)
+        return jsonify(catalog=db.catalog_key, published=published, pending=[_summary(p) for pair in pairs for p in review.options(pair)],
+                       active=active,
                        approved=[_summary(p) for p in review.records(db, "approved")],
                        automatic=review.read(db, "automatic", False), last=review.read(db, "last"),
-                       examples=len(review.read(db, "examples", [])), destination=str(updates.destination(cache)),
+                       examples=len(feedback.examples(db, policy)[-200:]), weights=feedback.weights(db, policy),
+                       excluded=[item["species"] for item in policy["excluded"]],
+                       destination=str(updates.destination(cache)),
                        staged=review.read(db, "staged"))
 
     @bp.post("/review")
@@ -68,6 +76,32 @@ def create_representatives_blueprint(get_db: GetDb, get_runner: GetRunner, path:
             return json_error("Choose a species or review the library.", 400)
         return jsonify(job_id=representative_jobs.start(get_runner(), path, get_db().catalog_key,
                                                        cache, species=species.strip() if species else None))
+
+    @bp.post("/preference")
+    def preference() -> ResponseReturnValue:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or body.get("user_confirmed") is not True:
+            return json_error("Record only a comparison the photographer explicitly confirmed.", 400)
+        db = get_db()
+        if type(body.get("catalog")) is not int or body["catalog"] != db.catalog_key:
+            return json_error("The active catalog changed. Check the species again.", 409)
+        with feedback.edit(feedback.location(db._db_path, db.catalog_key)) as data:
+            result = feedback.record_pair(data, db.species_curation, body.get("species"), body.get("preferred"),
+                                          body.get("other"), body.get("reason"), body.get("criterion"))
+        return jsonify(result)
+
+    @bp.post("/exclusion")
+    def exclusion() -> ResponseReturnValue:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("exclude"), bool):
+            return json_error("Choose whether to exclude this species.", 400)
+        species = body.get("species")
+        if not isinstance(species, str) or not species.strip():
+            return json_error("Enter a species name.", 400)
+        db = get_db()
+        with feedback.edit(feedback.location(db._db_path, db.catalog_key)) as data:
+            result = feedback.set_exclusion(data, db.species_curation, species.strip(), body["exclude"])
+        return jsonify(result)
 
     @bp.post("/automatic")
     def configure() -> ResponseReturnValue:

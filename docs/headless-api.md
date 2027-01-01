@@ -73,6 +73,12 @@ do a whole task with these tools.
 `best_of_each_species` and `choose_best_photo` list and settle the best photo of
 each species for a trip, a year or everything; see
 [the best photo of each species](#the-best-photo-of-each-species).
+For a website representative, call `start_representative_review` with a confirmed
+species, follow the job with `get_job`, then read `get_representative_review`.
+The latter returns the active catalog number, ranking weights and comparisons.
+Use `record_representative_preference` only to pass on a photographer's explicit
+decision, with that catalog number and both photo IDs. A reviewer's own picks
+belong in `choose_best_photo`. See [species photo review](library-views.md#review-species-photographs).
 `view_photo(view="subject", detection_id=...)` addresses the exact animal region,
 and `get_photo` includes saved `species_assignments` and their provenance.
 Use `list_assignment_conflicts` to find disputed labels and `review_species_assignment`
