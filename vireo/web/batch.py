@@ -109,7 +109,7 @@ def create_batch_blueprint(
             last: JsonDict = {}
             op.progress("Assigning locations", 0, len(ids))
             for offset in range(0, len(ids), MAX_SELECTION_PHOTOS):
-                if op.runner.cancellation_requested(op.id):
+                if op.runner.is_cancelled(op.id):
                     break
                 chunk = ids[offset:offset + MAX_SELECTION_PHOTOS]
                 values = {**body, "photo_ids": chunk}

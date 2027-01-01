@@ -45,7 +45,7 @@ from render_source import (
 )
 from services import location_picks, photo_locations
 from services.photo_delivery import Delivery, View, render_view
-from services.retained_cache import guarded_reader
+from services.retained_cache import guarded_reader, reader_guard
 from species_identity import SpeciesResolver, resolved_prediction_taxonomy
 from web.background_jobs import make_background_job
 from web.inat_oauth import register_inat_oauth
@@ -821,7 +821,12 @@ def create_inat_blueprint(
                     }
                 return result
 
-        return ctx.start("prepare-inat", work, pausable=True)
+        from web.job_recovery import comparison_config
+        entries = [{key: row[key] for key in ("species", "taxon_id", "photo_id")} for row in rows]
+        selection = {"entries": entries} if "entries" in data else dict(entries[0], login=data.get("login"))
+        if "library_source" in data:
+            selection["library_source"] = data["library_source"]
+        return ctx.start("prepare-inat", work, pausable=True, config=comparison_config("prepare-inat", selection))
 
     def prepare_edit(db: Database, pid: int) -> JsonDict:
         from publication import Publication, resolve_preview
@@ -1385,7 +1390,6 @@ def create_inat_blueprint(
         if not isinstance(submissions, list) or not submissions or not all(isinstance(s, dict) for s in submissions):
             return json_error("Choose observations to submit.")
 
-        @guarded_reader("inat-uploads")
         def work(op: Operation) -> JsonDict:
             results = []
             errors = []
@@ -1393,11 +1397,11 @@ def create_inat_blueprint(
             submitted = []
             summary = f"0 of {total} observations submitted"
             for index, item in enumerate(submissions):
-                if op.runner.cancellation_requested(op.id):
+                if op.runner.is_cancelled(op.id):
                     break
                 op.progress("Submitting to iNaturalist", index, total, unit="observations")
                 try:
-                    with contextlib.ExitStack() as files:
+                    with reader_guard("inat-uploads"), contextlib.ExitStack() as files:
                         reply = current_app.make_response(submit_one(files, op.db, item))
                     result = reply.get_json()
                 except OAuthError as exc:

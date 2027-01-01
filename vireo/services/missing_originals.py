@@ -39,7 +39,7 @@ from db import _SQLITE_PARAM_CHUNK_SIZE as SQLITE_PARAM_CHUNK_SIZE
 from db import Database, MissingPhotosCancelled
 from job_contract import ProgressInterval
 from job_runner.lineage import JobLineage
-from job_runner.work_control import JobCancelled
+from job_runner.work_control import repeat_on_pause
 from photo_payload import attach_nested_edit_recipes
 from services import workspace_folders
 from sidecar_identity import photo_sidecars, sidecar_slot_taken
@@ -998,10 +998,14 @@ class MissingOriginals:
         def work(job: JobDict) -> JsonDict:
             interval = ProgressInterval()
 
-            def checkpoint() -> None:
-                if runner.cancellation_requested(job["id"]):
-                    raise JobCancelled()
-                self._folder_health_checkpoint()
+            def check(probe: Callable[[], None]) -> int:
+                def checkpoint() -> None:
+                    probe()
+                    self._folder_health_checkpoint()
+
+                return workspace_folders.check_folder_health(
+                    db, checkpoint=checkpoint, progress=progress, patience=BUSY_VOLUME_SECONDS,
+                )
 
             def progress(current: int, total: int, missing: int, path: str | None) -> None:
                 if interval.due(current, total):
@@ -1011,8 +1015,7 @@ class MissingOriginals:
             with Database(self.db_path, initialize_schema=False) as db:
                 db.verify_catalog_key(catalog)
                 try:
-                    changed = workspace_folders.check_folder_health(
-                        db, checkpoint=checkpoint, progress=progress, patience=BUSY_VOLUME_SECONDS)
+                    changed = repeat_on_pause(runner, job["id"], check)
                 except _FolderHealthDeferred:
                     return dict(deferred=True, noop=True, summary="Deferred during a photo transfer")
                 if changed:

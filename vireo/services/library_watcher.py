@@ -12,7 +12,7 @@ import dir_listing_cache
 from db import Database
 from image_loader import load_image
 from job_runner.lineage import JobLineage
-from job_runner.work_control import JobCancelled
+from job_runner.work_control import JobCancelled, repeat_on_pause
 from library_view import digest
 from new_images import count_new_images_for_workspace
 from services.imports import ImportFailure
@@ -73,9 +73,13 @@ class LibrarySources:
                 completed.set()
 
         def discover(job: JobDict) -> JsonDict:
-            def checkpoint() -> None:
-                if self.stopped.is_set() or runner.cancellation_requested(job["id"]):
-                    raise JobCancelled()
+            def check_source(probe: Callable[[], None]) -> JsonDict:
+                def checkpoint() -> None:
+                    if self.stopped.is_set():
+                        raise JobCancelled()
+                    probe()
+
+                return self.check(db, source["id"], automatic=True, checkpoint=checkpoint)
 
             with Database(self.service.db_path, initialize_schema=False) as db:
                 db.verify_catalog_key(catalog)
@@ -83,11 +87,12 @@ class LibrarySources:
                 errors, changed, checked = [], 0, 0
                 self.delay = 120
                 for source in sources:
-                    checkpoint()
+                    if self.stopped.is_set() or runner.is_cancelled(job["id"]):
+                        raise JobCancelled()
                     runner.push_event(job["id"], "progress", dict(phase="Looking for new photos",
                         current=checked, total=len(sources), unit="folders", current_file=source["path"]))
                     try:
-                        result = self.check(db, source["id"], automatic=True, checkpoint=checkpoint)
+                        result = repeat_on_pause(runner, job["id"], check_source)
                         if result.get("waiting"):
                             self.delay = 20
                         if result["message"] != source.get("status") and result.get("count"):

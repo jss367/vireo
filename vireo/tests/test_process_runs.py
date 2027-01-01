@@ -450,6 +450,27 @@ def test_folder_plan_and_started_job_agree_after_exclusions(app_and_db, one_mode
     assert sorted(p["id"] for p in db.collections.get_photos(started[0].collection_id)) == expected
 
 
+def test_a_described_folder_run_with_exclusions_restarts_from_history(app_and_db, one_model, started):
+    app, db = app_and_db
+    client = app.test_client()
+    photos = {row["filename"]: row["id"] for row in db.conn.execute("SELECT id, filename FROM photos")}
+    body = {
+        "folder_ids": [db.folders.id_by_path("/photos/2024")],
+        "exclude_paths": [os.path.join("/photos/2024/January", "bird2.jpg")],
+        "exclude_photo_ids": [photos["bird1.jpg"]],
+    }
+    response = _start(client, _run_of(client, **body), **body)
+    assert response.status_code == 200, response.get_json()
+    jid = response.get_json()["job_id"]
+    assert wait_for_job_via_client(client, jid, wait_for_history=True)["status"] == "completed"
+    again = client.post(f"/api/jobs/{jid}/restart")
+    assert again.status_code == 200, again.get_json()
+    child = wait_for_job_via_client(client, again.get_json()["job_id"], wait_for_history=True)
+    assert child["status"] == "completed"
+    assert len(started) == 2
+    assert sorted(p["id"] for p in db.collections.get_photos(started[1].collection_id)) == [photos["bird3.jpg"]]
+
+
 def test_frame_repair_partitions_decisions_and_rechecks_inside_write(app_and_db, one_model):
     from frame_repair import Repair
 

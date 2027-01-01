@@ -270,6 +270,22 @@ def _chained_classification_blocker(thread_db: Database, params: PipelineParams,
     return None
 
 
+PROCESS_FIELDS = (
+    "collection_id", "model_ids", "model_id", "labels_file", "labels_files", "reclassify",
+    "download_taxonomy", "preview_max_size", "raw_subject_analysis", "skip_classify",
+    "skip_extract_masks", "skip_eye_keypoints", "skip_regroup", "review_mode", "miss_enabled",
+    "eye_detect_override", "exclude_photo_ids", "exclude_paths",
+)
+
+
+def process_inputs(params: PipelineParams) -> JsonDict:
+    """Keep resolved stage choices and exclusions for a collection-only rerun."""
+    values = {key: getattr(params, key) for key in PROCESS_FIELDS}
+    for key in ("exclude_photo_ids", "exclude_paths"):
+        values[key] = list(values[key] or ())
+    return values
+
+
 def _process_job_config(
     thread_db: Database, collection_id: int, process_id: int, params: PipelineParams,
 ) -> JsonDict:
@@ -289,13 +305,7 @@ def _process_job_config(
         "destination": None,
         "local_processing": False,
         "process_id": process_id,
-        "skip_classify": params.skip_classify,
-        "model_ids": params.model_ids,
-        "skip_extract_masks": params.skip_extract_masks,
-        "skip_regroup": params.skip_regroup,
-        "review_mode": params.review_mode,
-        "miss_enabled": params.miss_enabled,
-        "eye_detect_override": params.eye_detect_override,
+        **process_inputs(params),
     }
     return job_config
 
@@ -519,6 +529,7 @@ class PipelineChain:
         job_config = _process_job_config(
             thread_db, collection_id, process_id, params,
         )
+        job_config["recoverable"] = not after_move and library_targets is None
         # The folders of every photo the run processes: an import admitted
         # beside a NAS transfer can process its own photos while the
         # transfer moves other folders.

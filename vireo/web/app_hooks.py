@@ -103,7 +103,7 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "imports.api_send_pending_archive",
     "system.api_shutdown", "system.api_v1_shutdown",
     "jobs.api_job_cancel", "jobs.api_job_pause", "jobs.api_job_resume",
-    "jobs.api_jobs_cancel_queued",
+    "jobs.api_jobs_cancel_queued", "jobs.api_jobs_control",
     "move_cleanup.source_cleanup", "media.api_cancel_edit_preview",
 }) | READ_ONLY_POST_ENDPOINTS | frozenset({
     # Explicit diagnostic action, but its MCP tool calls only read the catalog.

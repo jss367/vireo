@@ -1215,7 +1215,10 @@ def create_highlights_blueprint(
                                   checkpoint=lambda: ctx.checkpoint(job), progress=progress)
                 return run.prepare_for_review(entry, life=False)
 
-        return ctx.start("prepare-highlights", work, pausable=True)
+        from web.job_recovery import comparison_config
+        return ctx.start("prepare-highlights", work, pausable=True, config=comparison_config(
+            "prepare-highlights", {"species": species, "photo_id": data.get("photo_id")},
+        ))
 
     @blueprint.route("/api/highlights")
     def api_highlights() -> ResponseReturnValue:

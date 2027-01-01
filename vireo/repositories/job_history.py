@@ -101,7 +101,12 @@ class JobHistoryRepository:
             clauses.append("origin = ?")
             params.append(origin)
         return self.conn.execute(
-            f"SELECT * FROM job_history WHERE {' AND '.join(clauses)} "
+            # The indexed lookup also finds follow-ups outside this page.
+            "SELECT parent.*, (SELECT child.id FROM job_history child "
+            "WHERE child.parent_job_id = parent.id AND child.type = parent.type "
+            "AND child.workspace_id IS parent.workspace_id "
+            "ORDER BY child.started_at DESC, child.rowid DESC LIMIT 1) AS recovery_child "
+            f"FROM job_history parent WHERE {' AND '.join(clauses)} "
             f"ORDER BY started_at DESC, rowid DESC LIMIT ?",
             (*params, limit),
         ).fetchall()

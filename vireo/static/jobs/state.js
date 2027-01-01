@@ -5,6 +5,8 @@
 /**
  * @typedef {{collapsed?: boolean, sourceIndex?: number, leaves: string[]}} StepView
  * @typedef {object} JobsState
+ * @property {Set<string>} restarting
+ * @property {boolean} controlling
  * @property {JobsRow[]} activeJobs
  * @property {JobsRow[]} historyJobs
  * @property {number} historyLimit
@@ -45,6 +47,8 @@ function pollLane() {
 
 /** @type {JobsState} */
 export const state = {
+  restarting: new Set(),
+  controlling: false,
   activeJobs: [],
   historyJobs: [],
   historyLimit: 100,

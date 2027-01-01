@@ -71,6 +71,7 @@ interface JobsRecoveryOptions {
   resume_allowed?: boolean; direct_to_nas_allowed?: boolean; error?: string; retryable?: boolean; taken_over_by_job_id?: string;
 }
 interface JobsRow {
+  recovery?: {restart?: boolean; resume?: boolean; reason?: string; child?: string};
   continuation_job_id?: string | null;
   outside_filters?: boolean;
   id: string; type: string; status: string; config?: JobsConfig; result?: JobsResult | null;

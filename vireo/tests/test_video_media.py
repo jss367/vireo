@@ -155,3 +155,52 @@ def test_frame_coordinates():
     assert gps[1] == "N" and gps[3] == "W"
     assert gps[2] == (37, 30, 0)
     assert gps[4] == (122, 15, 0)
+
+
+def test_pausing_playback_copy_stops_encoder_before_parking(app_and_db, clip, monkeypatch):
+    import sys
+    import threading
+    from types import SimpleNamespace
+
+    import video_proxy
+    from testing.waits import synchronization_timeout
+    from video_import import import_videos
+    from wait import wait_for_job_via_client
+
+    app, db = app_and_db
+    import_videos(db, [clip.parent])
+    client = app.test_client()
+    item, = client.get("/api/videos").json["clips"]
+    started = threading.Event()
+    encoders = []
+
+    def encode(command, **kwargs):
+        if not encoders:
+            # Keep the first process alive until the worker handles Pause.
+            command = [sys.executable, "-c", "import sys; sys.stdin.read()"]
+            kwargs["stdin"] = subprocess.PIPE
+        process = subprocess.Popen(command, **kwargs)
+        encoders.append(process)
+        started.set()
+        return process
+
+    monkeypatch.setattr(video_proxy, "subprocess", SimpleNamespace(
+        Popen=encode, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired,
+    ))
+    response = client.post(f"/api/videos/{item['id']}/proxy?v={item['version']}", json={})
+    jid = response.json["job_id"]
+    try:
+        assert started.wait(synchronization_timeout(8))
+        assert client.post(f"/api/jobs/{jid}/pause").status_code == 200
+        wait_for_job_via_client(client, jid, terminal=("paused",), timeout=6)
+        assert encoders[0].returncode is not None
+        assert not video_proxy._encode_slot.locked()
+        assert client.post(f"/api/jobs/{jid}/resume").status_code == 200
+        assert wait_for_job_via_client(client, jid, wait_for_history=True)["status"] == "completed"
+        assert len(encoders) == 2
+        restarted = client.post(f"/api/jobs/{jid}/restart")
+        assert restarted.status_code == 200
+        child = wait_for_job_via_client(client, restarted.json["job_id"])
+        assert child["status"] == "completed" and child["parent_job_id"] == jid
+    finally:
+        app._job_runner.cancel_job(jid)
