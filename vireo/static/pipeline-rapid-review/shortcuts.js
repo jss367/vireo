@@ -12,8 +12,7 @@ import {
 import { rapid } from './state.js';
 import { toggleRapidZoom } from './zoom.js';
 
-// Each scoped action consumes one keystroke. Global shortcuts remain available
-// when the active view has no local work (for example, undo after Apply).
+// Undo never falls through from this staged session to the catalog.
 export var RAPID_SCOPE = 'pipeline_rapid_review';
 
 /** @param {string} action */
@@ -28,7 +27,7 @@ function handleRapidShortcutAction(action) {
     case 'leave': decideCurrent('review'); break;
     case 'clear': clearCurrent(); break;
     case 'undo':
-      if (!rapid.history.length) return false;
+      if (!rapid.history.length) return true;
       undoLast();
       break;
     case 'apply': applyCurrent(false); break;
@@ -63,7 +62,7 @@ export async function loadRapidShortcuts() {
   for (const [action, key] of Object.entries(bindings)) {
     if (!key) continue;
     registerScopedShortcut(RAPID_SCOPE, {
-      key, name: action, description: SHORTCUT_LABELS.pipeline_rapid_review?.[action] || action,
+      key, repeat: ['forward','previous','previousBurst','nextBurst'].includes(action), name: action, description: SHORTCUT_LABELS.pipeline_rapid_review?.[action] || action,
       category: 'Review queues', action: () => handleRapidShortcutAction(action),
     });
   }

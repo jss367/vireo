@@ -1,13 +1,4 @@
-/**
- * Vireo keymap module — single source of truth for keyboard shortcuts.
- *
- * Public API (this PR):
- *   Keymap.parseShortcut(str)        -> {key, ctrl, meta, shift, alt}
- *   Keymap.matchesShortcut(event, str)
- *   Keymap.isInputFocused()          -> bool
- *
- * More API lands in subsequent tasks.
- */
+// Shortcut matching, scoped dispatch and the Escape stack.
 (function (window) {
   'use strict';
 
@@ -20,17 +11,37 @@
     return { key: key, ctrl: mods.ctrl, meta: mods.meta, shift: mods.shift, alt: mods.alt };
   }
 
+  // The stored spelling is layout-independent for Space and Plus. Keep
+  // platform shortcuts (ctrl) distinct from physical Control (control).
+  /** @param {KeyboardEvent} e */
+  function shortcutFromEvent(e) {
+    if (e.isComposing || e.key === 'Dead' || e.key === 'Process' || e.key === 'Unidentified' ||
+        (e.ctrlKey && e.metaKey) || e.getModifierState?.('AltGraph')) return '';
+    const parts = [];
+    let key = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) parts.push('ctrl');
+    // Shift produces different characters on different keyboard layouts.
+    // A logical digit always retains its rating meaning on a shifted layout.
+    if (e.shiftKey && key !== '+' && key !== '?' && !/^\d$/.test(key)) {
+      parts.push('shift');
+      if (e.code === 'Digit0') key = '0';
+    }
+    if (e.altKey) parts.push('alt');
+    if (key === ' ') key = 'space';
+    if (key === '+') key = 'plus';
+    if (key === '\\') key = 'backslash';
+    parts.push(key);
+    return parts.join('+');
+  }
+
   /** @param {KeyboardEvent} e @param {string} shortcutStr */
   function matchesShortcut(e, shortcutStr) {
     if (!shortcutStr) return false;
-    var sc = parseShortcut(shortcutStr);
-    if (e.key.toLowerCase() !== sc.key) return false;
-    var wantCtrl = sc.ctrl || sc.meta;
-    var hasCtrl = e.ctrlKey || e.metaKey;
-    if (wantCtrl !== hasCtrl) return false;
-    if (sc.shift !== e.shiftKey) return false;
-    if (sc.alt !== e.altKey) return false;
-    return true;
+    const chord = shortcutFromEvent(e);
+    const expected = shortcutStr.toLowerCase().replace(/^meta\+/, 'ctrl+')
+      .replace(/(^|\+) $/, '$1space').replace(/(^|\+)\+$/, '$1plus').replace('shift+plus', 'plus');
+    if (expected.startsWith('control+')) return e.ctrlKey && chord === expected.replace('control+', 'ctrl+');
+    return chord === expected;
   }
 
   function isInputFocused() {
@@ -110,7 +121,7 @@
 
   /** @param {KeyboardEvent} e */
   function _handleEsc(e) {
-    if (e.key !== 'Escape') return false;
+    if (!matchesShortcut(e, 'escape')) return false;
     if (_escStack.length === 0) return false;
     var top = _escStack.pop();
     if (!top) return false;
@@ -152,7 +163,8 @@
 
   /** @param {KeyboardEvent} e */
   function _dispatch(e) {
-    if (_dispatchPaused) return;
+    if (_dispatchPaused || e.isComposing || e.defaultPrevented) return;
+    if (e.repeat && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return; }
     // Esc runs first — even if focus is in an input, an open modal should
     // still be dismissable with Esc from a field inside it.
     if (_handleEsc(e)) return;
@@ -161,6 +173,7 @@
     // takes priority via the pause check above.
     if (window.__TAURI_INTERNALS__ && window.VireoPageFind && matchesShortcut(e, 'ctrl+f')) return;
     if (isInputFocused()) return;
+    if (document.querySelector?.('.shortcuts-overlay.open, #commandPalette:not([hidden])')) return;
     var candidates = shortcutsForScope(_currentScope);
     for (var i = 0; i < candidates.length; i++) {
       var sc = candidates[i];
@@ -169,11 +182,17 @@
       // (e.g. early-return because an overlay is open). In that case we do NOT
       // preventDefault and we continue to the next candidate so another scope
       // still has a chance to handle the key.
+      if (e.repeat && !sc.repeat) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       var handled;
       try { handled = sc.action(e); }
       catch (err) { console.error('Keymap action error', err); handled = true; }
       if (handled !== false) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         return;
       }
       // action returned false — try the next candidate
@@ -187,6 +206,7 @@
   document.addEventListener('keydown', _dispatch, true);
 
   window.Keymap = {
+    shortcutFromEvent,
     parseShortcut: parseShortcut,
     matchesShortcut: matchesShortcut,
     isInputFocused: isInputFocused,

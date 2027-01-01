@@ -80,7 +80,7 @@ function buildBurstGroupContextMenu(photoId, filename) {
   const moves = [
     {label: '⬆  Move to Picks', onClick: grmMovePick},
     {label: '⬇  Move to Rejects', onClick: grmMoveReject},
-    {label: '␣  Move to Candidates', onClick: grmMoveCandidate},
+    {label: 'Move to Candidates', onClick: grmMoveCandidate},
     {separator: true},
   ];
   return moves.concat(reviewPhotoItems(photoId, filename, editList), openInEditorMenuItems([photoId]), [

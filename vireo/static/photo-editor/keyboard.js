@@ -15,6 +15,8 @@ export function initEditorKeyboard() {
       role === 'button' || role === 'link' || role === 'menuitem' || role === 'tab';
   }
   document.addEventListener('keydown', function(e) {
+    if (e.isComposing || e.defaultPrevented || document.querySelector('.shortcuts-overlay.open, #commandPalette:not([hidden])')) return;
+    if (e.repeat && e.key === 'Enter') { e.preventDefault(); return; }
     // Let the folder browser's own Escape handler dismiss only the picker,
     // preserving the export modal and the options already entered there.
     if (document.querySelector('.folder-browser-overlay.open')) return;
@@ -41,7 +43,7 @@ export function initEditorKeyboard() {
       e.preventDefault();
       return;
     }
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.key === 'Enter' && cropFieldKey) {
       // These fields themselves reopen crop editing on focus. Apply the
       // pending typed value before accepting the crop; relying on change/blur

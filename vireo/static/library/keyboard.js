@@ -83,23 +83,17 @@ export function bindKeys(signal, viewing, handle) {
   }, {capture:true, signal});
 }
 
-// After a pointer selection, Tab temporarily clears space for the photos.
-// Leave Tab and Shift+Tab alone when navigating controls with the keyboard.
+// Keep Tab available for focus navigation, including after a mouse click.
 /** @param {()=>boolean} toggle */
 export function bindPanelShortcut(toggle) {
-  let pointing = false;
-  window.addEventListener('pointerdown', event => {
-    pointing = event.target instanceof Element && !!event.target.closest('#viewResults .lv-card');
-  }, true);
   window.addEventListener('keydown', event => {
-    if (event.key !== 'Tab') return;
     const target = event.target;
-    if (!pointing || !plain(event) || event.shiftKey || event.defaultPrevented || event.isComposing ||
-        dialog.open || occupied(event) || !(target instanceof Element) ||
-        (target !== document.body && !target.closest('.lv-card, .lv-frame'))) {
-      pointing = false;
-      return;
+    if (event.defaultPrevented || event.isComposing || dialog.open || occupied(event) ||
+        !(target instanceof Element) || (target !== document.body && !target.closest('#viewResults')) ||
+        !matches(event, 'toggle_ui')) return;
+    if (event.repeat || toggle()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
     }
-    if (event.repeat || toggle()) event.preventDefault();
   }, true);
 }

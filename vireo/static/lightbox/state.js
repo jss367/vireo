@@ -154,6 +154,7 @@ function lightboxFlagTitles() {
   const cue = document.getElementById('lightboxFlagScope');
   if (cue) {
     cue.hidden = _lbMarksLocked();
+    cue.toggleAttribute('data-staged', staged);
     cue.textContent = staged ? 'Flags pending until Apply' : 'Flags save immediately';
   }
   const labels = photoFlagTitles(staged);

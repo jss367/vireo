@@ -24,9 +24,10 @@ interface VireoNamespace { api?: VireoApi; }
 
 interface Window { VIREO_RSYNC_INSTALL?: {hint?: string}; }
 
-interface KeymapShortcut { key: string; action(event: KeyboardEvent): unknown; }
+interface KeymapShortcut { repeat?: boolean; key: string; action(event: KeyboardEvent): unknown; }
 interface KeymapModifiers { key: string; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean; }
 interface VireoKeymap {
+  shortcutFromEvent(e: KeyboardEvent): string;
   parseShortcut(shortcut: string): KeymapModifiers;
   matchesShortcut(event: KeyboardEvent, shortcut: string): boolean;
   isInputFocused(): boolean;

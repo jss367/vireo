@@ -12,7 +12,7 @@ def test_shortcut_failed_save_and_later_edits_converge(live_server, page):
     pending = []
 
     def config(route):
-        if route.request.method == "POST" and route.request.post_data_json["keyboard_shortcuts"]["navigation"]["dashboard"] == "d":
+        if route.request.method == "POST" and route.request.post_data_json["keyboard_shortcuts"]["navigation"]["dashboard"] == "shift+d":
             route.fulfill(json={"ok": True})
         elif route.request.method == "POST":
             pending.append(route)
@@ -27,21 +27,21 @@ def test_shortcut_failed_save_and_later_edits_converge(live_server, page):
         key.click()
         page.keyboard.press(letter)
 
-    assign("n")
-    expect(key).to_have_text("N")
+    assign("Shift+n")
+    expect(key).to_have_text("Shift+N")
     expect(page.locator("#shortcutSave")).to_contain_text("Saving")
     pending.pop().fulfill(status=503, json={"error": "Disk unavailable"})
     expect(page.locator("#shortcutSave")).to_contain_text("Disk unavailable")
     expect(key.locator("..")).to_contain_text("Last saved Unassigned")
     page.locator("#shortcutRetry").click()
-    assign("d")
+    assign("Shift+d")
     assert len(pending) == 1
     with page.expect_request(lambda req: req.url.endswith("/api/config") and req.method == "POST"):
         pending.pop().fulfill(json={"ok": True})
     expect(page.locator("#shortcutSave")).to_contain_text("Shortcuts saved")
-    page.keyboard.press("n")
+    page.keyboard.press("Shift+n")
     expect(page).to_have_url(re.compile("/shortcuts$"))
-    page.keyboard.press("d")
+    page.keyboard.press("Shift+d")
     expect(page).to_have_url(re.compile("/dashboard$"))
 
 
@@ -188,12 +188,12 @@ def test_restore_resends_the_last_confirmed_shortcuts(live_server, page):
     page.goto(f"{live_server['url']}/shortcuts")
     key = page.locator('.shortcut-key-btn[data-ctx="navigation"][data-action="dashboard"]')
     key.click()
-    page.keyboard.press("n")
-    expect(key).to_have_text("N")
+    page.keyboard.press("Shift+n")
+    expect(key).to_have_text("Shift+N")
     page.click("#shortcutRestore")
     expect(page.locator("#shortcutSaveMessage")).to_have_text("Shortcuts saved.")
     expect(key).to_have_text("Unassigned")
-    assert writes == ["n", ""]
+    assert writes == ["shift+n", ""]
 
 
 def test_lightroom_unknown_receipt_does_not_authorize_another_import(live_server, page):

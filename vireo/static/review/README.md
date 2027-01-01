@@ -204,7 +204,7 @@ changing this code:
 - `state.predictionsReloading` is true while a load, or a collection switch's
   membership fetch, is in flight. `renderButtons()` shows Accept All as
   "Reloading…", and every decision entry point returns early: the card
-  buttons, the alternatives, Accept All, and the A/S keys.
+  buttons, the alternatives, Accept All, and the A/R/S keys.
 - Each decision captures `state.loadPredictionsEpoch` on entry and checks
   `_predictionEpochStale(epoch)` after its request. A stale accept or reject
   leaves local state alone, and Accept All stops its loop.
@@ -222,10 +222,10 @@ changing this code:
 - `grmApply()` sends the statuses the modal displayed as `observed`. When the
   server reports `already_decided`, it reloads instead of patching statuses
   locally.
-- The A/S handler (`keyboard.js`) ignores text inputs, browse mode, a missing
+- The A/R/S handler (`keyboard.js`) ignores text inputs, browse mode, a missing
   shortcut config, a reload in flight, and any open overlay, Group Review
   included. The Group Review handler (`group-changes.js`) acts only while
-  `#grmOverlay` is open and the lightbox is not. Boot registers the A/S handler
+  `#grmOverlay` is open and the lightbox is not. Boot registers the A/R/S handler
   first; keep both guard lists and that order.
 
 ## Tests

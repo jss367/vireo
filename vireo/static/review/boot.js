@@ -23,6 +23,7 @@ import {
 import {
   grmLoupeMouseDown, grmLoupeMove, grmLoupeReset, grmLoupeToggleLock, grmLoupeZoom,
   grmUpdateSelectedEyeCrosshair,
+  grmSnapOneToOne,
 } from './group-loupe.js';
 import { bindIdentifyComparison } from './comparison.js';
 import { grmLoupeImgLoaded, grmSetLoupeZoom, grmSetResolution } from './group-resolution.js';
@@ -77,6 +78,7 @@ var REVIEW_HANDLERS = {
   removeFromGroup: function() { grmRemoveFromGroup(); },
   setGroupResolution: function(_event, el) { grmSetResolution(/** @type {HTMLInputElement} */ (el).value); },
   setLoupeZoom: function(_event, el) { grmSetLoupeZoom(/** @type {HTMLInputElement} */ (el).value); },
+  stripZoom: grmSnapOneToOne,
   applyGroup: function() { return grmApply(); },
 };
 

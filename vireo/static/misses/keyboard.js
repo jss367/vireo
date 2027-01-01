@@ -47,9 +47,9 @@ function moveFocus(delta, withinCategory = false) {
 
 export function bindMissKeyboard() {
   document.addEventListener('keydown', function(e) {
-    if (e.defaultPrevented || !(e.target instanceof HTMLElement) || e.target.isContentEditable) return;
+    if (e.defaultPrevented || e.isComposing || !(e.target instanceof HTMLElement) || e.target.isContentEditable) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
-    if (document.querySelector('.lightbox-overlay.active, .pipeline-overlay.active, .similar-overlay.active, .modal-overlay.open, .grm-overlay.open, .help-overlay.active')) return;
+    if (document.querySelector('.lightbox-overlay.active, .pipeline-overlay.active, .similar-overlay.active, .modal-overlay.open, .grm-overlay.open, .help-overlay.active, .shortcuts-overlay.open, #commandPalette:not([hidden]), .report-overlay.active, dialog[open], .vireo-ctx-menu')) return;
 
     // Flag / Reject / Unflag — share the configured browse.flag/reject/unflag
     // shortcuts so a single rebind (incl. modifier combos like ctrl+p) covers
@@ -62,6 +62,7 @@ export function bindMissKeyboard() {
     else if (matchesShortcut(e, sc.reject)) missFlag = 'rejected';
     else if (matchesShortcut(e, sc.unflag)) missFlag = 'none';
     if (missFlag !== null) {
+      if (e.repeat) { e.preventDefault(); return; }
       if (state.selection.size > 0) {
         e.preventDefault();
         bulkFlagSelection(missFlag);
@@ -88,7 +89,8 @@ export function bindMissKeyboard() {
         clearSelection();
         moveFocus(delta);
       }
-    } else if (k === 'Escape') {
+    } else if (e.repeat || e.shiftKey) return;
+    else if (k === 'Escape') {
       if (state.selection.size > 0) {
         e.preventDefault();
         clearSelection();

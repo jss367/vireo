@@ -16,7 +16,7 @@ function element() {
 function harness(count) {
   const elements = {};
   const ctx = vm.createContext({window: {}, Set, Map, JSON, Number, Math, Object, Array,
-    document: {getElementById: id => elements[id] || (elements[id] = element())},
+    document: {querySelector: () => ({classList: {add() {}}}), getElementById: id => elements[id] || (elements[id] = element())},
     state: {predictions: [], allPredictions: [], currentModel: 'all', currentTab: 'all',
       currentCollection: 'all', currentPhotoIdFilter: null, thumbSize: 400,
       currentSort: 'filename', minConfidence: 0, currentLabelsFingerprint: null,

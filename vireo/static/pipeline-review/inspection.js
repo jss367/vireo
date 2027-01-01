@@ -8,7 +8,7 @@ import {
   buildBurstConsensus, buildQualityEvidenceHtml, buildSpeciesPredictionsHtml, describeReviewRejectReason,
 } from './metadata.js';
 import { isPhotoActionableInReviewScope, photoIdsInReviewScope } from './scope.js';
-import { escapeAttr, escapeHtml, thumbnailUrl } from './shared.js';
+import { burstCommand, escapeAttr, escapeHtml, thumbnailUrl } from './shared.js';
 import { currentReviewResults, requireReviewValue, state } from './state.js';
 
 // -- Photo inspection --
@@ -30,11 +30,6 @@ export function findEncounterForPhoto(photoId) {
     if (requireReviewValue(enc).photo_ids && requireReviewValue(enc).photo_ids.indexOf(photoId) >= 0) return enc;
   }
   return null;
-}
-
-/** @param {KeyboardEvent} e @param {string} key */
-export function pipelineReviewBareKey(e, key) {
-  return !e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.toLowerCase() === key;
 }
 
 // Every inspector entry point (photo cards, species-conflict badges, the
@@ -155,10 +150,11 @@ export function closeInspect() {
 
 /** @param {KeyboardEvent} e */
 function inspectKeyHandler(e) {
-  if (e.target && (/** @type {HTMLElement} */ (e.target).isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(/** @type {HTMLElement} */ (e.target).tagName))) return;
-  if (e.key === 'Escape') { closeInspect(); return; }
-  if (pipelineReviewBareKey(e, 'p') || pipelineReviewBareKey(e, 'x')) {
-    var flag = pipelineReviewBareKey(e, 'p') ? 'flagged' : 'rejected';
+  if (document.querySelector('.grm-overlay.open')) return;
+  const action = burstCommand(e, 'inspector');
+  if (action === 'escape') { closeInspect(); return; }
+  if (action === 'flag' || action === 'reject') {
+    var flag = action === 'flag' ? 'flagged' : 'rejected';
     if (state.inspectPhotoId != null) setPipelineReviewFlag(state.inspectPhotoId, flag);
     e.preventDefault();
     e.stopPropagation();

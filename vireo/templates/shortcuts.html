@@ -45,7 +45,12 @@
   .shortcut-default-hint {
     font-size: 11px; color: var(--text-ghost); margin-left: 8px; min-width: 80px;
   }
-  .shortcut-reset-btn {
+  #shortcutsEditor [hidden] { display: none; }
+  .shortcut-action small { display: block; color: var(--text-dim); margin-top: 3px; }
+  #shortcutFilter { width: 100%; padding: 8px; margin: 8px 0; }
+  #shortcutSuggestions button { display: block; margin: 6px 0; padding: 5px 8px; cursor: pointer; }
+  .shortcut-note { color: var(--text-dim); font-size: 13px; line-height: 1.6; margin-bottom: 12px; }
+  .shortcut-clear, .shortcut-reset-btn {
     background: none; border: none; color: var(--text-ghost); cursor: pointer;
     font-size: 14px; margin-left: 6px; padding: 2px 6px;
   }
@@ -64,8 +69,19 @@
 <div class="content">
   <div class="section">
     <div class="section-title">Keyboard Shortcuts</div>
-    <p style="font-size:12px;color:var(--text-dim);margin-bottom:10px;">Click a key to change it or press Backspace while recording to unassign it. Review queues inherit photo shortcuts unless overridden. Press <kbd style="background:var(--bg-tertiary);border:1px solid var(--border-secondary);border-radius:3px;padding:1px 5px;font-size:11px;">?</kbd> on any page for a quick reference.</p>
+    <p class="shortcut-note">Select a shortcut and press its new key. Escape cancels and Backspace clears it. Reset restores the default or shared photo key. Press <kbd>?</kbd> for help in any view. If Shift types a number on your keyboard, try <kbd>Shift+Backspace</kbd> for Clear rating.</p>
+    <div class="shortcut-note" hidden>
+      <strong>Optional updates</strong> · Choose each change separately. You can restore it here on this device.
+      <div id="shortcutSuggestions"></div>
+    </div>
+    <div class="shortcut-note">
+      <strong>Numbered pages</strong> · <a href="/settings#cfgNumberedNavigationMode">Change navigation in Settings</a>
+      <div id="shortcutNumbers"></div>
+    </div>
+    <input type="search" id="shortcutFilter" placeholder="Search by key, action, or view" aria-label="Search shortcuts">
+    <p id="noShortcutMatches" hidden>No matching shortcuts.</p>
     <div id="shortcutSave" role="status">
+      <div id="shortcutConflict"></div>
       <span id="shortcutSaveMessage"></span>
       <button type="button" id="shortcutRetry" hidden>Retry</button>
       <button type="button" id="shortcutRestore" hidden>Restore last saved</button>

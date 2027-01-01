@@ -66,7 +66,7 @@ test('Single native Find command completes actual shortcut recorder without keyd
  let saves=0,renders=0;
  Object.assign(a.ctx,{state:{capturingBtn:null,currentShortcuts:{global:{test:''}}},SHORTCUT_LABELS:{},isBarePageShortcut:()=>false,findConflict:()=>null,renderShortcutsEditor:()=>renders++,saveShortcuts:()=>saves++,pauseKeymapDispatch:handler=>a.ctx.Keymap.pauseDispatch(handler),resumeKeymapDispatch:()=>a.ctx.Keymap.resumeDispatch()});
  vm.runInContext(capture,a.ctx);
- const blurs=[];const btn={classList:{add(){},remove(){}},style:{},addEventListener(name,fn){if(name==='blur')blurs.push(fn);},removeEventListener(name,fn){const i=blurs.indexOf(fn);if(i>=0)blurs.splice(i,1);}};
+ const blurs=[];const btn={focus(){},classList:{add(){},remove(){}},style:{},addEventListener(name,fn){if(name==='blur')blurs.push(fn);},removeEventListener(name,fn){const i=blurs.indexOf(fn);if(i>=0)blurs.splice(i,1);}};
  a.ctx.startCapture(btn,'global','test');
  assert(a.ctx.Keymap.isDispatchPaused());
  a.ctx.handleNativeMenuCommand('find');

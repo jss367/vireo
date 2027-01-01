@@ -318,7 +318,7 @@ interface NavbarApi {
   vireoResolveNavigationHref(path: string): string;
   vireoRefreshNavigationHrefs(): void;
   vireoSyncNumberedNavigation(): Promise<void> | undefined;
-  vireoSetNumberedNavigationMode(mode: string): Promise<void> | undefined;
+  vireoSetNumberedNavigationMode(mode: string, legacy?: boolean): Promise<void> | undefined;
   openCommandPalette(): void;
   closeCommandPalette(): void;
   pinTab(navId: string): Promise<NavTabState | void>;

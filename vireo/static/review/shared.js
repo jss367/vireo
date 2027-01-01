@@ -1,3 +1,4 @@
+export {handleBurstKey} from '../burst-review/keyboard.js';
 // Shared burst controls, with page-local selection and save semantics.
 export {
   bindBurstComparison, comparisonItems, focusBurstFrame, inComparisonGrid, resetBurstComparison,

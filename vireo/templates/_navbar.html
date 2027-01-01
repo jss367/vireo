@@ -15,7 +15,7 @@
   <select id="navPhotoView" aria-label="Photo view" hidden>
     <option disabled>Loading photos…</option>
   </select>
-  <span class="nav-cmd-hint" title="Open command palette (⌘K)" data-navbar-on="click:openCommandPalette">⌘K</span>
+  <span class="nav-cmd-hint" data-command-key="ctrl+k" title="Open command palette" data-navbar-on="click:openCommandPalette">Search</span>
   <span id="navTabStrip" class="nav-tab-strip"></span>
   <div class="nav-pages">
     <button type="button" class="nav-overflow-btn" id="navOverflowBtn" aria-expanded="false" aria-controls="navOverflowMenu" data-navbar-on="click:toggleOverflowMenu">Pages ▾</button>
@@ -281,13 +281,18 @@
 </div>
 
 <!-- Shortcuts Cheat Sheet Overlay -->
-<div class="shortcuts-overlay" id="shortcutsCheatSheet" data-navbar-on="click:closeShortcutsSheetOnBackdrop">
+<dialog aria-labelledby="shortcutTitle" class="shortcuts-overlay" id="shortcutsCheatSheet" data-navbar-on="click:closeShortcutsSheetOnBackdrop">
   <div class="shortcuts-sheet">
-    <h3>Keyboard Shortcuts <button type="button" class="shortcuts-sheet-close" aria-label="Close keyboard shortcuts" data-navbar-on="click:closeShortcutsSheet">&times;</button></h3>
+    <h3 id="shortcutTitle">Keyboard Shortcuts <button type="button" class="shortcuts-sheet-close" aria-label="Close keyboard shortcuts" data-navbar-on="click:closeShortcutsSheet">&times;</button></h3>
+    <div id="shortcutTarget"></div>
+    <div class="sc-tools">
+      <input type="search" id="shortcutSearch" placeholder="Search keys or commands" aria-label="Search keys or commands">
+      <label><input type="checkbox" id="shortcutAll"> All commands</label>
+    </div>
     <div id="shortcutsSheetContent"></div>
-    <div class="sc-footer"><a href="/shortcuts">Edit shortcuts &rarr;</a></div>
+    <div class="sc-footer"><a id="shortcutEditLink" href="/shortcuts">Edit shortcuts &rarr;</a></div>
   </div>
-</div>
+</dialog>
 
 
 

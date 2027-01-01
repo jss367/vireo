@@ -73,8 +73,8 @@ The navbar asks Rapid Review to handle navigation, lightbox actions and history 
 (`vireo-page-hooks.js`):
 
 - `navigateFromPage` protects staged decisions on tab shortcuts, command palette and desktop navigation.
-- `localHistoryStatus` and `changeLocalHistory`: undo of a staged decision
-  ahead of the catalog history
+- `localHistoryStatus` and `changeLocalHistory` keep undo inside the queue.
+  Leave the queue to undo a saved catalog edit.
 - `beforeHistoryChange`: refuses undo/redo while loading, applying, staged or
   prompting
 - `afterHistoryChange`: `refreshRapidReviewFromServer()`

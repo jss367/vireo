@@ -12,13 +12,12 @@ import {
 } from './group-render.js';
 import { grmToggleLoupeOneToOne } from './group-resolution.js';
 import { closeGroupReview, grmSetApplying, grmState, grmSyncZoneCards } from './group-session.js';
-import { pipelineReviewBareKey } from './inspection.js';
 import { clearBrowseBurstHandoff, fallbackToNormalPipelineReview } from './loading.js';
 import { renderResults } from './results.js';
 import {
   isScopedReviewView, notifyReadOnlyScopedView, refreshLatestScopeSnapshotIfCurrent, scopedViewEditHint,
 } from './scope.js';
-import { safeFetch, showBurstLayout, showToast, stepBurstFrame } from './shared.js';
+import { handleBurstKey, safeFetch, showBurstLayout, showToast, stepBurstFrame } from './shared.js';
 import { applySpeciesResponse, encounterStructureSignature } from './species-editor.js';
 import { reviewEncounterSpecies } from './species-preview.js';
 import { currentReviewResults, requireReviewValue } from './state.js';
@@ -143,6 +142,11 @@ export function grmUpdateApplyLabel() {
   // Don't compute a diff against an empty/unknown dbState — it would
   // misreport pending writes and clobber the error/loading message.
   if (!grmState || !grmState.seeded) return;
+  const hint = document.getElementById('burstKeyTarget');
+  if (hint) {
+    const count = _grmActionTargetIds().length;
+    hint.textContent = count + (count === 1 ? ' photo selected' : ' photos selected');
+  }
   var diff = grmComputeDiff();
 
   var checks = grmResolveChecks(diff);
@@ -278,13 +282,6 @@ function grmApplyTitle(diff, checks, tagCount) {
 /* --- Zone movement --- */
 
 /** @param {number} photoId */
-function _grmGetZone(photoId) {
-  if (grmState.picks.has(photoId)) return 'picks';
-  if (grmState.rejects.has(photoId)) return 'rejects';
-  return 'candidates';
-}
-
-/** @param {number} photoId */
 export function _grmMarkTouched(photoId) {
   if (!grmState.touched) grmState.touched = new Set();
   if (photoId) grmState.touched.add(photoId);
@@ -318,40 +315,6 @@ export function _grmActionTargetIds(explicitIds) {
 /** @param {number[]} [photoIds] */
 function _grmMarkTouchedMany(photoIds) {
   requireReviewValue(photoIds).forEach(function(photoId) { _grmMarkTouched(photoId); });
-}
-
-/** @param {number[]} [photoIds] */
-function grmMoveUp(photoIds) {
-  if (grmState && grmState.applying) return false;
-  var ids = _grmActionTargetIds(photoIds);
-  if (!ids.length) return;
-  _grmMarkTouchedMany(ids);
-  ids.forEach(function(photoId) {
-    var zone = _grmGetZone(photoId);
-    if (zone === 'rejects') {
-      grmState.rejects.delete(photoId);
-    } else if (zone === 'candidates') {
-      grmState.picks.add(photoId);
-    }
-  });
-  grmSyncZoneCards();
-}
-
-/** @param {number[]} [photoIds] */
-function grmMoveDown(photoIds) {
-  if (grmState && grmState.applying) return false;
-  var ids = _grmActionTargetIds(photoIds);
-  if (!ids.length) return;
-  _grmMarkTouchedMany(ids);
-  ids.forEach(function(photoId) {
-    var zone = _grmGetZone(photoId);
-    if (zone === 'picks') {
-      grmState.picks.delete(photoId);
-    } else if (zone === 'candidates') {
-      grmState.rejects.add(photoId);
-    }
-  });
-  grmSyncZoneCards();
 }
 
 /** @param {number[]} [photoIds] */
@@ -680,30 +643,11 @@ export function bindGroupReviewKeyboard() {
         }
         return;
       }
-      if (/** @type {HTMLElement} */ (e.target).tagName === 'INPUT') return;
-      // The mouse-help control is focusable so keyboard users can read its
-      // popover; don't let keystrokes there (e.g. Space) fall through to the
-      // review shortcuts and mutate the selected photo's state.
-      if (/** @type {HTMLElement} */ (e.target).closest && /** @type {HTMLElement} */ (e.target).closest('.grm-mouse-help')) return;
-
-      if (e.key === 'Escape') { closeGroupReview(); e.preventDefault(); return; }
-      if (e.key === 'ArrowUp') { grmMoveUp(); e.preventDefault(); return; }
-      if (e.key === 'ArrowDown') { grmMoveDown(); e.preventDefault(); return; }
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        stepBurstFrame(e.key === 'ArrowLeft' ? -1 : 1);
-        e.preventDefault(); return;
-      }
-      if (pipelineReviewBareKey(e, 'g')) { showBurstLayout('grid'); e.preventDefault(); return; }
-      if (pipelineReviewBareKey(e, 'c')) { showBurstLayout('pair'); e.preventDefault(); return; }
-      if (pipelineReviewBareKey(e, 'v')) { showBurstLayout('single'); e.preventDefault(); return; }
-      if (pipelineReviewBareKey(e, 'e')) { grmToggleEyeAlign(); e.preventDefault(); return; }
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (grmState.allowRemove !== false) grmRemoveFromGroup();
-        e.preventDefault(); return;
-      }
-      if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { grmMoveCandidate(); e.preventDefault(); return; }
-      if (e.key && e.key.toLowerCase() === 'z') { grmToggleLoupeOneToOne(); e.preventDefault(); return; }
-      if (pipelineReviewBareKey(e, 'p')) { grmMovePick(); e.preventDefault(); return; }
-      if (pipelineReviewBareKey(e, 'x')) { grmMoveReject(); e.preventDefault(); return; }
+      if (!grmState?.seeded && e.key !== 'Escape') return;
+      handleBurstKey(e, {
+        close: closeGroupReview, step: stepBurstFrame, layout: showBurstLayout, eyes: grmToggleEyeAlign,
+        zoom: grmToggleLoupeOneToOne, remove: grmRemoveFromGroup,
+        pick: grmMovePick, reject: grmMoveReject, clear: grmMoveCandidate,
+      });
     });
 }

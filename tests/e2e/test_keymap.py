@@ -239,8 +239,8 @@ def test_non_letter_bare_keys_are_reserved_from_navigation(live_server, page):
     assert "id_conflicts" not in navigation_names
 
 
-def test_unreserved_bare_navigation_shortcut_navigates(live_server, page):
-    """An otherwise-unused bare letter remains available for navigation."""
+def test_bare_navigation_shortcut_needs_a_modifier(live_server, page):
+    """A saved bare letter stays available for correction in the editor."""
     page.route(
         "**/api/config",
         lambda route: route.fulfill(
@@ -251,15 +251,10 @@ def test_unreserved_bare_navigation_shortcut_navigates(live_server, page):
     page.goto(f"{url}/cull", timeout=15000)
     page.wait_for_load_state("networkidle")
     _wait_for_nav_shortcuts(page)
-    # The shortcut's job ends once the browser asks for the page. Waiting
-    # for the server to answer as well only measures how busy the machine is.
-    with page.expect_request(
-        lambda request: (
-            request.url == f"{url}/dashboard" and request.is_navigation_request()
-        ),
-        timeout=3000,
-    ):
-        page.keyboard.press("d")
+    assert page.evaluate("""() => !Keymap.shortcutsForScope('global')
+        .some(binding => binding.name === 'dashboard' && binding.key === 'd')""")
+    page.keyboard.press("d")
+    expect(page).to_have_url(f"{url}/cull")
 
 
 def test_modified_navigation_shortcut_still_navigates(live_server, page):
@@ -397,41 +392,19 @@ def test_shortcuts_sheet_lists_misses_and_shared_hotkeys(live_server, page):
         timeout=2000,
     )
 
-    groups = page.evaluate("""
-        () => {
-          const out = {};
-          let title = null;
-          document.querySelectorAll('#shortcutsSheetContent > div').forEach((el) => {
-            if (el.classList.contains('sc-group-title')) {
-              title = el.textContent.trim();
-              out[title] = [];
-            } else if (title && el.classList.contains('sc-row')) {
-              out[title].push({
-                key: el.querySelector('.sc-key').textContent.trim(),
-                label: el.querySelector('.sc-label').textContent.trim(),
-              });
-            }
-          });
-          return out;
-        }
-    """)
-
-    assert {"Global", "Identify", "Review queues", "Possible misses", "Lightbox"}.issubset(groups.keys())
-    assert {"key": "→", "label": "Next miss"} in groups["Possible misses"]
-    assert {"key": "←", "label": "Previous miss"} in groups["Possible misses"]
-    assert {"key": "Shift+J", "label": "Extend selection to next miss"} in groups["Possible misses"]
-    assert {"key": "Shift+K", "label": "Extend selection to previous miss"} in groups["Possible misses"]
-    assert {"key": "Alt+P", "label": "Flag focused or selected photo"} in groups["Possible misses"]
-    assert {"key": "Alt+X", "label": "Reject focused or selected photo"} in groups["Possible misses"]
-    assert {"key": "Alt+U", "label": "Clear photo flag"} in groups["Possible misses"]
-    assert {"key": "Enter", "label": "Open focused photo"} in groups["Possible misses"]
-    assert {"key": "Escape", "label": "Clear selection"} in groups["Possible misses"]
-    assert {"key": "?", "label": "Open keyboard shortcuts"} in groups["Global"]
-    assert {"key": "Alt+U", "label": "Clear pick/reject flag"} in groups["Lightbox"]
-    assert {"key": "H", "label": "Toggle photo-only view"} in groups["Lightbox"]
-    assert {"key": "I", "label": "Toggle photo details"} in groups["Lightbox"]
-    assert {"key": "Alt+4", "label": "Rate 4 stars"} in groups["Lightbox"]
-    assert {"key": "0", "label": "Fit to screen"} in groups["Lightbox"]
+    sheet = page.locator("#shortcutsSheetContent")
+    expect(sheet.locator(".sc-group-title").first).to_have_text("Possible misses")
+    expect(sheet).to_contain_text("Alt+P")
+    expect(sheet).to_contain_text("Alt+X")
+    expect(sheet).to_contain_text("Alt+U")
+    expect(sheet).to_contain_text("Move by photo or row")
+    expect(sheet).not_to_contain_text("Fit to window")
+    page.locator("#shortcutAll").check()
+    expect(sheet).to_contain_text("Fit to window")
+    expect(sheet).to_contain_text("Alt+4")
+    page.locator("#shortcutSearch").fill("Alt+X")
+    expect(sheet).to_contain_text("Reject photo immediately")
+    expect(sheet).not_to_contain_text("Fit to window")
 
 
 def test_question_mark_opens_shortcuts_sheet_over_lightbox(live_server, page):
@@ -500,9 +473,8 @@ def test_question_mark_opens_shortcuts_sheet_over_lightbox(live_server, page):
     )
 
 
-def test_question_mark_does_not_open_hidden_sheet_in_fullscreen_lightbox(live_server, page):
-    """When the lightbox is the browser fullscreen element, sibling overlays
-    cannot render above it; ? should not open a hidden shortcuts sheet."""
+def test_shortcut_dialog_uses_the_top_layer_over_fullscreen_lightbox(live_server, page):
+    """The keyboard sheet uses a modal dialog above the fullscreen photo."""
     url = live_server["url"]
     page.goto(f"{url}/library", timeout=15000)
     page.wait_for_load_state("networkidle")
@@ -527,35 +499,10 @@ def test_question_mark_does_not_open_hidden_sheet_in_fullscreen_lightbox(live_se
     """)
 
     page.keyboard.press("?")
-    page.wait_for_function(
-        """() => new Promise((resolve, reject) => {
-            const sheet = document.getElementById('shortcutsCheatSheet');
-            const isOpen = () => sheet.classList.contains('open');
-            if (isOpen()) {
-                reject(new Error('shortcuts sheet opened immediately'));
-                return;
-            }
-            const deadline = performance.now() + 300;
-            function check() {
-                if (isOpen()) {
-                    reject(new Error('shortcuts sheet opened during fullscreen guard window'));
-                } else if (performance.now() >= deadline) {
-                    resolve(true);
-                } else {
-                    requestAnimationFrame(check);
-                }
-            }
-            requestAnimationFrame(check);
-        })""",
-        timeout=1000,
-    )
-
-    assert page.evaluate(
-        "document.getElementById('shortcutsCheatSheet').classList.contains('open')"
-    ) is False
-    assert page.evaluate(
-        "document.getElementById('lightboxOverlay').classList.contains('active')"
-    ) is True
+    expect(page.locator("#shortcutsCheatSheet:modal")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#shortcutsCheatSheet")).to_be_hidden()
+    expect(page.locator("#lightboxOverlay")).to_be_visible()
 
 
 def test_two_overlays_unwind_one_esc_each(live_server, page):
@@ -774,10 +721,6 @@ def test_shortcut_capture_does_not_navigate(live_server, page):
     page.goto(f"{url}/shortcuts", timeout=15000)
     page.wait_for_load_state("networkidle")
 
-    # Start capture on the navigation.browse button — pressing 'b' is then a
-    # no-op rebind to itself (findConflict skips the current action), so we
-    # avoid touching unrelated config while still exercising the dispatcher
-    # pause path.
     page.wait_for_function(
         "document.querySelector('.shortcut-key-btn') !== null", timeout=2000
     )
@@ -797,8 +740,8 @@ def test_shortcut_capture_does_not_navigate(live_server, page):
     )
 
 
-def test_shortcut_editor_captures_unreserved_bare_navigation_key(live_server, page):
-    """Clicking an unassigned navigation binding accepts a plain unused letter."""
+def test_shortcut_editor_explains_bare_navigation_key_conflicts(live_server, page):
+    """An unmodified page key cannot replace an existing assignment."""
     url = live_server["url"]
     page.goto(f"{url}/shortcuts", timeout=15000)
     page.wait_for_load_state("networkidle")
@@ -812,9 +755,9 @@ def test_shortcut_editor_captures_unreserved_bare_navigation_key(live_server, pa
     button.click()
     page.keyboard.press("d")
 
-    assert button.text_content() == "D"
+    expect(page.locator("#shortcutConflict")).to_contain_text("modifier")
     import_page_modules(page, "shortcuts", ["state"])
-    assert page.evaluate("pageModules.state.state.currentShortcuts.navigation.dashboard") == "d"
+    assert page.evaluate("pageModules.state.state.currentShortcuts.navigation.dashboard") == ""
 
 
 def test_help_modal_unlocks_scroll_when_keymap_unavailable(live_server, page):
@@ -851,7 +794,8 @@ def test_pick_binding_is_edited_once_and_used_in_rapid_review(live_server, page)
     page.goto(f"{url}/shortcuts")
     pick = page.locator('button[data-ctx="browse"][data-action="flag"].shortcut-key-btn')
     pick.wait_for()
-    assert page.locator('button[data-ctx="pipeline_rapid_review"][data-action="pick"]').count() == 0
+    queue_pick = page.locator('.shortcut-key-btn[data-ctx="pipeline_rapid_review"][data-action="pick"]')
+    expect(queue_pick.locator("..")).to_contain_text("Shared photo key")
     pick.click()
     with page.expect_response(lambda r: r.url.endswith('/api/config') and r.request.method == 'POST'):
         page.keyboard.press('Alt+p')
@@ -866,10 +810,10 @@ def test_import_shortcut_survives_save_and_navigates(live_server, page):
     button = page.locator('.shortcut-key-btn[data-ctx="navigation"][data-action="import"]')
     button.click()
     with page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "POST"):
-        page.keyboard.press("d")
+        page.keyboard.press("Shift+d")
     page.goto(f"{url}/dashboard")
     _wait_for_nav_shortcuts(page)
-    page.keyboard.press("d")
+    page.keyboard.press("Shift+d")
     page.wait_for_url(f"{url}/import")
 
 
@@ -881,7 +825,7 @@ def test_all_editable_navigation_destinations_register(live_server, page):
     names = keys.evaluate_all("buttons => buttons.map(button => button.dataset.action)")
     config = page.request.get(f"{url}/api/config").json()["keyboard_shortcuts"]["navigation"]
     assert set(names) == set(config)
-    bindings = {name: f"alt+shift+{chr(97 + i)}" for i, name in enumerate(names)}
+    bindings = {name: f"shift+alt+{chr(97 + i)}" if i < 26 else f"alt+f{i - 21}" for i, name in enumerate(names)}
     page.route("**/api/config", lambda r: r.fulfill(json={"keyboard_shortcuts": {"navigation": bindings}}))
     page.goto(f"{url}/dashboard")
     _wait_for_nav_shortcuts(page)
@@ -896,7 +840,7 @@ def test_native_run_process_during_capture_warns_instead_of_navigating(live_serv
     apply = page.locator('.shortcut-key-btn[data-ctx="pipeline_rapid_review"][data-action="apply"]')
     apply.click()
     page.evaluate("window.handleNativeMenuCommand('tools_run_pipeline')")
-    expect(apply).to_contain_text("Conflict: Run Process (desktop)")
+    expect(page.locator("#shortcutConflict")).to_contain_text("Run Process")
     assert page.url == f"{url}/shortcuts"
     import_page_modules(page, "shortcuts", ["state"])
     assert page.evaluate("pageModules.state.state.currentShortcuts.pipeline_rapid_review.apply") == "ctrl+enter"
@@ -916,10 +860,8 @@ def test_sheet_and_lightbox_honor_remapped_and_unassigned_photo_keys(live_server
     expect(rows.filter(has_text="Go to Lightroom")).to_contain_text("Alt+L")
     expect(rows.filter(has_text="Color label: Red")).to_contain_text("Alt+R")
     boxes = rows.filter(has_text="Toggle detection boxes")
-    expect(boxes).to_have_count(2)
-    expect(boxes).to_contain_text(["Unassigned", "Unassigned"])
-    expect(boxes.last).to_contain_text("Photo shortcut")
-    expect(rows.filter(has_text="Run Process")).to_contain_text("Fixed")
+    page.locator("#shortcutAll").check()
+    expect(boxes).to_have_count(0)
     page.keyboard.press("Escape")
     page.locator('.lv-card[data-photo="1"]').click()
     with page.expect_request("**/api/batch/color_label") as change:

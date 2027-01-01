@@ -98,8 +98,12 @@ fn get_server_port(state: tauri::State<'_, SidecarState>) -> u16 {
 }
 
 #[tauri::command]
-fn sync_navigation_shortcuts(app: tauri::AppHandle, paths: Vec<String>) -> Result<(), String> {
-    menu::sync_navigation_shortcuts(&app, &paths).map_err(|e| e.to_string())
+fn sync_navigation_shortcuts(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+    legacy: Option<bool>,
+) -> Result<(), String> {
+    menu::sync_navigation_shortcuts(&app, &paths, legacy.unwrap_or(true)).map_err(|e| e.to_string())
 }
 
 // Update the OS-level progress indicator on the dock/taskbar icon.

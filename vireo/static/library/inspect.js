@@ -178,7 +178,7 @@ export function inspect(stage, tools, upgrade, nativeReady) {
   }, {once:true});
   /** @param {KeyboardEvent} event */
   function key(event) {
-    if (matches(event,'zoom')) zoom(1, !view.actual && scale === 1);
+    if (matches(event,'zoom')) { if (!event.repeat) zoom(1, !view.actual && scale === 1); }
     else if (!plain(event)) return false;
     else if (event.key === '+' || event.key === '=') zoom(scale * 1.4);
     else if (event.key === '-' || event.key === '_') zoom(scale / 1.4);

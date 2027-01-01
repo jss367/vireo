@@ -10,6 +10,7 @@ interface Window {
   parseShortcut(shortcut: string): ShortcutParts;
   formatShortcut(shortcut: string | undefined): string;
   Keymap?: {
+    shortcutFromEvent(e: KeyboardEvent): string;
     pauseDispatch?(handler: (event: KeyboardEvent) => void): void;
     resumeDispatch?(): void;
   };

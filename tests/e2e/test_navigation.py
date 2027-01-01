@@ -298,15 +298,15 @@ def test_cmd1_jumps_to_first_pinned_tab(live_server, page):
     page.wait_for_url(f"{url}/import", timeout=3000)
 
 
-def test_cmdw_closes_ephemeral_tab(live_server, page):
-    """cmd+W on an ephemeral (unpinned) page navigates away (clears slot)."""
+def test_cmdw_leaves_ephemeral_tab_to_the_host(live_server, page):
+    """Vireo leaves window commands alone without changing the tab strip."""
     url = live_server["url"]
     # /keywords is not in default pinned tabs — visiting makes it ephemeral.
     page.goto(f"{url}/keywords")
     page.wait_for_selector(".nav-tab[data-nav-id='keywords'].is-ephemeral", timeout=3000)
-    page.keyboard.press("ControlOrMeta+W")
-    # After cmd+W, the page should navigate away from /keywords.
-    page.wait_for_function("() => !location.pathname.startsWith('/keywords')", timeout=3000)
+    assert page.evaluate("""() => document.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'w', ctrlKey:true, bubbles:true, cancelable:true}))""")
+    expect(page.locator(".nav-tab[data-nav-id='keywords'].is-ephemeral")).to_be_visible()
 
 
 def test_ephemeral_tab_pin_button_persists_tab(live_server, page):

@@ -1,3 +1,4 @@
+export {burstCommand, handleBurstKey} from '../burst-review/keyboard.js';
 // The Pipeline Review page's boundary with the shared navbar, the lightbox,
 // the sync panel (_sync_panel.html) and the classic shared scripts
 // (vireo-utils.js, vireo-time.js, tauri-bridge.js, vireo-page-hooks.js). Page

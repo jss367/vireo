@@ -73,7 +73,7 @@ export function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupR
   if (inGroupReview) {
     items = items.concat([
       {label: '\u2B06  Move to Picks', onClick: function() { grmMovePick(photoIds); }},
-      {label: '\u2423  Move to Candidates', onClick: function() { grmMoveCandidate(photoIds); }},
+      {label: 'Move to Candidates', onClick: function() { grmMoveCandidate(photoIds); }},
       {label: '\u2B07  Move to Rejects', onClick: function() { grmMoveReject(photoIds); }},
       {separator: true},
     ]);

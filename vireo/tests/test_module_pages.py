@@ -34,6 +34,8 @@ PREVIEW_PAGES = {"pipeline-rapid-review", "cull"}
 BURST_MODULES = {
     "../burst-review/comparison.js", "../burst-review/frames.js", "../burst-review/ranking.js",
 }
+BURST_KEY_PAGES = {"pipeline-review", "review", "cull"}
+BURST_KEY_MODULE = "../burst-review/keyboard.js"
 PREVIEW_MODULE = "../burst-review/previews.js"
 SHARED_TOOLS = {
     "collection-rules": ({"library", "browse"}, {"editor.js"}),
@@ -110,7 +112,8 @@ def test_every_page_module_is_reached_from_boot(page, contract):
     on_disk = sorted(p.resolve() for p in directory.glob("*.js"))
     if page in BURST_PAGES:
         shared = [p for p in (STATIC / "burst-review").glob("*.js")
-                  if p.name != "previews.js" or page in PREVIEW_PAGES]
+                  if (p.name != "previews.js" or page in PREVIEW_PAGES)
+                  and (p.name != "keyboard.js" or page in BURST_KEY_PAGES)]
         on_disk = sorted([*on_disk, *shared])
     for tool, (pages, _) in SHARED_TOOLS.items():
         if page in pages:
@@ -141,6 +144,7 @@ def test_page_modules_import_only_siblings_except_at_shared_boundary(page, contr
                 continue
             if page in BURST_PAGES and path.name == "shared.js" and (
                 specifier in BURST_MODULES or (page in PREVIEW_PAGES and specifier == PREVIEW_MODULE)
+                or (page in BURST_KEY_PAGES and specifier == BURST_KEY_MODULE)
             ):
                 assert (directory / specifier).is_file()
                 continue
@@ -153,7 +157,7 @@ def test_page_modules_import_only_siblings_except_at_shared_boundary(page, contr
 def test_shared_tools_have_no_page_dependencies(tool):
     directory = STATIC / tool
     if tool == "burst-review":
-        assert {"../burst-review/" + p.name for p in directory.glob("*.js")} == BURST_MODULES | {PREVIEW_MODULE}
+        assert {"../burst-review/" + p.name for p in directory.glob("*.js")} == BURST_MODULES | {PREVIEW_MODULE, BURST_KEY_MODULE}
     for path in directory.glob("*.js"):
         for specifier in module_imports(path):
             assert re.fullmatch(r"\./[\w.-]+\.js", specifier), (path.name, specifier)

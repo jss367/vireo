@@ -250,7 +250,7 @@ test('skipping a prediction moves it behind the other pending cards without reco
   let keydown;
   ctx.Element = class {};
   ctx.HTMLElement = ctx.Element;
-  ctx.document = {querySelector: () => null, addEventListener: (_, handler) => { keydown = handler; }};
+  ctx.document = {querySelector: selector => selector.startsWith('#grid .keyboard-target') ? {} : null, addEventListener: (_, handler) => { keydown = handler; }};
   ctx.state.mode = 'review';
   ctx.renderGrid = () => {};
   ctx.matchesShortcut = (event, key) => event.key === key;

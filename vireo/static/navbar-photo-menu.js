@@ -40,7 +40,7 @@ export function ratePhotos(ids, value, requireEditable) {
 }
 
 /** @param {number[]} ids @param {string | null} value */
-function color(ids, value) {
+export function color(ids, value) {
   const options = Vireo.pageHook('getLightboxOpenOptions');
   const requireEditable = options && ids.some(id => options(id)?.requireEditable);
   return saveMetadata(ids, 'color_label', value, requireEditable || undefined);

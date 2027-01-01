@@ -118,7 +118,11 @@ export function renderApplyState() {
   renderHistoryControls();
   var disabled = !rapid.seeded || rapid.applying || rapid.sessionIndex < 0;
   /** @type {HTMLInputElement} */ (document.getElementById('speciesInput')).disabled = rapid.applying;
-  /** @type {HTMLButtonElement} */ (document.getElementById('undoBtn')).disabled = disabled || rapid.history.length === 0;
+  const undo = /** @type {HTMLButtonElement} */ (document.getElementById('undoBtn'));
+  const decision = rapid.history.at(-1);
+  undo.disabled = disabled || !decision;
+  undo.title = !decision || disabled ? 'No staged decision to undo' :
+    'Undo decision for ' + (rapid.items.find(photo => photo.id === decision.id)?.filename || 'photo ' + decision.id);
   /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.decision-btn')).forEach(function(btn) {
     btn.disabled = disabled || !currentPhoto();
   });

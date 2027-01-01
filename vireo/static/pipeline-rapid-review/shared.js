@@ -62,7 +62,7 @@ export function setKeymapScope(scope) {
 /**
  * Add one shortcut to a Keymap scope.
  * @param {string} scope
- * @param {{key:string;name:string;description:string;category:string;action:()=>boolean}} shortcut
+ * @param {{key:string;name:string;description:string;category:string;repeat?:boolean;action:()=>boolean}} shortcut
  */
 export function registerScopedShortcut(scope, shortcut) {
   window.Keymap.register?.(scope, shortcut);

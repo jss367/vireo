@@ -143,7 +143,11 @@ pub fn address_for_route(route: &str) -> &str {
 
 /// Keep native accelerators aligned with the browser's numbered destinations.
 /// Clear the old assignments first so reordering never registers a number twice.
-pub fn sync_navigation_shortcuts(app: &AppHandle, paths: &[String]) -> tauri::Result<()> {
+pub fn sync_navigation_shortcuts(
+    app: &AppHandle,
+    paths: &[String],
+    legacy: bool,
+) -> tauri::Result<()> {
     let Some(menu) = app.menu() else {
         return Ok(());
     };
@@ -174,6 +178,7 @@ pub fn sync_navigation_shortcuts(app: &AppHandle, paths: &[String]) -> tauri::Re
         let accelerator = number
             .map(|index| format!("CmdOrCtrl+{}", index + 1))
             .or_else(|| match id {
+                _ if !legacy => None,
                 ids::NAV_JOBS => Some("CmdOrCtrl+Shift+J".into()),
                 ids::NAV_DASHBOARD => Some("CmdOrCtrl+Shift+D".into()),
                 ids::NAV_LIBRARY_TOOLS => Some("CmdOrCtrl+Shift+W".into()),
