@@ -106,7 +106,7 @@ export function showRevealFeedback(data) {
   else console.info(msg);
 }
 
-function nativeMenuLightboxOpen() {
+export function nativeMenuLightboxOpen() {
   var overlay = /** @type {HTMLElement} */ (document.getElementById('lightboxOverlay'));
   return !!(overlay && overlay.classList.contains('active'));
 }

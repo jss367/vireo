@@ -39,6 +39,7 @@
   var PAGE_HOOK_NAMES = Object.freeze(/** @type {VireoPageHookName[]} */ ([
     // What the native menu and lightbox act on.
     'getActiveSelection',
+    'getExportSelectionCount',
     'getGroupModalSelection',
     'getDetailPhotoId',
     'getPredictions',

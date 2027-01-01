@@ -101,6 +101,7 @@
       "beforeHistoryChange",
       "getActiveSelection",
       "getDetailPhotoId",
+      "getExportSelectionCount",
       "getLightboxListPosition",
       "getLightboxOpenOptions",
       "getPhotoMenuOptions",

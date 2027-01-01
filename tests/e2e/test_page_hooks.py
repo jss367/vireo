@@ -21,7 +21,7 @@ EXPECTED_HOOKS = {
     "/library": _HISTORY | {
         "getPhotoMenuOptions", "getActiveSelection", "getDetailPhotoId", "openLibraryTool", "runSync",
         "openBrowseShortcutPhoto", "moveBrowseSelection", "batchSetRating", "batchSetFlag",
-        "openExportModal", "openPhotoExportModal", "openBrowseCompare", "openBestBatchForIds",
+        "openExportModal", "getExportSelectionCount", "openPhotoExportModal", "openBrowseCompare", "openBestBatchForIds",
         "openSelectedInBurstReview", "batchAddKeyword", "addToCollection", "openCaptureTimeModal",
         "batchDelete", "removeDeletedLightboxPhoto", "getLightboxListPosition", "getLightboxOpenOptions",
         "applyExportPreset", "markExportCustom", "selectedExportMetadataFields", "updateExportFormatControls",

@@ -2104,6 +2104,7 @@ window.Vireo.registerPageHooks({
   beforeHistoryChange: canChangeHistory,
   afterHistoryChange: afterHistoryChange,
   openExportModal: openLibraryExport,
+  getExportSelectionCount: () => selected.size,
   openLibraryTool: openLibraryTool,
   getActiveSelection: activePhotos,
   getDetailPhotoId: () => Number(document.getElementById('detailImg')?.dataset.photoId) || null,

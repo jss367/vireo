@@ -20,6 +20,8 @@ interface VireoPageHooks {
   // ---- What the native menu and the lightbox act on ----
   /** The photos the page's own selection covers (grid multi-select). */
   getActiveSelection?(): number[];
+  /** Number of checked photos for Library export, excluding a card that only has keyboard focus. */
+  getExportSelectionCount?(): number;
   /** The photos selected in an open Group Review modal, or [] when none is. */
   getGroupModalSelection?(): number[];
   /** The photo whose detail panel is showing, whose image the lightbox refreshes after edits. */
