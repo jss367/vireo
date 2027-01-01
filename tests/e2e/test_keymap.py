@@ -729,7 +729,9 @@ def test_setscope_runs_synchronously_at_page_load(live_server, page):
     page.wait_for_load_state("networkidle")
     expect(page.locator(".lv-card").first).to_be_visible()
 
+    # With the Library open, /review goes through it and back.
     page.goto(f"{url}/review", timeout=15000)
+    page.wait_for_url("**/review?library_scope=all", timeout=15000)
     page.wait_for_load_state("networkidle")
     assert page.evaluate("window.Keymap.getScope()") == "review"
 

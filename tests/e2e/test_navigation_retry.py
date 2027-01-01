@@ -128,3 +128,36 @@ def test_retry_still_exposes_modules_after_success(context, live_server):
     assert page.url.endswith("/library")
     assert page.evaluate("typeof vireoLightboxViewport") == "object"
     page.wait_for_selector(".lv-card")
+
+
+def _moved_on():
+    return Error("Page.evaluate: Execution context was destroyed, most likely because of a navigation.")
+
+
+def _exposed_page(*evaluations):
+    page = SimpleNamespace(
+        goto=Mock(), reload=Mock(), add_init_script=Mock(), wait_for_load_state=Mock(),
+        evaluate=Mock(side_effect=evaluations),
+    )
+    install_navbar_exposure(page)
+    ready = Mock()
+    page.after_navigation.append(ready)
+    return page, ready
+
+
+def test_a_page_that_moves_on_while_loading_is_read_where_it_lands():
+    page, ready = _exposed_page(_moved_on(), _moved_on(), True)
+    page.goto(URL)
+    assert page.wait_for_load_state.call_count == 2
+    ready.assert_called_once_with(page)
+
+
+def test_a_page_that_never_settles_or_fails_otherwise_is_reported():
+    page, ready = _exposed_page(*[_moved_on() for _ in range(10)])
+    with pytest.raises(Error, match="Execution context was destroyed"):
+        page.goto(URL)
+    other, _ = _exposed_page(Error("Page.evaluate: Failed to fetch dynamically imported module"))
+    with pytest.raises(Error, match="dynamically imported"):
+        other.goto(URL)
+    other.wait_for_load_state.assert_not_called()
+    ready.assert_not_called()

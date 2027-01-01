@@ -30,6 +30,8 @@ import json
 import re
 from pathlib import Path
 
+from playwright.sync_api import Error
+
 STATIC = Path(__file__).resolve().parents[2] / "vireo" / "static"
 
 # Old global name -> (module, state object, field) for state that moved onto an
@@ -83,6 +85,10 @@ STATE_FIELDS = {
     "_missingFoldersMutationEpoch": ("navbar-folder-banners.js", "missingFolders", "mutationEpoch"),
     "_missingFoldersServerVersion": ("navbar-folder-banners.js", "missingFolders", "serverVersion"),
 }
+
+
+# Redirects one goto or reload may go through before it counts as never settling.
+MAX_REDIRECTS = 3
 
 
 def navbar_module_paths():
@@ -149,10 +155,24 @@ def install_navbar_exposure(page):
         f"({_EXPOSE})({json.dumps([navbar_module_paths(), STATE_FIELDS])}).catch(() => {{}});"
     )
 
-    def after(kwargs):
-        if kwargs.get("wait_until") != "commit" and expose_navbar_modules(page):
+    def expose():
+        if expose_navbar_modules(page):
             for callback in page.after_navigation:
                 callback(page)
+
+    def after(kwargs):
+        if kwargs.get("wait_until") == "commit":
+            return
+        # A page can move on to another address as it loads: /review goes
+        # through the Library and back. Start again on the page it lands on.
+        for _ in range(MAX_REDIRECTS):
+            try:
+                return expose()
+            except Error as exc:
+                if "Execution context was destroyed" not in str(exc):
+                    raise
+                page.wait_for_load_state("domcontentloaded")
+        expose()
 
     def goto_and_expose(*args, **kwargs):
         response = goto(*args, **kwargs)

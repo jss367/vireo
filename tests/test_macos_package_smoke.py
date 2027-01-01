@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -147,6 +148,23 @@ def test_only_the_known_webkit_layout_warning_is_nonfatal(tmp_path, capsys):
         "Unhandled promise rejection: Load failed",
     ]
     assert "undelivered notifications" in capsys.readouterr().err
+
+
+def test_first_run_waits_for_the_page_script_before_leaving_welcome(monkeypatch):
+    steps = []
+    monkeypatch.setitem(sys.modules, "macos_accessibility", SimpleNamespace(
+        attr=None, descendants=None, press=lambda item: steps.append(("press", item))))
+
+    def control(name, timeout=15):
+        steps.append(("ready", name))
+        return name
+
+    def wait(description, probe, **kwargs):
+        raise TimeoutError(description)
+
+    with pytest.raises(TimeoutError, match="empty library"):
+        smoke.import_and_flag(SimpleNamespace(control=control, wait=wait), None)
+    assert steps == [("ready", "downloadBtn"), ("ready", "skipLink"), ("press", "skipLink")]
 
 
 def test_nightly_audit_uses_a_published_dmg_and_is_opt_in_for_manual_runs():

@@ -54,6 +54,45 @@ def test_menu_waits_for_webkit_to_load_before_pressing_controls(desktop, monkeyp
     assert page["AXLoaded"]
 
 
+@pytest.mark.parametrize("lookup", ["named", "control", "text"])
+def test_a_control_missing_from_a_stale_webkit_tree_is_found_after_moving_focus(desktop, monkeypatch, lookup):
+    ui, _ = desktop
+    ui.process.poll = lambda: None
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr("time.monotonic", lambda: clock.now)
+    monkeypatch.setattr("time.sleep", lambda seconds: setattr(clock, "now", clock.now + seconds))
+    page = {"AXRole": "AXWebArea", "AXChildren": []}
+    ui.window = lambda: page
+    button = {"AXRole": "AXButton", "AXTitle": "Manage models", "AXDOMIdentifier": "Manage models", "AXEnabled": True}
+    label = {"AXRole": "AXStaticText", "AXValue": "Manage models"}
+    refreshed = []
+
+    def refresh_focus():
+        refreshed.append(clock.now)
+        page["AXChildren"] = [button, label]
+
+    ui.refresh_focus = refresh_focus
+    find = {"named": lambda: ui.named("Manage models", within=None),
+            "control": lambda: ui.control("Manage models"),
+            "text": lambda: ui.text("Manage models")}[lookup]
+    assert find() in (button, label)
+    assert len(refreshed) == 1
+
+    # A control already in the tree is returned without touching focus.
+    assert find() in (button, label)
+    assert len(refreshed) == 1
+
+    # A control that never appears still fails, and other waits never move focus.
+    page["AXChildren"] = []
+    ui.refresh_focus = lambda: refreshed.append(clock.now)
+    with pytest.raises(TimeoutError):
+        find()
+    count = len(refreshed)
+    with pytest.raises(TimeoutError):
+        ui.wait("a file", lambda: None)
+    assert len(refreshed) == count > 1
+
+
 @pytest.mark.parametrize("children", [[], [{"AXRole": "AXSheet", "AXIdentifier": "other-panel"}]])
 def test_browse_fails_when_a_press_does_not_open_the_native_picker(desktop, children):
     ui, pressed = desktop
