@@ -364,3 +364,44 @@ test('the completion stream replaces live progress with the final outcome before
   assert.deepEqual(h.renders, [['active', 'one'], ['active', 'one']]);
   assert.equal(h.state.sseSource, null);
 });
+
+test('restarting twice submits once and leaves a newer selection alone', async () => {
+  const h = harness();
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/jobs/recovery.js', 'utf8')), h.context);
+  const selections = [];
+  h.context.selectJob = id => selections.push(id);
+  h.context.showToast = () => {};
+  h.context.fetchJobs = h.context.fetchHistory = async () => true;
+  h.state.currentView = 'old';
+  const button = {};
+  const pending = h.context.restartJob(button, 'old');
+  await h.context.restartJob({}, 'old');
+  assert.equal(button.disabled, true);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].url, '/api/jobs/old/restart');
+  h.state.currentView = 'other';
+  h.respond(0, {job_id: 'child'});
+  await pending;
+  assert.equal(button.disabled, false);
+  assert.equal(h.state.restarting.size, 0);
+  assert.deepEqual(selections, []);
+});
+
+test('bulk resume posts only eligible jobs in the filtered list', async () => {
+  const h = harness();
+  for (const name of ['list', 'recovery']) {
+    vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), h.context);
+  }
+  h.context.filteredActiveJobs = () => [
+    row('shown', {status: 'paused', pausable: true}),
+    row('protected', {status: 'paused', pausable: true, progress: {pause_reason: 'Disk full'}}),
+  ];
+  h.context.showToast = h.context.updateList = () => {};
+  h.context.fetchJobs = async () => true;
+  const pending = h.context.controlVisible('resume');
+  assert.equal(h.requests[0].url, '/api/jobs/control');
+  assert.deepEqual(JSON.parse(h.requests[0].options.body), {action: 'resume', job_ids: ['shown']});
+  h.respond(0, {changed: ['shown']});
+  await pending;
+  assert.equal(h.state.controlling, false);
+});

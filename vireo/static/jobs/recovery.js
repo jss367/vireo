@@ -27,14 +27,15 @@ async function restartJob(button, id) {
     const child = data.job_id;
     if (!child) throw new Error('No job was returned. Check Jobs before trying again.');
     showToast(data.joined ? 'This run already exists.' : 'Started a new run.', 'info');
-    await Promise.all([fetchJobs(), fetchHistory()]);
+    await fetchJobs();
+    state.restarting.delete(id);
+    await fetchHistory();
     if (view === state.currentView) selectJob(child, state.activeJobs.some(row => row.id === child) ? 'active' : 'history');
   } catch (error) {
     showToast(error instanceof Error ? error.message : String(error), 'error');
   } finally {
-    state.restarting.delete(id);
+    if (state.restarting.delete(id)) fetchHistory();
     button.disabled = false;
-    fetchHistory();
   }
 }
 
