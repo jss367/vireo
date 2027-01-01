@@ -23,6 +23,12 @@ from proc import no_window_kwargs
 OFFSETS = ("OffsetTime", "OffsetTimeOriginal", "OffsetTimeDigitized")
 DATES = ("DateTimeOriginal", "CreateDate", "ModifyDate")
 
+# ExifTool reads only the first 1000 entries of an XMP list, such as the brush
+# strokes of a Lightroom retouch. None of the fields checked here come from a
+# list, and ExifTool still copies every entry when it rewrites the file.
+_LONG_XMP_LIST = re.compile(
+    r"\[Minor\] Extracted only \d+ [\w-]+:[\w-]+ items\. Ignore minor errors to extract all")
+
 
 def _identity(path):
     info = os.lstat(path)
@@ -98,7 +104,11 @@ class VerifiedFile:
 
 
 def _read_evidence(exiftool, path):
-    """Read one file, preserving duplicate IFDs. Retain only digests of big previews."""
+    """Read one file, preserving duplicate IFDs. Retain only digests of big previews.
+
+    A warning about a long XMP list stays in the result, so a correction that
+    adds, drops or changes one still fails. Any other warning is refused.
+    """
     result = subprocess.run([
         *_exiftool_command(exiftool), "-j", "-G1:4", "-n", "-a", "-b",
         "-api", "ImageHashType=SHA256", "-ImageDataHash", "-preview:all",
@@ -114,6 +124,8 @@ def _read_evidence(exiftool, path):
     if not re.fullmatch("[0-9a-fA-F]{64}", fields.get("File:ImageDataHash", "")):
         raise ValueError("ExifTool could not verify the image data")
     for key, value in fields.items():
+        if key.endswith(":Warning") and _LONG_XMP_LIST.fullmatch(str(value)):
+            continue
         if key.endswith((":Warning", ":Error")):
             raise ValueError(f"ExifTool could not verify {path}: {value}")
         if isinstance(value, str) and value.startswith("base64:"):

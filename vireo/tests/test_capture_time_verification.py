@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ from services import photo_ingest, workspace_folders
 
 BEFORE = "2026:12:06 02:30:09"
 AFTER = "2026:12:06 07:30:09"
+LONG_LIST = "[Minor] Extracted only 1000 crs:RetouchAreasMasksDabs items. Ignore minor errors to extract all"
 
 
 def tags(corrected):
@@ -84,6 +86,31 @@ def test_real_exiftool_history_and_backup_policy(app_and_db, tmp_path, keep):
     assert history["after_hash"] == db.photos.capture_time_sources([pid])[0]["file_hash"]
 
 
+def test_real_exiftool_corrects_a_photo_with_a_long_retouching_list(db, tmp_path):
+    if not metadata.find_exiftool():
+        pytest.skip("ExifTool is required for the physical JPEG rewrite")
+    dabs = [f"d 0.{number:06d} 0.5" for number in range(1200)]
+    xmp = (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        '<rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"><crs:Dabs><rdf:Seq>'
+        + "".join(f"<rdf:li>{dab}</rdf:li>" for dab in dabs)
+        + "</rdf:Seq></crs:Dabs></rdf:Description></rdf:RDF></x:xmpmeta>"
+    )
+    path = tmp_path / "retouched.jpg"
+    exif = Image.Exif()
+    exif[306] = BEFORE
+    exif[0x8769] = {0x9003: BEFORE, 0x9004: BEFORE, 0x9011: "-08:00", 0x9291: "06"}
+    Image.new("RGB", (32, 24), "navy").save(path, exif=exif, xmp=xmp.encode())
+    fields = verification._read_evidence(metadata.find_exiftool(), str(path))
+    assert any("Extracted only 1000 crs:Dabs items" in str(value) for value in fields.values())
+    pid = add(db, workspace_folders.add_folder(db, str(tmp_path), name="Trip"), path)
+    result = correct(db, [pid])
+    assert result["updated"] == result["verified_files"] == result["backups_removed"] == 1, result
+    with Image.open(path) as image:
+        corrected = image.info["xmp"].decode()
+    assert re.findall("<rdf:li>(.*?)</rdf:li>", corrected) == dabs
+
+
 @pytest.fixture
 def batch(db, tmp_path, monkeypatch):
     """Only ExifTool is simulated. Exercise both reads, real disk I/O and catalog transactions."""
@@ -123,6 +150,7 @@ def batch(db, tmp_path, monkeypatch):
     {"PreviewIFD:PreviewImage": "base64:ZGVm"}, {"ExifIFD:DateTimeOriginal": BEFORE},
     {"ExifIFD:OffsetTimeDigitized": "-08:00"}, {"ExifIFD:SubSecTimeOriginal": "60"},
     {"ExifTool:Warning": "Truncated data"}, {"IFD0:Copy2:DateTimeOriginal": AFTER},
+    {"ExifTool:Warning": LONG_LIST},
 ])
 def test_second_file_fails_verification_retains_whole_batch(batch, change):
     batch.overrides[batch.paths[1], True] = change
@@ -134,6 +162,18 @@ def test_second_file_fails_verification_retains_whole_batch(batch, change):
     assert batch.db.photos.capture_time_history(batch.ids[0])
     assert not batch.db.photos.capture_time_history(batch.ids[1])
     assert batch.db.photos.get(batch.ids[1])["timestamp"] == "2026-12-06T02:30:09.060000"
+
+
+def test_a_long_list_warning_hides_no_other_warning(batch):
+    first, second = batch.paths
+    for edited in (False, True):
+        batch.overrides[first, edited] = {"ExifTool:Warning": LONG_LIST}
+        batch.overrides[second, edited] = {
+            "ExifTool:Warning": LONG_LIST, "ExifTool:Copy1:Warning": "[minor] Possibly incorrect maker notes offsets"}
+    result = correct(batch.db, batch.ids)
+    assert result["failed"] == result["updated"] == 1, result
+    assert "maker notes" in result["failures"][0]["error"]
+    assert batch.written == [first]
 
 
 @pytest.mark.parametrize("reason", ["existing backup", "disk changed", "unsupported", "time changed", "offset changed"])
