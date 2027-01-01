@@ -171,14 +171,19 @@ def swap(path, backup, temp, kept, before, sha):
         # A new link moves the photo's change time. The backup is then the
         # photo itself, so its digest below vouches for both.
         if os.path.samefile(path, backup): before = identity(path)
+    verified = False
+    saved = identity(backup)
     try:
-        # Another program may have saved the photo since it was checked. Look
-        # at the photo last: reading the backup takes as long as a save.
-        if (not kept and digest(backup) != sha) or identity(path) != before: raise ValueError()
+        # Another program may have changed either file since it was checked.
+        # Look at both last: reading the backup takes as long as a save.
+        verified = digest(backup) == sha
+        if not verified or (identity(path), identity(backup)) != (before, saved): raise ValueError()
         os.replace(temp, path)
     except (OSError, ValueError):
-        # Only a backup that duplicates what the photo's name still holds may go.
-        if not kept and os.path.lexists(path) and (os.path.samefile(path, backup) or identity(path) == before):
+        # Remove only the backup made here, and only while the photo's name still holds the same bytes.
+        if not kept and os.path.lexists(path) and os.path.lexists(backup) and (
+                os.path.samefile(path, backup)
+                or (verified and (identity(path), identity(backup)) == (before, saved))):
             os.unlink(backup)
         raise
 def rewrite(path, backup, temp, req):

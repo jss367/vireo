@@ -405,10 +405,10 @@ def program(remote, monkeypatch):
     exec(_REMOTE_PROGRAM.partition("op = sys.argv[1]")[0], names)
     temp = remote.path.with_name("temp")
 
-    def rewrite():
+    def rewrite(resume=False):
         try:
             return names["rewrite"](str(remote.path), str(backup(remote.path)), str(temp), {
-                "before": sha(remote.old), "after": sha(remote.new), "resume": False,
+                "before": sha(remote.old), "after": sha(remote.new), "resume": resume,
                 "pieces": [base64.b64encode(remote.new).decode()]})
         finally:
             temp.unlink(missing_ok=True)
@@ -458,6 +458,32 @@ def test_an_edit_that_restores_size_and_time_is_not_overwritten(remote, program,
     program.names[step] = edited_after
     assert program.rewrite() == "changed"
     assert remote.path.read_bytes() == edit
+
+
+@pytest.mark.parametrize("resume", [True, False])
+@pytest.mark.parametrize("replaced", [True, False])
+def test_a_backup_changed_during_the_swap_stops_it_and_is_kept(remote, program, resume, replaced):
+    program.no_links()
+    kept = backup(remote.path)
+    if resume:
+        kept.write_bytes(remote.old)
+    digest, reads = program.names["digest"], []
+
+    def changed_after_reading(path):
+        result = digest(path)
+        if path == str(kept):
+            reads.append(path)
+            if len(reads) == (2 if resume else 1):
+                target = kept.with_name("other") if replaced else kept
+                target.write_bytes(b"someone else's")
+                if replaced:
+                    os.replace(target, kept)
+        return result
+
+    program.names["digest"] = changed_after_reading
+    assert program.rewrite(resume=resume) == "changed"
+    assert remote.path.read_bytes() == remote.old
+    assert kept.read_bytes() == b"someone else's"
 
 
 @pytest.mark.parametrize("edited", ["photo", "backup"])
