@@ -61,3 +61,8 @@ export function estimateSuffix(progress) {
 }
 
 export const jobLink = window.vireoJobLink;
+
+/** Ask a yes/no question in the page. @param {VireoConfirmOptions} options */
+export function confirmInPage(options) {
+  return window.Vireo.confirm(options);
+}

@@ -627,6 +627,7 @@ POST         /api/videos/<int:clip_id>/proxy
 POST         /api/videos/<int:clip_id>/review
 POST         /api/videos/<int:clip_id>/sightings
 POST         /api/videos/scan
+POST         /api/website/contenders
 POST,PUT     /api/photos/<int:photo_id>/edit-recipe
 PUT          /api/catalog
 PUT          /api/catalog/subject-types

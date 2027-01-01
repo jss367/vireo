@@ -186,6 +186,16 @@ class WebsiteSubjects:
         return candidates
 
 
+def lacks_detail(photo):
+    """Whether Process has yet to measure how much detail the photo's animal holds.
+
+    The ranking compares photos by that detail first. A photo processed before
+    Vireo measured it still has a score, from weaker evidence. One whose outline
+    came out empty has nothing to measure.
+    """
+    return photo.get("subject_detail") is None and not photo.get("empty_subject_mask")
+
+
 class SelectionReview:
     """Settle disputed photos of a species selection before anything is prepared.
 
@@ -195,8 +205,8 @@ class SelectionReview:
     from its own burst or a later moment. When
     the species has none, the photo stays, because the label is the
     photographer's. Both outcomes are listed for the person publishing, and so
-    are the species whose photo was picked without measurements: Vireo cannot
-    tell how sharp or well placed the animal is until a Process run.
+    are the species whose photo was picked without its detail measured: Vireo
+    cannot tell how sharp the animal is until a Process run.
     """
 
     def __init__(self, db, checkpoint=lambda: None):
@@ -204,6 +214,8 @@ class SelectionReview:
         self.changed = []
         self.kept = []
         self.unmeasured = []
+        # The same species with every moment of each, to choose what to measure.
+        self.unmeasured_moments = []
 
     def settle(self, rows, count, *, listed=None):
         """The photos each ``(row, moments)`` shows, with disputed ones replaced.
@@ -229,8 +241,9 @@ class SelectionReview:
         shown = moments[:count]
         first = shown[0][0] if shown else None
         if (first and len(moments) > len(shown) and reviewed(first)
-                and first.get("is_analyzed") is False and not first.get("is_highlighted")):
+                and lacks_detail(first) and not first.get("is_highlighted")):
             self.unmeasured.append(f"{row['species']} — {first['filename']}")
+            self.unmeasured_moments.append((row["species"], [[p for p in m if reviewed(p)] for m in moments]))
         ids = [m[0]["id"] for m in shown if reviewed(m[0]) and not m[0].get("is_highlighted")]
         disputed = {pid: check.conflict for pid, check in self.subjects.check(row, ids, {}) if check.conflict}
         later = [[p for p in m if reviewed(p)] for m in moments[count:count + REPLACEMENT_SEARCH]] if count else []

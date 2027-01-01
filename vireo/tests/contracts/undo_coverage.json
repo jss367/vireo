@@ -247,7 +247,8 @@
       "POST /api/v1/photos/analysis-readiness",
       "POST /api/v1/photos/burst-evidence",
       "POST /api/v1/photos/species-evidence",
-      "POST /api/v1/review/photos"
+      "POST /api/v1/review/photos",
+      "POST /api/website/contenders"
     ]
   },
   "external": {

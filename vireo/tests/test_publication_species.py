@@ -263,8 +263,9 @@ def test_disputed_photo_gives_way_to_the_next_one_that_matches(db, frame):
 
 
 def test_a_photo_picked_without_measurements_is_listed_when_there_was_a_choice(db, frame):
-    unmeasured, measured = (dict(frame(f"{name}.jpg", "Canada Goose")[0], is_analyzed=name == "measured")
-                            for name in ("unmeasured", "measured"))
+    unmeasured, measured = (
+        dict(frame(f"{name}.jpg", "Canada Goose")[0], is_analyzed=detail is not None, subject_detail=detail)
+        for name, detail in (("unmeasured", None), ("measured", 40.0)))
     assert _settle(db, unmeasured, measured)[1].unmeasured == ["Canada Goose — unmeasured.jpg"]
     assert _settle(db, measured, unmeasured)[1].unmeasured == []
     # With one photo, or one the user chose, measurements would change nothing.
@@ -656,3 +657,19 @@ def test_a_site_reuses_an_edit_prepared_in_highlights(db, chosen_site, tmp_path)
     assert run.prepare_recommendation(rows[0], life=False) == {photo["id"]}
     publish(rows[:1])
     assert publish.edited == []
+
+
+def test_review_keeps_every_moment_of_an_unmeasured_species(db, frame):
+    first, _ = frame("first.jpg", "Canada Goose")
+    mate, _ = frame("mate.jpg", "Canada Goose")
+    later, _ = frame("later.jpg", "Canada Goose")
+    # A score from before Vireo measured detail does not count as measured.
+    first.update(is_analyzed=True, subject_detail=None)
+    _, review = _settle(db, [first, mate], later)
+    [(species, moments)] = review.unmeasured_moments
+    assert species == "Canada Goose"
+    assert [[p["filename"] for p in m] for m in moments] == [["first.jpg", "mate.jpg"], ["later.jpg"]]
+    first.update(subject_detail=40.0)
+    assert not _settle(db, [first, mate], later)[1].unmeasured_moments
+    first.update(subject_detail=None, empty_subject_mask=True)
+    assert not _settle(db, [first, mate], later)[1].unmeasured

@@ -53,10 +53,51 @@ def test_summary_lists_replaced_photos_and_labels_to_check(live_server, page):
     lists = page.locator("#publishPreflight details")
     expect(lists.locator("summary")).to_have_text([
         "Photos replaced because their labels are disputed (1)", "Labels to check, published as they are (2)",
-        "Species whose photo was picked before Vireo measured it. Run Process to compare their photos (1)"])
+        "Species whose photo was picked before Vireo measured its sharpness (1)"])
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     lists.nth(1).locator("summary").click()
     expect(lists.nth(1).get_by_text("Kestrel — d.jpg: reason")).to_be_visible()
+
+
+def test_measuring_unmeasured_species_asks_first_and_starts_the_planned_run(live_server, page):
+    sent = {}
+
+    def answer(name, reply):
+        def handle(route):
+            sent[name] = json.loads(route.request.post_data)
+            route.fulfill(json=reply)
+        return handle
+
+    page.route("**/api/jobs/publish-site/preflight", lambda route: route.fulfill(json={
+        "life_list_species": 2, "highlight_buckets": 2, "gps_count": 0, "image_count": 2,
+        "data_file_count": 3, "page_count": 5, "unmeasured": ["Osprey — e.jpg", "Heron — f.jpg"],
+    }))
+    page.route("**/api/website/contenders", answer("contenders", {
+        "photo_ids": [5, 3], "species": 1, "no_animal": ["Heron"], "offline": [],
+        "process": {"skip_classify": True, "skip_regroup": True},
+    }))
+    page.route("**/api/pipeline/plan", answer("plan", {"run": {"photo_count": 2}, "time_hint": "About 20 seconds."}))
+    page.route("**/api/jobs/pipeline", answer("job", {"job_id": "pipeline-1"}))
+    page.goto(f"{live_server['url']}/website")
+
+    button = page.get_by_role("button", name="Measure their best photos…")
+    button.click()
+    question = page.get_by_role("dialog", name="Measure 2 photos?")
+    expect(question).to_contain_text("Species names, flags and edits stay as they are.")
+    expect(question).to_contain_text("About 20 seconds.")
+    expect(question).to_contain_text("1 species left out: Vireo has not located an animal")
+    expect(question).to_contain_text("(Heron)")
+    question.get_by_role("button", name="Cancel").click()
+    expect(question).to_be_hidden()
+    assert sent["contenders"]["species_preset"] and "library_source" in sent["contenders"]
+    assert "job" not in sent
+
+    button.click()
+    question.get_by_role("button", name="Measure photos").click()
+    expect(page.locator("#publishPreflight [role=status]")).to_contain_text("Measuring 2 photos.")
+    expect(page.locator("#publishCheckJob")).to_have_attribute("href", "/jobs?job=pipeline-1")
+    assert sent["job"] == {"skip_classify": True, "skip_regroup": True, "photo_ids": [5, 3],
+                           "expected_run": {"photo_count": 2}}
 
 
 def test_publish_site_defaults_and_preflight_summary(live_server, page):

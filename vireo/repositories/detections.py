@@ -32,6 +32,7 @@ functions in ``miss_flags``).
 (the caller resolves the library and commits).
 """
 
+import json
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
@@ -604,6 +605,19 @@ class DetectionsRepository:
             )
             found.update(row["photo_id"] for row in rows)
         return found
+
+    def largest_animal_sizes(self, photo_ids: Collection[int]) -> dict[int, float]:
+        """How much of the frame each photo's largest animal box fills, weighted by its confidence.
+
+        A box around nearly the whole frame says nothing about the animal's
+        size, so it does not count. A photo without another box is left out.
+        """
+        return dict(self.conn.execute(
+            """SELECT photo_id, MAX(box_w * box_h * detector_confidence) FROM detections
+               WHERE photo_id IN (SELECT value FROM json_each(?)) AND category = 'animal'
+                 AND detector_model != 'full-image' AND subject_verdict IS NULL AND box_w * box_h < 0.9
+               GROUP BY photo_id""", (json.dumps(list(photo_ids)),),
+        ).fetchall())
 
     def subject_group_counts(self, photo_ids: Collection[int], min_conf: float) -> dict[str, int]:
         """Split ``photo_ids`` into three disjoint groups by the regions each photo retains.
