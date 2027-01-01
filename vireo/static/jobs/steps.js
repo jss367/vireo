@@ -118,6 +118,73 @@ function hasImportSubphase(job) {
     (job.progress.phase_total || 0) > 0;
 }
 
+// Earlier runs kept every failed ID but only a sample of the exceptions.
+// Keep the example tied to its own photo, even when several causes occurred.
+/** @param {JobsStageResult | null | undefined} result @returns {JobsPhotoIssue[]} */
+function savedMaskFailures(result) {
+  if (!Array.isArray(result?.failures) || !result.failures.length) return [];
+  const example = Object.values(result.outcomes?.samples || {}).flat().find(sample => sample?.error);
+  return [{
+    count: result.failures.length,
+    message: example ? 'Example from photo ' + example.photo_id + ' — ' + example.error :
+      'Vireo could not extract features for these photos.',
+    photo_ids: result.failures.slice(0, 100).map(item => item.photo_id),
+    filenames: [],
+  }];
+}
+
+/** @param {JobsPhotoIssue} issue */
+function photoIssueHtml(issue) {
+  const ids = issue.photo_ids.filter(id => Number.isSafeInteger(id) && id > 0);
+  const count = issue.count.toLocaleString() + (issue.count === 1 ? ' photo' : ' photos');
+  let html = '<div class="tree-photo-issue"><strong>' + count + '</strong> ' + escapeHtml(issue.message);
+  if (issue.filenames.length) {
+    html += '<div class="tree-issue-files">' + escapeHtml(issue.filenames.join(', '));
+    if (issue.count > issue.filenames.length) {
+      html += ' and ' + (issue.count - issue.filenames.length).toLocaleString() + ' more';
+    }
+    html += '</div>';
+  }
+  if (ids.length) {
+    const rule = {field:'photo_ids', op:'in', value:ids};
+    const filters = encodeURIComponent(JSON.stringify({root:{mode:'all', rules:[rule]}}));
+    const label = ids.length < issue.count ? 'View first ' + ids.length + ' photos' : 'View ' + count;
+    html += '<a href="/library?filters=' + escapeAttr(filters) + '">' + label + ' in Library</a>';
+  }
+  return html + '</div>';
+}
+
+/** @param {JobsStep} step @param {JobsRow} job */
+function stepIssuesHtml(step, job) {
+  let html = '';
+  const stageResult = job.result?.stages?.[step.id];
+  const issues = step.photo_issues || (step.id === 'extract_masks' ? savedMaskFailures(stageResult) : []);
+  const error = step.error;
+  if (error && !issues.some(issue => error.includes(issue.message))) {
+    var detailClass = step.status === 'completed' ? ' warning' : '';
+    html += '<div class="tree-step-error' + detailClass + '">' + escapeHtml(error) + '</div>';
+  }
+
+  for (const issue of issues) html += photoIssueHtml(issue);
+  var repairPhotos = stageResult && stageResult.failed_photos;
+  if (repairPhotos && repairPhotos.length > 0) {
+    html += '<div class="tree-repair-list">';
+    repairPhotos.forEach(function(photo) {
+      var label = photo.filename || ('Photo ' + photo.id);
+      html += '<div class="tree-repair-item"><b>' + escapeHtml(label) + '</b>' +
+        (photo.reason ? ': ' + escapeHtml(photo.reason) : '') + '</div>';
+    });
+    if (stageResult?.failed_photos_truncated) {
+      html += '<div class="tree-repair-item">And ' +
+        stageResult?.failed_photos_truncated.toLocaleString() +
+        ' more. Missing thumbnails remain available for later repair.</div>';
+    }
+    html += '</div>';
+  }
+
+  return html;
+}
+
 /** @param {JobsStep} step @param {JobsRow} job */ export function renderRichStep(step, job) {
   var isRunning = step.status === 'running';
   var warningCount = step.error_count || (step.error ? 1 : 0);
@@ -245,29 +312,7 @@ function hasImportSubphase(job) {
       html += '<div class="tree-step-current-file">' + escapeHtml(currentFile) + '</div>';
     }
 
-    // Error detail
-    if (step.error) {
-      var detailClass = step.status === 'completed' ? ' warning' : '';
-      html += '<div class="tree-step-error' + detailClass + '">' + escapeHtml(step.error) + '</div>';
-    }
-
-    var stageResult = job.result && job.result.stages
-      ? job.result.stages[step.id] : null;
-    var repairPhotos = stageResult && stageResult.failed_photos;
-    if (repairPhotos && repairPhotos.length > 0) {
-      html += '<div class="tree-repair-list">';
-      repairPhotos.forEach(function(photo) {
-        var label = photo.filename || ('Photo ' + photo.id);
-        html += '<div class="tree-repair-item"><b>' + escapeHtml(label) + '</b>' +
-          (photo.reason ? ': ' + escapeHtml(photo.reason) : '') + '</div>';
-      });
-      if (stageResult?.failed_photos_truncated) {
-        html += '<div class="tree-repair-item">And ' +
-          stageResult?.failed_photos_truncated.toLocaleString() +
-          ' more. Missing thumbnails remain available for later repair.</div>';
-      }
-      html += '</div>';
-    }
+    html += stepIssuesHtml(step, job);
 
     // Leaf buffer (files processed). Hide stale filenames while an in-place
     // import is in a non-file sub-phase; the current status line above then

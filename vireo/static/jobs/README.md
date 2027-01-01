@@ -58,6 +58,11 @@ then loads both lists when visible. Active jobs refresh every two seconds
 while busy and every ten when idle. The ten recent history rows trigger a
 full refresh on change, with a two-minute fallback for older rows.
 
+Extract features groups failures by cause as they happen. Each group keeps
+three example filenames and links to the first 100 affected photos in the
+Library. The step tree preserves these groups in History. Earlier results
+can show a saved exception as an example alongside the failed photo IDs.
+
 A failed step shows its error. Only the job can offer recovery actions such
 as Retry import or Resume. The runner cannot retry an individual step.
 Each job keeps its own step expansion choices and recent filenames across

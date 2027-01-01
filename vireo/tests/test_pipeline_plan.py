@@ -4978,3 +4978,20 @@ def test_reclassification_warns_about_existing_masks_and_eyes(tmp_path, monkeypa
         assert stage["state"] == ("will-skip" if disabled else "will-run")
         assert ("without replacement" in stage["summary"]) is disabled
     db.close()
+
+
+def test_extract_plan_warns_only_about_selected_companion_boxes(tmp_path):
+    from detection_id import COMPANION_FRAME_RUNTIME
+    from pipeline_plan import compute_plan
+
+    db, folder = _make_db(tmp_path)
+    _add_photo_with_detection(db, folder, "primary.nef")
+    secondary, _ = _add_photo_with_detection(db, folder, "secondary.nef")
+    db.conn.execute("UPDATE detections SET runtime_fingerprint=?", (COMPANION_FRAME_RUNTIME,))
+    db.detections.save(secondary, [
+        {"box": {"x": .05, "y": .05, "w": .85, "h": .85}, "confidence": .99, "category": "animal"},
+    ], detector_model="other")
+    db.commit()
+    extract = compute_plan(db, _params(skip_classify=True), str(tmp_path / "test.db"))["stages"]["Extract"]
+    assert extract["detail"]["companion_boxes"] == 1
+    assert "Reclassify the RAW" in extract["summary"]

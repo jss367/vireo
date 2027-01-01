@@ -1027,7 +1027,10 @@ def create_system_blueprint(
     @blueprint.route("/api/logs/recent")
     def api_logs_recent() -> ResponseReturnValue:
         count = min(max(1, request.args.get("count", 100, type=int)), 1000)
-        return jsonify(get_log_broadcaster().get_recent(count))
+        if request.args.get("include_issues") == "1":
+            return jsonify(get_log_broadcaster().recent_with_issues(count))
+        minimum = {"ERROR": logging.ERROR, "WARNING": logging.WARNING}.get(request.args.get("minimum", ""))
+        return jsonify(get_log_broadcaster().get_recent(count, minimum=minimum))
 
     def collect_report(description: str) -> JsonDict:
         import platform

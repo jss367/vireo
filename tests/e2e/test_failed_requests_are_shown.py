@@ -29,7 +29,7 @@ def test_failed_page_load_says_so_in_place(live_server, page, path, pattern, ele
 @pytest.mark.parametrize("path, pattern", [
     ("/review", "**/api/dashboard/options"),
     ("/cull", "**/api/dashboard/options"),
-    ("/logs", "**/api/logs/recent?count=500"),
+    ("/logs", "**/api/logs/recent?count=500&include_issues=1"),
 ])
 def test_failed_page_load_shows_a_message(live_server, page, path, pattern):
     _fail(page, pattern)

@@ -156,7 +156,7 @@ def test_backgrounded_tab_burst_stays_bounded(live_server, page):
 
 
 def test_log_filters_live_lines_clear_view_and_reload(live_server, page):
-    page.route("**/api/logs/recent?count=500", lambda route: route.fulfill(json=[
+    page.route("**/api/logs/recent?count=500&include_issues=1", lambda route: route.fulfill(json=[
         {"level": "DEBUG", "message": "hidden", "time": 1},
         {"level": "INFO", "message": "photo", "time": 2},
         {"level": "ERROR", "message": "photo", "time": 3},
