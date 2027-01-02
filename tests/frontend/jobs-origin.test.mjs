@@ -450,3 +450,19 @@ test('a queued Process run shows its place in line', () => {
   assert.match(context.renderJobCard(queued), /Number 3 in line to start/);
   assert.match(context.renderJobCard({...queued, queue_position: 1, can_run_next: false}), /Next in line to start/);
 });
+
+test('queue respects Run next, registration order and separate Process positions', () => {
+  const {context} = harness();
+  const waiting = {status: 'running', waiting_on: [{type: 'representatives'}]};
+  const jobs = [
+    row({...waiting, id: 'first'}),
+    row({...waiting, id: 'paused', status: 'paused'}),
+    row({id: 'second-process', status: 'queued', queue_position: 2}),
+    row({...waiting, id: 'second'}),
+    row({...waiting, id: 'promoted', run_next_rank: 3}),
+    row({id: 'first-process', status: 'queued', queue_position: 1}),
+    row({id: 'active', status: 'running'}),
+  ];
+  assert.deepEqual(jobs.filter(context.inQueue).sort(context.queueOrder).map(job => job.id),
+    ['promoted', 'first', 'second', 'first-process', 'second-process']);
+});

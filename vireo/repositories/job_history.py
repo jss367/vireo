@@ -111,6 +111,15 @@ class JobHistoryRepository:
             (*params, limit),
         ).fetchall()
 
+    def submissions_since(self, workspace_id: int, since: str, types: Sequence[str]) -> sqlite3.Cursor:
+        """Check external plans against submissions beyond the latest history page."""
+        placeholders = ",".join("?" for _ in types)
+        return self.conn.execute(
+            f"SELECT type, config FROM job_history WHERE workspace_id = ? "
+            f"AND started_at >= ? AND type IN ({placeholders})",
+            (workspace_id, since, *types),
+        )
+
     def last_publish_destination(self, workspace_id: int) -> str | None:
         """Recover the folder chosen before Website saved a workspace preference."""
         row = self.conn.execute(

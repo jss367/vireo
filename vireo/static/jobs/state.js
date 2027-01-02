@@ -8,6 +8,8 @@
  * @property {Set<string>} restarting
  * @property {boolean} controlling
  * @property {JobsRow[]} activeJobs
+ * @property {JobsPlan[]} plannedJobs
+ * @property {boolean} plansUnavailable
  * @property {JobsRow[]} historyJobs
  * @property {number} historyLimit
  * @property {boolean} hasOlderHistory
@@ -37,7 +39,7 @@
  * @property {number | null} activeWsId
  * @property {Record<number, string>} workspaceNames
  * @property {string} currentView
- *   'active', 'history', or a job id.
+ *   'active', 'queue', 'history', or a job id.
  */
 
 /** @returns {JobsPollLane} */
@@ -50,6 +52,8 @@ export const state = {
   restarting: new Set(),
   controlling: false,
   activeJobs: [],
+  plannedJobs: [],
+  plansUnavailable: false,
   historyJobs: [],
   historyLimit: 100,
   hasOlderHistory: false,

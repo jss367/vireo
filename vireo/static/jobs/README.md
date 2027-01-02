@@ -40,7 +40,7 @@ runs the selected process in the archive instead of staging.
 | `lineage.js` | Who started a job and what it follows: `groupOperations` (a root job with the follow-ups it started, at any depth), the "Started by Vireo" / "Following your Import" text, the repeat note for a system task's collapsed failures, and the origin filter |
 | `list.js` | The job list pane: the type, status and origin filters (`filteredHistory`, `applyFilters`), list items grouped by operation, the running badge, and the list click listener |
 | `selection.js` | Selecting a job and following a live one over `/api/jobs/<id>/stream` |
-| `detail.js` | The detail pane: one job, step toggling, and the Active and History overviews, each operation's follow-ups indented under its root |
+| `detail.js` | The detail pane for one job, step toggling, and the Active, Queue and History overviews |
 | `actions.js` | Detail pane clicks: cleanup buttons, Show that import, Retry/Resume import, step toggles, pause/resume, and cancel |
 | `boot.js` | The entry module: binding the list, filter and detail-pane listeners, the first fetches, and the pollers |
 
@@ -145,3 +145,50 @@ Keep these request-ordering rules intact when changing this code:
 timeouts, invalid payloads, retained data and selection handoff.
 `tests/e2e/test_jobs_polling.py` covers the real page, keyboard Retry,
 non-overlapping scheduled polls and automatic recovery in Chromium and WebKit.
+
+## Queue
+
+The Jobs page separates the live rows in `/api/jobs` into Active and
+Queue. Queue includes Process runs with status `queued` and running jobs
+with a nonempty `waiting_on` list. Paused jobs stay in Active. The two
+groups share the same selection and progress stream, so starting a job
+preserves its open detail pane. Process positions and comparison turns
+are independent. Each follows its own order from the runner.
+
+### Sharing a plan from another service
+
+An external service can publish user-requested follow-ups before it submits
+them. Replace `<database>.job-plans-<catalog key>.json` atomically beside
+the database, using the current library's numeric key from
+`/api/jobs` (`active_workspace_id`). Keep the file under 32 KiB and use
+local ISO timestamps, matching the runner's clock. Remove the file if
+the plan is canceled. This example shows one future step.
+
+```json
+{
+  "version": 1,
+  "source": "Photo workflow",
+  "created_at": "2027-01-02T08:00:00",
+  "expires_at": "2027-01-04T08:00:00",
+  "steps": [
+    {
+      "type": "representatives",
+      "title": "Full-library species review",
+      "after": "After the website export passes inspection",
+      "match": {"species": null, "photos": null}
+    }
+  ]
+}
+```
+
+The service owns submission and any checks between steps. Vireo displays
+up to 50 steps in file order. Each step disappears on expiration or when
+a job submitted since `created_at` in this library has the specified type
+and all the indicated config keys and values. Use a distinct match for each
+step, such as a specific export destination. An empty match accepts any
+job of that type. A failed submission that produced a job record appears
+in History. Renew the plan for a retry with a new creation time.
+
+Only the source, type, title and prerequisite appear in `planned` on
+`/api/jobs`. The file cannot start or control work. Invalid plans show a
+warning while the ordinary queue remains available.

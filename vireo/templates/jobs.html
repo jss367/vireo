@@ -76,6 +76,24 @@
 .jobs-list-divider.clickable.selected {
   background: var(--bg-tertiary); border-left: 3px solid var(--accent); padding-left: 13px;
 }
+#queueHeader, .job-plan {
+  display: block; width: 100%; text-align: left; font-family: inherit;
+  border: none; color: var(--text-secondary);
+}
+#queueHeader.selected { border-left: 3px solid var(--accent); }
+.job-plan { background: transparent; border-bottom: 1px solid var(--border-subtle); }
+.job-plan .job-list-item-dot { border: 1px dashed var(--text-muted); }
+.queue-note { padding: 8px 16px; font-size: 12px; color: var(--text-muted); }
+.queue-overview { padding: 16px 24px; }
+.queue-overview h2 { font-size: 20px; margin: 0 0 16px; }
+.queue-overview h3 { font-size: 15px; margin: 0 0 4px; }
+.queue-overview > p, .queue-plans p { font-size: 13px; color: var(--text-secondary); }
+.queue-plans { margin: 14px 0; padding-left: 36px; background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle); border-radius: 6px; }
+.queue-plans li { padding: 14px 16px 14px 4px; font-size: 14px; overflow-wrap: anywhere; }
+.queue-plans li + li { border-top: 1px solid var(--border-subtle); }
+.queue-plans p { margin: 5px 0 0; }
+.queue-source { display: inline-block; max-width: 100%; font-size: 12px; color: var(--text-muted); }
 .job-list-item {
   padding: 10px 16px; cursor: pointer;
   border-bottom: 1px solid var(--border-subtle);
@@ -446,6 +464,8 @@
         <button type="button" class="btn-retry" data-reveal-job>Show selected job</button>
       </div>
       <div id="activeList">Loading…</div>
+      <button type="button" class="jobs-list-divider clickable" id="queueHeader" data-view="queue">Queue</button>
+      <div id="queueList"></div>
       <div class="jobs-list-divider clickable" id="historyHeader" data-view="history">History</div>
       <div class="jobs-filter-bar">
         <select id="filterStatus" aria-label="History outcome">

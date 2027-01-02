@@ -1,10 +1,10 @@
-// The detail pane: one job, step toggling, and the Active/History overviews.
+// The detail pane: one job, step toggling, and the Active, Queue and History overviews.
 
 import { jobsElement, state, stepView } from './state.js';
 import { isLiveStatus } from './format.js';
 import { renderJobCard } from './job-card.js';
 import { groupOperations } from './lineage.js';
-import { filteredActiveJobs, filteredHistory } from './list.js';
+import { filteredActiveJobs, filteredHistory, filteredQueue } from './list.js';
 import { escapeHtml } from './shared.js';
 
 /**
@@ -57,6 +57,8 @@ function renderOperationCards(rows, optionsFor) {
 export function renderMainPane() {
   if (state.currentView === 'active') {
     renderActiveOverview();
+  } else if (state.currentView === 'queue') {
+    renderQueueOverview();
   } else if (state.currentView === 'history') {
     renderHistoryOverview();
   }
@@ -73,6 +75,10 @@ export function renderActiveOverview() {
   var running = filteredActiveJobs();
 
   if (running.length === 0) {
+    if (filteredQueue().count) {
+      renderQueueOverview();
+      return;
+    }
     pane.innerHTML = '<div class="jobs-overview-empty">No active jobs match the current filter.<br><span style="font-size:12px;margin-top:8px;display:inline-block;">Import new photos from Import, process library photos from Process, or run individual jobs from Browse.</span></div>';
     return;
   }
@@ -80,6 +86,24 @@ export function renderActiveOverview() {
   const cards = renderOperationCards(running, () => ({}));
   const html = '<div style="padding:16px 24px 0;">' + cards + '</div>';
   pane.innerHTML = html;
+}
+
+export function renderQueueOverview() {
+  const queue = filteredQueue();
+  let html = '<div class="queue-overview"><h2>Queue</h2>';
+  for (const job of queue.waiting) html += renderJobCard(job);
+  if (queue.plans.length) {
+    html += '<h3>Planned outside Vireo</h3>' +
+      '<p>Job controls appear when each step is submitted to Vireo.</p><ol class="queue-plans">';
+    for (const plan of queue.plans) {
+      html += '<li><strong>' + escapeHtml(plan.title) + '</strong> ' +
+        '<span class="queue-source">Planned by ' + escapeHtml(plan.source) + '</span>' +
+        '<p>' + escapeHtml(plan.after) + '</p></li>';
+    }
+    html += '</ol>';
+  }
+  if (queue.note) html += '<p>' + escapeHtml(queue.note) + '</p>';
+  jobsElement('jobDetailPane', HTMLElement).innerHTML = html + '</div>';
 }
 
 export function renderHistoryOverview() {

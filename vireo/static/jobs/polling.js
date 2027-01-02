@@ -1,7 +1,7 @@
 // Fetching active jobs and history from the server.
 
 import { pruneStepViews, state } from './state.js';
-import { renderActiveOverview, renderDetail, renderHistoryDetail, renderHistoryOverview } from './detail.js';
+import { renderActiveOverview, renderDetail, renderHistoryDetail, renderHistoryOverview, renderQueueOverview } from './detail.js';
 import { isLiveStatus, jobConfig } from './format.js';
 import { importChainProcessJobIds } from './import-retry.js';
 import { includeRoutineHistory, populateTypeFilter, selectedOriginFilter, updateList, updateRunningBadge } from './list.js';
@@ -141,6 +141,7 @@ export async function jobsServerError(response) {
       if (!lane.loaded) {
         updateList();
         if (name === 'active' && state.currentView === 'active') renderActiveOverview();
+        if (name === 'active' && state.currentView === 'queue') renderQueueOverview();
         if (name === 'history' && state.currentView === 'history') renderHistoryOverview();
       }
     }
@@ -218,7 +219,7 @@ function historyChanged(data) {
     state.sourceCleanupReviews = {};
     state.stepViews.clear();
     state.pendingLinkedJobId = null;
-    if (state.currentView !== 'history') state.currentView = 'active';
+    if (state.currentView !== 'history' && state.currentView !== 'queue') state.currentView = 'active';
     const lane = state.jobsPollState.history;
     lane.generation++;
     lane.controller?.abort();
@@ -234,10 +235,22 @@ function historyChanged(data) {
   return refresh;
 }
 
+/** A malformed optional plan must leave the live job controls usable.
+ * @param {JobsSnapshot} data */
+function applyPlans(data) {
+  const plans = data.planned ?? [];
+  const valid = Array.isArray(plans) && plans.every(plan => isJobsRecord(plan) &&
+    typeof plan.title === 'string' && typeof plan.type === 'string' &&
+    typeof plan.after === 'string' && typeof plan.source === 'string');
+  state.plannedJobs = valid ? plans : [];
+  state.plansUnavailable = !valid || !!data.plans_unavailable;
+}
+
 /** @param {boolean=} background */ export function fetchJobs(background) {
   return fetchJobsSnapshot('active', '/api/jobs', validateActiveJobs, function(data) {
     const previous = state.activeJobs;
     state.activeJobs = data.active || [];
+    applyPlans(data);
     pruneStepViews();
     let refresh = historyChanged(data);
     state.activeWsId = data.active_workspace_id ?? null;
@@ -254,6 +267,7 @@ function historyChanged(data) {
     Object.keys(state.cancellingJobIds).forEach(function(id) {
       if (!stillActive[id]) delete state.cancellingJobIds[id];
     });
+    populateTypeFilter();
     updateList();
     updateRunningBadge();
     if (state.selectedSource === 'active' && state.selectedJobId) {
@@ -272,6 +286,8 @@ function historyChanged(data) {
       }
     } else if (state.currentView === 'active') {
       renderActiveOverview();
+    } else if (state.currentView === 'queue') {
+      renderQueueOverview();
     } else {
       // The first poll can enable a signed review. A later one can retire
       // it. Leave the user's focus alone when availability hasn't changed.

@@ -15,6 +15,23 @@ export function shownStatus(job) {
 }
 
 /** @param {JobsRow} job */
+export function inQueue(job) {
+  return job.status === 'queued' || isWaitingForTurn(job);
+}
+
+/** Keep the runner's registration order for equal priorities. Process has
+ * its own queue, with explicit positions independent of comparison turns.
+ * @param {JobsRow} a @param {JobsRow} b */
+export function queueOrder(a, b) {
+  if (a.status === 'queued' && b.status === 'queued') {
+    return (a.queue_position ?? Infinity) - (b.queue_position ?? Infinity);
+  }
+  if (a.status === 'queued') return 1;
+  if (b.status === 'queued') return -1;
+  return (b.run_next_rank || 0) - (a.run_next_rank || 0);
+}
+
+/** @param {JobsRow} job */
 function blockerNames(job) {
   const names = [...new Set((job.waiting_on || []).map(other => (
     other.type === job.type ? 'another ' + formatJobType(other.type) + ' job' : formatJobType(other.type)

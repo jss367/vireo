@@ -1,5 +1,17 @@
 [
   {
+    "question": "Where can I see what’s queued up?",
+    "category": "Getting Started",
+    "keywords": [
+      "jobs",
+      "queue",
+      "waiting",
+      "run next",
+      "planned"
+    ],
+    "answer": "Open Pages → Jobs and select Queue between Active and History. Choose Show all if filters hide any entries. Select a waiting job to see what it needs or choose Run next when available. Jobs move to Active when they start or resume. A Planned label means an outside service has shared a future step. That service decides when to submit it to Vireo."
+  },
+  {
     "question": "How can I troubleshoot a failed job?",
     "category": "Getting Started",
     "keywords": [
