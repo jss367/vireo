@@ -77,14 +77,17 @@ def test_active_jobs_follow_origin_filter(live_server, page):
     expect(origin).to_have_value("user")
     expect(rows).to_have_count(2)
     expect(rows.filter(has=page.locator(".job-origin-chip", has_text="Vireo"))).to_have_count(0)
-    expect(page.locator('[data-job-id="follow-up"]')).to_be_visible()
-    expect(cards).to_have_count(2)
+    expect(page.locator('#queueList [data-job-id="follow-up"]')).to_be_visible()
+    expect(cards).to_have_count(1)
     expect(badge).to_have_text("2")
 
     origin.select_option("")
     expect(rows).to_have_count(3)
-    expect(cards).to_have_count(3)
+    expect(cards).to_have_count(2)
     expect(badge).to_have_text("3")
+    page.locator("#queueHeader").click()
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("Queued")
 
     page.goto(f"{live_server['url']}/jobs?job=automatic")
     expect(page.locator('[data-job-id="automatic"]')).to_have_class(re.compile(r"\bselected\b"))
@@ -1119,6 +1122,39 @@ def test_job_type_and_history_outcomes(live_server, page):
     expect(page.locator("#jobsExcluded")).to_be_visible()
     page.locator("[data-reveal-job]").click()
     expect(page.locator('.selected[data-job-id="failed"]')).to_be_visible()
+
+
+def test_queue_shows_plans_and_waiting_processes_without_giving_plans_controls(live_server, page):
+    base = dict(_move_folder_job(live_server, {}), type="pipeline", status="queued")
+    active = [dict(base, id="later", queue_position=2, can_run_next=True),
+              dict(base, id="next", queue_position=1, origin="system")]
+    plans = [{"type": "publish-site", "title": "Website <export>", "after": "After processing",
+              "source": "Photo workflow"}]
+    page.route("**/api/jobs", lambda route: route.fulfill(json={"active": active, "planned": plans}))
+    page.route("**/api/jobs/history?*", lambda route: route.fulfill(json=[]))
+    page.goto(f"{live_server['url']}/jobs")
+    queue = page.locator("#queueList")
+    expect(queue).to_contain_text("1 hidden by filters")
+    queue.get_by_role("button", name="Show all").click()
+    expect(page.locator("#queueHeader")).to_have_text("Queue (3)")
+    expect(queue.locator("[data-job-id]").first).to_have_attribute("data-job-id", "next")
+    expect(page.locator("#activeList [data-job-id]")).to_have_count(0)
+    expect(queue.locator(".job-plan")).to_contain_text("Website <export>")
+    queue.locator(".job-plan").click()
+    detail = page.locator("#jobDetailPane")
+    expect(detail.locator(".queue-plans")).to_contain_text("Photo workflow")
+    expect(detail.locator(".queue-plans button")).to_have_count(0)
+    expect(detail.locator("[data-run-next]")).to_have_attribute("data-run-next", "later")
+    page.select_option("#filterType", "publish-site")
+    expect(queue.locator("[data-job-id]")).to_have_count(0)
+    expect(detail.locator(".job-card")).to_have_count(0)
+    expect(detail).to_contain_text("After processing")
+    plans.clear()
+    active[:] = [dict(base, id="export", type="publish-site", status="running")]
+    page.evaluate("pageModules.polling.fetchJobs()")
+    expect(queue).to_contain_text("Nothing queued.")
+    expect(detail).to_contain_text("Nothing queued.")
+    expect(page.locator("#activeList [data-job-id]")).to_have_attribute("data-job-id", "export")
 
 
 def test_recent_jobs_link_limits_active_and_history_by_workspace_time_and_type(live_server, page):

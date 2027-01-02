@@ -24,6 +24,7 @@ function harness() {
     renderDetail: job => renders.push(['active', job.id]),
     renderHistoryDetail: job => renders.push(['history', job.id]),
     renderActiveOverview: () => renders.push(['active-overview']),
+    renderQueueOverview: () => renders.push(['queue-overview']),
     renderHistoryOverview: () => renders.push(['history-overview']),
     canRetryImportDirectToNas: () => false,
   });
@@ -41,6 +42,28 @@ function harness() {
 
 const row = (id, extra = {}) => ({id, type: 'scan', status: 'running', ...extra});
 const payload = rows => ({active: rows, active_workspace_id: 0, workspace_names: {}, keeping_awake: false});
+
+test('queue shares the active poll and isolates unreadable external plans', async () => {
+  const h = harness();
+  h.state.currentView = 'queue';
+  const plan = {type: 'publish-site', title: 'Export', source: 'Workflow', after: 'After processing'};
+  const first = h.context.fetchJobs();
+  h.respond(0, {...payload([]), planned: [plan]});
+  await first;
+  assert.equal(h.state.plannedJobs[0], plan);
+  assert.deepEqual(h.renders.at(-1), ['queue-overview']);
+  const broken = h.context.fetchJobs();
+  h.respond(1, {...payload([row('live')]), planned: [null]});
+  await broken;
+  assert.equal(h.state.plansUnavailable, true);
+  assert.equal(h.state.plannedJobs.length, 0);
+  assert.equal(h.state.activeJobs[0].id, 'live');
+  assert.equal(h.state.jobsPollState.active.error, false);
+  const clean = h.context.fetchJobs();
+  h.respond(2, payload([]));
+  await clean;
+  assert.equal(h.state.plansUnavailable, false);
+});
 
 for (const lane of ['active', 'history']) {
   const method = lane === 'active' ? 'fetchJobs' : 'fetchHistory';

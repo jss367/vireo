@@ -25,6 +25,7 @@ from db import Database
 from flask import Blueprint, Response, g, jsonify, request
 from job_contract import ProgressInterval, counted_items, progress_event
 from job_runner.history import JobHistoryUnavailable
+from services import job_plans
 from source_volumes import SourceVolumes
 from web import job_recovery
 from web.background_jobs import make_background_job
@@ -113,6 +114,7 @@ def create_jobs_blueprint(
             history_error = str(exc)
         payload = {
             "active": active,
+            **job_plans.snapshot(db, db_path, active),
             "history": history,
             # Vireo is overriding the system's idle-sleep setting while a
             # job runs. Surfacing it keeps that visible

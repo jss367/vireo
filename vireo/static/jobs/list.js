@@ -8,19 +8,22 @@ import { findJob, followUpText, groupOperations, isSystemJob, matchesOriginFilte
 import { fetchHistory } from './polling.js';
 import { selectJob } from './selection.js';
 import { escapeHtml, formatJobType, timeAgo } from './shared.js';
-import { shownStatus, waitingText } from './turns.js';
+import { inQueue, queueOrder, shownStatus, waitingText } from './turns.js';
 
 export function populateTypeFilter() {
   var sel = jobsElement('filterType', HTMLSelectElement);
   /** @type {Record<string,boolean>} */ var types = Object.create(null);
   state.historyJobs.forEach(function(j) { types[j.type] = true; });
   state.activeJobs.forEach(function(j) { types[j.type] = true; });
+  state.plannedJobs.forEach(function(j) { types[j.type] = true; });
   var current = sel.value;
   if (current) types[current] = true;
-  sel.innerHTML = '<option value="">All types</option>';
+  let html = '<option value="">All types</option>';
   Object.keys(types).sort().forEach(function(t) {
-    sel.innerHTML += '<option value="' + escapeHtml(t) + '">' + escapeHtml(formatJobType(t)) + '</option>';
+    html += '<option value="' + escapeHtml(t) + '">' + escapeHtml(formatJobType(t)) + '</option>';
   });
+  if (sel.innerHTML === html) return;
+  sel.innerHTML = html;
   sel.value = current;
 }
 // The type and status filters' change handler (bound in boot.js).
@@ -122,6 +125,8 @@ export function updateList() {
   html += renderOperations(running, 'active');
 
   jobsElement('activeList', HTMLElement).innerHTML = html;
+  const queue = filteredQueue();
+  renderQueueList(queue);
   jobsElement('historyHeader', HTMLElement).classList.toggle('selected', state.currentView === 'history');
   html = '';
   var filtered = filteredHistory();
@@ -131,7 +136,8 @@ export function updateList() {
   const selectedId = state.selectedJobId;
   /** @param {JobsRow} j */
   const isSelected = function(j) { return j.id === selectedId; };
-  jobsElement('jobsExcluded', HTMLElement).hidden = !selected || running.some(isSelected) || filtered.some(isSelected);
+  jobsElement('jobsExcluded', HTMLElement).hidden = !selected || running.some(isSelected) ||
+    queue.waiting.some(isSelected) || filtered.some(isSelected);
   if (state.jobsPollState.history.error && !state.jobsPollState.history.loaded) {
     // Never an empty History section that reads as "no jobs have run".
     html += '<div style="padding:12px 16px;color:var(--text-ghost);font-size:13px;">Job history could not be loaded.</div>';
@@ -213,15 +219,55 @@ export function renderListItem(j, source, options) {
   return html;
 }
 
-export function filteredActiveJobs() {
+function filteredLiveJobs() {
   var origin = selectedOriginFilter();
   const type = jobsElement('filterType', HTMLSelectElement).value;
   return state.activeJobs.filter(job => isLiveStatus(job.status) && matchesOriginFilter(job, origin)
     && (!type || job.type === type) && matchesSearch(job));
 }
 
+export function filteredActiveJobs() {
+  return filteredLiveJobs().filter(job => !inQueue(job));
+}
+
+export function filteredQueue() {
+  const waiting = filteredLiveJobs().filter(inQueue).sort(queueOrder);
+  const type = jobsElement('filterType', HTMLSelectElement).value;
+  // A launch search looks for a real job receipt. Plans have no start time.
+  const plans = since || selectedOriginFilter() === 'system' ? [] :
+    state.plannedJobs.filter(plan => !type || plan.type === type);
+  const total = state.activeJobs.filter(inQueue).length + state.plannedJobs.length;
+  const count = waiting.length + plans.length;
+  const lane = state.jobsPollState.active;
+  let note = '';
+  if (!lane.loaded) note = lane.error ? 'Queue could not be loaded.' : 'Loading queue…';
+  else if (state.plansUnavailable) note = 'External plans could not be loaded.';
+  else if (!total) note = 'Nothing queued.';
+  else if (total > count) note = (total - count) + ' hidden by filters.';
+  return {waiting, plans, count, note, hidden: total > count};
+}
+
+/** @param {ReturnType<typeof filteredQueue>} queue */
+function renderQueueList(queue) {
+  const header = jobsElement('queueHeader', HTMLButtonElement);
+  header.textContent = state.jobsPollState.active.loaded ? 'Queue (' + queue.count + ')' : 'Queue';
+  header.classList.toggle('selected', state.currentView === 'queue');
+  // Keep scheduler order here, even for a job whose parent is also waiting.
+  let html = queue.waiting.map(job => renderListItem(job, 'active')).join('');
+  for (const plan of queue.plans) {
+    html += '<button type="button" class="job-list-item job-plan" data-view="queue">' +
+      '<span class="job-list-item-header"><span class="job-list-item-dot"></span>' +
+      '<span class="job-list-item-type">' + escapeHtml(plan.title) + '</span>' +
+      '<span class="job-origin-chip">Planned</span></span>' +
+      '<span class="job-list-item-detail">' + escapeHtml(plan.after) + '</span></button>';
+  }
+  if (queue.note) html += '<div class="queue-note">' + escapeHtml(queue.note) +
+    (queue.hidden ? ' <button type="button" class="btn-retry" data-show-queue>Show all</button>' : '') + '</div>';
+  jobsElement('queueList', HTMLElement).innerHTML = html;
+}
+
 export function updateRunningBadge() {
-  var running = filteredActiveJobs();
+  var running = filteredLiveJobs();
   var badge = jobsElement('runningBadge', HTMLElement);
   if (running.length > 0) { badge.textContent = String(running.length); badge.style.display = ''; }
   else { badge.style.display = 'none'; }
@@ -242,6 +288,14 @@ export function bindJobListClicks() {
     if (!(e.target instanceof Element)) return;
     if (e.target.closest('[data-older-jobs]')) {
       state.historyLimit = Math.min(1000, state.historyLimit + 100);
+      fetchHistory();
+      return;
+    }
+    if (e.target.closest('[data-show-queue]')) {
+      showOverview('queue');
+      jobsElement('filterType', HTMLSelectElement).value = '';
+      jobsElement('filterOrigin', HTMLSelectElement).value = '';
+      clearJobSearch();
       fetchHistory();
       return;
     }

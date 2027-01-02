@@ -197,11 +197,7 @@ function jobElapsed(job, isLive) {
 
 /** @param {JobsRow} job @param {{workspaceName?:string, followUp?:boolean}=} options */ export function renderJobCard(job, options) {
   options = options || {};
-  // Queued pipelines are "live" for UI purposes: they have a real
-  // backend identity, they're cancellable (runner.cancel_job handles
-  // the queued case), and dropping them out of the active section
-  // strands them — the user has no way to find or cancel a queued
-  // pipeline until the slot opens.
+  // A queued pipeline already has an ID and can be canceled before a slot opens.
   var isLive = isLiveStatus(job.status);
   var elapsed = jobElapsed(job, isLive);
   var html = '<div class="job-card' + (options.followUp ? ' job-card-follow-up' : '') + '">';
@@ -210,7 +206,8 @@ function jobElapsed(job, isLive) {
 
   if (isLive) {
     html += '<div class="job-detail-meta">';
-    if (job.started_at) html += '<span>Started: ' + formatTime(new Date(job.started_at)) + '</span>';
+    if (job.started_at) html += '<span>' + (job.status === 'queued' ? 'Queued' : 'Started') +
+      ': ' + formatTime(new Date(job.started_at)) + '</span>';
     if (elapsed) html += '<span>Elapsed: ' + elapsed + '</span>';
     html += renderProgressMeta(job) + '</div>';
   } else {
