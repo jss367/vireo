@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from db import KEYWORD_SOURCE_UNKNOWN
 from keyword_identity import (
+    drop_parent_keywords,
     drop_stale_vireo_location_keywords,
     filter_removed_import_aliases,
     validate_import_locations,
@@ -166,12 +167,18 @@ def _import_embedded_keywords_for_photo(db: Database, photo_id: int, file_meta: 
         if (path := _hier_path(hier.split("|"))) is not None:
             candidate_keys.add(path)
 
+    # Parents are judged on the file's complete lists: a path offered earlier
+    # still says which flat entries are only groups. A keyword known here from
+    # its path alone was offered if that path was.
+    import_flat, import_hier = drop_parent_keywords(db, flat_keywords, hier_keywords)
+    offered_leaves = {path.rpartition("|")[2] for path in offered}
     fresh_flat = [
-        name for name in flat_keywords
-        if keyword_match_key(name) not in offered
+        name for name in import_flat
+        if (key := keyword_match_key(name)) not in offered
+        and (name in flat_keywords or key not in offered_leaves)
     ]
     fresh_hier = [
-        hier for hier in hier_keywords
+        hier for hier in import_hier
         if (path := _hier_path(hier.split("|"))) is not None
         and path not in offered
     ]
@@ -204,6 +211,7 @@ def _import_keyword_lists(
     db: Database, photo_id: int, flat_keywords: Collection[str], hier_keywords: Collection[str],
 ) -> None:
     """Tag a photo with imported flat and hierarchical keywords (additive)."""
+    flat_keywords, hier_keywords = drop_parent_keywords(db, flat_keywords, hier_keywords)
     pending_flat_removals = db.pending_changes.keyword_removal_keys(photo_id)
     pending_hierarchical_removals = db.pending_changes.keyword_removal_keys(
         photo_id, hierarchical=True,

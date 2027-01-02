@@ -11,6 +11,7 @@ from image_loader import (
     is_excluded_scan_path,
     safe_scan_walk,
 )
+from keyword_identity import drop_parent_keywords
 from keyword_normalization import keyword_match_key
 from services import missing_originals
 from sidecar_identity import (
@@ -140,7 +141,7 @@ def _photo_drift(db, photo, folder_path):
             "unreadable", "it changed while Vireo was checking it",
         )
         return _unreadable_sidecar_drift(photo, folder_path, db_keywords, *problem)
-    xmp_keywords = snapshot[0]
+    xmp_keywords, _ = drop_parent_keywords(db, *snapshot[:2])
 
     # Use the reader's equivalence rules, including edge quotes, whitespace
     # and ASCII case. Keep original spellings for the Drift table.

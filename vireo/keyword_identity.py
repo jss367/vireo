@@ -79,6 +79,31 @@ def filter_removed_import_aliases(db, photo_id, flat_keywords, hierarchical_keyw
     )
 
 
+def drop_parent_keywords(db, flat_keywords, hierarchical_keywords):
+    """Reduce ``Birds|Raptors|Osprey`` to ``Osprey`` when the library asks for it.
+
+    Lightroom exports a keyword's parents both as a path and as flat keywords
+    of their own, so both lists lose them. A parent that is also a keyword in
+    its own right (the last part of another path) stays. A path the library
+    already holds is kept as a path: reading it files the photo under the
+    existing keyword and creates no group. Returns both lists unchanged while
+    ``import_keyword_parents`` is on, else ``(flat_set, hierarchical_list)``
+    with every path's own keyword in the flat set.
+    """
+    paths = [
+        parts for parts in (entry.split('|') for entry in hierarchical_keywords)
+        if all(keyword_match_key(part) for part in parts)
+    ]
+    if not paths or db.effective_config().get('import_keyword_parents', True):
+        return flat_keywords, hierarchical_keywords
+    own = {keyword_match_key(parts[-1]): parts[-1] for parts in paths}
+    parents = {keyword_match_key(part) for parts in paths for part in parts[:-1]} - own.keys()
+    flat = {name for name in flat_keywords if keyword_match_key(name) not in parents}
+    present = {keyword_match_key(name) for name in flat}
+    flat.update(name for key, name in own.items() if key not in present)
+    return flat, ['|'.join(parts) for parts in paths if db.keyword_tree.id_at_path(parts) is not None]
+
+
 def drop_stale_vireo_location_keywords(db, photo_id, xmp_path,
                                        flat_keywords, hierarchical_keywords, *,
                                        location_metadata=None):
