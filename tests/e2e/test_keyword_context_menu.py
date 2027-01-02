@@ -209,3 +209,22 @@ def test_keyword_right_click_outside_selection_coerces(live_server, page):
         f"keywordsState.selectedIds && keywordsState.selectedIds.has({target_id})"
     )
     assert has_target is True
+
+
+def test_move_to_top_level_only_offered_below_a_parent(live_server, page):
+    """The menu files a nested keyword at the top level, then stops offering it."""
+    db = live_server["db"]
+    with db.transaction():
+        group = db.keywords.add("E2E group")
+        child = db.keywords.add("E2E nested", parent_id=group)
+        from services import keyword_tagging
+        keyword_tagging.tag_photo(db, db.photos.list_page()[0]["id"], child)
+    page.goto(f"{live_server['url']}/keywords")
+    page.locator("#kwShowRecords").check()
+    row = page.locator(f"tr[data-id='{child}']")
+    row.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_text("Move to top level").click()
+    expect(row.locator(".kw-parent")).to_have_text("")
+    row.click(button="right")
+    expect(page.locator(".vireo-ctx-menu").get_by_text("Rename")).to_be_visible()
+    expect(page.locator(".vireo-ctx-menu").get_by_text("Move to top level")).to_have_count(0)

@@ -484,6 +484,7 @@ POST         /api/keywords/double-names
 POST         /api/keywords/merge
 POST         /api/keywords/merge-preview
 POST         /api/keywords/reconcile-location
+POST         /api/keywords/top-level
 POST         /api/labels/active
 POST         /api/library/collections
 POST         /api/library/folders

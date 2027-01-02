@@ -1,4 +1,4 @@
-// Bulk actions over the selection: apply type and delete.
+// Bulk actions over the selection: apply type, move to the top level and delete.
 
 import { state } from './state.js';
 import { loadKeywords } from './loading.js';
@@ -60,6 +60,30 @@ export async function applyKeywordType(ids, newType) {
   } finally {
     apply.disabled = false;
     savingType = false;
+  }
+}
+
+/** @param {number[]} ids */
+export async function moveKeywordsToTopLevel(ids) {
+  try {
+    const resp = await fetch('/api/keywords/top-level', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({keyword_ids: ids})
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error || ('HTTP ' + resp.status));
+    await loadKeywords();
+    const moved = data.moved.length + ' keyword' + (data.moved.length === 1 ? '' : 's') + ' moved to the top level';
+    if (data.blocked.length) {
+      const first = data.blocked[0];
+      showToast(moved + ', ' + data.blocked.length + ' not moved. ' + (first.name || 'Keyword ' + first.id) +
+        ': ' + first.error, 'error');
+    } else {
+      showToast(moved, 'success');
+    }
+  } catch (e) {
+    showToast('Could not move the keywords: ' + keywordErrorMessage(e), 'error');
   }
 }
 

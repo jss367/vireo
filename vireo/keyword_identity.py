@@ -79,6 +79,108 @@ def filter_removed_import_aliases(db, photo_id, flat_keywords, hierarchical_keyw
     )
 
 
+def move_to_top_level(db, keyword_ids):
+    """File keywords directly in the library, outside any parent keyword.
+
+    Returns ``(moved ids, [{"id", "name", "error"}])``. A keyword whose name is
+    already used at the top level stays put: only a reviewed merge combines
+    two keywords. The old paths of a moved keyword and of everything below it
+    keep resolving to the same keywords, so a sidecar written before the move
+    does not recreate them. Photos filed under a
+    moved location, or under a place inside it, get their sidecar path
+    rewritten. Caller owns the transaction.
+    """
+    rows = {r['id']: r for r in db.keyword_merges.all_rows()}
+    paths = keyword_paths(list(rows.values()))
+    top = {keyword_match_key(r['name']) for r in rows.values() if r['parent_id'] is None}
+    children = defaultdict(list)
+    for row in rows.values():
+        children[row['parent_id']].append(row['id'])
+    moved, blocked = [], []
+    for keyword_id in dict.fromkeys(keyword_ids):
+        row = rows.get(keyword_id)
+        if row is None:
+            blocked.append({'id': keyword_id, 'name': None, 'error': 'This keyword no longer exists.'})
+            continue
+        if row['parent_id'] is None:
+            continue
+        key = keyword_match_key(row['name'])
+        if key in top:
+            blocked.append({'id': keyword_id, 'name': row['name'],
+                            'error': 'Another top-level keyword has this name. Merge the two instead.'})
+            continue
+        top.add(key)
+        db.keyword_tree.apply_update(keyword_id, {'parent_id': None})
+        _keep_old_paths(db, keyword_id, children, paths)
+        if row['type'] == 'location':
+            for photo in db.photo_keywords.subtree_photo_workspaces(keyword_id):
+                db.pending_changes.queue(photo['photo_id'], 'location', 'effective',
+                                         workspace_id=photo['workspace_id'])
+        moved.append(keyword_id)
+    return moved, blocked
+
+
+def _keep_old_paths(db, keyword_id, children, paths):
+    """Alias the path each keyword in this branch had. A reviewed alias already there stays."""
+    branch, seen = [keyword_id], set()
+    while branch:
+        current = branch.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        branch.extend(children[current])
+        key = path_key(paths[current])
+        if db.keyword_merges.alias_owner(key) is None:
+            db.keyword_merges.set_alias(key, json.dumps(paths[current], ensure_ascii=False), current)
+
+
+def add_import_path(db, parts):
+    """The keyword an imported path names, creating the path where it is new.
+
+    A path that was merged or moved resolves as a whole. Walking it from the
+    top would recreate parents that the library no longer has.
+    """
+    keyword_id = resolve_import_path(db.keyword_merges, parts) if len(parts) > 1 else None
+    if keyword_id is not None:
+        return keyword_id
+    for index, part in enumerate(parts):
+        keyword_id = db.keywords.add(part, parent_id=keyword_id, _resolve_alias=index == len(parts) - 1)
+    return keyword_id
+
+
+def drop_parent_keywords(db, flat_keywords, hierarchical_keywords, *, compared_photo=None):
+    """Reduce ``Birds|Raptors|Osprey`` to ``Osprey`` when the library asks for it.
+
+    Lightroom exports a keyword's parents both as a path and as flat keywords
+    of their own, so both lists lose them. A parent that is also a keyword in
+    its own right (the last part of another path) stays. A path the library
+    already holds, or that was merged or moved, is kept as a path: reading it
+    files the photo under the existing keyword and creates no group. Returns both lists unchanged while
+    ``import_keyword_parents`` is on, else ``(flat_set, hierarchical_list)``
+    with every path's own keyword in the flat set.
+
+    ``compared_photo`` is for callers that treat a name missing from the
+    result as gone from the file: parents that photo is tagged with stay.
+    """
+    paths = [
+        parts for parts in (entry.split('|') for entry in hierarchical_keywords)
+        if all(keyword_match_key(part) for part in parts)
+    ]
+    if not paths or db.effective_config().get('import_keyword_parents', True):
+        return flat_keywords, hierarchical_keywords
+    own = {keyword_match_key(parts[-1]): parts[-1] for parts in paths}
+    parents = {keyword_match_key(part) for parts in paths for part in parts[:-1]} - own.keys()
+    if compared_photo is not None:
+        parents -= {keyword_match_key(k['name']) for k in db.photo_keywords.get_for_photo(compared_photo)}
+    flat = {name for name in flat_keywords if keyword_match_key(name) not in parents}
+    present = {keyword_match_key(name) for name in flat}
+    flat.update(name for key, name in own.items() if key not in present)
+    return flat, [
+        '|'.join(parts) for parts in paths
+        if resolve_import_path(db.keyword_merges, parts) is not None or db.keyword_tree.id_at_path(parts) is not None
+    ]
+
+
 def drop_stale_vireo_location_keywords(db, photo_id, xmp_path,
                                        flat_keywords, hierarchical_keywords, *,
                                        location_metadata=None):

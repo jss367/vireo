@@ -59,7 +59,7 @@ def _namespace(*, ownership="hier", failure_at=None, initial_error=None):
     # A memory tree has no document retrieval URI to register.
     ns["_register_document_uri"] = lambda *args: None
     for name, functions in (
-        ("keyword_identity.py", {"drop_stale_vireo_location_keywords"}),
+        ("keyword_identity.py", {"drop_parent_keywords", "drop_stale_vireo_location_keywords"}),
         ("sync.py", {"_read_sidecar_keywords"}),
         ("scanner/keywords.py", {"_import_keywords_for_photo"}),
     ):
@@ -71,7 +71,8 @@ def _namespace(*, ownership="hier", failure_at=None, initial_error=None):
     ns["_import_photo_versions"] = lambda db, pid, path: None
     # An ordinary (local) scan: stats and sidecars are read at the path.
     ns["current_source"] = FileSource
-    db =SimpleNamespace(
+    db = SimpleNamespace(
+        effective_config=dict,
         locations=SimpleNamespace(has_pending_change=lambda photo_id: True),
         pending_changes=SimpleNamespace(keyword_removal_keys=lambda *args, **kwargs: set()),
     )

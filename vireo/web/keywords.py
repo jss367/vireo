@@ -4,7 +4,7 @@ The ``/api/keywords/*`` routes back the Keywords page and the keyword
 pickers: listing (``/api/keywords``, ``/api/keywords/all``), identity
 grouping and location-match reconciliation, merge preview/apply,
 case-insensitive duplicate detection and cleanup, and per-keyword rename,
-retype and delete. Renames and deletes queue the XMP sidecar changes the
+retype, move to the top level and delete. Renames and deletes queue the XMP sidecar changes the
 edit implies (``keyword_add`` / ``keyword_remove`` and, for location
 keywords, a ``location`` change for every descendant-tagged photo).
 
@@ -387,6 +387,18 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
         merged = clean_keywords_with_history(db)
         log.info("Keyword cleanup: merged %d duplicates", merged)
         return jsonify({"ok": True, "merged": merged})
+
+    @blueprint.route("/api/keywords/top-level", methods=["POST"])
+    def api_move_keywords_to_top_level() -> ResponseReturnValue:
+        from keyword_identity import move_to_top_level
+        body = request.get_json(silent=True)
+        ids = body.get("keyword_ids") if isinstance(body, dict) else None
+        if not isinstance(ids, list) or not ids or any(type(kid) is not int for kid in ids):
+            return json_error("keyword_ids must be a list of integers", 400)
+        db = get_db()
+        with db.transaction():
+            moved, blocked = move_to_top_level(db, ids)
+        return jsonify({"moved": moved, "blocked": blocked})
 
     @blueprint.route("/api/keywords/<int:keyword_id>", methods=["PUT"])
     def api_update_keyword(keyword_id: int) -> ResponseReturnValue:
