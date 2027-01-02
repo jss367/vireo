@@ -509,7 +509,8 @@ function prepareCullPane(side, id) {
       const retry = document.createElement('button');
       retry.className = 'browse-compare-btn';
       retry.textContent = 'Try again';
-      retry.addEventListener('click', () => {
+      retry.addEventListener('click', event => {
+        event.stopPropagation();
         // Force the viewer to assign a source even if it had loaded an original.
         delete image.dataset.originalLoaded;
         renderCullComparison();
@@ -797,20 +798,8 @@ export async function deleteCullRejected() {
   }
 }
 
-export function initializeCullFavorites() {
-  var overlay = /** @type {HTMLElement} */ (document.getElementById('browseCompareOverlay'));
-  /** @type {HTMLElement} */ (overlay.querySelector('.browse-compare-title')).textContent = 'Compare with favorite';
-  var referenceSelect = document.createElement('select');
-  referenceSelect.id = 'cullCompareReference';
-  referenceSelect.setAttribute('aria-label', 'Favorite reference');
-  /** @type {HTMLElement} */ (overlay.querySelector('.browse-compare-title')).after(referenceSelect);
-  for (const side of ['A', 'B']) {
-    const status = document.createElement('span');
-    status.id = 'cullCompareStatus' + side;
-    status.setAttribute('role', 'status');
-    document.getElementById('browseCompareWrap' + side)?.append(status);
-  }
-  addCullCompareBadges();
+/** @param {HTMLElement} overlay */
+function addCullCompareActions(overlay) {
   var actions = document.createElement('div');
   actions.className = 'cull-compare-actions';
   [['keep', 'Add to favorites'], ['review', 'Keep undecided'], ['reject', 'Reject']].forEach(function(entry) {
@@ -829,6 +818,23 @@ export function initializeCullFavorites() {
   });
   actions.prepend(inspect);
   overlay.querySelectorAll('.browse-compare-pane')[1]?.appendChild(actions);
+}
+
+export function initializeCullFavorites() {
+  var overlay = /** @type {HTMLElement} */ (document.getElementById('browseCompareOverlay'));
+  /** @type {HTMLElement} */ (overlay.querySelector('.browse-compare-title')).textContent = 'Compare with favorite';
+  var referenceSelect = document.createElement('select');
+  referenceSelect.id = 'cullCompareReference';
+  referenceSelect.setAttribute('aria-label', 'Favorite reference');
+  /** @type {HTMLElement} */ (overlay.querySelector('.browse-compare-title')).after(referenceSelect);
+  for (const side of ['A', 'B']) {
+    const status = document.createElement('span');
+    status.id = 'cullCompareStatus' + side;
+    status.setAttribute('role', 'status');
+    document.getElementById('browseCompareWrap' + side)?.append(status);
+  }
+  addCullCompareBadges();
+  addCullCompareActions(overlay);
   var controller = createBrowseCompare({
     findPhoto(id) {
       // The saved flag can disagree with a pending decision shown on the badge.

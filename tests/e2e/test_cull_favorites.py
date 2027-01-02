@@ -395,6 +395,7 @@ def test_failed_reference_blocks_decisions_until_retry(live_server, page):
     left.get_by_role('button', name='Try again').click()
     expect(reject).to_be_enabled()
     expect(page.locator('#browseCompareImgA')).to_be_visible()
+    expect(page.locator('.browse-compare-zoom-badge')).to_have_text(['Fit', 'Fit'])
     reject.click()
     assert page.evaluate('cullState.cullRejectKeepers') == {'8': 2}
 
@@ -883,7 +884,11 @@ def test_compare_retains_detail_while_originals_change_or_fail(live_server, page
     previews, originals = [], []
     page.route('**/photos/8/original', lambda route: delayed.append(route))
     page.route('**/photos/9/full', lambda route: previews.append(route))
-    page.route('**/photos/9/original', lambda route: originals.append(route))
+    # Chromium can request the same original again for the visible image after
+    # the preload finishes. Delay only the preload and serve both the same frame.
+    original = _frame(2400)
+    page.route('**/photos/9/original', lambda route: route.fulfill(content_type='image/jpeg', body=original))
+    page.route('**/photos/9/original', lambda route: originals.append(route), times=1)
     _open(page, live_server)
     _card(page, 1).get_by_role('button', name='Select reference:', exact=False).click()
     page.evaluate("""() => {
@@ -909,7 +914,7 @@ def test_compare_retains_detail_while_originals_change_or_fail(live_server, page
     page.wait_for_function('window.decodingNextPreview')
     expect(right).to_be_hidden()
     expect(reject).to_be_disabled()
-    originals[0].fulfill(content_type='image/jpeg', body=_frame(2400))
+    originals[0].fulfill(content_type='image/jpeg', body=original)
     expect(right).to_be_visible()
     expect(reject).to_be_enabled()
     expect(page.locator('#cullCompareStatusB')).to_be_empty()
