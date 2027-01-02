@@ -3,7 +3,6 @@
 import contextlib
 import logging
 import os
-import sqlite3
 import tempfile
 from datetime import UTC, datetime
 from functools import partial
@@ -25,6 +24,7 @@ from render_fingerprint import cache_matches, cache_save_options
 from render_source import (
     camera_rendering_source,
     recipe_render_source,
+    record_working_copy_failure,
     thumbnail_source_dimensions_are_acceptable,
 )
 from render_source import (
@@ -255,14 +255,8 @@ def _retry_thumbnail_with_companion(
         "Thumbnail RAW decode failed for photo %s; falling back to companion JPEG",
         photo_id,
     )
-    file_mtime = _photo_value(photo, "file_mtime")
-    if file_mtime is not None and photo_id is not None and not getattr(db, "closed", True):
-        try:
-            db.working_copies.mark_raw_decode_failed(photo_id, file_mtime)
-            db.commit()
-        except sqlite3.Error:
-            # Without the marker the RAW decode is simply retried next time.
-            log.warning("Could not record RAW decode failure for photo %s", photo_id, exc_info=True)
+    if not getattr(db, "closed", True):
+        record_working_copy_failure(db, photo, source_path)
     recipe_kwargs = {"recipe": recipe} if recipe else {}
     if recipe:
         recipe_kwargs["original_path"] = os.path.join(folder_path, photo["filename"])
@@ -298,14 +292,8 @@ def _retry_thumbnail_with_working_copy(
         "working copy",
         photo_id,
     )
-    file_mtime = _photo_value(photo, "file_mtime")
-    if file_mtime is not None and photo_id is not None and not getattr(db, "closed", True):
-        try:
-            db.working_copies.mark_raw_decode_failed(photo_id, file_mtime)
-            db.commit()
-        except sqlite3.Error:
-            # Without the marker the RAW decode is simply retried next time.
-            log.warning("Could not record RAW decode failure for photo %s", photo_id, exc_info=True)
+    if not getattr(db, "closed", True):
+        record_working_copy_failure(db, photo, source_path)
     recipe_kwargs = {"recipe": recipe, "native_size": _recipe_source_dimensions(photo), "camera_metadata": photo, "original_path": source_path}
     return generate_thumbnail(
         photo_id,

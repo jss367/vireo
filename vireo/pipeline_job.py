@@ -19,7 +19,6 @@ import logging
 import math
 import os
 import queue
-import sqlite3
 import tempfile
 import threading
 import time
@@ -55,6 +54,7 @@ from render_source import (
 )
 from render_source import (
     recipe_render_source,
+    record_working_copy_failure,
 )
 from render_source import (
     recipe_source_dimensions as _recipe_source_dimensions,
@@ -969,16 +969,7 @@ def _retry_thumbnail_with_companion(
         "falling back to companion JPEG",
         photo_id,
     )
-    file_mtime = _photo_value(photo, "file_mtime")
-    if file_mtime is not None:
-        try:
-            thread_db.working_copies.mark_raw_decode_failed(
-                photo_id, file_mtime,
-            )
-            thread_db.commit_with_retry()
-        except sqlite3.Error:
-            # Without the marker the RAW decode is simply retried next time.
-            log.warning("Could not record RAW decode failure for photo %s", photo_id, exc_info=True)
+    record_working_copy_failure(thread_db, photo, raw_source_path)
     recipe_kwargs = {"recipe": recipe} if recipe else {}
     if recipe:
         recipe_kwargs["camera_metadata"] = photo
@@ -1013,16 +1004,7 @@ def _retry_thumbnail_with_working_copy(
         "falling back to near-full JPEG working copy",
         photo_id,
     )
-    file_mtime = _photo_value(photo, "file_mtime")
-    if file_mtime is not None:
-        try:
-            thread_db.working_copies.mark_raw_decode_failed(
-                photo_id, file_mtime,
-            )
-            thread_db.commit_with_retry()
-        except sqlite3.Error:
-            # Without the marker the RAW decode is simply retried next time.
-            log.warning("Could not record RAW decode failure for photo %s", photo_id, exc_info=True)
+    record_working_copy_failure(thread_db, photo, raw_source_path)
     return generate_thumbnail(
         photo_id,
         wc_path,

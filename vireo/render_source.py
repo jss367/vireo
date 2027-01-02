@@ -28,6 +28,7 @@ import os
 import sqlite3
 from datetime import UTC, datetime
 
+from decode_failures import decode_failure_is_lasting
 from exif_orientation import exif_orientation, orientation_swaps_axes
 from image_loader import RAW_EXTENSIONS, get_canonical_image_path
 
@@ -541,7 +542,7 @@ def has_current_working_copy_failure(
     return age < WORKING_COPY_FAILURE_RETRY_SECONDS
 
 
-def record_working_copy_failure(db, photo, source_path=None):
+def record_working_copy_failure(db, photo, source_path=None, *, confirmed=False):
     """Persist a RAW extraction failure marker after a request-time retry.
 
     When :func:`has_current_working_copy_failure` returns False because the
@@ -552,9 +553,11 @@ def record_working_copy_failure(db, photo, source_path=None):
     expensive decode until the scanner runs. Mirrors the SQL the scanner writes
     on failure. No-op for non-RAW rows, rows without a recorded
     ``file_mtime``/``id``, source paths that are currently unavailable/offline,
-    or source paths that aren't the original RAW (e.g. a corrupt working-copy
-    JPEG) — a non-RAW decode failure isn't a RAW extraction failure and must not
-    stamp the RAW marker. Recorded with ``working_copy_failed_source='source'``
+    RAWs on a drive that dropped during the read
+    (:func:`decode_failures.decode_failure_is_lasting`, which ``confirmed``
+    says the caller already asked), or source paths that aren't the original
+    RAW (e.g. a corrupt working-copy JPEG) — a non-RAW decode failure isn't a
+    RAW extraction failure and must not stamp the RAW marker. Recorded with ``working_copy_failed_source='source'``
     so companion-source bypasses do not ignore fresh RAW failures.
     """
     filename = photo_value(photo, "filename") or ""
@@ -565,6 +568,8 @@ def record_working_copy_failure(db, photo, source_path=None):
             return
         if not os.path.exists(source_path):
             return
+        if not confirmed and not decode_failure_is_lasting(source_path):
+            return
 
     file_mtime = photo_value(photo, "file_mtime")
     photo_id = photo_value(photo, "id")
@@ -573,7 +578,7 @@ def record_working_copy_failure(db, photo, source_path=None):
 
     try:
         db.working_copies.mark_raw_decode_failed(photo_id, file_mtime)
-        db.commit()
+        db.commit_with_retry()
     except sqlite3.Error:
         log.debug(
             "Could not refresh working_copy_failed marker for photo %s",
