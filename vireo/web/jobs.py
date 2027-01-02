@@ -261,6 +261,16 @@ def create_jobs_blueprint(
             f"job cannot be resumed (status={job['status']})", 409,
         )
 
+    @blueprint.post("/api/jobs/<job_id>/run-next")
+    def api_job_run_next(job_id: str) -> ResponseReturnValue:
+        """Put a waiting job ahead of the others that wait with it."""
+        runner = get_runner()
+        if runner.run_next(job_id):
+            return jsonify({"run_next": True, "job_id": job_id})
+        if runner.get(job_id) is None:
+            return json_error("job not found", 404)
+        return json_error("This job is not waiting for its turn.", 409)
+
     @blueprint.post("/api/jobs/control")
     def api_jobs_control() -> ResponseReturnValue:
         body = request.get_json(silent=True) or {}
@@ -382,14 +392,12 @@ def create_jobs_blueprint(
             job["_start_time"] = time.time()
             thumb_cache_dir = get_thumb_cache_dir()
 
-            def cancelled() -> bool:
-                return ctx.runner.is_cancelled(job["id"])
-
-            return generate_all(
-                thread_db, thumb_cache_dir, progress_callback=progress_cb,
-                vireo_dir=media_root(thumb_cache_dir),
-                cancel_check=cancelled, volumes=SourceVolumes(ctx.runner, job, cancelled),
-            )
+            with ctx.runner.turn(job["id"]) as turn:
+                return generate_all(
+                    thread_db, thumb_cache_dir, progress_callback=progress_cb,
+                    vireo_dir=media_root(thumb_cache_dir),
+                    volumes=SourceVolumes(ctx.runner, job, turn.step_aside), turn=turn,
+                )
 
         return ctx.start("thumbnails", work, pausable=True)
 

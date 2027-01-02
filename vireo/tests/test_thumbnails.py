@@ -7,6 +7,7 @@ from library_setup import unlink_library_folders
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import pytest
 from PIL import Image
 from services import photo_ingest, workspace_folders
 
@@ -401,6 +402,47 @@ def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_phot
     assert wait_for_job_via_client(client, job_id)["status"] == "cancelled"
     render.assert_not_called()
     assert db.photos.get(pid)["thumb_path"] is None
+
+
+@pytest.mark.parametrize("cause", ["offline drive", "pause during the cache check"])
+def test_transfer_runs_while_a_thumbnail_job_waits(client_with_photo, photo_share, monkeypatch, tmp_path, cause):
+    """The job waits with no photo path in hand, then finds the moved photo."""
+    import thumbnails
+    from wait import wait_for_job_via_client, wait_for_job_via_runner
+
+    app, db, pid = client_with_photo
+    client, runner = app.test_client(), app._job_runner
+    if cause == "offline drive":
+        photo_share.online = False
+    else:
+        check = thumbnails._photos_needing_thumbnails
+
+        def pause_first(*args):
+            monkeypatch.setattr(thumbnails, "_photos_needing_thumbnails", check)
+            assert runner.pause_job(next(j["id"] for j in runner.list_jobs() if j["type"] == "thumbnails"))
+            return check(*args)
+
+        monkeypatch.setattr(thumbnails, "_photos_needing_thumbnails", pause_first)
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert paused["status"] == "paused", paused
+    folder = db.conn.execute("SELECT f.id, f.path FROM folders f JOIN photos p ON p.folder_id = f.id").fetchone()
+    moved = tmp_path / "nas"
+
+    def send(job):
+        os.rename(folder["path"], moved)
+        with db.transaction():
+            db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (str(moved), folder["id"]))
+        return {"ok": True}
+
+    transfer, *_ = runner.start_singleton(
+        "send-to-nas", send, singleton_key="archive", workspace_id=db.catalog_key, exclusive_workspace=True,
+    )
+    assert wait_for_job_via_runner(runner, transfer)["result"] == {"ok": True}
+    photo_share.online = True
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    job = wait_for_job_via_client(client, job_id)
+    assert (job["status"], job["result"]["generated"]) == ("completed", 1), job
 
 
 def test_offline_original_does_not_pause_a_photo_with_a_usable_working_copy(client_with_photo, photo_share):
@@ -2379,3 +2421,40 @@ def test_capture_load_errors_collects_only_the_inner_block(tmp_path):
         assert image_loader.load_image(missing) is None
     assert len(outer) == 1
     assert image_loader.load_image(missing) is None
+
+
+def test_generate_all_finds_photos_that_moved_while_it_stepped_aside(tmp_path, db):
+    """A NAS transfer can move the remaining photos to another folder."""
+    from thumbnails import generate_all
+
+    before, after = tmp_path / "staging", tmp_path / "nas"
+    before.mkdir()
+    folder = workspace_folders.add_folder(db, str(before))
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        Image.new("RGB", (60, 40), "green").save(before / name)
+        photo_ingest.add_photo(db, folder, name, ".jpg", 1000, 1.0)
+
+    class Turn:
+        checks = 0
+
+        def wanted(self):
+            self.checks += 1
+            return self.checks == 2
+
+        def checkpoint(self):
+            pass
+
+        def cancelled(self):
+            return False
+
+        def step_aside(self):
+            before.rename(after)
+            with db.transaction():
+                db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (str(after), folder))
+
+    progress = []
+    thumbs = tmp_path / "thumbs"
+    result = generate_all(db, str(thumbs), lambda *args: progress.append(args), turn=Turn())
+    assert (result["generated"], result["failed"]) == (3, 0)
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+    assert len(list(thumbs.glob("*.jpg"))) == 3

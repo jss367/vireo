@@ -421,6 +421,7 @@ POST         /api/jobs/<job_id>/published-site
 POST         /api/jobs/<job_id>/restart
 POST         /api/jobs/<job_id>/resume
 POST         /api/jobs/<job_id>/reveal-export
+POST         /api/jobs/<job_id>/run-next
 POST         /api/jobs/<job_id>/troubleshoot
 POST         /api/jobs/assign-locations
 POST         /api/jobs/audit

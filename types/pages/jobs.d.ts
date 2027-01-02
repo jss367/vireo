@@ -85,6 +85,9 @@ interface JobsRow {
   // Who started the job (job_runner/lineage.py) and repeated outcomes of a system task.
   origin?: 'user' | 'system'; parent_job_id?: string | null; reason?: string | null;
   repeat_count?: number; repeat_since?: string | null;
+  // Taking turns (job_runner/turns.py) and a queued Process run's place in line.
+  waiting_on?: {id: string; type: string; status: string}[]; parked?: boolean; wants_library?: boolean;
+  run_next_rank?: number; can_run_next?: boolean; queue_position?: number;
 }
 interface JobsSnapshot {history?: JobsRow[]; history_error?: string; active: JobsRow[];active_workspace_id?: number | null; workspace_names?: Record<number,string>;keeping_awake?:boolean}
 interface JobsPollLane {updated?:string;generation:number;pending:boolean;loaded:boolean;error:boolean;errorDetail:string;controller:AbortController|null}

@@ -9,7 +9,9 @@ reads and writes (``workspace_paths``: an import's sources and the folder it
 copies into, a chained Process run's photo folders) is admitted beside a
 transfer when none of them overlaps the transfer's trees; anything that does
 not declare them is refused, because it could reach any folder. A new
-transfer still waits for every other job in the library. This module
+transfer still waits for every other job in the library, except one that is
+parked between items (``job_runner.turns``): it asks the jobs that can step
+aside to do so when nothing else holds it back. This module
 decides admission on both sides and names whatever holds a workspace when it
 refuses.
 """
@@ -190,6 +192,9 @@ class WorkspaceReservations:
                 while True:
                     if job_id in self._control.cancelled or self._workers.shutting_down:
                         return False
+                    if self._control.is_pause_requested(job_id):
+                        # Nothing should step aside for a paused transfer.
+                        job["wants_library"] = False
                     # No filesystem work or reservation is held yet. Publish a
                     # genuine pause even while waiting for the producing jobs.
                     if self._control.wait_if_paused(job_id, publish_paused=True):
@@ -209,11 +214,15 @@ class WorkspaceReservations:
                                             if j.get("workspace_transfer_batch")), None)
                     blocking = [j for j in live
                                 if j.get("workspace_transfer_batch") != batch
+                                and not j.get("parked")
                                 and (not j.get("workspace_transfer_batch") or j.get("exclusive_workspace"))]
-                    if (not blocking and first_batch == batch
-                            and not self._queue.admissions.get(workspace_id)
-                            and not self.mutations.get(workspace_id)
-                            and not any(c.get("workspace_id") == workspace_id for c in self._queue.queued.values())):
+                    starting = (self._queue.admissions.get(workspace_id)
+                                or any(c.get("workspace_id") == workspace_id for c in self._queue.queued.values()))
+                    job["wants_library"] = (
+                        first_batch == batch and not starting and all(j.get("yields_turn") for j in blocking)
+                    )
+                    if (not blocking and first_batch == batch and not starting
+                            and not self.mutations.get(workspace_id)):
                         for sibling in live:
                             if sibling.get("workspace_transfer_batch") == batch:
                                 sibling["exclusive_workspace"] = True
@@ -233,6 +242,23 @@ class WorkspaceReservations:
                     self._pause_condition.wait(timeout=0.1)
             finally:
                 job.pop("waiting_on", None)
+                job["wants_library"] = False
+
+    def only_yielding_jobs_locked(self, workspace_id):
+        """Whether jobs hold the library, all of them able to step aside."""
+        active = self._active_locked(workspace_id)
+        return bool(active) and all(j.get("yields_turn") for j in active)
+
+    def _active_locked(self, workspace_id, parked=False):
+        """Live jobs that a new transfer has to wait for.
+
+        ``parked`` adds the jobs parked between items. Those watch for a
+        transfer before they go on, but not for a synchronous edit.
+        """
+        return [j for j in self._jobs.values()
+                if j.get("workspace_id") == workspace_id
+                and j.get("status") in ("running", "queued", "pausing", "paused")
+                and j.get("blocks_local_transitions", True) and (parked or not j.get("parked"))]
 
     def _transfer_blockers_locked(self, workspace_id, jobs):
         """Name what a waiting transfer waits for, as one phrase.
@@ -280,10 +306,7 @@ class WorkspaceReservations:
                  if edit else "Wait for {blockers} to finish before starting another job or change in this library."),
                 [], [exclusive_holder],
             )
-        active = [j for j in self._jobs.values()
-                  if j.get("workspace_id") == workspace_id
-                  and j.get("status") in ("running", "queued", "pausing", "paused")
-                  and j.get("blocks_local_transitions", True)]
+        active = self._active_locked(workspace_id, parked=mutation_label is not None)
         transfers = [j for j in active if j.get("exclusive_workspace")]
         conflict = None if defer_transfer_check else transfer_conflict(transfers, paths)
         if conflict is not None:

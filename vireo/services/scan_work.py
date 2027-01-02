@@ -444,12 +444,14 @@ class _ScanJobRun:
         log.info("Generating thumbnails...")
         self._publish(THUMBS, 0, 0, "Checking for new thumbnails...")
 
-        thumb_result = generate_all(
-            self.thread_db, self.config["THUMB_CACHE_DIR"],
-            progress_callback=self.thumb_cb, vireo_dir=self.vireo_dir,
-            cancel_check=self.cancel_check, photo_ids=self.thumbnail_ids,
-            volumes=SourceVolumes(self.runner, job, self.cancel_check),
-        )
+        # Every photo is cataloged by now, so a NAS transfer can go first.
+        with self.runner.turn(job["id"]) as turn:
+            thumb_result = generate_all(
+                self.thread_db, self.config["THUMB_CACHE_DIR"],
+                progress_callback=self.thumb_cb, vireo_dir=self.vireo_dir,
+                photo_ids=self.thumbnail_ids,
+                volumes=SourceVolumes(self.runner, job, turn.step_aside), turn=turn,
+            )
         from thumbnails import format_summary as thumb_summary
         summary = thumb_summary(thumb_result)
         if self.cancel_only_check():

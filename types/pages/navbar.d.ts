@@ -108,6 +108,7 @@ interface NavJob {
   parent_job_id?: string | null;
   reason?: string | null;
   counts_for_badge?: boolean;
+  waiting_on?: {id: string; type: string; status: string}[];
   cancellable?: boolean;
   workspace_id?: number | null;
   workspace_name?: string;

@@ -25,6 +25,7 @@ from job_runner.reservations import describe_job as describe_job
 from job_runner.reservations import describe_jobs as describe_jobs
 from job_runner.reservations import format_duration as format_duration
 from job_runner.steps import StepTree
+from job_runner.turns import JobTurns, Turn
 from job_runner.views import (
     new_job_dict,
     queued_lineage,
@@ -149,6 +150,7 @@ class JobRunner:
             self._lock, self._pause_condition, self._jobs, self._queue,
             self._control, self._workers,
         )
+        self._turns = JobTurns(self._pause_condition, self._jobs, self._control, self._workers)
         self._history = JobHistory(db.job_history.catalog_file() if db else None)
         self._checkpoints = JobCheckpointer(
             self._lock, self._jobs, self._history, self._workers,
@@ -654,6 +656,36 @@ class JobRunner:
         """
         return self._reservations.wait_for_workspace_transfer(job_id, on_blocked=on_blocked)
 
+    def turn(self, job_id, lane=None):
+        """A context manager for a loop that can step aside between items.
+
+        See ``job_runner.turns``. Jobs in the same ``lane`` run one at a time.
+        """
+        return Turn(self._turns, job_id, lane)
+
+    def run_next(self, job_id):
+        """Put a waiting job ahead of the others that wait with it.
+
+        Returns False when the job is not waiting for its turn.
+        """
+        with self._lock:
+            return (self._queue.run_next_locked(job_id, self._turns.next_rank_locked())
+                    or self._turns.run_next(job_id))
+
+    def _transfer_when_clear(self, work_fn):
+        """Run a transfer's work once the jobs ahead of it have stepped aside."""
+        def work(job):
+            def report(blockers):
+                self.push_event(job["id"], "progress", {
+                    "current": 0, "total": 0, "current_file": "",
+                    "phase": f"Waiting for {blockers} to step aside before sending to NAS",
+                })
+
+            if self.wait_for_workspace_transfer(job["id"], on_blocked=report):
+                return work_fn(job)
+            return None
+        return work
+
     def storage_transfer_active(self):
         """Whether a transfer currently needs priority over background I/O.
 
@@ -746,7 +778,8 @@ class JobRunner:
 
         An ``exclusive_workspace`` job is a NAS transfer; its
         ``workspace_paths`` are the trees it moves, and only jobs whose own
-        declared trees miss them may start while it runs (see ``start``).
+        declared trees miss them may start while it runs (see ``start``). It
+        waits when the only jobs in its way are ones that step aside.
         """
         resolved = self._resolve_lineage(lineage)
         # Compute the joined snapshot / register a new job under one lock
@@ -762,8 +795,10 @@ class JobRunner:
             blocks_local_transitions = _resolve_blocking(
                 job_type, blocks_local_transitions,
             )
+            # Jobs that can step aside never turn a transfer away.
+            waits = exclusive_workspace and self._reservations.only_yielding_jobs_locked(workspace_id)
             self._reservations.check_admission_locked(
-                workspace_id, blocks_local_transitions, exclusive_workspace,
+                workspace_id, blocks_local_transitions, exclusive_workspace and not waits,
                 paths=None if exclusive_workspace else workspace_paths,
             )
             # No active singleton — register inline while still holding the
@@ -783,7 +818,10 @@ class JobRunner:
                 workspace_paths=workspace_paths,
                 lineage=resolved,
             )
-            job["exclusive_workspace"] = bool(exclusive_workspace)
+            job["exclusive_workspace"] = bool(exclusive_workspace and not waits)
+            if waits:
+                job["workspace_transfer_batch"] = job_id
+                work_fn = self._transfer_when_clear(work_fn)
             self._prune_finished_jobs()
             self._jobs[job_id] = job
             self._streams.open_locked(job_id)
@@ -962,7 +1000,7 @@ class JobRunner:
             ctx = self._queue.queued.get(job_id)
             if ctx is None:
                 return None
-            return synthesize_queued_view(job_id, ctx)
+            return synthesize_queued_view(job_id, ctx, self._queue.order_locked().index(job_id) + 1)
 
     def list_jobs(self):
         """List all tracked jobs (active, queued, and recently completed).
@@ -974,8 +1012,8 @@ class JobRunner:
         """
         with self._lock:
             jobs = [snapshot_job(j) for j in self._jobs.values()]
-            for job_id, ctx in self._queue.queued.items():
-                jobs.append(synthesize_queued_view(job_id, ctx))
+            for position, job_id in enumerate(self._queue.order_locked(), 1):
+                jobs.append(synthesize_queued_view(job_id, self._queue.queued[job_id], position))
             return jobs
 
     def get_history(self, db, limit=10, origin=None, *, job_id=None, hide_routine=False):

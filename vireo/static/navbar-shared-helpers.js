@@ -334,7 +334,8 @@ function isAttentionJob(job) {
 
 /** @param {NavJob} job */
 function isWaitingJob(job) {
-  return !!job && (job.status === 'queued' || job.status === 'pending');
+  return !!job && (job.status === 'queued' || job.status === 'pending' ||
+    (job.status === 'running' && !!job.waiting_on?.length));
 }
 
 async function nativeMenuCancelCurrentJob() {
@@ -1869,7 +1870,7 @@ function renderJobList(jobs) {
     // from jobs actually consuming the GPU.
     var isWaiting = isWaitingJob(j);
     var isPaused = j.status === 'pausing' || j.status === 'paused';
-    var waitingLabel = isPaused ? j.status : 'queued';
+    var waitingLabel = isPaused ? j.status : j.status === 'running' ? 'waiting' : 'queued';
     var dotBg = isPaused ? 'var(--warning, #d99a24)' :
       (isWaiting ? 'var(--text-muted)' : 'var(--accent)');
     html += '<div class="bp-compact-job" style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;">';
@@ -1895,7 +1896,7 @@ function updateSummary() {
   var summary = /** @type {HTMLElement} */ (document.getElementById('jobSummary'));
   var liveJobs = activeJobs.filter(isLiveJob);
   var attentionJobs = liveJobs.filter(countsForBadge);
-  var running = attentionJobs.filter(function(j) { return j.status === 'running'; });
+  var running = attentionJobs.filter(function(j) { return j.status === 'running' && !isWaitingJob(j); });
   var waiting = attentionJobs.filter(isWaitingJob);
   var paused = attentionJobs.filter(function(j) {
     return j.status === 'pausing' || j.status === 'paused';
@@ -1932,8 +1933,8 @@ function updateSummary() {
   // the running-job render path below.
   if (running.length === 0) {
     summary.textContent = waiting.length === 1
-      ? 'Processing queued'
-      : waiting.length + ' processing jobs queued';
+      ? formatJobType(waiting[0]?.type) + ' waiting'
+      : waiting.length + ' jobs waiting';
     return;
   }
 

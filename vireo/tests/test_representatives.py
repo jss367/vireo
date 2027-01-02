@@ -155,7 +155,7 @@ def test_share_drop_during_comparison_retries_species_on_resume(flock, monkeypat
     assert "/share" in paused["progress"]["pause_reason"]
     assert inspected == [old]
     assert not review.records(db, "pending")
-    assert not representative_jobs._review_lock.locked()
+    assert not client.application._job_runner._turns._holders
     photo_share.online = True
     assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
     job = wait_for_job_via_client(client, job_id)
@@ -163,6 +163,30 @@ def test_share_drop_during_comparison_retries_species_on_resume(flock, monkeypat
     assert job["result"]["suggested"] == 1
     assert job["result"]["unavailable"] == 0
     assert inspected[:2] == [old, old]
+
+
+def test_stepping_aside_restarts_the_species_from_fresh_rows(flock, monkeypatch):
+    """A NAS transfer may move the photos while the comparison is parked."""
+    from job_runner.turns import StepAside
+
+    _, db, cache, old, new = flock
+    parked, rows = [], []
+    load = review.entries
+    monkeypatch.setattr(review, "entries", lambda *args: rows.append(args) or load(*args))
+    calls = iter([False, False, True])
+
+    def checkpoint():
+        if next(calls, False):
+            raise StepAside()
+
+    stats = review.review(
+        db, cache, checkpoint, lambda *args: None, species=NAME, step_aside=lambda: parked.append(len(rows)),
+    )
+    assert parked == [1]
+    assert len(rows) == 2
+    assert stats["species"] == 1
+    (pair,) = review.records(db, "pending")
+    assert (pair["current"]["id"], pair["proposed"]["id"]) == (old, new)
 
 
 def test_offline_review_keeps_pending_comparison_on_cancel(flock, monkeypatch, photo_share):

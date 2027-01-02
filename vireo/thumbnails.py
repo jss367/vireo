@@ -6,6 +6,7 @@ import os
 import sqlite3
 import tempfile
 from datetime import UTC, datetime
+from functools import partial
 
 from app_paths import default_path, media_root
 from camera_denoise import uses_camera_profile
@@ -17,6 +18,8 @@ from image_loader import (
     get_canonical_image_path,
     load_image,
 )
+from job_runner.turns import StepAside
+from job_runner.work_control import JobCancelled
 from PIL import Image
 from render_fingerprint import cache_matches, cache_save_options
 from render_source import (
@@ -610,8 +613,46 @@ def _render_batch_photo(db, photo, cache_dir, size, quality, vireo_dir, folders,
     return result
 
 
+def _thumbnail_work(db, cache_dir, photo_ids, cancel_check, turn):
+    """The photos in scope, the ones to render (``None`` if cancelled) and their folders.
+
+    Stepping aside starts the check again, because a transfer may have moved
+    the photos.
+    """
+    try:
+        while True:
+            if photo_ids is None:
+                photos = db.photos.list_page(per_page=999999)
+                folders = db.folders.paths_by_id({p["folder_id"] for p in photos})
+            else:
+                photos = db.photos.scan_thumbnail_rows(photo_ids)
+                folders = {p["folder_id"]: p["folder_path"] for p in photos}
+            check = turn.checkpoint if turn else cancel_check
+            try:
+                return photos, _photos_needing_thumbnails(db, photos, cache_dir, check, folders), folders
+            except StepAside:
+                turn.step_aside()
+    except JobCancelled:
+        return photos, None, folders
+
+
+def _step_aside(db, wait, needed, done, volumes):
+    """Park in ``wait``, then read the remaining photos again.
+
+    A transfer may have moved them to another folder. ``needed`` keeps its
+    finished photos in front, so the caller's position still holds.
+    """
+    remaining = [photo["id"] for photo in needed[done:]]
+    wait()
+    if volumes:
+        volumes.roots.clear()
+    rows = {row["id"]: row for row in db.photos.scan_thumbnail_rows(remaining)}
+    photos = [rows[photo_id] for photo_id in remaining if photo_id in rows]
+    return [*needed[:done], *photos], {row["folder_id"]: row["folder_path"] for row in photos}
+
+
 def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=None,
-                 cancel_check=None, *, photo_ids=None, volumes=None):
+                 cancel_check=None, *, photo_ids=None, volumes=None, turn=None):
     """Generate thumbnails for photos that don't have one yet.
 
     Only processes photos missing thumbnails, so re-running is fast.
@@ -624,6 +665,8 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
         vireo_dir: media directory for working copies
         photo_ids: photos reported by a scan, or None for library maintenance
         volumes: pause the job and retry the same photo on a source outage
+        turn: a ``job_runner.turns.Turn`` to step aside with between photos.
+            It also handles pause and cancel, in place of ``cancel_check``.
     """
     import config as cfg
     user_cfg = config or cfg.load()
@@ -632,15 +675,10 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
 
     os.makedirs(cache_dir, exist_ok=True)
 
-    if photo_ids is None:
-        photos = db.photos.list_page(per_page=999999)
-        folders = db.folders.paths_by_id({p["folder_id"] for p in photos})
-    else:
-        photos = db.photos.scan_thumbnail_rows(photo_ids)
-        folders = {p["folder_id"]: p["folder_path"] for p in photos}
-
-    # Filter to only photos needing thumbnails
-    needed = _photos_needing_thumbnails(db, photos, cache_dir, cancel_check, folders)
+    if turn:
+        # ``cancel_check`` can sleep through a pause without parking the job.
+        cancel_check = turn.cancelled
+    photos, needed, folders = _thumbnail_work(db, cache_dir, photo_ids, cancel_check, turn)
     if needed is None:
         return {"generated": 0, "skipped": 0, "failed": 0}
 
@@ -660,15 +698,23 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
     generated = 0
     failed = 0
     while generated + failed < total:
-        if cancel_check and cancel_check():
-            break
-        photo = needed[generated + failed]
-        try:
-            result_path = _render_batch_photo(
-                db, photo, cache_dir, thumb_size, thumb_quality, vireo_dir, folders, volumes,
-            )
-        except SourceOffline as outage:
-            volumes.pause(outage)
+        wait = turn.step_aside if turn and turn.wanted() else None
+        if not wait:
+            if cancel_check and cancel_check():
+                break
+            photo = needed[generated + failed]
+            try:
+                result_path = _render_batch_photo(
+                    db, photo, cache_dir, thumb_size, thumb_quality, vireo_dir, folders, volumes,
+                )
+            except SourceOffline as outage:
+                wait = partial(volumes.pause, outage)
+        if wait:
+            try:
+                needed, folders = _step_aside(db, wait, needed, generated + failed, volumes)
+            except JobCancelled:
+                break
+            total = len(needed)
             continue
         if result_path is not None:
             generated += 1

@@ -3,10 +3,12 @@
 import json
 import time
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import datetime
 
 from app_paths import media_root
 from highlights_payload import _row_bursts, confirmed_species_names, ranked_confirmed_species
+from job_runner.turns import StepAside
 from publication import Publication
 from publication_species import WebsiteSubjects
 from representative_feedback import PREFIX, choice, decision_signature, eligible, matches, preferences
@@ -119,6 +121,15 @@ def options(pair):
     return [pair, *pair.get("alternatives", [])]
 
 
+@contextmanager
+def _keeping_measurements(prepared):
+    """Save finished measurements even when the comparison stops halfway."""
+    try:
+        yield
+    finally:
+        prepared.save()
+
+
 def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volumes=None):
     photos = entry["photos"]
     first = photos[0]
@@ -147,27 +158,26 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volu
     if not stamps:
         return None, old_id, 0, len(ids)
     indexed = dict(zip(ids, stamps, strict=True))
-    candidates = run._candidates(field, False, db.photo_versions.publication_copies(ids), volumes=volumes)
-    old = next((c for c in candidates if c.pid == old_id), None)
-    if not old:
-        run.prepared.save()
-        return None, old_id, 0, len(ids) - len(candidates)
-    finalists = shortlist(candidates, old, bursts, touched)
-    first_pass = catalog_comparison([old.photo, *(c.photo for c in candidates if c is not old)], weights)
-    if first_pass:
-        challenger = next(c for c in candidates if c.pid == first_pass["proposed"]["id"])
-        if challenger not in finalists:
-            finalists.append(challenger)
-    subjects = WebsiteSubjects(db, checkpoint)
-    evidence = {}
-    for candidate in finalists:
-        checkpoint()
-        result = assess(
-            run, candidate, (entry.get("taxonomic_class") or {}).get("name"), inspect_frame, volumes=volumes,
-        )
-        if result:
-            evidence[candidate.pid] = dict(result, stamp=indexed[candidate.pid])
-    run.prepared.save()
+    with _keeping_measurements(run.prepared):
+        candidates = run._candidates(field, False, db.photo_versions.publication_copies(ids), volumes=volumes)
+        old = next((c for c in candidates if c.pid == old_id), None)
+        if not old:
+            return None, old_id, 0, len(ids) - len(candidates)
+        finalists = shortlist(candidates, old, bursts, touched)
+        first_pass = catalog_comparison([old.photo, *(c.photo for c in candidates if c is not old)], weights)
+        if first_pass:
+            challenger = next(c for c in candidates if c.pid == first_pass["proposed"]["id"])
+            if challenger not in finalists:
+                finalists.append(challenger)
+        subjects = WebsiteSubjects(db, checkpoint)
+        evidence = {}
+        for candidate in finalists:
+            checkpoint()
+            result = assess(
+                run, candidate, (entry.get("taxonomic_class") or {}).get("name"), inspect_frame, volumes=volumes,
+            )
+            if result:
+                evidence[candidate.pid] = dict(result, stamp=indexed[candidate.pid])
     conflicts = {
         pid
         for pid, check in subjects.check(
@@ -204,46 +214,65 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volu
     return pair, old_id, checked, missed
 
 
-def review(db, cache, checkpoint, progress, touched=None, species=None, *, volumes=None):
+def review(db, cache, checkpoint, progress, touched=None, species=None, *, volumes=None, step_aside=None):
+    """Compare every species in scope and save each result as it finishes.
+
+    ``checkpoint`` may raise ``StepAside`` to ask for a stop. ``step_aside``
+    then parks the job, and the interrupted species starts again from fresh
+    rows, because a transfer may have moved its photos meanwhile.
+    """
     touched = set(touched) if touched is not None else None
-    checkpoint()
     # A decision while a different species was being measured must win over
     # this job's initial snapshot, even before we reach that species.
     revisions = db.meta.prefixed(PREFIX + "revision.")
     buckets = entries(db, touched, species)
+    keys = list(buckets)
     weights = ranking_weights(db, preferences(db))
     stats = dict(species=0, suggested=0, compared=0, unavailable=0)
-    for key, entry in buckets.items():
-        checkpoint()
-        progress(stats["species"], len(buckets), entry["species"])
+    position = 0
+    while position < len(keys):
+        key = keys[position]
         before = int(revisions.get(PREFIX + "revision." + key, 0))
-        burst_map = _row_bursts(entry["photos"])
-        # Never replace a pending suggestion with an incomplete comparison
-        # because the drive disappeared. A decision during the pause wins.
-        while read(db, "revision." + key, 0) == before:
-            try:
-                pair, old_id, checked, missed = compare(
-                    db, cache, entry, key, touched or set(), burst_map, weights, checkpoint, volumes=volumes,
+        try:
+            checkpoint()
+            # Never replace a pending suggestion with an incomplete comparison
+            # because the drive disappeared. A decision during the pause wins.
+            if key in buckets and read(db, "revision." + key, 0) == before:
+                progress(stats["species"], len(keys), buckets[key]["species"])
+                result = compare(
+                    db, cache, buckets[key], key, touched or set(), _row_bursts(buckets[key]["photos"]), weights,
+                    checkpoint, volumes=volumes,
                 )
-                break
-            except SourceOffline as outage:
-                volumes.pause(outage)
+                checkpoint()
+                _save_comparison(db, key, before, result, stats)
+        except SourceOffline as outage:
+            volumes.pause(outage)
+            buckets = entries(db, touched, species)
+        except StepAside:
+            step_aside()
+            if volumes:
+                volumes.roots.clear()
+            buckets = entries(db, touched, species)
         else:
-            continue
-        checkpoint()
-        with db.transaction(immediate=True):
-            if read(db, "revision." + key, 0) == before:
-                write(db, "pending." + key, pair)
-                write(db, "leader." + key, old_id)
-                write(db, "revision." + key, before + 1)
-                stats["suggested"] += bool(pair)
-        stats["species"] += 1
-        stats["compared"] += checked
-        stats["unavailable"] += missed
-    progress(stats["species"], len(buckets), "")
+            position += 1
+    progress(stats["species"], len(keys), "")
     with db.transaction():
         write(db, "last", {**stats, "at": datetime.now().isoformat(timespec="seconds")})
     return stats
+
+
+def _save_comparison(db, key, before, result, stats):
+    """Store one species' result unless a decision arrived while it was measured."""
+    pair, old_id, checked, missed = result
+    with db.transaction(immediate=True):
+        if read(db, "revision." + key, 0) == before:
+            write(db, "pending." + key, pair)
+            write(db, "leader." + key, old_id)
+            write(db, "revision." + key, before + 1)
+            stats["suggested"] += bool(pair)
+    stats["species"] += 1
+    stats["compared"] += checked
+    stats["unavailable"] += missed
 
 
 def pending(db, key, token, kind="pending"):

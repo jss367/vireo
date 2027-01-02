@@ -86,7 +86,9 @@ def active_archive_jobs(runner, workspace_id):
     return [j for j in runner.list_jobs()
             if j.get("workspace_id") == workspace_id
             and j.get("status") in LIVE_STATUSES
-            and j.get("blocks_local_transitions", True)]
+            and j.get("blocks_local_transitions", True)
+            # Jobs that step aside for a transfer; see job_runner.turns.
+            and not j.get("parked") and not j.get("yields_turn")]
 
 
 def _check_archive_mount_confirmation(identities, confirmed_identities):

@@ -390,6 +390,7 @@
       "POST /api/jobs/<job_id>/restart",
       "POST /api/jobs/<job_id>/resume",
       "POST /api/jobs/<job_id>/reveal-export",
+      "POST /api/jobs/<job_id>/run-next",
       "POST /api/jobs/cancel-queued",
       "POST /api/jobs/control",
       "POST /api/photos/open-external",

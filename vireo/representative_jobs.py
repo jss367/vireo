@@ -2,19 +2,17 @@
 
 import logging
 import sqlite3
-import threading
 from contextlib import closing
 
 from db import Database
 from job_runner.lineage import JobLineage
-from job_runner.work_control import SerializedWork
 from representative_review import read, review
 from source_volumes import SourceVolumes
 
 log = logging.getLogger(__name__)
 # Two jobs may arrive together, e.g. confirmation while processing a card.
-# Serialize the expensive model passes, keeping both scopes.
-_review_lock = threading.Lock()
+# The expensive model passes take turns, keeping both scopes.
+LANE = "species-comparison"
 
 
 def start(runner, path, catalog, cache, *, touched=None, species=None, lineage=None):
@@ -28,12 +26,14 @@ def start(runner, path, catalog, cache, *, touched=None, species=None, lineage=N
             )
 
         with (
-            SerializedWork(runner, job["id"], _review_lock) as control,
+            runner.turn(job["id"], LANE) as turn,
             closing(Database(path, initialize_schema=False)) as db,
         ):
             db.verify_catalog_key(catalog)
-            volumes = SourceVolumes(runner, job, control.checkpoint)
-            return review(db, cache, control.checkpoint, progress, touched, species, volumes=volumes)
+            volumes = SourceVolumes(runner, job, turn.step_aside)
+            return review(
+                db, cache, turn.checkpoint, progress, touched, species, volumes=volumes, step_aside=turn.step_aside,
+            )
 
     return runner.start(
         "representatives",

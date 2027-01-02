@@ -28,7 +28,7 @@ function harness() {
   context.window = context;
   vm.runInContext(readFileSync('vireo/static/vireo-eta.js', 'utf8'), context);
   Object.assign(context, context.VireoEta);
-  for (const name of ['state', 'format', 'lineage', 'import-retry', 'import-parts', 'outcome', 'job-card', 'list']) {
+  for (const name of ['state', 'format', 'lineage', 'import-retry', 'import-parts', 'outcome', 'turns', 'job-card', 'list']) {
     vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), context);
   }
   for (const name of ['bpActiveProgress', 'bpProgressPct', 'bpPhaseStep', 'bpPhaseCounts', 'bpCountText', 'bpIssueCounts', 'bpIssueText', 'bpIssueParts', 'isWaitingJob', 'renderJobList']) {
@@ -421,4 +421,32 @@ test('bulk controls skip queued, finishing and automatically paused jobs', () =>
     row({status: 'paused', pausable: true, progress: {pause_reason: 'Offline'}}));
   assert.deepEqual([...context.bulkTargets(jobs, 'pause')], ['running']);
   assert.deepEqual([...context.bulkTargets(jobs, 'resume')], ['pausing', 'paused']);
+});
+
+test('a job waiting for its turn says what it waits for and offers Run next', () => {
+  const {context} = harness();
+  const blocker = {id: 'big', type: 'representatives', status: 'running'};
+  const waiting = row({status: 'running', parked: true, can_run_next: true, waiting_on: [blocker]});
+  const card = context.renderJobCard(waiting);
+  assert.match(card, /job-detail-status waiting">Waiting</);
+  assert.match(card, /Waiting for representatives\. Goes ahead on its own/);
+  const sameType = context.renderJobCard({...waiting, type: 'representatives'});
+  assert.match(sameType, /Waiting for another representatives job\. Goes ahead on its own/);
+  assert.match(card, /data-run-next="job"/);
+  assert.match(context.renderListItem(waiting, 'active'), /job-list-item-dot waiting/);
+  assert.match(context.renderJobList([waiting]), /\(waiting\)/);
+
+  const chosen = context.renderJobCard({...waiting, can_run_next: false, run_next_rank: 1});
+  assert.match(chosen, /Runs next, as soon as representatives reaches/);
+  assert.doesNotMatch(chosen, /data-run-next/);
+
+  const transfer = context.renderJobCard({...waiting, parked: false, can_run_next: false, waiting_on: [blocker, {...blocker, type: 'scan'}]});
+  assert.match(transfer, /Waiting for representatives and scan to finish/);
+});
+
+test('a queued Process run shows its place in line', () => {
+  const {context} = harness();
+  const queued = row({type: 'pipeline', status: 'queued', queue_position: 3, can_run_next: true});
+  assert.match(context.renderJobCard(queued), /Number 3 in line to start/);
+  assert.match(context.renderJobCard({...queued, queue_position: 1, can_run_next: false}), /Next in line to start/);
 });

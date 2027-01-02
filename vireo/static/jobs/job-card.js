@@ -13,6 +13,7 @@ import { renderOutcome } from './outcome.js';
 import { renderMoveRoute } from './move-route.js';
 import { renderSourceCleanup } from './source-cleanup.js';
 import { renderRichStep } from './steps.js';
+import { renderRunNext, shownStatus, waitingText } from './turns.js';
 import {
   canRetryImportDirectToNas, escapeAttr, escapeHtml, formatDateTime, formatJobType, formatTime,
   importFailedBeforeStart,
@@ -28,7 +29,7 @@ import {
 }
 
 /** @param {JobsRow} job */ function renderJobControls(job) {
-  var html = '';
+  var html = renderRunNext(job);
   if (job.pausable && job.cancellable !== false && job.status === 'running') {
     html += '<button class="btn-pause" data-pause-job="' + escapeAttr(job.id) + '">Pause</button>';
   } else if (job.pausable && job.status === 'pausing') {
@@ -81,14 +82,17 @@ function renderCardHeader(job, options, isLive) {
   if (job.coverage_incomplete) {
     html += '<span class="job-detail-status partial">Completed with gaps</span>';
   } else {
-    const status = job.status === 'cancelled' ? 'Canceled' : job.status.charAt(0).toUpperCase() + job.status.slice(1);
-    html += '<span class="job-detail-status ' + escapeAttr(job.status) + '">' + escapeHtml(status) + '</span>';
+    const shown = shownStatus(job);
+    const status = shown === 'cancelled' ? 'Canceled' : shown.charAt(0).toUpperCase() + shown.slice(1);
+    html += '<span class="job-detail-status ' + escapeAttr(shown) + '">' + escapeHtml(status) + '</span>';
   }
   const controls = isLive ? renderJobControls(job) : '';
   html += job.type === 'audit'
     ? '<div class="job-audit-actions">' + auditLink(job) + controls + '</div>'
     : controls;
   html += '</div>';
+  const waiting = isLive ? waitingText(job) : '';
+  if (waiting) html += '<div class="job-turn-note">' + escapeHtml(waiting) + '</div>';
   if (isLive && (job.control_unavailable_reason || (!job.pausable && job.pause_unavailable_reason))) {
     html += '<div class="job-pause-banner">' + escapeHtml(job.control_unavailable_reason || job.pause_unavailable_reason) + '</div>';
   }
