@@ -3,6 +3,7 @@
 import pytest
 from playwright.sync_api import expect
 from services import photo_ingest
+from services.photo_review import PhotoReviewService
 
 
 def _open(live_server, page, path="/library"):
@@ -27,6 +28,80 @@ def _batch_writes(page):
     return writes
 
 
+def test_library_distinguishes_suggestions_and_confirms_a_reject_in_place(live_server, page):
+    review = PhotoReviewService(live_server["db"])
+    first, second = live_server["data"]["photos"][:2]
+    review.set_flag(first, "rejected", source="Assistant", reason="Soft focus")
+    review.set_flag(second, "rejected")
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    page.get_by_role("slider", name="Thumbnail size").press("Home")
+    page.evaluate("window.setTheme('vireo-gold')")
+    page.locator('.vf-shortcuts [data-value="rejected"]').click()
+    expect(cards).to_have_count(2)
+    suggested = cards.filter(has_text="hawk1.jpg")
+    confirmed = cards.filter(has_text="hawk2.jpg")
+    badge = suggested.locator(".lv-card-flag")
+    expect(badge).to_contain_text("Suggested reject")
+    expect(badge).to_have_css("border-style", "dashed")
+    expect(confirmed.locator(".lv-card-flag")).to_contain_text("Rejected")
+    expect(confirmed.locator(".lv-card-flag")).to_have_css("background-color", "rgb(192, 57, 43)")
+    assert badge.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+    page.locator(".vf-filters-btn").click()
+    panel = page.locator("#vireoFilterPopover")
+    panel.get_by_role("button", name="Suggested rejects", exact=True).click()
+    expect(cards).to_have_count(1)
+    expect(suggested).to_be_visible()
+    panel.get_by_role("button", name="Suggested rejects", exact=True).click()
+    panel.get_by_role("button", name="Confirmed rejects", exact=True).click()
+    expect(cards).to_have_count(1)
+    expect(confirmed).to_be_visible()
+    panel.get_by_role("button", name="Exclude rejected", exact=True).click()
+    expect(cards).to_have_count(3)
+    panel.get_by_role("button", name="All rejects", exact=True).click()
+    page.locator(".vf-done").click()
+    expect(cards).to_have_count(2)
+
+    suggested.locator("img").dblclick()
+    viewer = page.locator("#dialogBody")
+    expect(viewer.locator(".lv-flag-note")).to_contain_text("Soft focus")
+    viewer.get_by_role("button", name="Confirm reject").click()
+    expect(viewer.locator(".lv-reject")).to_have_attribute("aria-pressed", "true")
+    expect(viewer.locator(".lv-flag-note")).to_have_count(0)
+    expect(badge).to_contain_text("Rejected")
+    page.keyboard.press("ControlOrMeta+z")
+    expect(viewer.get_by_role("button", name="Confirm reject")).to_be_visible()
+    viewer.get_by_role("button", name="Clear suggested reject").click()
+    expect(badge).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(cards).to_have_count(1)
+    expect(confirmed).to_be_visible()
+
+
+def test_selection_separates_confirmed_and_suggested_rejects(live_server, page):
+    first, second = live_server["data"]["photos"][:2]
+    review = PhotoReviewService(live_server["db"])
+    review.set_flag(first, "rejected", source="Assistant")
+    review.set_flag(second, "rejected")
+    cards = _open(live_server, page)
+    suggested = cards.filter(has_text="hawk1.jpg")
+    confirmed = cards.filter(has_text="hawk2.jpg")
+    suggested.locator("input").check()
+    strip = page.locator("#selectionStrip")
+    flag = page.locator("#libraryInspector").get_by_label("Flag", exact=True)
+    expect(flag.locator("option:checked")).to_have_text("Suggested reject")
+    expect(strip.get_by_role("button", name="Confirm reject")).to_be_visible()
+    confirmed.locator("input").check()
+    expect(flag.locator("option:checked")).to_have_text("Mixed")
+    expect(strip.locator(".lv-reject")).to_have_attribute("aria-pressed", "false")
+    confirmed.locator("input").uncheck()
+    expect(flag.locator("option:checked")).to_have_text("Suggested reject")
+    flag.select_option("rejected")
+    expect(suggested.locator(".lv-card-flag")).to_contain_text("Rejected")
+    expect(strip.locator(".lv-reject")).to_have_attribute("aria-pressed", "true")
+
+
 def test_filters_panel_holds_every_preset_and_each_shows_as_a_removable_chip(live_server, page):
     cards = _open(live_server, page)
     expect(cards).to_have_count(5)
@@ -34,7 +109,8 @@ def test_filters_panel_holds_every_preset_and_each_shows_as_a_removable_chip(liv
     page.locator(".vf-filters-btn").click()
     quick = page.locator("#vireoFilterPopover .vf-quick")
     for name in (
-        "Unrated", "Picked", "Unflagged", "Rejected", "Exclude rejected", "With GPS", "Missing GPS",
+        "Unrated", "Picked", "Unflagged", "All rejects", "Exclude rejected", "Suggested rejects",
+        "Confirmed rejects", "With GPS", "Missing GPS",
         "With a place tag", "Missing place tag", "Missing species", "Exported", "Not yet exported",
         "Edited", "Not yet edited",
     ):
@@ -558,7 +634,8 @@ _STAR = '.vf-quick-rating .vf-star[data-rating="4"]'
 _PAIRS = [(_STAR, ".vf-unrated"), *(
     tuple(f'.vf-preset-groups [data-preset="{name}"]' for name in pair) for pair in (
         ("With GPS", "Missing GPS"), ("With a place tag", "Missing place tag"),
-        ("Exported", "Not yet exported"), ("Edited", "Not yet edited"), ("Rejected", "Exclude rejected")))]
+        ("Exported", "Not yet exported"), ("Edited", "Not yet edited"), ("All rejects", "Exclude rejected"),
+        ("Suggested rejects", "Exclude rejected"), ("Confirmed rejects", "Exclude rejected")))]
 
 
 def _rules(page):
@@ -646,7 +723,7 @@ def test_back_and_forward_step_through_panel_actions_one_at_a_time(live_server, 
 
 _OPPOSITES = {
     "With GPS": "Missing GPS", "With a place tag": "Missing place tag", "Exported": "Not yet exported",
-    "Edited": "Not yet edited", "Rejected": "Exclude rejected",
+    "Edited": "Not yet edited", "All rejects": "Exclude rejected",
 }
 _OPPOSITES |= {no: yes for yes, no in _OPPOSITES.items()}
 _YES, _NO = [True, 1, "1", "true"], [False, 0, "0", "false"]

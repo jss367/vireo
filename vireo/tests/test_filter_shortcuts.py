@@ -39,6 +39,13 @@ def test_stored_default_label_reads_with_the_current_wording():
     assert fs.normalize(stored)[0]["label"] == "No town yet"
 
 
+def test_older_reject_shortcut_still_covers_both_statuses_and_keeps_custom_labels():
+    stored = {"id": "flag_rejected", "label": "× Rejected", "group": "flag",
+              "rules": {"field": "flag", "op": "is", "value": "rejected"}}
+    assert fs.normalize([stored]) == [_by_id(fs.normalize(None))["flag_rejected"]]
+    assert fs.normalize([{**stored, "label": "My rejects"}])[0]["label"] == "My rejects"
+
+
 def test_kind_is_derived_from_the_rule_shape():
     entries = _by_id(fs.normalize(None))
     assert entries["missing_species"]["kind"] == "missing"
@@ -365,7 +372,7 @@ def test_label_falls_back_to_the_rule_and_is_bounded():
          "rules": {"field": "rating", "op": ">=", "value": 4}},
     ])
     assert entries[0]["label"] == "No species"
-    assert entries[1]["label"] == "Rejected"
+    assert entries[1]["label"] == "All rejects"
     assert len(entries[2]["label"]) == fs.MAX_LABEL_LEN
 
 

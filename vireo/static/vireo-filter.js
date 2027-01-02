@@ -50,8 +50,12 @@
     ['Flag', [
       ['Picked', { field: 'flag', op: 'is', value: 'flagged' }],
       ['Unflagged', { field: 'flag', op: 'is', value: 'none' }],
-      ['Rejected', { field: 'flag', op: 'is', value: 'rejected' }],
+      ['All rejects', { field: 'flag', op: 'is', value: 'rejected' }],
       ['Exclude rejected', { field: 'flag', op: 'is not', value: 'rejected' }],
+    ]],
+    ['Rejection status', [
+      ['Suggested rejects', { field: 'rejection_status', op: 'is', value: 'suggested' }],
+      ['Confirmed rejects', { field: 'rejection_status', op: 'is', value: 'confirmed' }],
     ]],
     ['Location', [
       ['With GPS', { field: 'has_gps', op: 'is', value: 1 }],
@@ -1589,6 +1593,10 @@
   // Two presets that together match no photo: yes and no on one field, or
   // ``is`` and ``is not`` on one value.
   function opposes(/** @type {FilterLeaf} */ a, /** @type {FilterLeaf} */ b) {
+    if (a.field === 'rejection_status' || b.field === 'rejection_status') {
+      const other = a.field === 'rejection_status' ? b : a;
+      return other.field === 'flag' && other.op === 'is not' && other.value === 'rejected';
+    }
     if (a === b || a.field !== b.field) return false;
     return a.op === b.op ? fieldType(a.field) === 'boolean' && a.value !== b.value : a.value === b.value;
   }
@@ -1598,11 +1606,14 @@
   }
 
   function togglePreset(/** @type {[string, FilterLeaf]} */ preset) {
-    const twin = PRESETS.find((other) => opposes(other[1], preset[1]));
     asOneStep(() => {
-      // "With GPS" and "Missing GPS" together match nothing, so choosing one
-      // takes the other off first.
-      if (twin && !presetActive(preset) && presetActive(twin)) toggleShortcut(presetShortcut(twin[0], twin[1]));
+      // Excluding rejects clears both rejection statuses. Other presets,
+      // such as "With GPS", can have just one opposite.
+      if (!presetActive(preset)) {
+        for (const other of PRESETS) {
+          if (opposes(other[1], preset[1]) && presetActive(other)) toggleShortcut(presetShortcut(...other));
+        }
+      }
       toggleShortcut(presetShortcut(preset[0], preset[1]));
     });
   }

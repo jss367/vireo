@@ -191,6 +191,13 @@
 #library .lv-card-flag { display:inline-flex; align-items:center; gap:3px; border-radius:4px; padding:0 5px; font-weight:600; }
 #library .lv-card-flag.lv-pick,
 #library .lv-flags .lv-pick[aria-pressed=true] { background:var(--success); color:var(--success-text); border-color:var(--success); }
+#library .lv-card-flag.lv-suggested-reject,
+#library .lv-flags .lv-suggested-reject {
+  color:var(--text-primary);
+  background:color-mix(in srgb, var(--warning) 17%, var(--bg-secondary));
+  border:1px dashed var(--warning);
+}
+#library .lv-card-flag.lv-suggested-reject { white-space:normal; text-align:left; }
 #library .lv-card-flag.lv-reject,
 #library .lv-flags .lv-reject[aria-pressed=true] { background:var(--danger); color:var(--danger-text); border-color:var(--danger); }
 #library .lv-card-rating { color:var(--text-primary); font-weight:600; }

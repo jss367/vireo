@@ -832,10 +832,12 @@ function cardInfo(row) {
   // Keep the flag and rating visible even when a long species name gets cut off.
   const flag = (!fields || fields.includes('flag')) && row.flag;
   const picked = flag === 'flagged';
-  const label = picked ? 'Picked' : flag === 'rejected' ? 'Rejected' : '';
+  const suggested = flag === 'rejected' && row.rejection_status === 'suggested';
+  const label = picked ? 'Picked' : suggested ? 'Suggested reject' : flag === 'rejected' ? 'Rejected' : '';
   if (label) {
-    const badge = node('span',label,'lv-card-flag ' + (picked ? 'lv-pick' : 'lv-reject'));
-    const icon = node('span',picked ? '⚑' : '✕');
+    const style = picked ? 'lv-pick' : suggested ? 'lv-suggested-reject' : 'lv-reject';
+    const badge = node('span',label,'lv-card-flag ' + style);
+    const icon = node('span',picked ? '⚑' : suggested ? '?' : '✕');
     icon.setAttribute('aria-hidden','true');
     badge.prepend(icon);
     info.append(badge);
@@ -898,6 +900,7 @@ function review(ids, edit, {toggle = true} = {}) {
       rows.forEach((row, i) => {
         if (!targets.has(row.id)) return;
         row[edit.action] = edit.value;
+        if (edit.action === 'flag') row.rejection_status = edit.value === 'rejected' ? 'confirmed' : '';
         const card = cards.item(i);
         if (card) tint(card,row);
         card?.querySelector('small')?.replaceWith(cardInfo(row));
@@ -1275,7 +1278,11 @@ function selectionStrip() {
   const rows = (result.photos || []).filter(/** @param {Data} p */ p=>selected.has(p.id));
   const shared = (/** @type {string} */ field) => rows.length === ids.length &&
     rows.every(/** @param {Data} p */ p=>p[field] === rows[0][field]) ? rows[0][field] : null;
-  marks.fill({rating:shared('rating'),flag:shared('flag'),color_label:shared('color_label')});
+  // A mixed selection must not offer to clear everyone's flag as if all rejects were confirmed.
+  const flag = shared('flag');
+  const status = shared('rejection_status');
+  marks.fill({rating:shared('rating'),flag:flag === 'rejected' && !status ? null : flag,
+    rejection_status:status, color_label:shared('color_label')});
   const tools = node('div','','lv-tools');
   if (ids.length > 1) tools.append(button('Compare',()=>compare(ids)),button('Burst',()=>burst(ids)));
   tools.append(button('Edit',()=>openDetails(ids,'edit')),button('Export',()=>previewAction('export',ids),'lv-primary'));

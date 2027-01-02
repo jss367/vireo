@@ -85,7 +85,7 @@ function chartRow(row,key,total,browse) {
     return bar(label,row.count,total,()=>browse({field:'rating',op:'is',value:row.rating || 0}));
   }
   if (key === 'flags') {
-    const label = row.flag === 'flagged' ? 'Picked' : row.flag === 'rejected' ? 'Rejected' : 'Unflagged';
+    const label = row.flag === 'flagged' ? 'Picked' : row.flag === 'rejected' ? 'All rejects' : 'Unflagged';
     return bar(label,row.count,total,()=>browse({field:'flag',op:'is',value:row.flag || 'none'}));
   }
   const label = row.label || row.name;

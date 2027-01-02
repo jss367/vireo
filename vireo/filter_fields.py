@@ -18,7 +18,7 @@ ENUM_OPS = ["in", "not_in", "is", "is not"]
 BOOLEAN_OPS = ["is"]
 
 FLAG_VALUES = ["flagged", "none", "rejected"]
-FLAG_LABELS = {"flagged": "Picked", "none": "Unflagged", "rejected": "Rejected"}
+FLAG_LABELS = {"flagged": "Picked", "none": "Unflagged", "rejected": "All rejects"}
 COLOR_VALUES = ["red", "yellow", "green", "blue", "purple"]
 # ``reviewed`` is a distinct persisted status the review UI sets via
 # ``/api/predictions/<id>/reviewed`` (``update_prediction_status(id,
@@ -91,6 +91,10 @@ FILTER_FIELDS = {
                      [">=", "<=", "is", "is not", "between"], changed_by=[]),
     "flag": _field("Flag", "Organization", "enum", ENUM_OPS,
                    values=FLAG_VALUES, labels=FLAG_LABELS, changed_by=[]),
+    "rejection_status": _field("Rejection status", "Organization", "enum", ENUM_OPS,
+                               values=["suggested", "confirmed"],
+                               labels={"suggested": "Suggested", "confirmed": "Confirmed"},
+                               pages=["browse"], changed_by=[]),
     "color_label": _field("Color label", "Organization", "enum", ENUM_OPS,
                           values=COLOR_VALUES, changed_by=[]),
     "keyword": _field("Keyword", "Organization", "text",

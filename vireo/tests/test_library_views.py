@@ -7,6 +7,7 @@ import time
 import pytest
 from repositories.audit_coverage import RULES
 from services import photo_ingest, workspace_folders
+from services.photo_review import PhotoReviewService
 
 
 def view(**kw):
@@ -42,6 +43,52 @@ def post(client, **opts):
     result = client.post("/api/library/resolve", json=opts)
     assert result.status_code == 200, result.get_json()
     return result.get_json()
+
+
+def test_library_reject_filters_follow_live_attribution_across_pages_and_undo(shared):
+    client, db, _, remote, _ = shared
+    review = PhotoReviewService(db)
+    review.set_flag(1, "rejected")
+    review.set_flag(2, "rejected", source="Assistant", reason="Soft focus")
+    review.set_flag(3, "none")
+    # An older catalog flag has no known author.
+    with db.transaction():
+        db.photo_review.set_flag(remote, "rejected")
+
+    def status(value, op="is"):
+        return view(rules=[{"field": "rejection_status", "op": op, "value": value}])
+
+    def matches(scope):
+        return set(post(client, view=scope, ids_only=True)["ids"])
+
+    all_rejects = view(rules=[{"field": "flag", "op": "is", "value": "rejected"}])
+    assert matches(all_rejects) == {1, 2, remote}
+    assert matches(status("confirmed")) == {1}
+    assert matches(status(["suggested"], "in")) == {2, remote}
+    assert matches(status(["confirmed", "suggested"], "not_in")) == matches(view()) - {1, 2, remote}
+    assert matches(status("confirmed", "is not")) == matches(view()) - {1}
+    for stacks in (False, True):
+        cards = post(client, view=all_rejects, stacks=stacks)["photos"]
+        assert {p["id"]: p["rejection_status"] for p in cards} == {1: "confirmed", 2: "suggested", remote: "suggested"}
+    page = post(client, view=status("suggested"), size=1, page=2)
+    assert page["total"] == 2 and len(page["photos"]) == 1
+    assert page["photos"][0]["rejection_status"] == "suggested"
+    details = post(client, view=view(), photo_id=2)
+    assert details["rejection_status"] == "suggested" and details["flag_note"]["source"] == "Assistant"
+    inspector = client.post("/api/library/inspector", json=dict(view=view(), selection=[1, 2])).get_json()
+    assert inspector["rejection_statuses"] == ["confirmed", "suggested"]
+
+    # Accepting a suggestion changes the attribution even though the raw flag stays the same.
+    body = dict(view=status("suggested"), selection=[2], action="flag")
+    token = client.post("/api/library/preview", json=body).get_json()["token"]
+    assert client.post("/api/batch/flag", json={"library_manifest": token, "flag": "rejected"}).status_code == 200
+    assert matches(status("confirmed")) == {1, 2}
+    assert matches(status("suggested")) == {remote}
+    assert post(client, view=view(), photo_id=2)["rejection_status"] == "confirmed"
+    assert client.post("/api/undo").status_code == 200
+    assert matches(status("suggested")) == {2, remote}
+    assert client.post("/api/redo").status_code == 200
+    assert matches(status("confirmed")) == {1, 2}
 
 
 def test_browse_activity_tracks_committed_edits_without_imports(shared):

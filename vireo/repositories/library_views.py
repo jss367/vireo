@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 from repositories.collections import PHOTO_SORT_ORDERS, STACK_COVER_ORDER, CollectionRepository, species_keyword_from
 from repositories.keyword_identity_sql import identity_sql
 from repositories.navigation import date_counts
+from repositories.photo_review import REJECTION_STATUS_SQL
 from repositories.photo_sql import (
     LIBRARY_VISIBLE as _VISIBLE,
 )
@@ -320,8 +321,9 @@ class LibraryRepository:
     def details(self, rel, photo_id):
         row = self.conn.execute(
             f"""
-            SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, p.camera_model,
-                   p.camera_make, p.lens, p.width, p.height, p.file_size, p.companion_path,
+            SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag,
+                   {REJECTION_STATUS_SQL} AS rejection_status, p.camera_model, p.camera_make, p.lens,
+                   p.width, p.height, p.file_size, p.companion_path,
                    COALESCE(p.focal_length, CASE WHEN json_valid(p.exif_data)
                        THEN json_extract(p.exif_data, '$.EXIF.FocalLength') END) AS focal_length,
                    COALESCE(p.aperture, CASE WHEN json_valid(p.exif_data)
@@ -460,7 +462,20 @@ class LibraryRepository:
                        if "_stack_lead_prediction_confidence" in item else {}),
                 }
             )
+        self.attach_rejection_status(result)
         return {"photos": result, "card_total": total, "page": page}
+
+    def attach_rejection_status(self, rows):
+        """Look up only the rejected cards after paging, including stack covers."""
+        rejected = {row["id"]: row for row in rows if row["flag"] == "rejected"}
+        if not rejected:
+            return
+        for pid, status in self.conn.execute(
+            f"""SELECT p.id, {REJECTION_STATUS_SQL} FROM photos p
+                WHERE p.id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(list(rejected)),),
+        ):
+            rejected[pid]["rejection_status"] = status
 
     def retained(self, rel, ids):
         """Recheck a small batch without returning every ID in a large library."""

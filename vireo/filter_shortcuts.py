@@ -96,7 +96,7 @@ DEFAULT_SHORTCUTS = [
      "rules": {"field": "flag", "op": "is", "value": "flagged"}},
     {"id": "flag_unflagged", "label": "– Unflagged", "group": "flag",
      "rules": {"field": "flag", "op": "is", "value": "none"}},
-    {"id": "flag_rejected", "label": "× Rejected", "group": "flag",
+    {"id": "flag_rejected", "label": "× All rejects", "group": "flag",
      "rules": {"field": "flag", "op": "is", "value": "rejected"}},
 ]
 
@@ -104,6 +104,7 @@ DEFAULT_SHORTCUTS = [
 # save, so an install that never renamed the button still holds the earlier
 # text; it reads with the current default. A label the user typed is kept.
 RETIRED_DEFAULT_LABELS = {
+    ("flag_rejected", "× Rejected"): "× All rejects",
     ("missing_location", "Missing location tag"): "Missing place tag",
 }
 
