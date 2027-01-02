@@ -85,12 +85,16 @@ def read_bundle(bundle, *, verify_pixels=True):
             or not isinstance(protocol.get('description'), str) or not protocol['description'].strip()):
         raise ValueError('Frozen evidence must declare its independent human review protocol')
     manifest['manifest_sha256'] = recorded
+    checked = {}
     for sample in manifest['samples']:
         for asset in sample['assets'].values():
             path = (bundle / asset['path']).resolve()
             if not path.is_relative_to(bundle) or path == bundle:
                 raise ValueError('Pixel asset leaves the evidence bundle')
-            if verify_pixels and file_digest(path) != asset['sha256']:
+            # Multiple proposals can share one large, unmarked source raster.
+            if verify_pixels and path not in checked:
+                checked[path] = file_digest(path)
+            if verify_pixels and checked[path] != asset['sha256']:
                 raise ValueError(f'Frozen pixels changed for {sample["sample_id"]}')
     return manifest
 

@@ -77,7 +77,7 @@ def catalog_sample(conn, requested):
     return photo, detection, box
 
 
-def save_assets(bundle, sid, image, box):
+def save_assets(bundle, sid, image, box, *, source_asset=None):
     directory = bundle / 'samples' / sid
     directory.mkdir(parents=True)
     width, height = image.size
@@ -87,7 +87,8 @@ def save_assets(bundle, sid, image, box):
     if rect[2] <= rect[0] or rect[3] <= rect[1]:
         raise ValueError('Selected box has no decoded pixels')
     crop = image.crop(rect)
-    image.save(directory / 'source.png')
+    if source_asset is None:
+        image.save(directory / 'source.png')
     crop.save(directory / 'region.png')
     context = image.copy()
     ImageDraw.Draw(context).rectangle(rect, outline='#ff3050', width=max(2, width // 500))
@@ -95,6 +96,9 @@ def save_assets(bundle, sid, image, box):
     context.save(directory / 'context.jpg', quality=92)
     assets = {}
     for key, filename in [('source', 'source.png'), ('region', 'region.png'), ('context', 'context.jpg')]:
+        if key == 'source' and source_asset is not None:
+            assets[key] = source_asset
+            continue
         path = directory / filename
         with Image.open(path) as asset:
             assets[key] = {'path': path.relative_to(bundle).as_posix(), 'sha256': file_digest(path),
@@ -137,19 +141,28 @@ def curate(db_path, specification, output):
     output.mkdir(parents=True)
     samples = []
     with tempfile.TemporaryDirectory(prefix='vireo-keeper-source-') as scratch:
+        previous = None
         for requested, photo, detection, box, source in observations:
             sid = requested.get('sample_id') or secrets.token_hex(6)
-            copied = Path(scratch) / ('source' + source.suffix)
-            # Hash the same copied bytes that are decoded; catalog hashes and
-            # model selections do not constitute independent visual labels.
-            shutil.copyfile(source, copied)
-            source_hash = file_digest(copied)
-            image, kind, source_camera = decode_source(copied)
-            rect, assets = save_assets(output, sid, image, box)
+            # Adjacent proposals for one photo must see exactly the same pixels.
+            # Share the unmarked raster only. The context rectangle is box-specific.
+            if source != previous:
+                copied = Path(scratch) / ('source' + source.suffix)
+                shutil.copyfile(source, copied)
+                source_hash = file_digest(copied)
+                image, kind, source_camera = decode_source(copied)
+                source_asset = None
+                previous = source
+            if requested.get('source_sha256', source_hash) != source_hash:
+                raise ValueError(f'Original bytes do not match the selection for {sid}')
+            rect, assets = save_assets(output, sid, image, box, source_asset=source_asset)
+            source_asset = assets['source']
             samples.append({'sample_id': sid, 'partition': requested['partition'], 'group_id': requested['group_id'],
                             'session_id': requested['session_id'], 'lineage_id': requested.get('lineage_id', source_hash),
                             'source_sha256': source_hash, 'source_path': str(source), 'photo_id': photo['id'],
                             'detection_id': detection['id'], 'detector_model': detection['detector_model'],
+                            'detector_category': detection.get('category'),
+                            'detector_confidence': detection.get('detector_confidence'),
                             'detector_runtime': detection['runtime_fingerprint'], 'box': box, 'pixel_rect': rect,
                             'camera_model': source_camera, 'catalog_camera_model': photo['camera_model'], 'source_kind': kind,
                             'catalog_dimensions': [photo['width'], photo['height']], 'decoded_dimensions': list(image.size),

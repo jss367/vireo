@@ -52,6 +52,9 @@ A selection declares `label_definition`, optional `review_protocol` and
 `sampling_notes`, and an explicit `samples` list. Each sample contains
 `photo_id`, `detection_id`, `group_id`, `session_id`, `partition`, and optionally
 a random 12-hex-digit `sample_id` and a `lineage_id` shared by derivatives.
+Include `source_sha256` to require that the copied bytes match an expected
+original. List boxes for a photo consecutively to share one unmarked raster.
+Each box retains its own native crop and marked context.
 Partitions are `development`, `holdout` and `diagnostic`. Keep the already-seen
 reported failures and their controls diagnostic; do not tune on them and then
 call them unseen validation data. Related scenes and near duplicates must be
@@ -110,8 +113,70 @@ vireo-evaluate-keepers review --bundle /scratch/native-region-review \
 
 Open `http://127.0.0.1:8097`. Judgments go only to the bundle's `reviews/`
 directory. Other reviewers' answers and partition names are absent from the
-judging page. Held-out review requires an already frozen candidate profile and
+judging page. Reopen the same queue with the same reviewer name to resume
+at the first unanswered region. Held-out review requires an already frozen candidate profile and
 committed exact predictions generated before those judgments can be collected.
+
+### Compare animal detections before choosing a subject
+
+For a development experiment, include multiple localized MegaDetector boxes per
+photo. Keep weak alternatives and boxes labeled person or vehicle. Include
+ordinary winners, blurry or distant animals, non-birds, and backgrounds beside
+a real subject. Use one row per distinct pixel rectangle. If the detector gave
+identical pixels multiple labels, retain the strongest animal detection for the
+baseline when present. Put previously inspected failures in `diagnostic`. Keep
+new validation outings separate. Reserve judgment of every box for the blind
+reviewer. The saved detector label and confidence are hidden during review.
+
+Use a local BioCLIP 2.5 ViT-H/14 export with the full 867,455-label Tree of
+Life table. The experiment runs on the CPU, downloads nothing, and records
+model, extractor, manifest and region hashes. The default limit is 40
+development and diagnostic regions combined. Set an explicit upper bound for
+larger pilots. The example allows up to 500.
+
+```sh
+vireo-evaluate-keepers animal-predict --bundle /scratch/native-region-review \
+  --model-directory /path/to/bioclip-2.5-vith14 --limit 500 \
+  --output /scratch/animal-predictions.json
+vireo-evaluate-keepers animal-report --bundle /scratch/native-region-review \
+  --predictions /scratch/animal-predictions.json
+```
+
+Run the report again as judgments arrive. It checks prediction coverage and
+pixel identity, then reports development and diagnostic results separately.
+Neither command scores held-out regions or changes the app. The report uses
+the bundle’s human review protocol. A missing review stays `unreviewed` and
+disagreement stays `uncertain`. Both count separately from known errors.
+
+The experiment compares the center square with the entire rectangle padded
+to a square. Both views contain only pixels from the selected box plus any
+padding. Each applies Vireo’s existing Tree of Life rule for recovering animals
+misclassified as people or vehicles. The best match must be a bird, nonhuman
+mammal, amphibian or reptile with cosine similarity at least 0.58 and a lead of
+at least 0.13 over the strongest competing kind. Fish and invertebrates are
+outside this rule. A reviewer should still mark a visible fish or insect as an
+animal so the report counts missed coverage.
+
+Read the results at two levels.
+
+- `region_results` shows how many animal regions were supported, how many
+  non-animal regions slipped through, and how many distinct encounter groups
+  had each result. The two views of a box count as one region.
+- `photo_results` and `from_detector_to_proposal` compare subject choices
+  within the submitted boxes. The detector baseline picks the strongest
+  animal-labeled box. Old bundles missing detector metadata report an
+  unavailable baseline. The `center` and `padded` policies use one view.
+  The `either` policy prefers two supporting views over one. The `both`
+  policy requires both. Ties and absent support leave the choice open.
+  Look for both recovered animals and losses to wrong boxes or abstention.
+
+This comparison measures animal presence among supplied boxes. It cannot say
+which of two animals a photographer intended, find an animal the detector
+missed entirely, establish absolute focus, or authorize a Keep or Reject.
+Native evidence pixels can differ from the app’s aligned proxy. Verify that
+rendition and evaluate new, held-out encounters before changing runtime behavior.
+
+### Measure detail and extract training features
 
 An optional bounded extraction pilot uses an **already installed** DINOv2-B
 ONNX model directory. It creates one CPU session with at most two threads,

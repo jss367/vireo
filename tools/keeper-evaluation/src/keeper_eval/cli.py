@@ -23,6 +23,15 @@ def main(argv=None):
     review.add_argument('--partition', choices=['development', 'holdout', 'diagnostic'], default='development')
     review.add_argument('--profile', type=Path)
     review.add_argument('--port', type=int, default=8097)
+    animal = commands.add_parser('animal-predict', help='Measure two BioCLIP views of development and diagnostic boxes')
+    animal.add_argument('--bundle', type=Path, required=True)
+    animal.add_argument('--model-directory', type=Path, required=True)
+    animal.add_argument('--output', type=Path, required=True)
+    animal.add_argument('--limit', type=int, default=40)
+    animal.add_argument('--threads', type=int, default=2)
+    comparison = commands.add_parser('animal-report', help='Compare proposed subjects with independent human judgments')
+    comparison.add_argument('--bundle', type=Path, required=True)
+    comparison.add_argument('--predictions', type=Path, required=True)
     experiment = commands.add_parser('model-experiment', help='Test a nearest-neighbor baseline against model reviews')
     experiment.add_argument('--input', nargs=2, action='append', required=True, metavar=('BUNDLE', 'FEATURES'),
                             help='Repeat for each frozen development bundle and its extracted features')
@@ -75,6 +84,15 @@ def main(argv=None):
     if args.command == 'curate':
         result = curate(args.db, json.loads(args.selection.read_text()), args.output)
         print(f'Curated {len(result["samples"])} unlabeled native-region samples; no runtime approval')
+    elif args.command == 'animal-predict':
+        from .animal_check import predict
+        from .animal_report import distinct_proposals
+        distinct_proposals(read_bundle(args.bundle, verify_pixels=False))
+        result = predict(args.bundle, args.model_directory, args.output, limit=args.limit, threads=args.threads)
+        print(f'Measured {len(result["samples"])} proposals. No held-out predictions or runtime approval.')
+    elif args.command == 'animal-report':
+        from .animal_report import report
+        print(json.dumps(report(args.bundle, args.predictions), indent=2))
     elif args.command == 'model-experiment':
         from .model_experiment import run_experiment
         print(json.dumps(run_experiment(args.input), indent=2))
