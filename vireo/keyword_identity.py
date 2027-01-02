@@ -79,6 +79,45 @@ def filter_removed_import_aliases(db, photo_id, flat_keywords, hierarchical_keyw
     )
 
 
+def move_to_top_level(db, keyword_ids):
+    """File keywords directly in the library, outside any parent keyword.
+
+    Returns ``(moved ids, [{"id", "name", "error"}])``. A keyword whose name is
+    already used at the top level stays put: only a reviewed merge combines
+    two keywords. The old path keeps resolving to the moved keyword, so a
+    sidecar written before the move does not recreate it. Photos filed under a
+    moved location, or under a place inside it, get their sidecar path
+    rewritten. Caller owns the transaction.
+    """
+    rows = {r['id']: r for r in db.keyword_merges.all_rows()}
+    paths = keyword_paths(list(rows.values()))
+    top = {keyword_match_key(r['name']) for r in rows.values() if r['parent_id'] is None}
+    moved, blocked = [], []
+    for keyword_id in dict.fromkeys(keyword_ids):
+        row = rows.get(keyword_id)
+        if row is None:
+            blocked.append({'id': keyword_id, 'name': None, 'error': 'This keyword no longer exists.'})
+            continue
+        if row['parent_id'] is None:
+            continue
+        key = keyword_match_key(row['name'])
+        if key in top:
+            blocked.append({'id': keyword_id, 'name': row['name'],
+                            'error': 'Another top-level keyword has this name. Merge the two instead.'})
+            continue
+        top.add(key)
+        db.keyword_tree.apply_update(keyword_id, {'parent_id': None})
+        db.keyword_merges.set_alias(
+            path_key(paths[keyword_id]), json.dumps(paths[keyword_id], ensure_ascii=False), keyword_id,
+        )
+        if row['type'] == 'location':
+            for photo in db.photo_keywords.subtree_photo_workspaces(keyword_id):
+                db.pending_changes.queue(photo['photo_id'], 'location', 'effective',
+                                         workspace_id=photo['workspace_id'])
+        moved.append(keyword_id)
+    return moved, blocked
+
+
 def drop_parent_keywords(db, flat_keywords, hierarchical_keywords):
     """Reduce ``Birds|Raptors|Osprey`` to ``Osprey`` when the library asks for it.
 

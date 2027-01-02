@@ -30,7 +30,7 @@ photo scope and Browse links.
 | `merge-dialog.js` | `scheduleMergePreview`, `refreshMergePreview`, `openMergeDialog`, and the dialog's target, cancel, close and confirm handlers |
 | `type-dropdown.js` | Inline type change: the badge-click dropdown and `closeDropdown` |
 | `rename.js` | Inline rename: the double-click editor and `renameKeyword` |
-| `bulk.js` | Bulk apply type and `deleteSelectedKeywords` |
+| `bulk.js` | Bulk apply type, `moveKeywordsToTopLevel` and `deleteSelectedKeywords` |
 | `context-menu.js` | `buildKeywordContextMenu` and the identity-group menu |
 | `google-places.js` | Google Maps places, shared with the Library's location field: the `/api/config` read, the one script loader, `placeAutocomplete`, `searchPlaces` and `normalizeGooglePlaceForSubmit` |
 | `link-place.js` | The link-to-Google-place flow: the modal, `submitLinkPlace`, and the per-row Link button and modal close controls |
