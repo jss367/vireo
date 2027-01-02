@@ -485,6 +485,7 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
         from unittest.mock import patch
 
         import capture_time_verification as verify
+        from capture_time_shift import Shift
 
         photos = list(self._disk_snapshot())
         if not photos:
@@ -500,7 +501,7 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
                 backup = Path(original.backup)
                 photo.rename(backup)
                 shutil.copyfile(backup, photo)
-                checked = verify.verify("exiftool", original, 60, None)
+                checked = verify.verify("exiftool", original, Shift.same(60, None))
             if change != "none":
                 (backup if change == "backup" else photo).write_bytes(b"unrelated replacement file")
             before = _sha256(photo)

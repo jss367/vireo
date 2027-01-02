@@ -7,6 +7,7 @@ import capture_time_copies as copies
 import capture_time_verification as verification
 import metadata
 import pytest
+from capture_time_shift import Shift
 from PIL import Image
 from services import workspace_folders
 from test_capture_time_verification import add, backup, correct
@@ -20,7 +21,7 @@ EXIF = {
 
 def planned(value, minutes=300, target="-03:00", name="XMP-photoshop:DateCreated", **exif):
     fields = {**EXIF, **{f"ExifIFD:{tag}": offset for tag, offset in exif.items()}, name: value}
-    return copies.plan(fields, minutes, target).get(name)
+    return copies.plan(fields, Shift.same(minutes, target)).get(name)
 
 
 @pytest.mark.parametrize(("value", "expected"), [
@@ -74,20 +75,20 @@ def test_the_edit_date_follows_the_exif_edit_date():
 def test_a_copy_may_repeat_the_date_of_any_image_in_the_file(value):
     """The thumbnail in IFD1 can have another edit date than the photo."""
     fields = {**EXIF, "IFD1:Copy1:ModifyDate": "2026:12:06 02:30:09", "XMP-xmp:ModifyDate": value}
-    assert set(copies.plan(fields, 300, "-03:00")) == {"XMP-xmp:ModifyDate"}
+    assert set(copies.plan(fields, Shift.same(300, "-03:00"))) == {"XMP-xmp:ModifyDate"}
 
 
 def test_an_iptc_date_and_time_move_together():
     fields = {**EXIF, "IPTC:Copy1:DateCreated": "2026:12:06", "IPTC:TimeCreated": "02:30:09-08:00"}
-    assert copies.plan(fields, 24 * 60, None) == {"IPTC:DateCreated": "2026:12:07"}
-    assert copies.plan(fields, 300, "-03:00") == {"IPTC:TimeCreated": "07:30:09-03:00"}
+    assert copies.plan(fields, Shift.same(24 * 60, None)) == {"IPTC:DateCreated": "2026:12:07"}
+    assert copies.plan(fields, Shift.same(300, "-03:00")) == {"IPTC:TimeCreated": "07:30:09-03:00"}
     # ExifTool would give a time without an offset the offset of this computer.
-    assert copies.plan({**fields, "IPTC:TimeCreated": "02:30:09"}, 300, "-03:00") == {}
+    assert copies.plan({**fields, "IPTC:TimeCreated": "02:30:09"}, Shift.same(300, "-03:00")) == {}
 
 
 def test_repeated_fields_are_left_alone():
     fields = {**EXIF, "XMP-xmp:CreateDate": "2026:12:06 02:30:09", "XMP-xmp:Copy1:CreateDate": "2026:12:06 02:30:09"}
-    assert copies.write_args(fields, 300, "-03:00") == []
+    assert copies.write_args(fields, Shift.same(300, "-03:00")) == []
 
 
 @pytest.mark.parametrize("change", [
@@ -103,9 +104,9 @@ def test_verification_refuses_any_other_result(change):
               "Photoshop:IPTCDigest": "a" * 32, "File:CurrentIPTCDigest": "a" * 32}
     after = {**before, "XMP-photoshop:DateCreated": "2026:12:06 07:30:09-03:00", "IPTC:TimeCreated": "07:30:09-03:00",
              "Photoshop:IPTCDigest": "b" * 32, "File:CurrentIPTCDigest": "b" * 32}
-    copies.verify(before, after, 300, "-03:00")
+    copies.verify(before, after, Shift.same(300, "-03:00"))
     with pytest.raises(ValueError, match="verification failed"):
-        copies.verify(before, {**after, **change}, 300, "-03:00")
+        copies.verify(before, {**after, **change}, Shift.same(300, "-03:00"))
 
 
 @pytest.fixture

@@ -154,16 +154,17 @@ def _reading(fields):
     return dt.isoformat(), offset
 
 
-def _verify_fields(before, after, minutes, target):
+def _verify_fields(before, after, shift):
     """Only the EXIF dates, their copies and explicitly requested offsets may change."""
-    capture_time_copies.verify(before, after, minutes, target)
+    capture_time_copies.verify(before, after, shift)
     before, after = capture_time_copies.split(before)[0], capture_time_copies.split(after)[0]
+    minutes, target = shift.by_tag(), shift.target
     for key in before.keys() | after.keys():
         tag = _tag(key)
         expected = before.get(key)
         if tag in DATES and expected is not None:
             date = datetime.strptime(expected, "%Y:%m:%d %H:%M:%S")
-            expected = (date + timedelta(minutes=minutes)).strftime("%Y:%m:%d %H:%M:%S")
+            expected = (date + timedelta(minutes=minutes[tag])).strftime("%Y:%m:%d %H:%M:%S")
         elif target and tag in OFFSETS:
             expected = target
         if expected is None or after.get(key) != expected:
@@ -172,13 +173,13 @@ def _verify_fields(before, after, minutes, target):
         raise ValueError("Missing UTC offset tags after correction")
 
 
-def verify(exiftool, source, minutes, target):
+def verify(exiftool, source, shift):
     original = _identity(source.backup)
     corrected = _identity(source.path)
     if _digest(source.backup) != source.digest:
         raise ValueError(f"The backup is not the reviewed original for {source.path}")
     before, after = source.fields, _read_evidence(exiftool, source.path)
-    _verify_fields(before, after, minutes, target)
+    _verify_fields(before, after, shift)
     check = VerifiedFile(source, original, corrected, _digest(source.path), *_reading(before), *_reading(after))
     check.check_paths()
     return check

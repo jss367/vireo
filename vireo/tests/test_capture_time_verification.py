@@ -292,18 +292,21 @@ def test_cleanup_stops_and_reports_unexpected_changes(batch, monkeypatch, condit
         assert "cleanup stopped" in describe_result("capture-time", result)["summary"]
 
 
-def test_shared_shift_refuses_a_companion_with_another_offset(batch):
-    pid = batch.ids[0]
-    companion = batch.paths[0].with_suffix(".jpg")
+@pytest.mark.parametrize("online", ["both files", "companion only"])
+def test_a_companion_at_another_moment_is_refused_before_either_file_changes(batch, online):
+    pid, raw = batch.ids[0], batch.paths[0]
+    companion = raw.with_suffix(".jpg")
     companion.write_bytes(b"companion bytes")
     with batch.db.transaction():
         batch.db.conn.execute("UPDATE photos SET companion_path=? WHERE id=?", (companion.name, pid))
-    batch.overrides[companion, False] = {"ExifIFD:OffsetTimeOriginal": "-06:00"}
-    result = capture_time.adjust_capture_time(
-        batch.db, [pid], mode="set_offset", target_offset="-03:00", shift_minutes=300, keep_backups=False,
-    )
-    assert result["failed"] == 1 and not batch.written
-    assert "differs from the preview" in result["failures"][0]["error"]
+    if online == "companion only":
+        raw.unlink()
+    batch.overrides[companion, False] = {"ExifIFD:DateTimeOriginal": "2026:12:06 05:30:09"}
+    result = correct(batch.db, [pid])
+    assert result["failed"] == 1 and not batch.written, result
+    error = result["failures"][0]["error"]
+    assert str(companion) in error and "Neither file was changed" in error
+    assert "2026-12-06 05:30:09 -08:00" in error and "2026-12-06 02:30:09 -08:00" in error
 
 
 def test_interrupted_place_review_keeps_completed_copy_and_skips_pending_writes(batch):

@@ -901,7 +901,8 @@ def test_dependent_reset_write_matches_reviewed_shift_and_offset(client_with_pho
     monkeypatch.setattr(metadata, "find_exiftool", lambda: "exiftool")
     monkeypatch.setattr(capture_time, "_write_capture_time",
                         lambda db, exiftool, photo, paths, catalog_paths, shift, nas: commands.update(
-                            {photo["id"]: capture_time._capture_time_command(exiftool, paths, *shift)}) or [])
+                            {photo["id"]: capture_time._capture_time_command(
+                                exiftool, paths, capture_time.Shift.same(*shift))}) or [])
     result = client.post("/api/jobs/capture-time", json=body)
     job = wait_for_job_via_client(client, result.get_json()["job_id"])
     assert job["result"]["updated"] == 2

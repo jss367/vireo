@@ -461,9 +461,9 @@ def simulated_capture_verifier(monkeypatch):
         def check_paths(self):
             """No backup was written."""
 
-    def simulate(exiftool, source, minutes, target):
+    def simulate(exiftool, source, shift):
         if source.path.endswith(".xmp"):
-            tags = {"DateTimeOriginal": "2026:05:22 17:07:23", "OffsetTimeOriginal": target}
+            tags = source.fields
         else:
             tags = capture_time.extract_metadata([source.path])[source.path]["EXIF"]
         return Simulated(
@@ -472,7 +472,12 @@ def simulated_capture_verifier(monkeypatch):
             after_time=capture_time._timestamp_from_exif_group(tags), after_offset=tags.get("OffsetTimeOriginal"),
         )
 
-    monkeypatch.setattr(verification, "preflight", lambda exe, path, *args, expected_offset=None:
-                        verification.Original(path, verification._digest(path), {}))
+    def preflight(exe, path, *args):
+        fields = {}
+        if path.endswith(".xmp"):
+            fields = {"DateTimeOriginal": "2026:05:22 17:07:23", "OffsetTimeOriginal": "-10:00"}
+        return verification.Original(path, verification._digest(path), fields)
+
+    monkeypatch.setattr(verification, "preflight", preflight)
     monkeypatch.setattr(verification, "verify", simulate)
     monkeypatch.setattr(verification, "remove_verified_backups", lambda files, cancel: (len(files), None))
