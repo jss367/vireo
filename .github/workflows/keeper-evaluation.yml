@@ -9,6 +9,10 @@ on:
       - 'vireo/image_loader.py'
       - 'vireo/masking.py'
       - 'vireo/focus_crop.py'
+      - 'vireo/background_match.py'
+      - 'vireo/classifier.py'
+      - 'vireo/onnx_runtime.py'
+      - 'vireo/subject_readiness.py'
   workflow_call:
   workflow_dispatch:
 
