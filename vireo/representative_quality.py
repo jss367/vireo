@@ -13,7 +13,15 @@ import cv2
 import numpy as np
 from export import load_export_image
 from image_loader import RAW_DECODE_ALIGNED, capture_load_errors, load_image
-from publication_quality import Pose, localized, measure, native_focus, projected, projected_mask
+from publication_quality import (
+    REVIEW_EVIDENCE,
+    Pose,
+    localized,
+    measure,
+    native_focus,
+    projected,
+    projected_mask,
+)
 from resource_ledger import ResourceWaitCancelled
 
 log = logging.getLogger(__name__)
@@ -324,7 +332,7 @@ def inspect_frame(run, candidate, taxon_class):
 
 def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
     pid = candidate.pid
-    kind = "representative-5-" + str(taxon_class)
+    kind = f"{REVIEW_EVIDENCE}5-{taxon_class}"
     cached = run.prepared.get(pid, kind)
     if cached and cached["box"] == candidate.box:
         return cached["evidence"]

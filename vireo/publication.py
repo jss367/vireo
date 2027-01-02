@@ -610,9 +610,12 @@ class Publication:
         A crop leaves the animal's own tones alone, so scoring those cannot
         show what it adds. It is used when the photo looks clearly better with
         the animal larger, and a tone then has to improve the cropped photo.
+        A tone can pass on the whole photo and still wash out the cropped one,
+        so the next best tones get a turn before the crop is given up.
         """
         best = None
         looks = {}
+        passed = []
         minimum = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
         threshold = minimum
 
@@ -642,9 +645,12 @@ class Publication:
                 preference = 0.
                 if recipe.get("local") and reference.middle < 85 and reference.glare > .03:
                     preference = _MIN_EDIT_GAIN
-                if score.total > minimum and score.total + preference > threshold:
-                    best, threshold = recipe, score.total + preference
-                    looks["best"] = appearance
+                total = score.total + preference
+                if score.total > minimum:
+                    passed.append((total, recipe))
+                    if total > threshold:
+                        best, threshold = recipe, total
+                        looks["best"] = appearance
             return reference, appearance, rendered
 
         for recipe in options:
@@ -655,13 +661,14 @@ class Publication:
             # Magnification changes texture and grain. Judge a cropped edit
             # against the same crop without tone or sharpening adjustments.
             tone, toned = best, looks.get("best")
+            others = [r for _, r in sorted(passed, key=lambda item: -item[0]) if r is not tone]
             plain = {"version": 1, "crop": crop}
             cropped = consider(plain, None)
             if cropped is None:
                 return best
             reference, framed, rendered = cropped
             closer = (framed.usable and framed.visible >= .995
-                      and framed.score >= original.score + _MIN_CROP_GAIN)
+                      and framed.framing_score >= original.framing_score + _MIN_CROP_GAIN)
             if closer:
                 best = plain
                 minimum = threshold = score_edit(reference, rendered).total + _MIN_EDIT_GAIN
@@ -678,6 +685,12 @@ class Publication:
                             break
             if recovery and recovery != tone:
                 consider({**recovery, "crop": crop}, reference, framed)
+            for alternate in others:
+                if best is not plain:
+                    break
+                consider({**alternate, "crop": crop}, reference, framed)
+                if best is not plain and looks["best"].score < toned.score:
+                    best, threshold = plain, minimum
             if best is plain and toned and toned.score > framed.score:
                 return tone
         return best
