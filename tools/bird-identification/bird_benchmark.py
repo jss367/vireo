@@ -19,6 +19,13 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 SYNONYMS = json.loads((ROOT / "vireo/data/scientific_name_synonyms.json").read_text(encoding="utf-8"))
 MODELS = ("timm-inat21-eva02-l", "bioclip-2.5-vith14", "PlumaDINO-vits16plus", "PlumaNet-Q-micro")
+# One-way mappings to the broader taxa in this checkpoint. These are not synonyms
+# in modern taxonomies. See README.md for the three reviewed splits.
+INAT21_PRE_SPLIT = {
+    "setophaga aestiva": "setophaga petechia",
+    "numenius hudsonicus": "numenius phaeopus",
+    "fringilla spodiogenys": "fringilla coelebs",
+}
 SEED = 20270101
 ELIGIBLE = """
 WITH RECURSIVE birds(id) AS (
@@ -189,10 +196,14 @@ def measure(folders, images):
     return results, vocabulary, timing
 
 
-def counts(truth, guesses):
+def counts(truth, guesses, indices=None):
+    if len(truth) != len(guesses):
+        raise ValueError("Expected one prediction per crop")
+    if indices is None:
+        indices = range(len(truth))
     return {
-        "first": sum(name == row[0] for name, row in zip(truth, guesses, strict=True)),
-        "five": sum(name in row for name, row in zip(truth, guesses, strict=True)),
+        "first": sum(truth[j] == guesses[j][0] for j in indices),
+        "five": sum(truth[j] in guesses[j] for j in indices),
     }
 
 
@@ -231,28 +242,53 @@ def main():
 
 def report(truth, guesses, vocabulary, timing):
     """Only fixed model identifiers and aggregate numbers leave the private run."""
-    outside = [j for j, name in enumerate(truth) if name not in vocabulary]
+    listed, splits, missing = [], [], []
+    inat_targets = list(truth)
+    for j, name in enumerate(truth):
+        broader = INAT21_PRE_SPLIT.get(name)
+        if name in vocabulary:
+            listed.append(j)
+        elif broader in vocabulary:
+            splits.append(j)
+            inat_targets[j] = broader
+        else:
+            missing.append(j)
+
+    outside = splits + missing
     ranked, metrics = [], {}
     for model in MODELS:
         result = guesses[model]
+        targets = inat_targets if model == MODELS[0] else truth
         ranked.append([x[0] for x in result])
         metrics[model] = {
             **counts(truth, result),
             **timing[model],
-            "outside": counts([truth[j] for j in outside], [result[j] for j in outside]),
+            "outside": counts(truth, result, outside),
+            "adjusted": counts(targets, result),
+            "listed": counts(targets, result, listed),
+            "splits": counts(targets, result, splits),
+            "missing": counts(targets, result, missing),
         }
     eva, bio, pluma, _ = ranked
-    vote = [b if b == p else e for e, b, p in zip(eva, bio, pluma, strict=True)]
-    changed = [(v == t, e == t) for v, t, e in zip(vote, truth, eva, strict=True) if v != e]
+    # Select on the original predictions. A switch to a more specific correct
+    # name preserves a credited match, so it counts as neither a gain nor a loss.
+    changed = [
+        (e == target, b == name)
+        for e, b, p, target, name in zip(eva, bio, pluma, inat_targets, truth, strict=True)
+        if b == p and b != e
+    ]
     return {
         "sampleSize": len(truth),
         "outsideSize": len(outside),
+        "listedSize": len(listed),
+        "splitSize": len(splits),
+        "missingSize": len(missing),
         "models": metrics,
         "vote": {
             "disagreements": sum(e != b for e, b in zip(eva, bio, strict=True)),
             "switched": len(changed),
-            "gained": sum(v for v, _ in changed),
-            "lost": sum(e for _, e in changed),
+            "gained": sum(after and not before for before, after in changed),
+            "lost": sum(before and not after for before, after in changed),
         },
     }
 

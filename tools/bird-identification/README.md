@@ -10,11 +10,29 @@ We used 259 cached previews from one photographer, one per tagged species. In li
 - A 1,920-pixel preview and a MegaDetector V6 animal box scoring at least 0.50, with no second animal box scoring 0.20 or more. Only still photos qualified.
 - We shuffled the rows with Python 3.14 and seed `20270101`, then took the first available preview for each scientific name. This limits the influence of long bursts. The test excludes missed detections and favors species for which the photographer already had a tag and a preview.
 
-Each crop includes a margin of 20% of the box width on each side and 20% of its height above and below, clipped to the image. The test ranks all model labels, without a confidence cutoff or geographic and sequence information. A first-choice match means the top suggestion equals the catalog name after case normalization and [synonym resolution](../../vireo/data/scientific_name_synonyms.json). A top-five match includes the first choice. Of the 259 species, 13 fell outside the iNat21 list.
-
-A separate exploratory vote starts with iNat21 and changes its answer only when BioCLIP and PlumaDINO agree on an alternative. They changed 13 of the 56 disagreements between iNat21 and BioCLIP. Eleven changes added a match, one lost a match and one changed between two mismatches. We tried this rule after examining the sample. A new set of outings is needed to test it independently. The reported model timings exclude the vote.
+Each crop includes a margin of 20% of the box width on each side and 20% of its height above and below, clipped to the image. The test ranks all model labels, without a confidence cutoff or geographic and sequence information. An exact match means the suggestion equals the catalog name after case normalization and [synonym resolution](../../vireo/data/scientific_name_synonyms.json). A top-five match includes the first choice.
 
 The initial comparison ran the installed iNat21 and BioCLIP weights through batched PyTorch operations on Apple silicon, with spot checks against ONNX Runtime on two crops each. PlumaDINO ran in PyTorch and PlumaNet ran in ONNX Runtime. The CPU runner below measures runtime separately and also computes match counts. Different implementations can change close rankings. We did not independently verify tags or rule out overlap with pretraining images. The original photos and private answer key are unavailable for independent replication.
+
+## Scoring species splits
+
+The iNat21 list contains 246 of the 259 catalog names. After the first comparison, we reviewed the remaining 13 and reran all four models on those frozen crops with ONNX Runtime. The exact first-choice and top-five totals on those 13 matched the original run for each model. Ten species had no corresponding label. Three were part of broader species when the iNat21 list was compiled.
+
+| Catalog species | Accepted older iNat21 label | Split reference |
+| --- | --- | --- |
+| American Yellow Warbler (*Setophaga aestiva*) | Yellow Warbler (*Setophaga petechia*) | [Audubon](https://www.audubon.org/magazine/2026-bird-name-updates-species-splits) |
+| Hudsonian Whimbrel (*Numenius hudsonicus*) | Whimbrel (*Numenius phaeopus*) | [Audubon](https://www.audubon.org/magazine/2026-bird-name-updates-species-splits) |
+| African Chaffinch (*Fringilla spodiogenys*) | Common Chaffinch (*Fringilla coelebs*) | [IOC World Bird List](https://www.worldbirdnames.org/new/updates/species-updates/) |
+
+The adjusted score accepts an older label only for the iNat21 checkpoint, only in the direction shown, and only when the current name is absent and the older label is available. The prediction must match that label at the rank being scored. BioCLIP and both Pluma models list both names for each pair, so we require the current name. The mapping is specific to this benchmark. Review any new splits and model versions before reusing it.
+
+iNat21 ranked all three older labels first. That brings its first-choice count from 215 to 218 and its top-five count from 230 to 233. All 259 photos remain in both denominators. This credit measures recognition of the broader species and does not establish that iNat21 can distinguish the newer species.
+
+The website shows adjusted scores. In the CSV, `adjusted_first` and `adjusted_top_five` match the main table. The `listed_`, `split_` and `missing_` columns break those scores into three disjoint groups. The original `first`, `top_five` and `outside_` columns retain exact scoring, with all 13 absent names in the outside group. The runner likewise keeps the original exact counts and adds `adjusted`, `listed`, `splits` and `missing` to each model’s report.
+
+## Exploratory vote
+
+The vote starts with iNat21 and changes its answer only when BioCLIP and PlumaDINO agree on an alternative. It compares the predictions before scoring. Retained iNat21 answers receive the same split credit as above. A replacement must match the current tag. The vote retained all three older labels and changed 13 of the 56 disagreements. Eleven changes added a match, one lost a match and one changed between two mismatches. That takes the adjusted count from 218 to 228 of 259. We tried this rule after examining the sample. A new set of outings is needed to test it independently. The reported model timings exclude the vote.
 
 ## Inputs and versions
 
