@@ -1,8 +1,10 @@
 """Favorites-first culling: scope, existing picks, comparison and explicit rejection."""
+import io
 import json
 import re
 
 import pytest
+from PIL import Image
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs
@@ -262,7 +264,20 @@ def test_pinning_a_favorite_survives_recompute_and_filter_changes(live_server, p
     assert page.evaluate('cullState.cullManualDecisions[9]') == 'keep'
 
 
+def _frame(width):
+    buf = io.BytesIO()
+    Image.new('RGB', (width, width * 2 // 3), 'green').save(buf, format='JPEG')
+    return buf.getvalue()
+
+
+def _compare_frames(page):
+    preview, original = _frame(960), _frame(3600)
+    page.route('**/photos/*/full', lambda route: route.fulfill(content_type='image/jpeg', body=preview))
+    page.route('**/photos/*/original', lambda route: route.fulfill(content_type='image/jpeg', body=original))
+
+
 def test_comparison_preserves_reference_navigation_and_links_zoom(live_server, page):
+    _compare_frames(page)
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     _open(page, live_server)
@@ -272,7 +287,7 @@ def test_comparison_preserves_reference_navigation_and_links_zoom(live_server, p
     assert not errors, errors
     expect(page.locator('#browseCompareImgA')).to_have_attribute('data-photo-id', '2')
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '8')
-    page.locator('#browseCompareWrapA').dispatch_event('dblclick')
+    page.locator('#browseCompareImgA').dblclick()
     expect(page.locator('#browseCompareZoomA')).to_have_text('200%')
     expect(page.locator('#browseCompareZoomB')).to_have_text('200%')
     page.keyboard.press('ArrowRight')
@@ -489,10 +504,6 @@ def test_cull_header_leaves_the_first_screen_to_the_photos(live_server, page, pi
 
 
 def test_inspect_pair_sequence_manual_center_and_flip(live_server, page):
-    import io
-
-    from PIL import Image
-
     buf = io.BytesIO()
     Image.new('RGB', (256, 256), 'green').save(buf, format='JPEG')
     jpeg = buf.getvalue()
@@ -700,3 +711,99 @@ def test_cull_grid_wraps_and_grouping_preserves_burst_navigation(live_server, pa
     _card(page, 4).locator('.cull-image-button').hover()
     _card(page, 4).get_by_role('button', name='View', exact=True).click()
     assert page.evaluate('_lightboxPhotoList.map(p => p.id)') == [4, 5]
+
+
+@pytest.mark.browser_context_args(device_scale_factor=2)
+def test_compare_pan_and_actual_size_survive_reject_and_navigation(live_server, page):
+    _compare_frames(page)
+    _open(page, live_server)
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    left = page.locator('#browseCompareImgA')
+    right = page.locator('#browseCompareImgB')
+    badges = page.locator('.browse-compare-zoom-badge')
+    controls = page.get_by_role('group', name='Linked zoom')
+    expect(controls).to_be_visible()
+    expect(badges).to_have_text(['Fit', 'Fit'])
+    left.click()
+    expect(badges).to_have_text(['100%', '100%'])
+    dpr = page.evaluate('devicePixelRatio')
+    assert dpr == 2
+    assert left.bounding_box()['width'] * dpr == pytest.approx(3600, abs=0.1)
+
+    def centers():
+        return page.locator('.browse-compare-image').evaluate_all("""images => images.map(img => {
+            const box = img.getBoundingClientRect(), pane = img.parentElement.getBoundingClientRect();
+            return [box.x - pane.x + (box.width - pane.width)/2, box.y - pane.y + (box.height - pane.height)/2];
+        })""")
+
+    for side in ['B', 'A']:
+        pane = page.locator('#browseCompareWrap' + side).bounding_box()
+        x, y = pane['x'] + pane['width']/2, pane['y'] + pane['height']/2
+        before = centers()
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 45, y + 30, steps=5)
+        page.mouse.up()
+        expect(badges).to_have_text(['100%', '100%'])
+        for (x0, y0), (x1, y1) in zip(before, centers(), strict=True):
+            assert (x1-x0, y1-y0) == pytest.approx((45, 30), abs=1)
+
+    reference = page.locator('#browseCompareNameA').text_content()
+    panned = centers()
+    page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True).click()
+    expect(right).to_have_attribute('data-photo-id', '9')
+    expect(badges).to_have_text(['100%', '100%'])
+    assert centers() == panned
+    expect(page.locator('#browseCompareNameA')).to_have_text(reference)
+    page.locator('#browseComparePrev').click()
+    expect(right).to_have_attribute('data-photo-id', '8')
+    expect(badges).to_have_text(['100%', '100%'])
+    assert centers() == panned
+
+    controls.get_by_role('button', name='400%').click()
+    expect(badges).to_have_text(['400%', '400%'])
+    assert right.bounding_box()['width'] * dpr == pytest.approx(14400, abs=0.1)
+    controls.get_by_role('button', name='200%').click()
+    expect(badges).to_have_text(['200%', '200%'])
+    slider = controls.get_by_role('slider')
+    slider.press('ArrowLeft')
+    expect(right).to_have_attribute('data-photo-id', '8')
+    expect(badges.first).not_to_have_text('200%')
+    assert badges.first.text_content() == badges.last.text_content()
+    controls.get_by_role('button', name='Fit').click()
+    expect(badges).to_have_text(['Fit', 'Fit'])
+    controls.get_by_role('button', name='100% · 1:1').click()
+    expect(badges).to_have_text(['100%', '100%'])
+    page.keyboard.press('Escape')
+    _card(page, 9).get_by_role('button', name='Compare:', exact=False).click()
+    expect(badges).to_have_text(['Fit', 'Fit'])
+
+
+def test_compare_retains_detail_while_originals_change_or_fail(live_server, page):
+    _compare_frames(page)
+    delayed = []
+    page.route('**/photos/8/original', lambda route: delayed.append(route))
+    smaller = _frame(2400)
+    page.route('**/photos/9/original', lambda route: route.fulfill(content_type='image/jpeg', body=smaller))
+    _open(page, live_server)
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    badges = page.locator('.browse-compare-zoom-badge')
+    right = page.locator('#browseCompareImgB')
+    controls = page.get_by_role('group', name='Linked zoom')
+    with page.expect_request('**/photos/8/original'):
+        controls.get_by_role('button', name='200%').click()
+    expect(badges).to_have_text(['200%', 'Loading original…'])
+    page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True).click()
+    expect(right).to_have_attribute('data-photo-id', '9')
+    expect(badges).to_have_text(['200%', '200%'])
+    delayed[0].fulfill(content_type='image/jpeg', body=_frame(3600))
+    page.set_viewport_size({'width': 992, 'height': 700})
+    page.wait_for_function("Math.abs(document.querySelector('#browseCompareImgB').getBoundingClientRect().width - 4800) < 0.1")
+    expect(right).to_have_attribute('src', live_server['url'] + '/photos/9/original')
+    right.dispatch_event('wheel', {'deltaY': -100, 'clientX': 750, 'clientY': 300})
+    expect(badges).to_have_text(['232%', '232%'])
+    # Use a fresh photo. WebKit can reuse the just-completed request for 8.
+    page.route('**/photos/2/original', lambda route: route.fulfill(status=404))
+    page.get_by_label('Favorite reference').select_option('2')
+    expect(badges).to_have_text(['Preview only', '232%'])
+    expect(page.locator('#browseCompareImgA')).to_have_attribute('src', '/photos/2/full')

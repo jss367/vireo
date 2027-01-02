@@ -103,7 +103,7 @@ interface Window {
   escapeAttr(value: unknown): string;
   VireoBrowseCompare: {create(options: {
     findPhoto(id: number): CullSourcePhoto | undefined;
-    fetch: Window['safeFetch']; showToast(message: string, kind?: string): void; syncZoom: boolean;
+    fetch: Window['safeFetch']; showToast(message: string, kind?: string): void; syncZoom: boolean; preserveZoom: boolean;
   }): CullCompareController;
     bindControls(document: Document, getCompare: () => Pick<CullCompare, 'close' | 'resetViews' | 'step'> | null): void;
   };

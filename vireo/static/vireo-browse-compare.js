@@ -6,21 +6,6 @@
  */
 (function(root) {
   'use strict';
-  /** @param {Document} document @param {ComparePane} prefix @param {ComparePhoto} photo */
-  function renderComparePane(document, prefix, photo) {
-  var img = /** @type {HTMLImageElement | null} */ (document.getElementById('browseCompareImg' + prefix));
-  var name = document.getElementById('browseCompareName' + prefix);
-  var meta = document.getElementById('browseCompareMeta' + prefix);
-  if (img) {
-    img.alt = photo.filename || '';
-    img.dataset.photoId = String(photo.id);
-    img.dataset.originalLoaded = 'false';
-    img.src = '/photos/' + photo.id + '/full';
-  }
-  if (name) name.textContent = photo.filename || ('Photo ' + photo.id);
-  if (meta) meta.textContent = browseCompareMeta(photo);
-  }
-
   /** @param {ComparePhoto} photo */
   function browseCompareMeta(photo) {
     var parts = [];
@@ -85,7 +70,9 @@
       if (!alreadyOpen) compare.keymap.lockBodyScroll();
     }
     overlay.classList.add('active');
+    overlay.toggleAttribute('data-linked', !!compare.options.syncZoom);
     if (!alreadyOpen) installBrowseCompareZoomHandlers(compare);
+    if (!alreadyOpen || !compare.options.preserveZoom) resetBrowseCompareViews(compare);
     return renderBrowseCompare(compare);
   }
 
@@ -118,34 +105,103 @@
     var next = Math.max(0, Math.min(maxOffset, compare.offset + delta));
     if (next === compare.offset) return;
     compare.offset = next;
+    if (!compare.options.preserveZoom) resetBrowseCompareViews(compare);
     return renderBrowseCompare(compare);
   }
 
-  /** @param {ComparePane} prefix */
-  function clampBrowseComparePan(/** @type {CompareContext} */ compare, prefix) {
-    var view = compare.views[prefix];
-    var els = browseCompareElements(compare.document, prefix);
-    if (!view || !els.wrap || !els.img) return;
-    if (view.zoom <= 1.001) {
-      view.panX = 0;
-      view.panY = 0;
-      return;
-    }
-    var maxX = Math.max(0, (els.img.clientWidth * view.zoom - els.wrap.clientWidth) / 2);
-    var maxY = Math.max(0, (els.img.clientHeight * view.zoom - els.wrap.clientHeight) / 2);
-    view.panX = Math.max(-maxX, Math.min(maxX, view.panX));
-    view.panY = Math.max(-maxY, Math.min(maxY, view.panY));
+  function fitView() {
+    return {zoom: 1, native: false, x: 0, y: 0};
   }
 
-  /** @param {ComparePane} prefix */
-  function applyBrowseCompareView(/** @type {CompareContext} */ compare, prefix) {
-    var view = compare.views[prefix];
-    var els = browseCompareElements(compare.document, prefix);
-    if (!view || !els.wrap || !els.img) return;
-    clampBrowseComparePan(compare, prefix);
-    els.img.style.transform = 'translate(' + view.panX + 'px, ' + view.panY + 'px) scale(' + view.zoom + ')';
-    els.wrap.classList.toggle('zoomed', view.zoom > 1.001);
-    if (els.badge) els.badge.textContent = view.zoom <= 1.001 ? 'Fit' : Math.round(view.zoom * 100) + '%';
+  /** @param {CompareView} view */
+  function atFit(view) {
+    return !view.native && view.zoom <= 1.001;
+  }
+
+  /**
+   * The original can be cropped or rotated. Only its decoded dimensions
+   * establish 1:1. Use the catalog size to position the preview while waiting.
+   * @param {CompareContext} compare @param {ComparePane} prefix
+   */
+  function paneGeometry(compare, prefix) {
+    const {wrap, img, badge} = browseCompareElements(compare.document, prefix);
+    if (!wrap || !img) return null;
+    const view = compare.views[prefix];
+    // clientWidth rounds half-pixel pane widths. At 400% that can shift a
+    // detail by dozens of source pixels on a large original.
+    const style = getComputedStyle(img);
+    const width = parseFloat(style.width) || 1;
+    const height = parseFloat(style.height) || 1;
+    const loaded = img.dataset.originalLoaded === 'true' && img.complete && img.naturalWidth > 0;
+    const dpr = compare.document.defaultView?.devicePixelRatio || 1;
+    const longEdge = loaded ? Math.max(img.naturalWidth, img.naturalHeight) : Number(img.dataset.longEdge);
+    // Fit never enlarges a small original past actual size on a Retina screen.
+    const actual = longEdge ? longEdge / (Math.max(width, height) * dpr) : 2;
+    const native = Math.max(1, actual);
+    const scale = view.native ? view.zoom * native : view.zoom;
+    const pixels = loaded && compare.options.syncZoom;
+    const w = pixels ? img.naturalWidth / dpr * (scale / native) : width * scale;
+    const h = pixels ? img.naturalHeight / dpr * (scale / native) : height * scale;
+    const maxX = Math.max(0, (w - wrap.clientWidth) / 2);
+    const maxY = Math.max(0, (h - wrap.clientHeight) / 2);
+    return {
+      wrap, img, badge, loaded, native, scale, w, h, width, height,
+      get panX() { return Math.max(-maxX, Math.min(maxX, view.x * w)); },
+      get panY() { return Math.max(-maxY, Math.min(maxY, view.y * h)); },
+    };
+  }
+
+  /** @typedef {NonNullable<ReturnType<typeof paneGeometry>>} Geometry */
+
+  /** @param {CompareContext} compare @param {ComparePane} prefix @param {Geometry} pane */
+  function zoomLabel(compare, prefix, pane) {
+    if (atFit(compare.views[prefix])) return 'Fit';
+    if (!compare.options.syncZoom) return Math.round(pane.scale * 100) + '%';
+    if (pane.img.dataset.originalLoaded === 'failed') return 'Preview only';
+    if (!pane.loaded) return 'Loading original…';
+    return Math.round(pane.scale / pane.native * 100) + '%';
+  }
+
+  /** @param {CompareContext} compare @param {Geometry} pane @param {string} label */
+  function updateZoomControls(compare, pane, label) {
+    const controls = compare.document.getElementById('browseCompareZoomControls');
+    const slider = controls?.querySelector('input');
+    if (!controls || !slider) return;
+    const view = compare.views.A;
+    // Logarithmic travel gives the same space to each doubling of detail.
+    const max = pane.native * 4;
+    slider.value = String(Math.round(1000 * Math.log(Math.max(1, pane.scale)) / Math.log(max)));
+    slider.style.setProperty('--progress', slider.valueAsNumber / 10 + '%');
+    slider.setAttribute('aria-valuetext', label);
+    controls.querySelectorAll('button[data-zoom]').forEach(button => {
+      const stop = Number(button.getAttribute('data-zoom'));
+      const pressed = stop ? !atFit(view) && Math.abs(pane.scale / pane.native - stop) < .001 : atFit(view);
+      button.setAttribute('aria-pressed', String(pressed));
+    });
+  }
+
+  /** @param {CompareContext} compare @param {ComparePane} prefix */
+  function applyBrowseCompareView(compare, prefix) {
+    const pane = paneGeometry(compare, prefix);
+    if (!pane) return;
+    const {wrap, badge} = pane;
+    const label = zoomLabel(compare, prefix, pane);
+    transformPhoto(pane);
+    wrap.classList.toggle('zoomed', !atFit(compare.views[prefix]));
+    if (badge && badge.textContent !== label) badge.textContent = label;
+    if (prefix === 'A' && compare.options.syncZoom) updateZoomControls(compare, pane, label);
+  }
+
+  /** @param {Geometry} pane */
+  function transformPhoto(pane) {
+    const {img, panX, panY, w, h, width, height} = pane;
+    img.style.transform = `translate(${panX}px, ${panY}px) scale(${w / width}, ${h / height})`;
+  }
+
+  /** @param {CompareContext} compare @param {ComparePane} prefix */
+  function paintZoom(compare, prefix) {
+    applyBrowseCompareView(compare, prefix);
+    if (compare.options.syncZoom) applyBrowseCompareView(compare, prefix === 'A' ? 'B' : 'A');
   }
 
   /** @param {ComparePane} prefix */
@@ -170,56 +226,59 @@
       if (seq !== compare.seq || compare.originalProbes[prefix] !== original || image.dataset.photoId !== photoId || !isBrowseCompareOpen(compare)) return;
       image.dataset.originalLoaded = 'failed';
       delete compare.originalProbes[prefix];
+      applyBrowseCompareView(compare, prefix);
     };
     original.src = '/photos/' + photoId + '/original';
   }
 
-  /** @param {ComparePane} prefix @param {number} zoom @param {number} [clientX] @param {number} [clientY] */
-  function setBrowseCompareZoom(/** @type {CompareContext} */ compare, prefix, zoom, clientX, clientY) {
-    var view = compare.views[prefix];
-    var els = browseCompareElements(compare.document, prefix);
-    if (!view || !els.wrap) return;
-    var oldZoom = view.zoom;
-    var nextZoom = Math.max(1, Math.min(8, zoom));
-    if (nextZoom > 1.001 && oldZoom > 0 && clientX != null && clientY != null) {
-      var rect = els.wrap.getBoundingClientRect();
-      var cursorX = clientX - (rect.left + rect.width / 2);
-      var cursorY = clientY - (rect.top + rect.height / 2);
-      var ratio = nextZoom / oldZoom;
-      view.panX = cursorX - ratio * (cursorX - view.panX);
-      view.panY = cursorY - ratio * (cursorY - view.panY);
-    }
-    view.zoom = nextZoom;
-    if (nextZoom <= 1.001) {
-      view.panX = 0;
-      view.panY = 0;
+  /**
+   * Share the relative position in the photo. Clamp each rendering
+   * separately so a smaller frame can't pull its partner off the detail
+   * the photographer is following.
+   * @param {CompareContext} compare @param {ComparePane} prefix
+   * @param {number} zoom @param {boolean} native @param {MouseEvent} [event]
+   */
+  function setBrowseCompareZoom(compare, prefix, zoom, native, event) {
+    const view = compare.views[prefix];
+    const pane = paneGeometry(compare, prefix);
+    if (!pane) return;
+    if (!native && zoom <= 1.001) {
+      Object.assign(view, fitView());
     } else {
+      if (event) {
+        const scale = native ? zoom * pane.native : zoom;
+        const rect = pane.wrap.getBoundingClientRect();
+        const dx = event.clientX - (rect.left + rect.width / 2);
+        const dy = event.clientY - (rect.top + rect.height / 2);
+        // Center a clicked detail even before the original size is known.
+        // The wheel keeps the pixel under the cursor stationary.
+        const shift = event.type === 'click' ? -1 : pane.scale / scale - 1;
+        view.x = (pane.panX + dx * shift) / pane.w;
+        view.y = (pane.panY + dy * shift) / pane.h;
+      }
+      view.zoom = zoom;
+      view.native = native;
       ensureBrowseCompareOriginal(compare, prefix);
+      if (compare.options.syncZoom) ensureBrowseCompareOriginal(compare, prefix === 'A' ? 'B' : 'A');
     }
-    applyBrowseCompareView(compare, prefix);
-    if (compare.options.syncZoom) {
-      const other = prefix === 'A' ? 'B' : 'A';
-      compare.views[other].zoom = nextZoom;
-      compare.views[other].panX = view.panX;
-      compare.views[other].panY = view.panY;
-      if (nextZoom > 1.001) ensureBrowseCompareOriginal(compare, other);
-      applyBrowseCompareView(compare, other);
-    }
+    paintZoom(compare, prefix);
   }
 
-  /** @param {ComparePane} prefix */
-  function resetBrowseCompareView(/** @type {CompareContext} */ compare, prefix) {
-    var view = compare.views[prefix];
-    if (!view) return;
-    view.zoom = 1;
-    view.panX = 0;
-    view.panY = 0;
-    applyBrowseCompareView(compare, prefix);
+  /** @param {CompareContext} compare @param {ComparePane} prefix @param {Geometry} pane
+   * @param {number} scale @param {MouseEvent} [event] */
+  function continuousZoom(compare, prefix, pane, scale, event) {
+    const linked = compare.options.syncZoom;
+    const max = linked ? pane.native * 4 : 8;
+    scale = Math.max(1, Math.min(max, scale));
+    const native = !!linked && scale > 1.001 && (pane.loaded || compare.views[prefix].native || scale === max);
+    setBrowseCompareZoom(compare, prefix, native ? scale / pane.native : scale, native, event);
   }
 
   function resetBrowseCompareViews(/** @type {CompareContext} */ compare) {
-    resetBrowseCompareView(compare, 'A');
-    resetBrowseCompareView(compare, 'B');
+    Object.assign(compare.views.A, fitView());
+    Object.assign(compare.views.B, fitView());
+    applyBrowseCompareView(compare, 'A');
+    applyBrowseCompareView(compare, 'B');
   }
 
   /** @param {Event} e @returns {ComparePane | null} */
@@ -229,50 +288,103 @@
     return pane === 'A' || pane === 'B' ? pane : null;
   }
 
+  /** @param {CompareContext} compare */
+  function bindLinkedZoom(compare) {
+    const doc = compare.document;
+    const controls = doc.getElementById('browseCompareZoomControls');
+    const slider = controls?.querySelector('input');
+    if (controls && slider) {
+      controls.hidden = false;
+      listen(compare, controls, 'click', e => {
+        const button = e.target instanceof Element && e.target.closest('button[data-zoom]');
+        if (!button) return;
+        const stop = Number(button.getAttribute('data-zoom'));
+        setBrowseCompareZoom(compare, 'A', stop, stop !== 0);
+      });
+      listen(compare, slider, 'input', () => {
+        const pane = paneGeometry(compare, 'A');
+        if (pane) continuousZoom(compare, 'A', pane, Math.pow(pane.native * 4, slider.valueAsNumber / 1000));
+      });
+    }
+    for (const prefix of /** @type {const} */ (['A', 'B'])) {
+      const {wrap, img} = browseCompareElements(doc, prefix);
+      if (!wrap || !img) continue;
+      wrap.title = 'Click for 1:1 or Fit. Scroll to zoom, drag to pan both photos.';
+      listen(compare, img, 'load', () => {
+        const view = compare.views[prefix];
+        // A scroll before decode starts as a multiple of Fit. Once we
+        // know the original, retain its pixel scale across frames too.
+        if (!view.native && !atFit(view)) {
+          const pane = paneGeometry(compare, prefix);
+          if (pane?.loaded) {
+            view.zoom = Math.min(4, pane.scale / pane.native);
+            view.native = true;
+          }
+        }
+        paintZoom(compare, prefix);
+      });
+      listen(compare, wrap, 'click', e => {
+        if (compare.dragged || e.button !== 0 || e.ctrlKey || e.metaKey) return;
+        // The first click goes straight to 1:1. A second click in a double
+        // click goes on to 200%, unless the first click returned to Fit.
+        if (e.detail === 2) {
+          if (!atFit(compare.views[prefix])) setBrowseCompareZoom(compare, prefix, 2, true);
+        } else if (e.detail < 2) {
+          setBrowseCompareZoom(compare, prefix, 1, atFit(compare.views[prefix]), e);
+        }
+      });
+    }
+  }
+
   function installBrowseCompareZoomHandlers(/** @type {CompareContext} */ compare) {
+    if (compare.options.syncZoom) bindLinkedZoom(compare);
     listen(compare, compare.document, 'wheel', function(e) {
-      if (!isBrowseCompareOpen(compare)) return;
-      var prefix = browseComparePaneFromEvent(e);
-      if (!prefix || !compare.views[prefix]) return;
+      const prefix = browseComparePaneFromEvent(e);
+      if (!prefix) return;
+      const pane = paneGeometry(compare, prefix);
+      if (!pane) return;
       e.preventDefault();
-      var sensitivity = e.ctrlKey ? 0.02 : 0.0015;
-      var factor = Math.exp(-e.deltaY * sensitivity);
-      setBrowseCompareZoom(compare, prefix, compare.views[prefix].zoom * factor, e.clientX, e.clientY);
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.02 : 0.0015));
+      continuousZoom(compare, prefix, pane, pane.scale * factor, e);
     }, { passive: false });
 
-    listen(compare, compare.document, 'dblclick', function(e) {
-      if (!isBrowseCompareOpen(compare)) return;
-      var prefix = browseComparePaneFromEvent(e);
-      if (!prefix || !compare.views[prefix]) return;
+    if (!compare.options.syncZoom) listen(compare, compare.document, 'dblclick', function(e) {
+      const prefix = browseComparePaneFromEvent(e);
+      if (!prefix) return;
       e.preventDefault();
-      setBrowseCompareZoom(compare, prefix, compare.views[prefix].zoom > 1.001 ? 1 : 2, e.clientX, e.clientY);
+      setBrowseCompareZoom(compare, prefix, atFit(compare.views[prefix]) ? 2 : 1, false, e);
     });
 
     listen(compare, compare.document, 'pointerdown', function(e) {
-      if (!isBrowseCompareOpen(compare) || e.button !== 0) return;
-      var prefix = browseComparePaneFromEvent(e);
-      if (!prefix) return;
-      var view = compare.views[prefix];
-      if (!view || view.zoom <= 1.001) return;
+      if (e.button !== 0) return;
+      compare.dragged = false;
+      const prefix = browseComparePaneFromEvent(e);
+      if (!prefix || atFit(compare.views[prefix])) return;
+      const pane = paneGeometry(compare, prefix);
+      if (!pane) return;
       compare.pointer = {
-        pointerId: e.pointerId,
-        prefix: prefix,
-        startX: e.clientX,
-        startY: e.clientY,
-        panX: view.panX,
-        panY: view.panY
+        pointerId: e.pointerId, prefix, startX: e.clientX, startY: e.clientY,
+        x: pane.panX / pane.w, y: pane.panY / pane.h
       };
       if (e.target instanceof Element && e.target.setPointerCapture) e.target.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
 
     listen(compare, compare.document, 'pointermove', function(e) {
-      var drag = compare.pointer;
+      const drag = compare.pointer;
       if (!drag || drag.pointerId !== e.pointerId) return;
-      var view = compare.views[drag.prefix];
-      view.panX = drag.panX + e.clientX - drag.startX;
-      view.panY = drag.panY + e.clientY - drag.startY;
-      applyBrowseCompareView(compare, drag.prefix);
+      const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+      if (!compare.dragged && Math.hypot(dx, dy) < 3) return;
+      compare.dragged = true;
+      const pane = paneGeometry(compare, drag.prefix);
+      if (!pane) return;
+      const view = compare.views[drag.prefix];
+      view.x = drag.x + dx / pane.w;
+      view.y = drag.y + dy / pane.h;
+      // Keep the slider, badges and layout out of the drag loop.
+      const peer = compare.options.syncZoom && paneGeometry(compare, drag.prefix === 'A' ? 'B' : 'A');
+      transformPhoto(pane);
+      if (peer) transformPhoto(peer);
       e.preventDefault();
     });
 
@@ -285,7 +397,6 @@
     listen(compare, compare.document, 'pointerup', stopBrowseComparePan);
     listen(compare, compare.document, 'pointercancel', stopBrowseComparePan);
     listen(compare, compare.window, 'resize', function() {
-      if (!isBrowseCompareOpen(compare)) return;
       applyBrowseCompareView(compare, 'A');
       applyBrowseCompareView(compare, 'B');
     });
@@ -312,7 +423,24 @@
       probe.onerror = null;
       delete compare.originalProbes[prefix];
     }
-    renderComparePane(compare.document, prefix, photo);
+    const doc = compare.document;
+    const name = doc.getElementById('browseCompareName' + prefix);
+    const meta = doc.getElementById('browseCompareMeta' + prefix);
+    if (name) name.textContent = photo.filename || ('Photo ' + photo.id);
+    if (meta) meta.textContent = browseCompareMeta(photo);
+
+    const {img} = browseCompareElements(doc, prefix);
+    if (!img) return;
+    const zoomed = compare.options.preserveZoom && !atFit(compare.views[prefix]);
+    // Keep a sharp reference on screen while advancing through the other frames.
+    if (zoomed && img.dataset.photoId === String(photo.id) && img.dataset.originalLoaded === 'true') return;
+    img.alt = photo.filename || '';
+    img.dataset.photoId = String(photo.id);
+    img.dataset.originalLoaded = 'false';
+    img.dataset.longEdge = String(Math.max(photo.width || 0, photo.height || 0));
+    img.src = '/photos/' + photo.id + '/full';
+    if (zoomed) ensureBrowseCompareOriginal(compare, prefix);
+    applyBrowseCompareView(compare, prefix);
   }
 
   async function renderBrowseCompare(/** @type {CompareContext} */ compare) {
@@ -323,7 +451,6 @@
     var leftId = compare.ids[compare.offset];
     var rightId = compare.ids[compare.offset + 1];
     if (leftId == null || rightId == null) return;
-    resetBrowseCompareViews(compare);
 
     var count = compare.document.getElementById('browseCompareCount');
     if (count) {
@@ -366,6 +493,7 @@
   /** @param {CompareOptions} options @returns {CompareController} */
   function create(options) {
     var window = options.window || root;
+    const view = fitView();
     /** @type {CompareContext} */
     var compare = {
       window: window,
@@ -376,10 +504,8 @@
       offset: 0,
       seq: 0,
       escToken: null,
-      views: {
-        A: { zoom: 1, panX: 0, panY: 0 },
-        B: { zoom: 1, panX: 0, panY: 0 }
-      },
+      views: {A: view, B: options.syncZoom ? view : fitView()},
+      dragged: false,
       pointer: null,
       listeners: [],
       originalProbes: {}

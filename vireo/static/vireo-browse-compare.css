@@ -154,3 +154,85 @@
   }
   .browse-compare-toolbar { flex-wrap: wrap; height: auto; min-height: 48px; padding: 8px 12px; }
 }
+
+/* Keep the reference picker and pair navigation separate from the zoom stops. */
+.browse-compare-overlay[data-linked] { color-scheme: dark; }
+.browse-compare-overlay[data-linked] .browse-compare-toolbar {
+  flex-wrap: wrap;
+  min-height: 48px;
+  height: auto;
+  padding-block: 7px;
+  background: #101317;
+}
+.browse-compare-overlay[data-linked] :is(.browse-compare-hint, [data-compare-control="reset"]) {
+  display: none;
+}
+.browse-compare-overlay[data-linked] .browse-compare-count { white-space: nowrap; }
+.browse-compare-overlay[data-linked] .browse-compare-title { overflow-wrap: anywhere; }
+.compare-zoom:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 8px 16px;
+  padding: 7px 12px;
+  border-bottom: 1px solid #ffffff24;
+  background: #171b20;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.compare-zoom-linked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.compare-zoom input {
+  flex: 1 1 100px;
+  max-width: 240px;
+  min-width: 70px;
+  height: 26px;
+  cursor: pointer;
+  appearance: none;
+  background: linear-gradient(to right, #76dfd1 var(--progress), #65727c var(--progress)) center / 100% 4px no-repeat;
+}
+.compare-zoom input::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0008;
+}
+.compare-zoom-stops {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid #ffffff30;
+  border-radius: 7px;
+  background: #0c0e11;
+}
+.compare-zoom button {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 4px;
+}
+.compare-zoom button:hover { background: #ffffff20; }
+.compare-zoom button[aria-pressed="true"] { background: #76dfd1; color: #102623; }
+.compare-zoom :focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.compare-zoom-help { color: #bdc4cd; }
+@media (max-width: 900px) {
+  .compare-zoom-help { display: none; }
+}
+/* Give both images the same center line even when only one has actions. */
+@media (min-width: 801px) {
+  [data-linked] .browse-compare-stage { grid-template-rows: minmax(0, 1fr) auto auto; row-gap: 0; }
+  [data-linked] .browse-compare-pane { display: grid; grid-row: span 3; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+}
