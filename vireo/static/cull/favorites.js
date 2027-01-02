@@ -684,7 +684,6 @@ export async function deleteCullRejected() {
 export function initializeCullFavorites() {
   var overlay = /** @type {HTMLElement} */ (document.getElementById('browseCompareOverlay'));
   /** @type {HTMLElement} */ (overlay.querySelector('.browse-compare-title')).textContent = 'Compare with favorite';
-  /** @type {HTMLElement} */ (overlay.querySelector('.browse-compare-hint')).textContent += ' · linked zoom';
   var referenceSelect = document.createElement('select');
   referenceSelect.id = 'cullCompareReference';
   referenceSelect.setAttribute('aria-label', 'Favorite reference');
@@ -709,6 +708,7 @@ export function initializeCullFavorites() {
   var controller = createBrowseCompare({
     findPhoto: function(id) { return (state.pipelineResults && state.pipelineResults.photos || []).find(function(p) { return p.id === id; }); },
     fetch: safeFetch, showToast: showToast, syncZoom: true,
+    preserveZoom: true,
   });
   const compare = state.browseCompare = {
     controller: controller,

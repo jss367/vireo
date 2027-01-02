@@ -14,6 +14,22 @@
     <button class="browse-compare-btn pair-navigation-control" id="browseCompareNext" data-compare-control="next" title="Next pair">Next</button>
     <button class="browse-compare-close" data-compare-control="close" title="Close">&times;</button>
   </div>
+  <div id="browseCompareZoomControls" class="compare-zoom" role="group" aria-label="Linked zoom" data-compare-control="stop" hidden>
+    <span class="compare-zoom-linked">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M9 15l6-6m-3-3 2-2a4.24 4.24 0 0 1 6 6l-3 3M12 18l-2 2a4.24 4.24 0 0 1-6-6l3-3"/>
+      </svg>
+      Linked zoom
+    </span>
+    <input type="range" id="browseCompareSlider" min="0" max="1000" value="0" aria-label="Zoom both photos">
+    <div class="compare-zoom-stops">
+      <button type="button" data-zoom="0" title="Fit both photos">Fit</button>
+      <button type="button" data-zoom="1" title="One photo pixel per display pixel">100% · 1:1</button>
+      <button type="button" data-zoom="2">200%</button>
+      <button type="button" data-zoom="4">400%</button>
+    </div>
+    <span class="compare-zoom-help">Click for 1:1 · Scroll to zoom · Drag to pan both</span>
+  </div>
   <div class="browse-compare-stage" data-compare-control="stop">
     <div class="browse-compare-pane">
       <div class="browse-compare-image-wrap" id="browseCompareWrapA" data-pane="A" title="Scroll to zoom, then drag to pan">
