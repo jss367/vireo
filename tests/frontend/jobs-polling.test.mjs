@@ -283,6 +283,7 @@ test('Jobs startup leaves hidden tabs idle and slows polling after live jobs fin
   let now = 0;
   let onVisibility;
   const document = {hidden: true, addEventListener(name, fn) {
+    if (name === 'keydown') return;
     assert.equal(name, 'visibilitychange');
     onVisibility = fn;
   }};
@@ -290,7 +291,7 @@ test('Jobs startup leaves hidden tabs idle and slows polling after live jobs fin
   const window = {location: {search: ''}, Vireo: {pollWhileVisible(fn, interval) { polls.push({fn, interval}); }}};
   const context = vm.createContext({
     state, document, window, Date: {now: () => now}, URLSearchParams, applyJobSearch() {},
-    HTMLButtonElement: class {}, HTMLSelectElement: class {}, HTMLInputElement: class {},
+    HTMLElement: class {}, HTMLButtonElement: class {}, HTMLSelectElement: class {}, HTMLInputElement: class {},
     registerPageHooks() {}, jobsElement: () => ({addEventListener() {}}), bindJobListClicks() {}, bindSourceCleanupConfirm() {},
     bindDetailPaneActions() {}, bindRunNext() {}, bindPartsRecovery() {}, bindRecovery() {}, bindTroubleshooting() {}, retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {},
     fetchJobs: () => calls.push('active'), fetchHistory: () => calls.push('history'),
