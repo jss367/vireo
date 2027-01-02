@@ -150,6 +150,8 @@ def test_migration_keeps_historical_labels_unspecified(app_and_db):
     keyword_tagging.tag_photo(db, 1, kid)
     db.commit()
     with sqlite3.connect(db._db_path) as conn:
+        # Version 24 predates the view that reads species_provenance.
+        conn.execute('DROP VIEW identified_regions')
         conn.execute('ALTER TABLE photo_keywords DROP COLUMN species_provenance')
         conn.execute('ALTER TABLE edit_history_items DROP COLUMN species_provenance')
         conn.execute('PRAGMA user_version=24')

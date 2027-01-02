@@ -94,6 +94,8 @@ class Catalogs:
         self.db.commit()
         with closing(sqlite3.connect(self.backup)) as copy:
             self.db.conn.backup(copy)
+            # This backup predates the view that depends on frame_id.
+            copy.execute("DROP VIEW identified_regions")
             copy.execute("ALTER TABLE detections DROP COLUMN frame_id")
             copy.commit()
         _retire_unbound_detector_caches(self.db.conn)

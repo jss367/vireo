@@ -641,7 +641,8 @@ def test_needs_review_rule(db, folder):
         [{"field": "needs_review", "op": "is", "value": False}], row_scoped=True,
     )
     assert "COALESCE(prv.status, 'pending') != 'pending'" in row_scoped[2]
-    assert "NOT EXISTS" not in row_scoped[2]
+    # The animal-part filter can negate nested lookups. The review rule stays positive.
+    assert row_scoped[2].startswith("WHERE (EXISTS (")
 
 
 def test_active_mask_variant_is_not_and_contains(db, folder):
