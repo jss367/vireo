@@ -56,6 +56,7 @@ from web.card_cleanup import create_card_cleanup_blueprint
 from web.catalog_backups import create_catalog_backups_blueprint
 from web.catalog_settings import create_catalog_blueprint
 from web.collections import create_collections_blueprint
+from web.companion_separation import create_companion_separation_blueprint
 from web.dashboard import create_dashboard_blueprint
 from web.duplicates import create_duplicates_blueprint
 from web.ebird import create_ebird_blueprint
@@ -1125,6 +1126,8 @@ def _register_core_blueprints(app, w):
         get_runner=lambda: app._job_runner, config=app.config,
         suggest_edits=w.suggestion_jobs.start_for_new_choice,
     ))
+    app.register_blueprint(
+        create_companion_separation_blueprint(_get_db, json_error, app.config))
     app.register_blueprint(create_representatives_blueprint(
         _get_db, lambda: app._job_runner, db_path, app.config["THUMB_CACHE_DIR"],
     ))

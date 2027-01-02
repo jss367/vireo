@@ -144,6 +144,7 @@
       "POST /api/move-rules",
       "POST /api/photos/<int:photo_id>/exports/<export_id>/<action>",
       "POST /api/photos/missing/remove",
+      "POST /api/photos/separate-edited-jpegs",
       "POST /api/pipeline/active-mask-variant",
       "POST /api/pipeline/config",
       "POST /api/pipeline/save-grouping-defaults",

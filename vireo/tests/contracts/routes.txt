@@ -546,6 +546,7 @@ POST         /api/photos/missing/delete-sidecars
 POST         /api/photos/missing/remove
 POST         /api/photos/open-external
 POST         /api/photos/query
+POST         /api/photos/separate-edited-jpegs
 POST         /api/photos/sharpness/regions
 POST         /api/photos/species-evidence
 POST         /api/pipeline/active-mask-variant

@@ -39,6 +39,7 @@ from repositories.identity_alternatives import (
     remap_identity_keyword_intents,
 )
 from repositories.photo_row_deletion import photo_row_deletion
+from sql_chunks import chunked
 
 # The columns a merge may carry from companion to primary.
 #
@@ -92,6 +93,18 @@ class CompanionPairingRepository:
             " ORDER BY folder_id, filename"
         ).fetchall()
 
+    def exif_software(self, photo_ids: list[int]) -> dict[int, str | None]:
+        """The stored EXIF ``Software`` value of each photo that exists."""
+        result: dict[int, str | None] = {}
+        for ids in chunked(photo_ids):
+            marks = ",".join("?" for _ in ids)
+            result.update(self.conn.execute(
+                "SELECT id, CASE WHEN json_valid(exif_data)"
+                " THEN json_extract(exif_data, '$.EXIF.Software') END"
+                f" FROM photos WHERE id IN ({marks})", ids,
+            ).fetchall())
+        return result
+
     # -- merging a companion row into its RAW --------------------------------
 
     def metadata_transfer_row(self, photo_id: int) -> sqlite3.Row | None:
@@ -117,6 +130,13 @@ class CompanionPairingRepository:
             (filename, primary_id),
         )
 
+    def release_companion(self, primary_id: int) -> None:
+        """Forget the primary's companion and the identity stored for it."""
+        self.conn.execute(
+            "UPDATE photos SET companion_path = NULL WHERE id = ?", (primary_id,),
+        )
+        self.delete_identities(primary_id)
+
     def detections_of(self, photo_id: int) -> list[sqlite3.Row]:
         """The photo's detections, with every column a re-key needs.
 
@@ -127,7 +147,8 @@ class CompanionPairingRepository:
         """
         return self.conn.execute(
             "SELECT d.id, d.detector_model, d.box_x, d.box_y, d.box_w, d.box_h,"
-            f" d.detector_confidence, d.category, {DETECTOR_CATEGORY_SQL} AS id_category"
+            " d.detector_confidence, d.category, d.runtime_fingerprint, d.subject_verdict,"
+            f" {DETECTOR_CATEGORY_SQL} AS id_category"
             " FROM detections d WHERE d.photo_id = ?",
             (photo_id,),
         ).fetchall()
@@ -150,17 +171,23 @@ class CompanionPairingRepository:
     def insert_rekeyed_detection(
         self, new_id: int, photo_id: int, det: sqlite3.Row,
     ) -> None:
-        """Insert ``det`` under ``new_id`` for ``photo_id``; a no-op if that id exists."""
+        """Insert ``det`` under ``new_id`` for ``photo_id``.
+
+        A row already under that id keeps its own values, and takes the
+        reviewer's "not an animal" verdict when ``det`` carries one.
+        """
         self.conn.execute(
             "INSERT INTO detections"
             " (id, photo_id, detector_model, box_x, box_y, box_w, box_h,"
-            "  detector_confidence, category, runtime_fingerprint)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            " ON CONFLICT(id) DO NOTHING",
+            "  detector_confidence, category, runtime_fingerprint, subject_verdict)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET"
+            " subject_verdict = COALESCE(subject_verdict, excluded.subject_verdict)",
             (new_id, photo_id, det["detector_model"],
              det["box_x"], det["box_y"], det["box_w"], det["box_h"],
              det["detector_confidence"], det["category"],
-             "legacy" if det["detector_model"] == "full-image" else COMPANION_FRAME_RUNTIME),
+             "legacy" if det["detector_model"] == "full-image" else COMPANION_FRAME_RUNTIME,
+             det["subject_verdict"]),
         )
 
     def redirect_predictions(self, old_id: int, new_id: int) -> None:

@@ -275,6 +275,16 @@ class PhotoKeywordRepository:
         )
 
 
+    def copy_embedded_offered_keys(self, source_id: int, target_id: int) -> None:
+        """Give ``target_id`` the source's embedded-offered keys as well."""
+        self.conn.execute(
+            "INSERT OR IGNORE INTO photo_embedded_keyword_offered "
+            "(photo_id, keyword_key) "
+            "SELECT ?, keyword_key FROM photo_embedded_keyword_offered "
+            "WHERE photo_id = ?",
+            (target_id, source_id),
+        )
+
     def transfer_embedded_offered_keys(self, losing_id: int, surviving_id: int) -> None:
         """Move the losing row's embedded-offered keys onto the survivor.
 
@@ -286,13 +296,7 @@ class PhotoKeywordRepository:
         non-cascading FK on ``photo_embedded_keyword_offered.photo_id``
         would otherwise block the ``DELETE FROM photos``.
         """
-        self.conn.execute(
-            "INSERT OR IGNORE INTO photo_embedded_keyword_offered "
-            "(photo_id, keyword_key) "
-            "SELECT ?, keyword_key FROM photo_embedded_keyword_offered "
-            "WHERE photo_id = ?",
-            (surviving_id, losing_id),
-        )
+        self.copy_embedded_offered_keys(losing_id, surviving_id)
         self.conn.execute(
             "DELETE FROM photo_embedded_keyword_offered WHERE photo_id = ?",
             (losing_id,),
