@@ -129,9 +129,11 @@ vireo-evaluate-keepers spot-check --bundle /scratch/native-region-review \
 ```
 
 Open `http://127.0.0.1:8098`. Use the buttons or press **1** for Yes, **2** for No
-or **3** for Unsure. The **Y**, **N** and **U** keys also work. Judge animal
-presence inside the crop. Only Yes leads to a second question about visible
-detail. A completed answer saves automatically and advances to the next
+or **3** for Unsure on the top row or numeric keypad. The **Y**, **N** and **U**
+keys also work. If you see an animal, press **1** once. The same crop stays
+visible so you can judge its detail. Press **1** again for sufficient detail,
+**2** for severe blur or **3** if unsure. Choosing No or Unsure for animal
+presence skips the detail question. A completed answer saves automatically and advances to the next
 unanswered crop. Use Previous to correct a mistake, Skip to come back later,
 and Space to switch between the fitted crop and native pixels. Click the
 full photo to enlarge it. Reopen with the same reviewer name to resume.
