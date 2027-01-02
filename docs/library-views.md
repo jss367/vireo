@@ -36,7 +36,11 @@ Follow progress in **Jobs**. Stopping preserves completed work. To add new photo
 
 **Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Taxa** shows confirmed tags at every rank.
 
-Open **Browse by → Taxa** to choose a species such as **Belted Kingfisher** or a broader group such as **Kingfishers** or **Birds**. Choosing **Birds** adds the filter **Taxon: Birds** and includes photos identified as birds at any rank. To combine groups, open **Filters → Add filter → Taxonomic group** and check each one, from kingdom to genus. Search by common or scientific name. Choose **is not one of** to leave groups out. Photos without an identification stay in that result, so add **Has species** if you want only identified photos.
+Open **Browse by → Taxa** in **Tree** mode and choose a class tab such as **Birds**. Switching tabs changes only the sidebar. Choose **All birds** to filter the photos to birds at any rank, or choose a family such as **Kingfishers** to see that family. Use the arrow beside a family to see its species. **No identification** shows photos without a confirmed identification.
+
+By default, the tree shows class, family and species. Open **Ranks** to include order or genus, or hide family. For example, turn on **Genus** to browse genera within each family. Photos identified only to a hidden rank remain available. **Find taxa** searches all classes and ranks by common or scientific name. **List** shows individual identifications across classes. Browse and Website remember your rank choices on this device.
+
+To combine groups, open **Filters → Add filter → Taxonomic group** and check each one, from kingdom to genus. Search by common or scientific name. Choose **is not one of** to leave groups out. Photos without an identification stay in that result, so add **Has species** if you want only identified photos.
 
 If a view from a previous release has an **Exact text** chip, choose **Search as separate words** to retry the phrase in the search box. The saved definition stays unchanged until you update it.
 
