@@ -131,7 +131,7 @@ document.addEventListener('DOMContentLoaded', _syncReviewDetectionBoxesBtn);
     setReviewShortcuts(shortcuts);
     publishKeyboardShortcuts(cfg.keyboard_shortcuts || {});
     var el = /** @type {HTMLElement} */ (document.getElementById('kbdHintReview'));
-    if (el) el.textContent = 'Keyboard: ' + formatShortcut(shortcuts.accept) + ' = accept, ' + formatShortcut(shortcuts.reject) + ' = reject prediction, ' + formatShortcut(shortcuts.skip_pending) + ' = skip for now';
+    if (el) el.textContent = formatShortcut(shortcuts.accept) + ' accept · ' + formatShortcut(shortcuts.reject) + ' reject (saves now) · ' + formatShortcut(shortcuts.skip_pending) + ' skip';
   } catch(e) {
     setReviewShortcuts(reviewShortcutDefaults);
   }

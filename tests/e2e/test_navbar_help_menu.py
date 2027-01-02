@@ -254,7 +254,9 @@ def test_open_menu_owns_the_keyboard_on_any_page(live_server, page):
     # Closed, the menu passes keys to the page again.
     page.evaluate("document.activeElement.blur(); window.__seen = []")
     page.keyboard.press("a")
-    assert page.evaluate("window.__seen") == ["window:a", "keymap:a", "document:a"]
+    page.keyboard.press("j")
+    # A handled shortcut stops there; a key with no shortcut reaches the page.
+    assert page.evaluate("window.__seen") == ["window:a", "keymap:a", "window:j", "document:j"]
 
 
 def test_tab_and_command_keys_close_the_menu(live_server, page, browser_name):

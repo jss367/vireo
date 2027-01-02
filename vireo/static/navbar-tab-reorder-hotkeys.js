@@ -330,7 +330,10 @@ function currentSurface() {
 
 // Resolve the selection before showModal moves focus away from the photo.
 function shortcutTarget() {
-  if (sheetSurface === 'review') return document.getElementById('predictionTarget')?.textContent || 'No pending prediction';
+  if (sheetSurface === 'review') {
+    const target = document.getElementById('predictionTarget')?.textContent;
+    return target ? target + ' · Accept and reject save now' : 'No pending prediction';
+  }
   if (sheetSurface === 'burst') return (document.getElementById('burstKeyTarget')?.textContent || '') +
     ' · Decisions are staged until Apply. Catalog undo is unavailable here.';
   if (sheetSurface === 'pipeline_rapid_review') return 'Decisions are staged until Apply. ' +

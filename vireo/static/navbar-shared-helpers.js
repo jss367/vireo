@@ -1082,10 +1082,8 @@ async function refreshLogLines() {
   logThreshold = LEVEL_ORDER[minimum] || 0;
   const url = '/api/logs/recent?count=200' + (minimum ? '&minimum=' + minimum : '');
   try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Log history unavailable');
     /** @type {NavLogRecord[]} */
-    const recent = await response.json();
+    const recent = await safeFetch(url, {}, {toast: false});
     if (generation !== logLoadGeneration) return;
     // SSE can deliver the tail before this response. Merge it once and
     // keep older local lines when the server has just restarted.
@@ -1103,7 +1101,11 @@ async function refreshLogLines() {
     }
     updateLogPanelCount();
   } catch {
-    if (generation === logLoadGeneration) showToast('Could not refresh recent logs. Showing available lines.', 'error');
+    // Leaving the page cancels this read. A notice raised then would be
+    // stored and shown on the next page about a server that is answering.
+    if (generation === logLoadGeneration && !Vireo.api?.isLeavingPage()) {
+      showToast('Could not refresh recent logs. Showing available lines.', 'error');
+    }
   }
 }
 

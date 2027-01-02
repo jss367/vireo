@@ -361,7 +361,7 @@ test('ERROR+ recovers earlier errors, ignores routine traffic and rejects a stal
   const lines = {replaceChildren(...items) { this.items = items; }};
   const context = vm.createContext({
     document: {getElementById: id => ({lpLevelFilter:filter, lpContent:lines, lpAutoScroll:{}})[id]},
-    fetch(url) { return new Promise(resolve => loads.push({url, resolve})); },
+    safeFetch(url) { return new Promise(resolve => loads.push({url, resolve})); },
     LEVEL_ORDER:{DEBUG:0, INFO:1, WARNING:2, ERROR:3, CRITICAL:4},
     lpLines:[], _lpPending:[], logLoadGeneration:0, logThreshold:0, lpMaxLines:200,
     _lpMakeLineEl: record => record.message, updateLogPanelCount() {}, showToast:assert.fail,
@@ -377,12 +377,28 @@ test('ERROR+ recovers earlier errors, ignores routine traffic and rejects a stal
   const live = {time:2, level:'CRITICAL', message:'drive disconnected'};
   context._lpPending.push(live);
   for (let i = 0; i < 300; i++) context.addLpLine({time:i + 3, level:'INFO', message:'poll'});
-  loads[1].resolve({ok:true, json:async () => [older, live]});
+  loads[1].resolve([older, live]);
   await second;
-  loads[0].resolve({ok:true, json:async () => []});
+  loads[0].resolve([]);
   await first;
   assert.deepEqual(lines.items, ['mask failed','drive disconnected']);
   assert.equal(context._lpPending.length, 0);
+});
+
+test('a log refresh cut off by leaving the page raises no notice', async () => {
+  for (const [leaving, notices] of [[true, 0], [false, 1]]) {
+    let shown = 0;
+    const context = vm.createContext({
+      document: {getElementById: () => ({value:''})}, LEVEL_ORDER:{}, logLoadGeneration:0, logThreshold:0,
+      safeFetch: async () => { throw new Error('Failed to fetch'); },
+      Vireo: {api: {isLeavingPage: () => leaving}}, showToast() { shown += 1; },
+    });
+    for (const name of ['refreshLogLines', 'logMinimum']) {
+      vm.runInContext(functionSource('vireo/static/navbar-shared-helpers.js', name), context);
+    }
+    await context.refreshLogLines();
+    assert.equal(shown, notices);
+  }
 });
 
 test('history distinguishes cold recovery, a fresh start, and a later run', () => {
