@@ -204,7 +204,7 @@ Publishing again renders only photos whose original, edit or output settings cha
 
 ## Switch tools without losing your place
 
-The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. After you save your first view, use **Saved views** in the sidebar to search, organize and pin views. **Imported views** and **Deleted** start collapsed. Searching saved views opens matching groups. Fixed sets carry a **Snapshot** label. Hover over a view name to see its source and whether it updates as you add photos.
+The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. After you save your first view, use **Saved views** in the sidebar to search, organize and pin views. The **Imported views** group starts collapsed. Searching saved views opens matching groups. Fixed sets carry a **Snapshot** label. Hover over a view name to see its source and whether it updates as you add photos.
 
 Choose a tab to switch tools. Open **Pages** to see every tool that works with the current photo view, including Map, Dashboard, Keywords and Highlights. Selecting an unpinned tool opens a temporary tab. Use its pin to keep it in the strip. Drag pinned tabs to reorder them. Numbered shortcuts and the command palette use the same view.
 
@@ -368,7 +368,7 @@ In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates firs
 
 The grid shows a date, trip or folder oldest first, so bursts play in the order you shot them. Other views, including **All photos**, start with the newest. This also applies to saved views and to **Filters** that limit photos to a date range or folder. Pick another order from the menu above the grid to use it in every view on this device. To return to these defaults, pick the order the current view starts with: **Oldest** in a date, trip or folder, **Newest** elsewhere.
 
-The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. Browse picks up a changed saved view automatically. If you have temporary filters, choose **Reopen view** to discard them and load the latest definition. You can restore a deleted view from the sidebar.
+The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. Browse picks up a changed saved view automatically. If you have temporary filters, choose **Reopen view** to discard them and load the latest definition.
 
 ## What each choice includes
 
@@ -386,7 +386,11 @@ Places use tags. Map uses usable coordinates and shows its display limit. A plac
 
 Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off, written like “Nov 2–3, 2025”. Suggestions only use the current view. A section with nothing to list says so: “No imports recorded” when the library has none, “No imports in this view” when other filters leave none, and “No matches” when a section search finds nothing. A selected span keeps its dates. Saving it gives it a name.
 
-In **Saved views**, use the menu beside a name to pin, duplicate, rename, group, delete or restore. Group names organize views without changing their membership.
+In **Saved views**, use the menu beside a name to pin, duplicate, rename, group or delete a view. Group names organize views without changing their membership.
+
+Deleting a view removes it from the sidebar, search and view picker. If you delete the view you have open, Browse returns to **All photos**. Your photos stay in the library.
+
+Choose **Undo** in the notification to bring the view back immediately. For 30 days after deletion, you can also open **Library tools → Recently deleted** in Browse and choose **Restore** beside the view. Each entry shows its recovery deadline. After that deadline, Vireo permanently removes the view during the next daily cleanup.
 
 ## Keywords and saved places
 

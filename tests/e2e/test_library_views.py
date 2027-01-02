@@ -1417,7 +1417,7 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(summary).not_to_contain_text("Missing species")
 
 
-def test_saved_view_search_reveals_imported_and_deleted_groups(live_server, page):
+def test_saved_view_search_only_reveals_active_views_and_recovery_is_in_tools(live_server, page):
     url = live_server["url"]
     catalog = page.request.get(url + "/api/library/views").json()["catalog"]
     for name in ("Archive hawks", "Old hawks", "Birds"):
@@ -1435,10 +1435,61 @@ def test_saved_view_search_reveals_imported_and_deleted_groups(live_server, page
     page.goto(url + "/library")
     saved = page.locator("#savedViews")
     expect(saved.get_by_role("button", name="Birds", exact=True)).to_have_attribute("title", "All photos · Live view")
-    expect(saved.locator("summary")).to_have_text(["Imported views", "Deleted"])
+    expect(saved.locator("summary")).to_have_text(["Imported views"])
     expect(saved.locator("details[open]")).to_have_count(0)
     page.locator("#findViews").fill("hawks")
     expect(saved.get_by_role("button", name="Archive hawks", exact=True)).to_be_visible()
-    expect(saved.get_by_role("button", name="Restore Old hawks")).to_be_visible()
+    expect(saved).not_to_contain_text("Old hawks")
+    expect(page.locator("#navPhotoView")).not_to_contain_text("Old hawks")
     page.locator("#findViews").clear()
     expect(saved.locator("details[open]")).to_have_count(0)
+    page.get_by_text("Library tools", exact=True).click()
+    page.get_by_role("button", name="Recently deleted…").click()
+    dialog = page.locator("#viewDialog")
+    expect(dialog).to_contain_text("Live view · Restore by")
+    expect(dialog).not_to_contain_text("Archive hawks")
+    dialog.get_by_role("button", name="Restore Old hawks").click()
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("Old hawks")
+    expect(saved.get_by_role("button", name="Old hawks", exact=True)).to_be_visible()
+
+
+def test_delete_last_view_and_undo_without_losing_its_filters(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    page.locator("#findPhotos").fill("hawk1")
+    expect(cards).to_have_count(1)
+    _save_live_view(page, "One hawk")
+    page.get_by_role("button", name="Manage One hawk").click()
+    page.get_by_role("button", name="Delete view").click()
+    expect(page.locator("#savedSection")).to_be_hidden()
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("All photos")
+    expect(cards).to_have_count(5)
+    expect(page.locator("#viewError")).to_be_hidden()
+    page.locator("#toastContainer").get_by_role("button", name="Undo", exact=True).click()
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("One hawk")
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("hawk1.jpg")
+    page.get_by_text("Library tools", exact=True).click()
+    page.get_by_role("button", name="Recently deleted…").click()
+    expect(page.locator("#viewDialog")).to_contain_text("No saved views")
+
+
+def test_undo_delete_of_another_view_preserves_the_current_selection(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    _save_live_view(page, "Entire trip")
+    page.locator("#navPhotoView").select_option(label="All photos")
+    page.locator("#findPhotos").fill("hawk1")
+    expect(cards).to_have_count(1)
+    cards.locator("input").check()
+    manage = page.get_by_role("button", name="Manage Entire trip")
+    manage.click()
+    page.get_by_role("button", name="Delete view").click()
+    expect(manage).to_have_count(0)
+    page.locator("#toastContainer").get_by_role("button", name="Undo", exact=True).click()
+    expect(manage).to_be_visible()
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("Filtered photos")
+    expect(cards).to_have_count(1)
+    expect(cards.locator("input")).to_be_checked()

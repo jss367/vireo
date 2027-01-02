@@ -171,7 +171,7 @@ window.addEventListener('storage', event => {
 updateBadge();
 
 /** @param {string} msg @param {string} [type]
- * @param {{details?: string, jobId?: string, revealExport?: boolean}} [options]
+ * @param {{details?: string, jobId?: string, revealExport?: boolean, undo?: () => void}} [options]
  */
 export function showToast(msg, type, options = {}) {
   type = ['success', 'info', 'warning', 'error'].includes(type || '') ? type : 'info';
@@ -189,6 +189,12 @@ export function showToast(msg, type, options = {}) {
   const message = document.createElement('span');
   message.textContent = msg;
   toast.appendChild(message);
+  // Undo belongs to this tab and revision only. Never replay it from history.
+  const undo = options.undo;
+  if (undo) toast.appendChild(actionButton('Undo', () => {
+    toast.remove();
+    undo();
+  }));
   appendJobActions(toast, entry);
   if (entry.details) toast.appendChild(actionButton('View notification details', () => {
     // Open the panel if needed (renderHistory populates detailElements), then
@@ -202,5 +208,5 @@ export function showToast(msg, type, options = {}) {
     if (panel && !panel.hidden) renderHistory();
   }));
   container.appendChild(toast);
-  if (type !== 'warning' && type !== 'error') setTimeout(() => toast.remove(), 5000);
+  if (type !== 'warning' && type !== 'error') setTimeout(() => toast.remove(), undo ? 10000 : 5000);
 }

@@ -32,6 +32,8 @@ Life List and Location Review now refresh after global Undo/Redo. Location Revie
 
 In the GPS jump audit, **Restore camera GPS** removes the reviewed correction for the affected photos. The catalog then uses the original camera coordinates again. This control works independently of global Undo.
 
+Deleting a saved view has its own **Undo** button in the notification. In Browse, **Library tools → Recently deleted** also lets you restore the view for 30 days. These actions leave the global Undo history unchanged.
+
 **Reversible gaps that should be tracked**
 
 Remove orphans, audit drift repairs (including Resolve All), and duplicate

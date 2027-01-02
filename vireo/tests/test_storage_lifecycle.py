@@ -943,6 +943,29 @@ def test_maintenance_with_nothing_to_do_is_a_noop(app_and_db, monkeypatch):
     assert result["noop"] is True
 
 
+def test_maintenance_removes_expired_views_and_only_their_snapshot_members(app_and_db, monkeypatch):
+    from services.startup_tasks import StartupTasks
+
+    app, db = app_and_db
+    monkeypatch.setattr(app._job_runner, "is_cancelled", lambda _id: False)
+    photos = db.conn.execute("SELECT id FROM photos ORDER BY id").fetchall()
+    assert photos
+    now = time.time()
+    with db.transaction():
+        for name, deleted in (("Active", None), ("Recent", now), ("Expired", now - 31 * 86400)):
+            key = db.conn.execute("""
+                INSERT INTO library_views(name, definition, created, updated, deleted, snapshot)
+                VALUES (?, '{}', ?, ?, ?, 1)
+            """, (name, now, now, deleted)).lastrowid
+            db.conn.execute("INSERT INTO library_snapshot_members SELECT ?, id FROM photos", (key,))
+    result = StartupTasks(app, db._db_path, db)._maintain_retained_caches({"id": "test"})
+    assert result["expired_views_removed"] == 1
+    assert result["noop"] is False
+    assert [r[0] for r in db.conn.execute("SELECT name FROM library_views ORDER BY id")] == ["Active", "Recent"]
+    assert db.conn.execute("SELECT COUNT(*) FROM library_snapshot_members").fetchone()[0] == len(photos) * 2
+    assert db.conn.execute("SELECT id FROM photos ORDER BY id").fetchall() == photos
+
+
 def test_maintenance_orphan_unlink_error_stays_visible(app_and_db, tmp_path, monkeypatch):
     from services import result_files
     from services.startup_tasks import StartupTasks
