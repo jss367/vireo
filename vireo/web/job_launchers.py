@@ -24,6 +24,7 @@ from app_paths import media_root
 from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, current_app, jsonify, request
+from job_runner.options import JobVisibility
 from job_type_names import job_type_name
 from preview_cache import lightbox_fit_preview_sizes, paired_preview_ready
 from runtime_warnings import (
@@ -538,13 +539,15 @@ def create_job_launchers_blueprint(
                 "labels_file": labels_file,
             },
             pausable=True,
-            runtime_warning=build_cpu_runtime_warning(
-                "precompute-embeddings",
-                work_units=runtime_warning_work_units(
-                    "precompute labels file",
-                    lambda: _count_lines(labels_file),
+            visibility=JobVisibility(
+                runtime_warning=build_cpu_runtime_warning(
+                    "precompute-embeddings",
+                    work_units=runtime_warning_work_units(
+                        "precompute labels file",
+                        lambda: _count_lines(labels_file),
+                    ),
+                    reason="large_embedding_precompute_cpu_only",
                 ),
-                reason="large_embedding_precompute_cpu_only",
             ),
         )
 
@@ -1451,7 +1454,7 @@ def create_job_launchers_blueprint(
             work,
             pausable=True,
             config=vars(params).copy(),
-            runtime_warning=runtime_warning,
+            visibility=JobVisibility(runtime_warning=runtime_warning),
         )
 
     @blueprint.route("/api/jobs/extract-masks", methods=["POST"])
@@ -1517,7 +1520,7 @@ def create_job_launchers_blueprint(
                 "dinov2_variant": dinov2_variant,
                 "proxy_longest_edge": proxy_longest_edge,
             },
-            runtime_warning=runtime_warning,
+            visibility=JobVisibility(runtime_warning=runtime_warning),
         )
 
     return blueprint

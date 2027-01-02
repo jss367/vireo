@@ -84,10 +84,12 @@ def test_ephemeral_job_does_not_hold_sleep_assertion(runner_with_recorder):
     """Ephemeral jobs are transient background work surfaced for
     transparency (the new-images walk). They have no business overriding
     the user's power settings."""
+    from job_runner.options import JobVisibility
+
     runner, recorder = runner_with_recorder
 
     job_id = runner.start(
-        "new_images_walk", lambda job: {"ok": True}, ephemeral=True,
+        "new_images_walk", lambda job: {"ok": True}, visibility=JobVisibility(ephemeral=True),
     )
     wait_for_job_via_runner(runner, job_id)
 

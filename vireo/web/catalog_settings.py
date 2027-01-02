@@ -957,8 +957,6 @@ def create_catalog_blueprint(
             job_id = runner.start(
                 "new_images_walk",
                 job_work_fn,
-                ephemeral=False,
-                counts_for_badge=True,
                 workspace_id=ws_id,
                 config={"workspace_name": ws_name},
                 lineage=None if requested else JobLineage.system(

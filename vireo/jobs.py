@@ -18,6 +18,7 @@ from job_runner.history import INTERRUPTED_BY_RESTART as INTERRUPTED_BY_RESTART
 from job_runner.history import JobHistory
 from job_runner.lineage import JobLineage as JobLineage
 from job_runner.lineage import resolve_lineage
+from job_runner.options import JobVisibility
 from job_runner.pipeline_queue import SLOT_CAP as SLOT_CAP
 from job_runner.pipeline_queue import JobQueue
 from job_runner.reservations import WorkspaceBusyError as WorkspaceBusyError
@@ -567,7 +568,7 @@ class JobRunner:
             yield
 
     def start(self, job_type, work_fn, config=None, workspace_id=None,
-              ephemeral=False, runtime_warning=None, counts_for_badge=True,
+              visibility=JobVisibility(),
               pausable=None, blocks_local_transitions=None,
               workspace_transfer_batch=None, workspace_paths=None, lineage=None, after_job=None,
               on_never_started=None):
@@ -579,17 +580,13 @@ class JobRunner:
                      job['progress'] and return a result dict.
             config: optional dict of job configuration (persisted to history)
             workspace_id: optional catalog key to associate with this job
-            ephemeral: if True, the job runs and streams events normally but
-                       is never written to ``job_history`` and holds no
-                       sleep assertion. Not for Vireo's own background work:
-                       start that with ``lineage=JobLineage.system(...)``,
-                       whose row survives a crash and whose no-op runs are
-                       dropped from history instead (see
-                       ``JobHistory.system_disposition``).
-            runtime_warning: optional user-facing warning metadata to expose
-                       while the job is running.
-            counts_for_badge: if False, the job remains visible in job lists
-                       but does not contribute to app/Dock attention badges.
+            visibility: history, warning, and badge options. Ephemeral jobs
+                        stream events normally but have no history row or sleep
+                        assertion. For Vireo's own background work, use
+                        ``lineage=JobLineage.system(...)`` to retain crash history
+                        and drop no-op runs (see ``JobHistory.system_disposition``).
+                        Runtime warnings are shown while the job runs. Jobs
+                        excluded from attention badges still appear in job lists.
             pausable: defaults to the job type's audited pause policy.
                       Unknown types must explicitly declare this option.
                       If True, pause_job() may suspend the worker the next
@@ -623,8 +620,7 @@ class JobRunner:
         job, work_fn = self._register_and_prepare(
             job_type, work_fn,
             config=config, workspace_id=workspace_id,
-            ephemeral=ephemeral, runtime_warning=runtime_warning,
-            counts_for_badge=counts_for_badge, pausable=pausable,
+            visibility=visibility, pausable=pausable,
             blocks_local_transitions=blocks_local_transitions,
             workspace_transfer_batch=workspace_transfer_batch,
             workspace_paths=workspace_paths,
@@ -637,8 +633,7 @@ class JobRunner:
         return job["id"]
 
     def _register_and_prepare(self, job_type, work_fn, *, config, workspace_id,
-                              ephemeral, runtime_warning, counts_for_badge,
-                              pausable, blocks_local_transitions,
+                              visibility, pausable, blocks_local_transitions,
                               workspace_transfer_batch=None,
                               workspace_paths=None, lineage=None, after_job=None):
         """Allocate an id and register the job dict under the runner lock.
@@ -670,10 +665,10 @@ class JobRunner:
             job = new_job_dict(
                 job_id, job_type,
                 config=config, workspace_id=workspace_id,
-                ephemeral=ephemeral, counts_for_badge=counts_for_badge,
+                ephemeral=visibility.ephemeral, counts_for_badge=visibility.counts_for_badge,
                 pausable=pausable,
                 blocks_local_transitions=blocks_local_transitions,
-                runtime_warning=runtime_warning,
+                runtime_warning=visibility.runtime_warning,
                 workspace_paths=workspace_paths,
                 lineage=resolved,
             )
@@ -803,7 +798,7 @@ class JobRunner:
 
     def start_singleton(self, job_type, work_fn, *, singleton_key,
                         config=None, workspace_id=None,
-                        runtime_warning=None, counts_for_badge=True,
+                        visibility=JobVisibility(),
                         pausable=None, blocks_local_transitions=None,
                         exclusive_workspace=False, workspace_paths=None,
                         lineage=None, after_job=None):
@@ -858,10 +853,10 @@ class JobRunner:
             job = new_job_dict(
                 job_id, job_type,
                 config=config, workspace_id=workspace_id,
-                ephemeral=False, counts_for_badge=counts_for_badge,
+                ephemeral=visibility.ephemeral, counts_for_badge=visibility.counts_for_badge,
                 pausable=pausable,
                 blocks_local_transitions=blocks_local_transitions,
-                runtime_warning=runtime_warning,
+                runtime_warning=visibility.runtime_warning,
                 singleton_key=singleton_key,
                 workspace_paths=workspace_paths,
                 lineage=resolved,
