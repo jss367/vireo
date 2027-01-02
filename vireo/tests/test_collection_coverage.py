@@ -152,6 +152,44 @@ def test_import_collection_creation_records_admitted_count(db, tmp_path):
     assert collection_coverage(db, cid, {})["original_import"]["count"] == 3
 
 
+def test_import_collection_outwaits_a_writer_that_outlasts_the_busy_timeout(db, tmp_path, monkeypatch):
+    """The lost collection left Process with no photos to run on."""
+    import unit_of_work
+    from services import imports
+
+    _, photos = _photos(db, tmp_path)
+    db.commit()
+    opened = []
+
+    class ImpatientDatabase(Database):
+        def __init__(self, path, *, initialize_schema=True):
+            assert not initialize_schema, "schema setup writes, and that write is never retried"
+            super().__init__(path, initialize_schema=False)
+            self.conn.execute("PRAGMA busy_timeout=0")
+            opened.append(self)
+
+    monkeypatch.setattr(imports, "Database", ImpatientDatabase)
+    waits = []
+    with sqlite3.connect(db._db_path, isolation_level=None) as other_job:
+        other_job.execute("BEGIN IMMEDIATE")
+
+        def wait(seconds):
+            waits.append(seconds)
+            if len(waits) == 2:
+                other_job.execute("ROLLBACK")
+
+        monkeypatch.setattr(unit_of_work.time, "sleep", wait)
+        service = object.__new__(ImportService)
+        service.db_path = db._db_path
+        result = {"ok": True, "photo_ids": photos}
+        _, collection_id = service._record_import_collection(result, db.catalog_key)
+    opened[0].close()
+    other_job.close()
+    assert len(waits) == 2
+    assert "collection_error" not in result
+    assert collection_coverage(db, collection_id, {})["original_import"]["count"] == 3
+
+
 def test_explicitly_unresolved_is_independent_of_existing_species_and_scope(db, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

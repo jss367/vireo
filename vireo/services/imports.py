@@ -2074,7 +2074,9 @@ class ImportService:
         the exact same scope for their chained pipeline job.
         """
         collection_name = "Import " + datetime.now().strftime("%Y-%m-%d %H:%M") + label
-        with thread_db.transaction():
+        # Without its collection a finished import cannot start Process, so
+        # outwait a long write by another job instead of giving up after 30 s.
+        with thread_db.transaction(immediate=True, retry_busy=True):
             collection_id = thread_db.collections.add_import(collection_name, photo_ids)
             thread_db.library.retain_photos(photo_ids)
             if library:
@@ -2116,7 +2118,8 @@ class ImportService:
         ):
             return None, None
         try:
-            thread_db = Database(self.db_path)
+            # Initializing the schema writes, and that write is not retried.
+            thread_db = Database(self.db_path, initialize_schema=False)
             thread_db.verify_catalog_key(workspace_id)
             collection_id, collection_name = self._create_import_collection(
                 thread_db, collection_ids, library=library, label=label,
