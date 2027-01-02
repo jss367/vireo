@@ -11,7 +11,7 @@ import {abaCell, abaControls, abaCountLine, abaEmptyLine, abaFilter, abaSortOpti
 let mode = new URLSearchParams(location.search).get('mode') === 'explorer' ? 'Explorer' : 'Checklist';
 export function lifeMode() { return mode.toLowerCase(); }
 let order = 'name';
-let names = document.body.dataset.birdNames === 'ebird' ? 'ebird' : 'common';
+let names = window.VIREO_BIRD_NAMES === 'ebird' ? 'ebird' : 'common';
 
 export function lifeOrdering() {
   return {life_order:order, life_names:names, life_mode:lifeMode(), life_aba:abaFilter()};

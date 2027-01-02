@@ -2,6 +2,7 @@
 
 declare function exposureSummaryParts(metadata: unknown): string[];
 interface Window {
+  VIREO_BIRD_NAMES?: 'common' | 'ebird';
   VireoExportJob:{watch(jobId:string):void};
   safeFetch<T>(url:string, options?:RequestInit):Promise<T>;
   openPanoramaModal(ids:number[], kind:'panorama'|'hdr'|'stack'):void;

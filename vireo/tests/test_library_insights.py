@@ -293,8 +293,7 @@ def test_bird_preference_follows_settings_and_preserves_originals(bird_names, ap
     assert client.post("/api/config", json={"bird_names": "ebird"}).status_code == 200
     assert client.patch("/api/settings/global", json={"key": "bird_names", "value": "invalid"}).status_code == 400
     assert client.get("/api/config").json["bird_names"] == "ebird"
-    assert 'data-bird-names="ebird"' in client.get("/library").text
-    assert 'value="ebird" selected' in client.get("/life-list?classic=1").text
+    assert 'window.VIREO_BIRD_NAMES = "ebird";' in client.get("/config-defaults.js").text
     shown = client.post("/api/library/resolve", json=body).json["groups"]
     duck, wren = shown
     assert duck["label"] == "Maned Duck"

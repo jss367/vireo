@@ -6,6 +6,12 @@ import { populateLifeListTaxonomyFilters } from './filters.js';
 import { safeFetch, VireoViewPreferences } from './shared.js';
 
 export function restoreLifeListViewPreferences() {
+  // Keep the local override for each catalog setting separate.
+  if (window.VIREO_BIRD_NAMES === 'ebird') {
+    const names = /** @type {HTMLSelectElement} */ (document.getElementById('birdNames'));
+    names.dataset.viewPreference = 'vireo.lifeList.birdNames.ebird';
+    names.value = 'ebird';
+  }
   VireoViewPreferences.restoreAll(/** @type {HTMLElement} */ (document.getElementById('controlsBar')));
 }
 

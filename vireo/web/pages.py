@@ -110,8 +110,6 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
         endpoint = path.strip("/").replace("/", "_").replace("-", "_") or "index"
 
         def render_page() -> str:
-            if template in ("library.html", "life_list.html"):
-                return render_template(template, bird_names=cfg.get("bird_names"))
             return render_template(template)
 
         blueprint.add_url_rule(path, endpoint, render_page)
@@ -195,6 +193,8 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
             + json.dumps(1920 if preview_max_size is None else preview_max_size)
             + ";\nwindow.VIREO_TIME_FORMAT = "
             + json.dumps(config_value(config, "time_format"))
+            + ";\nwindow.VIREO_BIRD_NAMES = "
+            + json.dumps(config_value(config, "bird_names"))
             + ";\nwindow.VIREO_PLATFORM = "
             + json.dumps(sys.platform)
             + ";\nwindow.VIREO_RSYNC_INSTALL = "
