@@ -138,6 +138,10 @@ unanswered crop. Use Previous to correct a mistake, Skip to come back later,
 and Space to switch between the fitted crop and native pixels. Click the
 full photo to enlarge it. Reopen with the same reviewer name to resume.
 
+The highlighted **Press 1, 2 or 3** field keeps answer keys available when
+a browser extension such as Vimium uses the same shortcuts. Escape releases
+the field. Click **Answer keys** above the crop to focus it again.
+
 Quick answers and their revision history live in `spot-checks/` as JSON bound
 to the frozen manifest and reviewer. A skipped detail question has a null
 answer. The quick check collects no inspection confirmations or written
