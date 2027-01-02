@@ -329,6 +329,18 @@ def test_verify_hashes_reports_every_problem_count():
     assert out["summary"] == "0 files checked"
 
 
+def test_import_without_its_collection_says_processing_did_not_start():
+    result = {"ok": True, "indexed": 12, "collection_error": "database is locked"}
+    out = describe_result("import-in-place", {**result, "after_import_skipped": "failed to create import collection"})
+    assert out["summary"] == "12 photos indexed in place, import collection not created"
+    assert out["details"][0] == (
+        "Could not create the import collection: database is locked. Processing did not start. "
+        "The photos are in the library."
+    )
+    out = describe_result("import-in-place", {**result, "after_import_skipped": "import-only"})
+    assert "Processing" not in out["details"][0]
+
+
 def test_folder_preparation_counts_photos_without_disclosing_preview_tokens():
     result = {"selected": {"10": "private-token", "11": None}, "automatic": 1, "skipped": 2}
     out = describe_result("prepare-export", result)

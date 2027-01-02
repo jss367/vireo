@@ -69,12 +69,79 @@ def _finish_batch_location(db: Database, photo_ids: list[int], items: list[JsonD
     })
 
 
+def _apply_exif_places(db: Database, body: JsonDict, payload: JsonDict) -> Response:
+    """Save each group's place on its photos, in the caller's unit of work."""
+    if "observed_review" in body:
+        targets = [pid for group in payload["groups"] for pid in group["photo_ids"]]
+        check_location(db, body, targets)
+    details_by_place_id = payload.pop("_details_by_place_id", {})
+    keyword_id_by_place_id = {}
+    items = []
+    group_errors = []
+    for group in payload["groups"]:
+        place_id = group["place_id"]
+        details = details_by_place_id.get(place_id)
+        if not details:
+            group_errors.append({
+                "place_id": place_id,
+                "summary": group.get("summary") or place_id,
+                "error": "missing_details",
+                "code": "missing_details",
+                "message": (
+                    "Google Maps didn’t return enough information for this "
+                    "place. Search again and choose another result."
+                ),
+            })
+            continue
+        try:
+            # A savepoint: a group whose chain conflicts leaves no
+            # partial chain behind while the other groups apply.
+            with db.transaction():
+                leaf_id = db.upsert_place_chain(details)
+        except RuntimeError as err:
+            group_errors.append({
+                "place_id": place_id,
+                "summary": group.get("summary") or place_id,
+                **location_name_conflict_payload(err),
+            })
+            continue
+        keyword_id_by_place_id[place_id] = leaf_id
+
+        for pid in group["photo_ids"]:
+            item = change_photo_location(db, pid, leaf_id)
+            if item is not None:
+                items.append(item)
+
+    if items:
+        place_count = len(keyword_id_by_place_id)
+        db.record_edit(
+            "photo_location",
+            (
+                f"resolved GPS locations for {len(items)} "
+                f"{'photo' if len(items) == 1 else 'photos'} "
+                f"across {place_count} "
+                f"{'place' if place_count == 1 else 'places'}"
+            ),
+            "from_exif",
+            items,
+            is_batch=True,
+        )
+
+    payload["updated"] = len(items)
+    payload["group_errors"] = group_errors
+    payload["keyword_ids"] = {
+        place_id: keyword_id
+        for place_id, keyword_id in keyword_id_by_place_id.items()
+    }
+    return jsonify(payload)
+
+
 def create_batch_blueprint(
     get_db: GetDb,
     json_error: JsonError,
     *,
     location_errors: LocationErrors,
-    bulk_gps_location_payload: Callable[[Database, JsonDict], ValueOrError[JsonDict]],
+    bulk_gps_location_payload: Callable[..., ValueOrError[JsonDict]],
     run_batch_delete: RunBatchDelete,
     invalidate_missing_originals: InvalidateMissingOriginals,
 ) -> Blueprint:
@@ -270,7 +337,6 @@ def create_batch_blueprint(
         )
 
     @blueprint.route("/api/batch/location/from-exif", methods=["POST"])
-    @atomic_edit(get_db)
     def api_batch_set_photo_locations_from_exif() -> ResponseReturnValue:
         """Resolve each photo's EXIF GPS to a place and optionally apply it.
 
@@ -280,7 +346,8 @@ def create_batch_blueprint(
 
         Preview mode performs/caches reverse-geocode lookups and returns
         grouped assignments without linking keywords. Apply mode reuses the
-        same resolution path. To choose an inferred park, include
+        same resolution path. Google is asked before any write, so other jobs
+        can save while a large selection resolves. To choose an inferred park, include
         ``outing_choices: [{"place_id": ..., "photo_ids": [...]}]`` with
         IDs from that outing's inferred_photo_ids and the full source selection.
         Other photos keep their direct GPS suggestions.
@@ -289,7 +356,8 @@ def create_batch_blueprint(
         apply_changes = body.get("apply") is True
         db = get_db()
 
-        payload, error = bulk_gps_location_payload(db, body)
+        lookups = {}
+        payload, error = bulk_gps_location_payload(db, body, grid_cache=lookups)
         if error is not None:
             return error
         # Set whenever there is no error.
@@ -298,69 +366,13 @@ def create_batch_blueprint(
             payload.pop("_details_by_place_id", None)
             return jsonify(payload)
 
-        if "observed_review" in body:
-            targets = [pid for group in payload["groups"] for pid in group["photo_ids"]]
-            check_location(db, body, targets)
-        details_by_place_id = payload.pop("_details_by_place_id", {})
-        keyword_id_by_place_id = {}
-        items = []
-        group_errors = []
-        for group in payload["groups"]:
-            place_id = group["place_id"]
-            details = details_by_place_id.get(place_id)
-            if not details:
-                group_errors.append({
-                    "place_id": place_id,
-                    "summary": group.get("summary") or place_id,
-                    "error": "missing_details",
-                    "code": "missing_details",
-                    "message": (
-                        "Google Maps didn’t return enough information for this "
-                        "place. Search again and choose another result."
-                    ),
-                })
-                continue
-            try:
-                # A savepoint: a group whose chain conflicts leaves no
-                # partial chain behind while the other groups apply.
-                with db.transaction():
-                    leaf_id = db.upsert_place_chain(details)
-            except RuntimeError as err:
-                group_errors.append({
-                    "place_id": place_id,
-                    "summary": group.get("summary") or place_id,
-                    **location_name_conflict_payload(err),
-                })
-                continue
-            keyword_id_by_place_id[place_id] = leaf_id
+        def apply_saved_lookups() -> ResponseReturnValue:
+            # A photo can gain a location, move or leave during the lookups.
+            db.hold_writer_lock()
+            current, error = bulk_gps_location_payload(db, body, grid_cache=lookups, ask_google=False)
+            return error if error is not None else _apply_exif_places(db, body, cast("JsonDict", current))
 
-            for pid in group["photo_ids"]:
-                item = change_photo_location(db, pid, leaf_id)
-                if item is not None:
-                    items.append(item)
-
-        if items:
-            place_count = len(keyword_id_by_place_id)
-            db.record_edit(
-                "photo_location",
-                (
-                    f"resolved GPS locations for {len(items)} "
-                    f"{'photo' if len(items) == 1 else 'photos'} "
-                    f"across {place_count} "
-                    f"{'place' if place_count == 1 else 'places'}"
-                ),
-                "from_exif",
-                items,
-                is_batch=True,
-            )
-
-        payload["updated"] = len(items)
-        payload["group_errors"] = group_errors
-        payload["keyword_ids"] = {
-            place_id: keyword_id
-            for place_id, keyword_id in keyword_id_by_place_id.items()
-        }
-        return jsonify(payload)
+        return run_atomic_edit(db, apply_saved_lookups)
 
     @blueprint.route("/api/batch/best-batch-flags", methods=["POST"])
     def api_batch_best_batch_flags() -> ResponseReturnValue:

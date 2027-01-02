@@ -2,6 +2,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -10955,6 +10956,76 @@ def test_batch_location_from_exif_apply_assigns_per_photo_places(
     assert edit["action_type"] == "photo_location"
     assert edit["is_batch"] == 1
     assert "resolved GPS locations for 2 photos across 2 places" in edit["description"]
+
+
+def _place_two_photos(db):
+    """Give two fixture photos GPS in different places; returns their ids."""
+    p1, p2, _ = [p["id"] for p in db.photos.list_page(sort="name")]
+    db.conn.executemany(
+        "UPDATE photos SET latitude = ?, longitude = ? WHERE id = ?",
+        [(40.7828, -73.9654, p1), (37.7456, -119.5936, p2)],
+    )
+    db.conn.commit()
+    return p1, p2
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_batch_location_from_exif_lets_other_jobs_save_during_lookups(app_and_db, monkeypatch, apply):
+    """Each answer is saved as it arrives, so no lookup runs under the writer lock."""
+    import config as cfg
+    import places
+    app, db = app_and_db
+    cfg.save({**cfg.load(), "google_maps_api_key": "FAKE-KEY"})
+    p1, p2 = _place_two_photos(db)
+    asked = []
+
+    def reverse_geocode(lat, lng, key):
+        asked.append(lat)
+        with contextlib.closing(sqlite3.connect(db._db_path, timeout=0)) as other_job, other_job:
+            other_job.execute("UPDATE photos SET rating = ? WHERE id = ?", (len(asked), p1))
+        return _central_park_geocode_response() if lat > 39 else _yosemite_geocode_response()
+
+    monkeypatch.setattr(places, "reverse_geocode", reverse_geocode)
+    resp = app.test_client().post(
+        "/api/batch/location/from-exif", json={"photo_ids": [p1, p2], "apply": apply},
+    )
+
+    assert resp.status_code == 200, resp.get_json()
+    assert len(asked) == 2
+    assert resp.get_json()["resolvable"] == 2
+    assert resp.get_json()["updated"] == (2 if apply else 0)
+
+
+def test_batch_location_from_exif_keeps_a_location_saved_during_lookups(app_and_db, monkeypatch):
+    import config as cfg
+    import places
+    from db import Database
+    app, db = app_and_db
+    cfg.save({**cfg.load(), "google_maps_api_key": "FAKE-KEY"})
+    p1, p2 = _place_two_photos(db)
+
+    def reverse_geocode(lat, lng, key):
+        if lat > 39:
+            return _central_park_geocode_response()
+        with contextlib.closing(Database(db._db_path)) as person, person.transaction():
+            person.set_photo_location(p1, person.get_or_create_text_location("My own name"))
+            # This photo's position was corrected to one nobody has looked up.
+            person.conn.execute("UPDATE photos SET latitude = 10 WHERE id = ?", (p2,))
+        return _yosemite_geocode_response()
+
+    monkeypatch.setattr(places, "reverse_geocode", reverse_geocode)
+    body = app.test_client().post(
+        "/api/batch/location/from-exif", json={"photo_ids": [p1, p2], "apply": True},
+    ).get_json()
+
+    assert body["updated"] == 0
+    assert body["skipped"] == [{"photo_id": p1, "filename": "bird1.jpg", "reason": "already_has_location"}]
+    assert body["unresolved"] == [{"photo_id": p2, "filename": "bird2.jpg", "reason": "transient_error"}]
+    names = db.conn.execute(
+        "SELECT pk.photo_id, k.name FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id "
+        "WHERE k.type = 'location'"
+    ).fetchall()
+    assert [tuple(row) for row in names] == [(p1, "My own name")]
 
 
 # --- POST /api/keywords/<id>/link-place -------------------------------------

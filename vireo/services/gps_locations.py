@@ -152,7 +152,7 @@ def encode_cached_reverse_geocode(details: object, language: str | None) -> str:
 
 def resolve_exif_place_for_photo(
     db: Database, photo: sqlite3.Row, api_key: str, language: str | None,
-    grid_cache: dict[tuple[int, int], ExifPlaceResult],
+    grid_cache: dict[tuple[int, int], ExifPlaceResult], *, ask_google: bool = True,
 ) -> ExifPlaceResult:
     """Resolve one photo's EXIF coordinates into normalized place details.
 
@@ -172,17 +172,19 @@ def resolve_exif_place_for_photo(
         return None, "invalid_gps"
     if not (math.isfinite(lat) and math.isfinite(lng)):
         return None, "invalid_gps"
-    return resolve_place_for_point(db, lat, lng, api_key, language, grid_cache)
+    return resolve_place_for_point(db, lat, lng, api_key, language, grid_cache, ask_google=ask_google)
 
 
 def resolve_place_for_point(
     db: Database, lat: float, lng: float, api_key: str, language: str | None,
-    grid_cache: dict[tuple[int, int], ExifPlaceResult],
+    grid_cache: dict[tuple[int, int], ExifPlaceResult], *, ask_google: bool = True,
 ) -> ExifPlaceResult:
     """Name the Google place at a finite (lat, lng) through the grid cache.
 
     Returns ``(details, reason)`` as :func:`resolve_exif_place_for_photo`
-    does; ``grid_cache`` de-dupes lookups within one request.
+    does; ``grid_cache`` de-dupes lookups within one request. With
+    ``ask_google`` false only answers already in hand are used, and a cell
+    without one reads as a transient failure.
     """
     grid = reverse_geocode_grid(lat, lng)
     if grid in grid_cache:
@@ -211,6 +213,9 @@ def resolve_place_for_point(
         result = (None, "no_api_key")
         grid_cache[grid] = result
         return result
+
+    if not ask_google:
+        return None, "transient_error"
 
     try:
         details = places.reverse_geocode_for_language(
@@ -397,8 +402,17 @@ class BulkGpsLocations:
         return None
 
     def payload(self, db: Database, body: JsonDict,
-                cancel_check: Callable[[], bool] | None = None) -> ValueOrError[JsonDict]:
-        """Build preview/apply data for resolving locations from EXIF GPS."""
+                cancel_check: Callable[[], bool] | None = None, *,
+                grid_cache: dict[tuple[int, int], ExifPlaceResult] | None = None,
+                ask_google: bool = True) -> ValueOrError[JsonDict]:
+        """Build preview/apply data for resolving locations from EXIF GPS.
+
+        Looking up a large selection takes minutes, and saving each answer
+        takes the catalog's writer lock, so never ask Google inside a unit of
+        work. To apply, call once outside it with a ``grid_cache``, then again
+        inside it with the same cache and ``ask_google=False``: the second
+        call reads the photos as they are now.
+        """
         photo_ids, error = self.source_ids(db, body)
         if error is not None:
             return None, error
@@ -427,7 +441,8 @@ class BulkGpsLocations:
         language = places.result_language(maps_config)
 
         resolved: dict[int, JsonDict] = {}
-        grid_cache = {}
+        if grid_cache is None:
+            grid_cache = {}
         unresolved = []
         skipped = []
         cancelled = False
@@ -444,7 +459,7 @@ class BulkGpsLocations:
                 })
                 continue
             details, reason = resolve_exif_place_for_photo(
-                db, photo, api_key, language, grid_cache,
+                db, photo, api_key, language, grid_cache, ask_google=ask_google,
             )
             if reason is not None:
                 unresolved.append({

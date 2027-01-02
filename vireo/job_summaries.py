@@ -603,6 +603,16 @@ def _ingest(result: dict, config: dict) -> tuple[str, list[str]]:
 
 
 def _import_photos(result: dict, config: dict) -> tuple[str, list[str]]:
+    summary, details = _imported_photos(result, config)
+    if reason := _text(result.get("collection_error")):
+        note = "import collection not created"
+        summary = f"{summary}, {note}" if summary else note.capitalize()
+        consequence = " Processing did not start." if result.get("after_import_skipped") not in (None, "import-only") else ""
+        details.insert(0, f"Could not create the import collection: {reason}.{consequence} The photos are in the library.")
+    return summary, details
+
+
+def _imported_photos(result: dict, config: dict) -> tuple[str, list[str]]:
     details = []
     if notice := _text(result.get("working_copy_notice")):
         details.append(notice)
