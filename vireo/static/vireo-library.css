@@ -41,6 +41,23 @@
 #library details { border-bottom:1px solid var(--border-secondary); padding-bottom:4px; }
 #library aside :is(input[type=search],select) { flex:1; min-width:78px; }
 #library .lv-tools:has(#datesOrder) input { flex-basis:100%; }
+#library .lv-taxa-tools { gap:4px; }
+#library aside .lv-taxa-tools input { min-width:65px; padding-inline:5px; }
+#library aside .lv-taxa-tools input:placeholder-shown::-webkit-search-cancel-button { display:none; }
+#library aside .lv-taxa-tools select { min-width:0; flex:0 0 59px; padding-inline:4px; }
+#library .lv-taxa-tools button { padding-inline:5px; }
+#library .lv-taxa-tools button[aria-expanded=true] { border-color:var(--accent); }
+#library .lv-taxa-ranks { display:flex; flex-wrap:wrap; gap:4px 10px; min-width:0; margin:6px 0; padding:4px 8px 8px;
+  border:1px solid var(--border-secondary); border-radius:6px; }
+#library .lv-taxa-ranks legend { font-size:12px; color:var(--text-secondary); }
+#library .lv-taxa-ranks label { display:flex; align-items:center; gap:4px; cursor:pointer; }
+#library .lv-taxa-ranks input { margin:0; }
+#library .lv-taxa-tabs { display:flex; flex-wrap:wrap; gap:2px 5px; border-bottom:1px solid var(--border-secondary); }
+#library .lv-taxa-tabs button { padding:4px 5px; color:var(--text-secondary); background:transparent;
+  border:0; border-bottom:2px solid transparent; border-radius:0; overflow-wrap:anywhere; }
+#library .lv-taxa-tabs button[aria-selected=true] { color:var(--text-primary); font-weight:600; border-color:var(--accent); }
+#library .lv-row .lv-all-taxa { font-weight:600; }
+#library #library-list-species .lv-row:has([data-row="none"]) { margin-top:5px; padding-top:4px; border-top:1px solid var(--border-secondary); }
 #library .lv-range { border:0; padding:0; }
 #library .lv-range summary { padding:4px 0; font-weight:normal; }
 #library .lv-range form { display:grid; grid-template-columns:minmax(0,1fr); padding:4px 0 8px; }

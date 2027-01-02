@@ -86,6 +86,7 @@
     "../vireo/static/library-sidebar/shared.js",
     "../vireo/static/library-sidebar/sidebar.js",
     "../vireo/static/library-sidebar/sources.js",
+    "../vireo/static/library-sidebar/taxa.js",
     "../vireo/static/library-sidebar/tree.js",
     "../vireo/static/inat-comparison/queue.js",
     "../vireo/static/inat-comparison/review.js",
