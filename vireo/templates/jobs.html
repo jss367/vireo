@@ -93,6 +93,7 @@
 .job-list-item-dot.pausing { background: var(--warning, #d99a24); animation: pulse-dot 1.5s ease-in-out infinite; }
 .job-list-item-dot.partial,
 .job-list-item-dot.paused { background: var(--warning, #d99a24); }
+.job-list-item-dot.waiting,
 .job-list-item-dot.queued { background: var(--text-muted, #888); border: 1px solid var(--accent); }
 .job-list-item-dot.completed { background: var(--success, #4caf50); }
 .job-list-item-dot.failed { background: var(--danger); }
@@ -141,6 +142,7 @@
 .job-detail-status.partial,
 .job-detail-status.pausing,
 .job-detail-status.paused { background: color-mix(in srgb, var(--warning, #d99a24) 20%, transparent); color: var(--warning, #d99a24); }
+.job-detail-status.waiting,
 .job-detail-status.queued { background: var(--bg-tertiary); color: var(--text-muted, #888); border: 1px solid var(--border-secondary); }
 .job-detail-status.completed { background: color-mix(in srgb, var(--success, #4caf50) 20%, transparent); color: var(--success, #4caf50); }
 .job-detail-status.failed { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); }
@@ -175,6 +177,7 @@
 .job-move-route-dates-more {
   color: var(--text-muted); font-family: var(--font-sans, inherit);
 }
+.job-turn-note { margin: 4px 0 8px; font-size: 13px; color: var(--text-muted, #888); }
 .job-pause-banner {
   font-size: 13px; padding: 8px 12px; margin: 8px 0;
   background: color-mix(in srgb, var(--warning, #d99a24) 12%, transparent);

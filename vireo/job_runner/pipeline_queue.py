@@ -73,8 +73,24 @@ class PipelineQueue:
         ctx.pop("_promoting", None)
         return True
 
+    def order_locked(self):
+        """Ids of the queued pipelines, the next to start first.
+
+        The latest Run next choice goes first, then the oldest run.
+        """
+        return sorted(self.queued, key=lambda job_id: (
+            -self.queued[job_id].get("_run_next_rank", 0), self.queued[job_id]["started_at"],
+        ))
+
+    def run_next_locked(self, job_id, rank):
+        """Put a queued pipeline first; False if it is no longer queued."""
+        if job_id not in self.queued:
+            return False
+        self.queued[job_id]["_run_next_rank"] = rank
+        return True
+
     def claim_locked(self):
-        """Mark the oldest queued pipeline as promoting if a slot is open.
+        """Mark the next queued pipeline as promoting if a slot is open.
 
         Returns ``(job_id, ctx)``, or None when shutting down, no slot is
         free, or nothing is waiting. Must be called with self._lock held.
@@ -96,16 +112,12 @@ class PipelineQueue:
         )
         if active + promoting >= SLOT_CAP:
             return None
-        candidates = sorted(
-            (
-                item for item in self.queued.items()
-                if not item[1].get("_promoting")
-            ),
-            key=lambda kv: kv[1]["started_at"],
+        job_id = next(
+            (i for i in self.order_locked() if not self.queued[i].get("_promoting")), None,
         )
-        if not candidates:
+        if job_id is None:
             return None
-        job_id, ctx = candidates[0]
+        ctx = self.queued[job_id]
         ctx["_promoting"] = True
         return job_id, ctx
 

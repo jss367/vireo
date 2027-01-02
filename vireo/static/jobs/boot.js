@@ -11,6 +11,7 @@ import { applyFilters, applyJobSearch, applyOriginFilter, bindJobListClicks } fr
 import { fetchHistory, fetchJobs, resolvePendingLinkedJob, retryJobsPolling } from './polling.js';
 import { bindTroubleshooting } from './troubleshoot.js';
 import { bindSourceCleanupConfirm } from './source-cleanup.js';
+import { bindRunNext } from './turns.js';
 
 // Preserve the old inline script's order: list clicks, the cleanup checkbox,
 // detail pane clicks, then the initial fetches and pollers.
@@ -22,6 +23,7 @@ bindSourceCleanupConfirm();
 bindDetailPaneActions();
 bindPartsRecovery();
 bindRecovery();
+bindRunNext();
 bindTroubleshooting();
 jobsElement('retryJobsPolling', HTMLButtonElement).addEventListener('click', retryJobsPolling);
 jobsElement('includeRoutine', HTMLInputElement).addEventListener('change', () => fetchHistory());

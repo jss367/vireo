@@ -17,6 +17,7 @@ from image_loader import (
     get_canonical_image_path,
     load_image,
 )
+from job_runner.work_control import JobCancelled
 from PIL import Image
 from render_fingerprint import cache_matches, cache_save_options
 from render_source import (
@@ -610,8 +611,23 @@ def _render_batch_photo(db, photo, cache_dir, size, quality, vireo_dir, folders,
     return result
 
 
+def _step_aside(db, turn, needed, done, volumes):
+    """Let a transfer go first, then read the remaining photos again.
+
+    The transfer may have moved them to another folder. ``needed`` keeps its
+    finished photos in front, so the caller's position still holds.
+    """
+    remaining = [photo["id"] for photo in needed[done:]]
+    turn.step_aside()
+    if volumes:
+        volumes.roots.clear()
+    rows = {row["id"]: row for row in db.photos.scan_thumbnail_rows(remaining)}
+    photos = [rows[photo_id] for photo_id in remaining if photo_id in rows]
+    return [*needed[:done], *photos], {row["folder_id"]: row["folder_path"] for row in photos}
+
+
 def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=None,
-                 cancel_check=None, *, photo_ids=None, volumes=None):
+                 cancel_check=None, *, photo_ids=None, volumes=None, turn=None):
     """Generate thumbnails for photos that don't have one yet.
 
     Only processes photos missing thumbnails, so re-running is fast.
@@ -624,6 +640,7 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
         vireo_dir: media directory for working copies
         photo_ids: photos reported by a scan, or None for library maintenance
         volumes: pause the job and retry the same photo on a source outage
+        turn: a ``job_runner.turns.Turn`` to step aside with between photos
     """
     import config as cfg
     user_cfg = config or cfg.load()
@@ -660,6 +677,13 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
     generated = 0
     failed = 0
     while generated + failed < total:
+        if turn and turn.wanted():
+            try:
+                needed, folders = _step_aside(db, turn, needed, generated + failed, volumes)
+            except JobCancelled:
+                break
+            total = len(needed)
+            continue
         if cancel_check and cancel_check():
             break
         photo = needed[generated + failed]

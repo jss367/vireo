@@ -22,6 +22,7 @@
     "../vireo/static/jobs/source-cleanup.js",
     "../vireo/static/jobs/state.js",
     "../vireo/static/jobs/steps.js",
-    "../vireo/static/jobs/troubleshoot.js"
+    "../vireo/static/jobs/troubleshoot.js",
+    "../vireo/static/jobs/turns.js"
   ]
 }

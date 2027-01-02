@@ -46,6 +46,15 @@ def new_job_dict(job_id, job_type, *, config, workspace_id,
         # declared them; None means "anywhere in the library". A transfer's
         # are the trees it moves; see job_runner.reservations.
         "workspace_paths": list(workspace_paths) if workspace_paths else None,
+        # Taking turns; see job_runner.turns. A parked job holds no photo path
+        # and never holds up a transfer. ``wants_library`` marks a transfer
+        # that only jobs able to step aside hold back.
+        "parked": False,
+        "yields_turn": False,
+        "turn_lane": None,
+        "run_next_rank": 0,
+        "can_run_next": False,
+        "wants_library": False,
         "runtime_warning": runtime_warning,
         "singleton_key": singleton_key,
         "origin": lineage["origin"],
@@ -66,7 +75,7 @@ def new_job_dict(job_id, job_type, *, config, workspace_id,
     }
 
 
-def synthesize_queued_view(job_id, ctx):
+def synthesize_queued_view(job_id, ctx, position=1):
     """Render a queued pipeline's in-memory context as a job-shaped dict.
 
     Queued pipelines aren't in the runner's ``_jobs`` yet — they live in
@@ -74,6 +83,7 @@ def synthesize_queued_view(job_id, ctx):
     ``get()`` and ``list_jobs()`` both need to surface them in the
     same shape as a live job so callers (UI, SSE, the navbar's
     active-jobs polling) can render and cancel them uniformly.
+    ``position`` is the run's place in the queue, counted from 1.
     """
     return {
         "id": job_id,
@@ -91,6 +101,8 @@ def synthesize_queued_view(job_id, ctx):
         "ephemeral": False,
         "counts_for_badge": True,
         "pausable": False,
+        "queue_position": position,
+        "can_run_next": position > 1,
         "runtime_warning": ctx.get("runtime_warning"),
         **queued_lineage(ctx),
         "resource_wait_seconds": 0.0,

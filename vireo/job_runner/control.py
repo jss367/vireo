@@ -288,6 +288,18 @@ class JobControl:
                     self._pause_wall.get(job_id, 0.0), 1
                 )
 
+    def note_idle_locked(self, job_id, seconds):
+        """Count time spent waiting for a turn like paused time.
+
+        Must be called with the lock held, so that no estimate takes the wait
+        for slow work.
+        """
+        self._pause_elapsed[job_id] = self._pause_elapsed.get(job_id, 0.0) + seconds
+        self._pause_wall[job_id] = self._pause_wall.get(job_id, 0.0) + seconds
+        job = self._jobs.get(job_id)
+        if job is not None:
+            job["paused_seconds"] = round(self._pause_wall[job_id], 1)
+
     def pause_elapsed_seconds(self, job_id):
         """Return cumulative seconds *job_id* has spent parked in a pause.
 

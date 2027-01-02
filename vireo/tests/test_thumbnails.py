@@ -2379,3 +2379,34 @@ def test_capture_load_errors_collects_only_the_inner_block(tmp_path):
         assert image_loader.load_image(missing) is None
     assert len(outer) == 1
     assert image_loader.load_image(missing) is None
+
+
+def test_generate_all_finds_photos_that_moved_while_it_stepped_aside(tmp_path, db):
+    """A NAS transfer can move the remaining photos to another folder."""
+    from thumbnails import generate_all
+
+    before, after = tmp_path / "staging", tmp_path / "nas"
+    before.mkdir()
+    folder = workspace_folders.add_folder(db, str(before))
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        Image.new("RGB", (60, 40), "green").save(before / name)
+        photo_ingest.add_photo(db, folder, name, ".jpg", 1000, 1.0)
+
+    class Turn:
+        checks = 0
+
+        def wanted(self):
+            self.checks += 1
+            return self.checks == 2
+
+        def step_aside(self):
+            before.rename(after)
+            with db.transaction():
+                db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (str(after), folder))
+
+    progress = []
+    thumbs = tmp_path / "thumbs"
+    result = generate_all(db, str(thumbs), lambda *args: progress.append(args), turn=Turn())
+    assert (result["generated"], result["failed"]) == (3, 0)
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+    assert len(list(thumbs.glob("*.jpg"))) == 3

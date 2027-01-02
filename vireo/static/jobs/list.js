@@ -8,6 +8,7 @@ import { findJob, followUpText, groupOperations, isSystemJob, matchesOriginFilte
 import { fetchHistory } from './polling.js';
 import { selectJob } from './selection.js';
 import { escapeHtml, formatJobType, timeAgo } from './shared.js';
+import { shownStatus, waitingText } from './turns.js';
 
 export function populateTypeFilter() {
   var sel = jobsElement('filterType', HTMLSelectElement);
@@ -153,7 +154,7 @@ export function updateList() {
 export function renderListItem(j, source, options) {
   options = options || {};
   var selected = j.id === state.selectedJobId ? ' selected' : '';
-  var dot = j.coverage_incomplete ? 'partial' : j.status || 'completed';
+  var dot = j.coverage_incomplete ? 'partial' : shownStatus(j) || 'completed';
   var time = '';
   if (isLiveStatus(j.status) && j.started_at) {
     time = formatElapsed((Date.now() - new Date(j.started_at).getTime()) / 1000);
@@ -163,7 +164,10 @@ export function renderListItem(j, source, options) {
   var detail = '';
   var visibleProgress = activeProgress(j.progress);
   var collectionText = jobCollectionText(j);
-  if (isLiveStatus(j.status) && j.progress && j.progress.phase) {
+  var waiting = waitingText(j);
+  if (waiting) {
+    detail = escapeHtml(waiting);
+  } else if (isLiveStatus(j.status) && j.progress && j.progress.phase) {
     detail = escapeHtml(j.progress.phase);
     if (visibleProgress && visibleProgress.phase) {
       detail += ' · This phase: ' + visibleProgress.current.toLocaleString() + '/' + visibleProgress.total.toLocaleString();
