@@ -403,6 +403,35 @@ def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_phot
     assert db.photos.get(pid)["thumb_path"] is None
 
 
+def test_transfer_runs_while_a_thumbnail_job_waits_for_an_offline_drive(client_with_photo, photo_share, tmp_path):
+    """The job waits with no photo path in hand, then finds the moved photo."""
+    from wait import wait_for_job_via_client, wait_for_job_via_runner
+
+    app, db, pid = client_with_photo
+    client, runner = app.test_client(), app._job_runner
+    photo_share.online = False
+    job_id = client.post("/api/jobs/thumbnails").json["job_id"]
+    paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
+    assert paused["status"] == "paused", paused
+    folder = db.conn.execute("SELECT f.id, f.path FROM folders f JOIN photos p ON p.folder_id = f.id").fetchone()
+    moved = tmp_path / "nas"
+
+    def send(job):
+        os.rename(folder["path"], moved)
+        with db.transaction():
+            db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (str(moved), folder["id"]))
+        return {"ok": True}
+
+    transfer, *_ = runner.start_singleton(
+        "send-to-nas", send, singleton_key="archive", workspace_id=db.catalog_key, exclusive_workspace=True,
+    )
+    assert wait_for_job_via_runner(runner, transfer)["result"] == {"ok": True}
+    photo_share.online = True
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    job = wait_for_job_via_client(client, job_id)
+    assert (job["status"], job["result"]["generated"]) == ("completed", 1), job
+
+
 def test_offline_original_does_not_pause_a_photo_with_a_usable_working_copy(client_with_photo, photo_share):
     """An edited photo renders from its local working copy during an outage."""
     import thumbnails

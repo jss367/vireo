@@ -6,6 +6,7 @@ import os
 import sqlite3
 import tempfile
 from datetime import UTC, datetime
+from functools import partial
 
 from app_paths import default_path, media_root
 from camera_denoise import uses_camera_profile
@@ -611,14 +612,14 @@ def _render_batch_photo(db, photo, cache_dir, size, quality, vireo_dir, folders,
     return result
 
 
-def _step_aside(db, turn, needed, done, volumes):
-    """Let a transfer go first, then read the remaining photos again.
+def _step_aside(db, wait, needed, done, volumes):
+    """Park in ``wait``, then read the remaining photos again.
 
-    The transfer may have moved them to another folder. ``needed`` keeps its
+    A transfer may have moved them to another folder. ``needed`` keeps its
     finished photos in front, so the caller's position still holds.
     """
     remaining = [photo["id"] for photo in needed[done:]]
-    turn.step_aside()
+    wait()
     if volumes:
         volumes.roots.clear()
     rows = {row["id"]: row for row in db.photos.scan_thumbnail_rows(remaining)}
@@ -677,22 +678,23 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
     generated = 0
     failed = 0
     while generated + failed < total:
-        if turn and turn.wanted():
+        wait = turn.step_aside if turn and turn.wanted() else None
+        if not wait:
+            if cancel_check and cancel_check():
+                break
+            photo = needed[generated + failed]
             try:
-                needed, folders = _step_aside(db, turn, needed, generated + failed, volumes)
+                result_path = _render_batch_photo(
+                    db, photo, cache_dir, thumb_size, thumb_quality, vireo_dir, folders, volumes,
+                )
+            except SourceOffline as outage:
+                wait = partial(volumes.pause, outage)
+        if wait:
+            try:
+                needed, folders = _step_aside(db, wait, needed, generated + failed, volumes)
             except JobCancelled:
                 break
             total = len(needed)
-            continue
-        if cancel_check and cancel_check():
-            break
-        photo = needed[generated + failed]
-        try:
-            result_path = _render_batch_photo(
-                db, photo, cache_dir, thumb_size, thumb_quality, vireo_dir, folders, volumes,
-            )
-        except SourceOffline as outage:
-            volumes.pause(outage)
             continue
         if result_path is not None:
             generated += 1
