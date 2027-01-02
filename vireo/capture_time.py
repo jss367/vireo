@@ -325,12 +325,15 @@ def _shift_args(shift):
     dates = shift.by_tag()
     if len(set(dates.values())) == 1:
         dates = {"AllDates": shift.taken}
+    moves = {f"{group}:{tag}": minutes for tag, minutes in dates.items() for group in ("EXIF", "QuickTime")}
+    # The EXIF group reaches the photo's own edit date. A thumbnail can hold
+    # another one, which ExifTool changes only by name.
+    moves["IFD1:ModifyDate"] = shift.modified
     args = []
-    for tag, minutes in dates.items():
+    for name, minutes in moves.items():
         if minutes:
             hours, mins = divmod(abs(int(minutes)), 60)
-            op = "+=" if minutes > 0 else "-="
-            args.extend(f"-{group}:{tag}{op}0:0:0 {hours}:{mins}:0" for group in ("EXIF", "QuickTime"))
+            args.append(f"-{name}{'+=' if minutes > 0 else '-='}0:0:0 {hours}:{mins}:0")
     return args
 
 

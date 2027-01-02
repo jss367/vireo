@@ -3,6 +3,7 @@
 import json
 import subprocess
 
+import capture_time
 import capture_time_copies as copies
 import capture_time_verification as verification
 import metadata
@@ -159,6 +160,31 @@ def test_real_exiftool_corrects_every_copy_in_an_edited_jpeg(db, tmp_path, exift
         "XMP-xmp:ModifyDate": "2026:12:09 01:00:00-03:00",
         "IPTC:TimeCreated": "07:30:09-03:00", "IPTC:DigitalCreationTime": "07:30:09-03:00",
     }
+
+
+@pytest.mark.parametrize("thumbnail_date", ["2026:12:06 02:30:09", "2026:12:08 20:00:00"])
+@pytest.mark.parametrize("mode", ["preserve_instant", "manual"])
+def test_real_exiftool_moves_the_thumbnail_date_with_the_photo(db, tmp_path, exiftool, thumbnail_date, mode):
+    path, thumbnail = tmp_path / "edited.jpg", tmp_path / "thumbnail"
+    edited_jpeg(exiftool, path)
+    Image.new("RGB", (16, 12), "red").save(thumbnail, format="JPEG")
+    subprocess.run([
+        *metadata._exiftool_command(exiftool), "-q", "-overwrite_original", f"-ThumbnailImage<={thumbnail}",
+        f"-IFD1:ModifyDate={thumbnail_date}", "--", str(path),
+    ], check=True, capture_output=True, timeout=60)
+    before = verification._read_evidence(exiftool, str(path))
+    assert before["IFD1:Copy1:ModifyDate"] == thumbnail_date
+    pid = add(db, workspace_folders.add_folder(db, str(tmp_path), name="Trip"), path)
+    if mode == "manual":
+        result = capture_time.adjust_capture_time(db, [pid], mode=mode, shift_minutes=-90, keep_backups=False)
+        expected = {"2026:12:06 02:30:09": "2026:12:06 01:00:09", "2026:12:08 20:00:00": "2026:12:08 18:30:00"}
+    else:
+        result = correct(db, [pid])
+        expected = {"2026:12:06 02:30:09": "2026:12:06 07:30:09", "2026:12:08 20:00:00": "2026:12:09 01:00:00"}
+    assert result["updated"] == result["verified_files"] == result["backups_removed"] == 1, result
+    after = verification._read_evidence(exiftool, str(path))
+    assert after["IFD0:ModifyDate"] == expected["2026:12:08 20:00:00"]
+    assert after["IFD1:Copy1:ModifyDate"] == expected[thumbnail_date]
 
 
 def test_a_raw_and_its_edited_jpeg_are_each_corrected_their_own_way(db, tmp_path, exiftool):
