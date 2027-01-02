@@ -54,8 +54,8 @@
  * @property {CullGroupRef} focusedCullGroup
  * @property {Record<string, number | null>} cullFavoriteReferences
  *   The favorite each species compares against: species key -> photo_id.
- * @property {{species: string, photoId: number, acceptedOnly: boolean} | null} cullCompareState
- *   The photo the open comparison shows beside its species' reference.
+ * @property {{species: string, photoId: number, acceptedOnly: boolean, ready: {photoId: number, reference: number} | null} | null} cullCompareState
+ *   The requested photo, and the pair available for decisions after both images are visible.
  * @property {number} cullComparisonSeq
  *   The newest comparison render; an older one stops after its await.
  * @property {CullCompare | null} browseCompare

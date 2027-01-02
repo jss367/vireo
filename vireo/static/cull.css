@@ -154,6 +154,11 @@
 #cullRejectedPhotos button { margin-top: 6px; }
 .cull-dialog-actions { justify-content: flex-end; }
 .cull-dialog-actions .btn-danger { color: var(--danger); background: none; border: 1px solid currentColor; }
+.browse-compare-image[hidden] { display: block; visibility: hidden; }
+/* Keep zoom from swapping in an original during preview decoding. */
+.browse-compare-stage[data-photo-menu="off"] .browse-compare-image-wrap { pointer-events: none; }
+.browse-compare-image-wrap [role="status"] { position: absolute; }
+.browse-compare-image-wrap [role="status"] button { pointer-events: auto; }
 .cull-compare-actions { display: flex; gap: 8px; padding: 10px 14px; }
 .cull-compare-badge {
   position: absolute; top: 8px; right: 8px; z-index: 1; pointer-events: none;

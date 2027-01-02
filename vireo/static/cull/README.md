@@ -202,7 +202,11 @@ globals, and read state as `ctx.state`.
 - `state.cullAnalysisSeq` / `state.cullAnalysisPending` drop superseded recompute
   responses (see `recomputeCulling` in `favorites.js`).
   `state.cullComparisonSeq` does the same for a comparison render that was
-  replaced while its photos loaded.
+  replaced while its photos loaded. The viewer sets the filenames before the
+  images finish loading. Cull hides a changing image and enables decisions
+  only after both photos decode and the browser has a chance to paint them.
+  `cullCompareState.ready` identifies the displayed candidate and keeper.
+  A failed image offers a retry and leaves navigation available.
 - A photo can show more than one species. It is listed (and filterable)
   under each: all its confirmed species, else each detected subject's top
   prediction, else its single top prediction, else its encounter's species.
