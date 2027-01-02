@@ -7,6 +7,7 @@ from library_setup import unlink_library_folders
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import pytest
 from PIL import Image
 from services import photo_ingest, workspace_folders
 
@@ -403,13 +404,25 @@ def test_offline_thumbnail_job_can_be_cancelled_before_decoding(client_with_phot
     assert db.photos.get(pid)["thumb_path"] is None
 
 
-def test_transfer_runs_while_a_thumbnail_job_waits_for_an_offline_drive(client_with_photo, photo_share, tmp_path):
+@pytest.mark.parametrize("cause", ["offline drive", "pause during the cache check"])
+def test_transfer_runs_while_a_thumbnail_job_waits(client_with_photo, photo_share, monkeypatch, tmp_path, cause):
     """The job waits with no photo path in hand, then finds the moved photo."""
+    import thumbnails
     from wait import wait_for_job_via_client, wait_for_job_via_runner
 
     app, db, pid = client_with_photo
     client, runner = app.test_client(), app._job_runner
-    photo_share.online = False
+    if cause == "offline drive":
+        photo_share.online = False
+    else:
+        check = thumbnails._photos_needing_thumbnails
+
+        def pause_first(*args):
+            monkeypatch.setattr(thumbnails, "_photos_needing_thumbnails", check)
+            assert runner.pause_job(next(j["id"] for j in runner.list_jobs() if j["type"] == "thumbnails"))
+            return check(*args)
+
+        monkeypatch.setattr(thumbnails, "_photos_needing_thumbnails", pause_first)
     job_id = client.post("/api/jobs/thumbnails").json["job_id"]
     paused = wait_for_job_via_client(client, job_id, terminal={"paused", "completed", "failed"})
     assert paused["status"] == "paused", paused
@@ -2427,6 +2440,12 @@ def test_generate_all_finds_photos_that_moved_while_it_stepped_aside(tmp_path, d
         def wanted(self):
             self.checks += 1
             return self.checks == 2
+
+        def checkpoint(self):
+            pass
+
+        def cancelled(self):
+            return False
 
         def step_aside(self):
             before.rename(after)

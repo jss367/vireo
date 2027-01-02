@@ -392,14 +392,11 @@ def create_jobs_blueprint(
             job["_start_time"] = time.time()
             thumb_cache_dir = get_thumb_cache_dir()
 
-            def cancelled() -> bool:
-                return ctx.runner.is_cancelled(job["id"])
-
             with ctx.runner.turn(job["id"]) as turn:
                 return generate_all(
                     thread_db, thumb_cache_dir, progress_callback=progress_cb,
                     vireo_dir=media_root(thumb_cache_dir),
-                    cancel_check=cancelled, volumes=SourceVolumes(ctx.runner, job, turn.step_aside), turn=turn,
+                    volumes=SourceVolumes(ctx.runner, job, turn.step_aside), turn=turn,
                 )
 
         return ctx.start("thumbnails", work, pausable=True)

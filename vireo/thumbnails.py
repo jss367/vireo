@@ -18,6 +18,7 @@ from image_loader import (
     get_canonical_image_path,
     load_image,
 )
+from job_runner.turns import StepAside
 from job_runner.work_control import JobCancelled
 from PIL import Image
 from render_fingerprint import cache_matches, cache_save_options
@@ -612,6 +613,29 @@ def _render_batch_photo(db, photo, cache_dir, size, quality, vireo_dir, folders,
     return result
 
 
+def _thumbnail_work(db, cache_dir, photo_ids, cancel_check, turn):
+    """The photos in scope, the ones to render (``None`` if cancelled) and their folders.
+
+    Stepping aside starts the check again, because a transfer may have moved
+    the photos.
+    """
+    try:
+        while True:
+            if photo_ids is None:
+                photos = db.photos.list_page(per_page=999999)
+                folders = db.folders.paths_by_id({p["folder_id"] for p in photos})
+            else:
+                photos = db.photos.scan_thumbnail_rows(photo_ids)
+                folders = {p["folder_id"]: p["folder_path"] for p in photos}
+            check = turn.checkpoint if turn else cancel_check
+            try:
+                return photos, _photos_needing_thumbnails(db, photos, cache_dir, check, folders), folders
+            except StepAside:
+                turn.step_aside()
+    except JobCancelled:
+        return photos, None, folders
+
+
 def _step_aside(db, wait, needed, done, volumes):
     """Park in ``wait``, then read the remaining photos again.
 
@@ -641,7 +665,8 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
         vireo_dir: media directory for working copies
         photo_ids: photos reported by a scan, or None for library maintenance
         volumes: pause the job and retry the same photo on a source outage
-        turn: a ``job_runner.turns.Turn`` to step aside with between photos
+        turn: a ``job_runner.turns.Turn`` to step aside with between photos.
+            It also handles pause and cancel, in place of ``cancel_check``.
     """
     import config as cfg
     user_cfg = config or cfg.load()
@@ -650,15 +675,10 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
 
     os.makedirs(cache_dir, exist_ok=True)
 
-    if photo_ids is None:
-        photos = db.photos.list_page(per_page=999999)
-        folders = db.folders.paths_by_id({p["folder_id"] for p in photos})
-    else:
-        photos = db.photos.scan_thumbnail_rows(photo_ids)
-        folders = {p["folder_id"]: p["folder_path"] for p in photos}
-
-    # Filter to only photos needing thumbnails
-    needed = _photos_needing_thumbnails(db, photos, cache_dir, cancel_check, folders)
+    if turn:
+        # ``cancel_check`` can sleep through a pause without parking the job.
+        cancel_check = turn.cancelled
+    photos, needed, folders = _thumbnail_work(db, cache_dir, photo_ids, cancel_check, turn)
     if needed is None:
         return {"generated": 0, "skipped": 0, "failed": 0}
 

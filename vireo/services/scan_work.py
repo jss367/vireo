@@ -449,7 +449,7 @@ class _ScanJobRun:
             thumb_result = generate_all(
                 self.thread_db, self.config["THUMB_CACHE_DIR"],
                 progress_callback=self.thumb_cb, vireo_dir=self.vireo_dir,
-                cancel_check=self.cancel_check, photo_ids=self.thumbnail_ids,
+                photo_ids=self.thumbnail_ids,
                 volumes=SourceVolumes(self.runner, job, turn.step_aside), turn=turn,
             )
         from thumbnails import format_summary as thumb_summary

@@ -163,7 +163,12 @@ class JobTurns:
 
 
 class Turn:
-    """One job's turn, as a context manager around its loop over items."""
+    """One job's turn, as a context manager around its loop over items.
+
+    Inside it, ``step_aside`` is the only way to wait for a pause or a drive.
+    ``JobRunner.is_cancelled`` also sleeps through a pause, but without
+    parking the job, so a transfer would wait for it.
+    """
 
     def __init__(self, turns, job_id, lane=None):
         self._turns = turns
@@ -186,9 +191,13 @@ class Turn:
         """Whether a pause, a transfer or a Run next job asks this one to stop."""
         return self._turns.should_step_aside(self._job_id)
 
+    def cancelled(self):
+        """Whether the job was cancelled. Never waits on a pause."""
+        return self._turns.cancelled(self._job_id)
+
     def checkpoint(self):
         """Raise ``StepAside`` when wanted, or ``JobCancelled`` when cancelled."""
-        if self._turns.cancelled(self._job_id):
+        if self.cancelled():
             raise JobCancelled("Job cancelled at a safe checkpoint")
         if self.wanted():
             raise StepAside()
