@@ -36,6 +36,7 @@ article {display:flex; flex-direction:column; min-width:0; min-height:0; backgro
 #stage.native #region:active {cursor:grabbing}
 nav {padding:14px 20px; font-size:14px}
 #status {margin:0; font-size:13px; text-align:center; color:var(--muted)}
+#status.prompt {color:var(--gold); font-weight:600}
 #status.error {color:#ffb098}
 aside {display:flex; flex-direction:column; justify-content:center; gap:clamp(14px,3vh,34px); padding:clamp(16px,2vw,32px); background:var(--panel); border-left:1px solid var(--line)}
 #full {position:relative; overflow:hidden; border:0; background:#10100e; padding:0; min-height:105px; flex:1; max-height:36vh; cursor:zoom-in}
@@ -43,6 +44,7 @@ aside {display:flex; flex-direction:column; justify-content:center; gap:clamp(14
 #full span {position:absolute; left:9px; bottom:9px; border-radius:5px; padding:4px 8px; background:#10100ed9; font-size:12px}
 h2 {font-size:clamp(19px,1.6vw,24px); letter-spacing:-.5px; margin:0; font-weight:600}
 h2 span {display:inline-block; min-width:24px; margin-right:6px; border-radius:50%; background:var(--line); font-size:14px; text-align:center; vertical-align:3px; line-height:24px}
+.active h2 {color:#ffe387}
 .active h2 span {background:var(--gold); color:#201b0e}
 p {color:var(--muted); margin:7px 0 13px; font-size:14px}
 .answers {display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
@@ -139,6 +141,7 @@ const nextOpen = () => {
 function status(message, error = false) {
   el('status').textContent = message;
   el('status').classList.toggle('error', error);
+  el('status').classList.toggle('prompt', !busy && !error && question === 'focus');
 }
 
 function controls() {
@@ -237,7 +240,7 @@ async function answer(name,i) {
   if (name === 'animal' && i === 0) {
     question = 'focus';
     controls();
-    status('Choose the level of detail');
+    status('Animal selected · Enough detail? 1 Yes · 2 No · 3 Unsure');
     return;
   }
   const value = name === 'focus' ? {animal:'animal', focus:choices.focus[i]} : {animal:choices.animal[i], focus:null};
@@ -303,10 +306,12 @@ el('region').onpointerup = event => {
        0.5 + (start.y-rect.y-rect.height/2)/(img.naturalHeight*scale));
 };
 
-document.addEventListener('keydown', event => {
-  if (event.ctrlKey || event.metaKey || event.altKey || el('photo').open) return;
+window.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || el('photo').open) return;
   const key = event.key.toLowerCase();
-  const i = [['1','y'],['2','n'],['3','u']].findIndex(keys => keys.includes(key));
+  // Keypad keys can report End/ArrowDown/PageDown. Some layouts type symbols on the number row.
+  const shortcut = /^(?:Digit|Numpad)([123])$/.exec(event.code)?.[1] ?? key;
+  const i = [['1','y'],['2','n'],['3','u']].findIndex(keys => keys.includes(shortcut));
   if (i < 0 && !['arrowleft','arrowright',' ','backspace'].includes(key)) return;
   event.preventDefault();
   if (busy || event.repeat) return;
@@ -317,7 +322,7 @@ document.addEventListener('keydown', event => {
     controls();
     status('Choose whether an animal is visible');
   } else navigate(key === 'arrowright' ? 1 : -1);
-});
+}, {capture:true});
 
 try {
   const response = await fetch('/api/session', {cache:'no-store'});
