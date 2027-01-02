@@ -286,6 +286,37 @@ def test_comparison_preserves_reference_navigation_and_links_zoom(live_server, p
     expect(page.locator('#browseCompareOverlay')).to_have_class('browse-compare-overlay')
 
 
+def test_comparison_badges_follow_cull_decisions_and_the_selected_reference(live_server, page):
+    results = _results()
+    results['photos'][8].update(flag='rejected', flag_confirmation_status='confirmed')
+    _open(page, live_server, results)
+    page.locator('#cullReviewRejected').click()
+    page.get_by_role('button', name='Inspect Great blue heron-9.jpg', exact=True).click()
+    left = page.locator('#browseCompareWrapA .cull-compare-badge')
+    right = page.locator('#browseCompareWrapB .cull-compare-badge')
+    expect(left).to_be_visible()
+    expect(left).to_have_text('KEEP')
+    expect(right).to_be_visible()
+    expect(right).to_have_text('REJECT')
+    expect(page.locator('#browseCompareImgA')).to_have_accessible_description('KEEP')
+    expect(page.locator('#browseCompareImgB')).to_have_accessible_description('REJECT')
+
+    page.get_by_label('Favorite reference').select_option('5')
+    expect(left).to_have_text('Suggested keep')
+    expect(right).to_have_text('REJECT')
+    page.keyboard.press('Escape')
+
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    expect(right).to_have_text('Undecided')
+    page.locator('#browseCompareNext').click()
+    expect(right).to_have_text('REJECT')
+    page.locator('.cull-compare-actions').get_by_role('button', name='Keep undecided').click()
+    expect(right).to_have_text('Undecided')
+    expect(page.locator('#browseCompareMetaB')).not_to_contain_text('rejected')
+    page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True).click()
+    expect(right).to_have_text('REJECT')
+
+
 def test_apply_leaves_unreviewed_photos_unflagged(live_server, page):
     _open(page, live_server)
     posted = []
@@ -626,6 +657,8 @@ def test_cull_fixed_selection_reviews_before_saving_and_keeps_deletion_separate(
     _card(page, 2).get_by_role('button', name='Compare:', exact=False).click()
     expect(page.locator('#browseCompareImgA')).to_have_attribute('data-photo-id', '1')
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '2')
+    expect(page.locator('#browseCompareWrapA .cull-compare-badge')).to_have_text('Suggested keep')
+    expect(page.locator('#browseCompareWrapB .cull-compare-badge')).to_have_text('Suggested reject')
     page.locator('.cull-compare-actions').get_by_role('button', name='Keep undecided').click()
     # Removing a candidate advances to the next reject without skipping it.
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '4')

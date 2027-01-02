@@ -5,7 +5,7 @@
 
 import { cullCount, manualDecisionCount } from './decisions.js';
 import { updateCullApplyButton } from './analysis.js';
-import { cullCardHtml, cullFavoritesHtml, hasCullFilters, renderCullScope } from './favorites.js';
+import { cullCardHtml, cullFavoritesHtml, hasCullFilters, renderCullCompareBadges, renderCullScope } from './favorites.js';
 import { cullCandidateVisible, cullGroupsForSpecies, normalizeFocusedCullGroup } from './focus.js';
 import { escapeAttr, escapeHtml } from './shared.js';
 import { state } from './state.js';
@@ -178,6 +178,7 @@ export function renderCulling() {
   const content = /** @type {HTMLElement} */ (document.getElementById('cullContent'));
   cullLightboxLists.clear();
   renderCullScope();
+  renderCullCompareBadges();
   normalizeFocusedCullGroup();
   toolbar.hidden = !data?.species_groups?.length;
   if (!data?.species_groups?.length) {
