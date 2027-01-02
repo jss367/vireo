@@ -1,0 +1,121 @@
+---
+import { backgroundPoints, checkedPhotos, large, models, subjectPoints, timedPhotos, tracker } from '../data/subject-masks';
+
+const longest = Math.max(...models.map(model => model.medianSeconds));
+const timeRatio = (tracker.medianSeconds / large.medianSeconds).toFixed(1);
+const extraMinutes = Math.round((tracker.totalSeconds - large.totalSeconds) * 1000 / timedPhotos / 60);
+---
+
+<section class="container" id="sam3">
+  <p class="eyebrow">Subject masks · January 2027</p>
+  <h2 class="display">Does SAM 3 draw a better outline?</h2>
+  <p class="intro">
+    Vireo measures sharpness inside the outline of an animal. We gave three models the same
+    detection boxes on {timedPhotos} wildlife photos. SAM 3 Tracker’s median time per mask was
+    <strong>{timeRatio} times</strong> that of SAM 2 Large. We saw no consistent improvement in the outlines.
+  </p>
+
+  <table>
+    <caption>One run per model on an Apple M3 Max with 64 GB of memory</caption>
+    <thead>
+      <tr>
+        <th scope="col">Model</th>
+        <th scope="col">Median per mask</th>
+        <th scope="col">Peak memory</th>
+        <th scope="col">Correct points</th>
+      </tr>
+    </thead>
+    <tbody>
+      {models.map(model => (
+        <tr>
+          <th scope="row">{model.name}</th>
+          <td>
+            <div class="time">
+              <div class="track" aria-hidden="true"><div style={{ width: `${100 * model.medianSeconds / longest}%` }}></div></div>
+              <strong>{model.medianSeconds.toFixed(2)} s</strong>
+            </div>
+          </td>
+          <td>{(model.peakMiB / 1024).toFixed(1)} GiB</td>
+          <td>{model.correctSubject + model.correctBackground} / {subjectPoints + backgroundPoints}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="note">
+    Before seeing the masks, an AI reviewer marked points on animals and nearby background in {checkedPhotos} photos.
+    We checked whether each mask included the animal points and excluded the background points.
+    These checks can miss errors elsewhere along the outline.
+  </p>
+
+  <h3>When a branch looks sharper than a bird</h3>
+  <p>
+    SAM 3 traced a curlew’s bill a little closer to the tip. On a photo of a crossbill, SAM 2 Large
+    included both the bird and a branch. SAM 3 picked the branch alone. That one photo accounts
+    for all four extra missed points. When we repeated the test using the RAW file, SAM 3 still
+    missed the bird. Vireo’s sharpness score was <strong>3.5 times as high</strong> with the
+    SAM 3 mask as with SAM 2 Large.
+  </p>
+
+  <details>
+    <summary>How we compared masks and timed each model</summary>
+    <p>
+      We chose photos of birds and mammals, including birds in flight, animals in low light,
+      overlapping subjects and animals partly hidden by vegetation.
+      Each model saw the same 1,920-pixel previews and MegaDetector V6 boxes. We used the highest-scoring
+      mask for each box. SAM 3 Tracker was experimental. We tested its box prompts only.
+    </p>
+    <p>
+      The reviewer marked {subjectPoints} points on animals and {backgroundPoints} on background, skipping
+      two photos with ambiguous targets. The reviewer also inspected all {timedPhotos} sets of masks with
+      model names hidden. SAM 2 Large and SAM 3 overlapped by at least 90% on 17 photos, measured as the
+      area they shared divided by the area they covered together. Both merged two overlapping pelicans.
+      Without hand-traced outlines, overlap tells us how closely the models agree. It can’t establish accuracy.
+    </p>
+    <p>
+      Each model ran in a separate process with ONNX Runtime 1.24.4 and eight CPU threads.
+      After one warm-up photo, we timed preprocessing, encoding, decoding and selecting the final mask.
+      Loading the models, reading files, detection and sharpness scoring happened outside the timer.
+      Memory is the peak resident size of the whole process. The earlier <a href="#masks">12-photo test</a>
+      timed only the image encoder.
+    </p>
+    <p>
+      At the average rates in this run, switching from SAM 2 Large to SAM 3 would add about
+      {extraMinutes} minutes of mask processing per 1,000 photos on this Mac. We haven’t timed a full
+      import with SAM 3. Other hardware and workloads may give different results.
+    </p>
+    <p>
+      We used Meta’s SAM 3 materials through the
+      <a href="https://huggingface.co/onnx-community/sam3-tracker-ONNX/tree/429305c8a5b3de597243d919a07e4e6bdcd00ef7">SAM 3 Tracker ONNX export</a>
+      and Vireo’s existing SAM 2 models.
+    </p>
+  </details>
+  <a class="download" href={`${import.meta.env.BASE_URL}benchmarks/subject-masks.csv`} download>Download mask results (CSV) ↓</a>
+</section>
+
+<style>
+  section { max-width: 1140px; padding-block: clamp(3rem, 6vw, 5.5rem); border-bottom: 1px solid var(--color-border-accent); }
+  h2 { margin-block: 1rem; font-size: clamp(2rem, 4vw, 3rem); }
+  h3 { margin-block: 1.75rem .5rem; font-size: 1.25rem; }
+  p { max-width: 76ch; }
+  .intro { font-size: 1.1rem; color: var(--color-text-muted); }
+  table { width: 100%; text-align: right; font-variant-numeric: tabular-nums; border-collapse: collapse; margin: 1.75rem 0 1rem; }
+  caption, thead th, .note { font-size: .92rem; color: var(--color-text-muted); }
+  caption { text-align: left; margin-bottom: .5rem; }
+  th, td { padding: .8rem .4rem; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+  th:first-child { text-align: left; padding-left: 0; }
+  td { white-space: nowrap; }
+  .time { display: grid; grid-template-columns: 1fr 5rem; align-items: center; }
+  .track { height: .55rem; background: var(--color-border-accent); }
+  .track div { height: 100%; background: var(--color-ink-accent); }
+  details, .download { margin-top: 1.25rem; font-size: .95rem; }
+  summary, a { font-weight: 650; color: var(--color-ink-accent); cursor: pointer; }
+  details p { margin-top: .75rem; }
+  .download { display: inline-block; }
+  a:hover { text-decoration: underline; }
+  @media (max-width: 640px) {
+    table, thead th { font-size: clamp(.75rem, 3.4vw, .9rem); line-height: 1.3; }
+    th, td { padding-inline: .2rem; }
+    .time { display: flex; flex-direction: column-reverse; align-items: stretch; gap: .3rem; }
+    .track { height: .3rem; }
+  }
+</style>
