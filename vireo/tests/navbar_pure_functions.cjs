@@ -42,6 +42,7 @@ test('the inspector distinguishes a part crop from an independent species predic
   assert.match(html, /Mexican Duck/);
   assert.match(html, /part of #1/);
   assert.match(html, /excluded from species suggestions/);
+  assert.equal(ctx.matchRunVerdict({part_of: 1, is_current: false}).label, 'superseded');
 });
 
 test('a repeated background warning names the conflicting guesses and escapes them once', () => {

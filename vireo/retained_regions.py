@@ -6,6 +6,10 @@ animal in it) clears every floor, because that answer does not depend on how
 sure the detector was. Its ``detector_confidence`` stays the detector's own
 number, so the evidence readers rank and display is unchanged.
 
+A detector may box the same animal twice, once around just a part of
+it. On fresh runs the catalog supplies a part_of link before classification.
+The raw box remains available for inspection and a primary override.
+
 SQL readers use ``repositories.retained_regions.retained_region_sql``
 and Python readers call ``clears_floor``; ``test_retained_region_floor.py``
 fails on a floor comparison that does neither.

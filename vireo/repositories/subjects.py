@@ -21,6 +21,7 @@ import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
+from repositories.animal_parts import part_parent_sql
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 
 
@@ -105,10 +106,11 @@ class SubjectsRepository:
         return len(matches)
 
     def focus_candidates(self, photo_id):
-        return self.conn.execute("""SELECT d.id, d.box_x, d.box_y, d.box_w, d.box_h, d.category,
+        return self.conn.execute(f"""SELECT d.id, d.box_x, d.box_y, d.box_w, d.box_h, d.category,
                 json_extract(s.features, '$.subject_sharpness') AS sharpness
             FROM detections d LEFT JOIN detection_subjects s ON s.detection_id=d.id
-            WHERE d.photo_id=? AND d.detector_model != 'full-image' AND d.subject_verdict IS NULL""",
+            WHERE d.photo_id=? AND d.detector_model != 'full-image' AND d.subject_verdict IS NULL
+              AND {part_parent_sql('d')} IS NULL""",
             (photo_id,)).fetchall()
 
     def primary_reason(self, first, second, *, floor=None):
@@ -288,6 +290,19 @@ class SubjectsRepository:
         subject_detail=NULL, subject_detail_px=NULL,
         eye_x=NULL, eye_y=NULL, eye_conf=NULL, eye_tenengrad=NULL,
         eye_kp_fingerprint=NULL, dino_subject_embedding=NULL WHERE id=?""", (photo_id,))
+
+    def grouped_primary_ids(self, photo_ids: Iterable[int]) -> set[int]:
+        """Photos whose saved primary is now a detail, even if one animal remains."""
+        from sql_chunks import chunked
+        result = set()
+        for chunk in chunked(list(photo_ids)):
+            rows = self.conn.execute(
+                f"""SELECT s.photo_id FROM photo_subject_state s JOIN detections d ON d.id = s.detection_id
+                    WHERE s.photo_id IN ({','.join('?' * len(chunk))}) AND {part_parent_sql('d')} IS NOT NULL""",
+                chunk,
+            )
+            result.update(r[0] for r in rows)
+        return result
 
     def primary_state(self, photo_id: int) -> sqlite3.Row | None:
         """``photo_id``'s projected primary (``detection_id``), or None."""

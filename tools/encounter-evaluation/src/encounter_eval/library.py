@@ -355,6 +355,7 @@ def open_library(path):
     # is what every run in a catalog without that column is.
     for table, optional in {
         "predictions": ("source_taxon_id",),
+        "prediction_review": ("individual",),
         "keywords": ("source_taxon_id",),
         # A catalog without ``segmentation_miss`` never saved a no-subject
         # answer, so NULL leaves every mask eligible as before.
@@ -384,6 +385,8 @@ def open_library(path):
     for table, columns in {
         "detection_subjects": ("detection_id", "crop", "quality_score", "exposure_ev"),
         "photo_subject_choices": ("photo_id", "detection_id"),
+        "prediction_review": ("prediction_id", "workspace_id", "status", "individual"),
+        "detection_evidence_reviews": ("detection_id", "decision"),
         "photo_subject_state": ("photo_id", "detection_id", "min_conf", "detector_model", "refresh_pending"),
         "subject_focus": ("detection_id", "af", "sharp", "continuity"),
         "subject_candidates": ("detection_id", "promoted", "detector_category", "classifier_model"),
@@ -396,6 +399,9 @@ def open_library(path):
         if not conn.execute(f"PRAGMA main.table_info({table})").fetchone():
             projection = ", ".join(f"NULL AS {column}" for column in columns)
             conn.execute(f"CREATE TEMP VIEW {table} AS SELECT {projection} WHERE 0")
+    # Evaluation must never use confirmed identifications to decide which
+    # detections survived. Mask the catalog view even in a current library.
+    conn.execute("CREATE TEMP VIEW identified_regions AS SELECT NULL AS detection_id WHERE 0")
     # Legacy catalogs predate photo-specific grants. Mirror their folder-only
     # membership in a connection-local view; never migrate the source library.
     if not conn.execute("PRAGMA main.table_info(photo_workspace_visibility)").fetchone():
@@ -410,16 +416,16 @@ def open_library(path):
 
 
 def _raw_evidence(reader, taxonomy):
+    from repositories.retained_regions import retained_region_sql
     from species_identity import SpeciesResolver
 
     conn = reader.conn
     resolver = SpeciesResolver(db=reader)
-    # A region the reviewer rejected as background is not retained in
-    # production, so its predictions are not evidence either; every read
-    # below keeps the same ``subject_verdict IS NULL`` rule.
+    # Retain low-confidence boxes for evaluation. A rejected box or a likely
+    # detail of another subject must not cast a second vote for a species.
     subjects = {}
-    for row in conn.execute("""SELECT d.* FROM detections d JOIN pipeline_scope_ids s ON s.id = d.photo_id
-                            WHERE d.subject_verdict IS NULL ORDER BY d.id"""):
+    for row in conn.execute(f"""SELECT d.* FROM detections d JOIN pipeline_scope_ids s ON s.id = d.photo_id
+                             WHERE {retained_region_sql("d", floor="0")} ORDER BY d.id"""):
         d = dict(row)
         d["sources"] = {}
         subjects[d["id"]] = d
@@ -438,7 +444,7 @@ def _raw_evidence(reader, taxonomy):
         ORDER BY pr.detection_id, pr.classifier_model, pr.confidence DESC, pr.id"""
     for row in conn.execute(sql):
         r = dict(row)
-        if not r["species"]:
+        if not r["species"] or r["detection_id"] not in subjects:
             continue
         source = subjects[r["detection_id"]]["sources"].setdefault(r["classifier_model"], {
             "model": r["classifier_model"], "labels_fingerprint": r["labels_fingerprint"],

@@ -17,6 +17,7 @@ from background_match import CONFIDENT_DETECTION
 from decoded_frame import DecodedFrame
 from focus_point import BROAD_FRAME_AREA
 from focus_point import focus_point as camera_focus
+from region_schema import add_region_evidence
 from sql_chunks import chunked
 from weak_detections import RescueSequences
 
@@ -457,14 +458,8 @@ def rows_checks():
     ALTER TABLE photos ADD COLUMN file_size;
     ALTER TABLE photos ADD COLUMN file_mtime;
     ALTER TABLE photos ADD COLUMN companion_path;
-    ALTER TABLE detections ADD COLUMN id;
-    ALTER TABLE detections ADD COLUMN runtime_fingerprint;
-    ALTER TABLE detections ADD COLUMN frame_id;
-    ALTER TABLE detections ADD COLUMN box_x;
-    ALTER TABLE detections ADD COLUMN box_y;
-    ALTER TABLE detections ADD COLUMN box_w;
-    ALTER TABLE detections ADD COLUMN box_h;
     CREATE TABLE photo_subject_state(photo_id,detection_id);""")
+    add_region_evidence(c)
     r = ns["PhotoRepository"]()
     r.conn = c
     r.workspace_id = 1

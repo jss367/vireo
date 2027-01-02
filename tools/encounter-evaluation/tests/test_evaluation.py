@@ -148,6 +148,23 @@ def test_legacy_catalog_without_subject_verdicts_still_loads(library, tmp_path):
     assert library.read_bytes() == before
 
 
+def test_nested_crop_does_not_vote_again_or_reveal_saved_answers(library, tmp_path):
+    with sqlite3.connect(library) as writer:
+        writer.execute("INSERT INTO detections VALUES(100, 1, 'megadetector-v6', 'runtime', .1, .1, .16, .16,"
+                       " .3, 'animal', NULL)")
+        writer.execute("INSERT INTO predictions VALUES(100, 100, 'Glossy Ibis', NULL, .99, 'model-a',"
+                       " 'labels-1', '2026-01-03')")
+        writer.execute("CREATE VIEW identified_regions AS SELECT 100 AS detection_id FROM photo_keywords")
+
+    before = library.read_bytes()
+    manifest = prepare(library, tmp_path / "run")
+    bundle = read_bundle(tmp_path / "run", manifest["sessions"][0])
+    first = next(p for p in bundle["photos"] if p["id"] == 1)
+    assert [subject["id"] for subject in first["evidence"]] == [1]
+    assert [entry[0] for entry in first["species_top5"]] == ["Spotted Redshank"]
+    assert library.read_bytes() == before
+
+
 def test_kept_region_below_floor_reaches_evaluation(library):
     with sqlite3.connect(library) as writer:
         writer.execute("ALTER TABLE detections ADD COLUMN kept_subject INTEGER DEFAULT 0")

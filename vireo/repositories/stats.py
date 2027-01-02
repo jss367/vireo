@@ -745,7 +745,16 @@ class StatsRepository:
         self.conn.execute("DELETE FROM mask_rescue_floors")
         self.conn.executemany("INSERT INTO mask_rescue_floors VALUES (?, ?)", rescue_floors.items())
 
-    def _mask_detection_predicate(self, alias, rescue_floors):
+    def _mask_detection_predicates(self, alias, rescue_floors):
+        """Stage the floors once. Build each predicate with its own outer
+        alias so the aliases inside its subqueries stay intact.
+        """
+        if rescue_floors:
+            self._stage_rescue_floors(rescue_floors)
+        return self._mask_detection_predicate(alias, rescue_floors), self._mask_detection_predicate("d2", rescue_floors)
+
+    @staticmethod
+    def _mask_detection_predicate(alias, rescue_floors):
         """Use the extraction stage's floor and detector gate per photo.
 
         A separate temp table keeps large rescue sets off SQLite's parameter
@@ -754,7 +763,6 @@ class StatsRepository:
         ordinary = f"{alias}.detector_model != 'full-image' AND {retained_region_sql(alias)}"
         if not rescue_floors:
             return ordinary
-        self._stage_rescue_floors(rescue_floors)
         return f"""(
             (NOT EXISTS (SELECT 1 FROM mask_rescue_floors r WHERE r.photo_id = {alias}.photo_id)
              AND {ordinary})
@@ -784,13 +792,12 @@ class StatsRepository:
         no-subject answer has been recorded since then.
         """
         ws = self.workspace_id_fn()
-        detection_predicate = self._mask_detection_predicate("d", rescue_floors)
+        detection_predicate, primary = self._mask_detection_predicates("d", rescue_floors)
         from detection_id import COMPANION_FRAME_RUNTIME
         from repositories.subject_order import primary_order_sql
 
         # Check the primary for the library and rescue floor. Merely
         # finding the old detection among today's candidates is insufficient.
-        primary = detection_predicate.replace("d.", "d2.")
         selected = f"""(
                 SELECT d2.id FROM detections d2 WHERE d2.photo_id = p.id
                   AND d2.category = 'animal' AND {primary}
@@ -931,8 +938,7 @@ class StatsRepository:
         A mask without pixels is left to ``count_photos_pending_masks``.
         """
         ws = self.workspace_id_fn()
-        detection_predicate = self._mask_detection_predicate("d0", rescue_floors)
-        primary_predicate = detection_predicate.replace("d0.", "d2.")
+        detection_predicate, primary_predicate = self._mask_detection_predicates("d0", rescue_floors)
         from repositories.subject_order import primary_order_sql
         row = self.conn.execute(
             f"""SELECT COUNT(DISTINCT pm.photo_id) AS n
@@ -985,8 +991,7 @@ class StatsRepository:
         gates.
         """
         ws = self.workspace_id_fn()
-        detection_predicate = self._mask_detection_predicate("d0", rescue_floors)
-        primary_predicate = detection_predicate.replace("d0.", "d2.")
+        detection_predicate, primary_predicate = self._mask_detection_predicates("d0", rescue_floors)
         from repositories.subject_order import primary_order_sql
         row = self.conn.execute(
             f"""SELECT COUNT(DISTINCT pm.photo_id) AS n
@@ -1082,6 +1087,8 @@ class StatsRepository:
         checked: the stage runs segmentation again.
         """
         ws = self.workspace_id_fn()
+        if rescue_floors:
+            self._stage_rescue_floors(rescue_floors)
         primary_predicate = self._mask_detection_predicate("d2", rescue_floors)
         from repositories.subject_order import primary_order_sql
         row = self.conn.execute(

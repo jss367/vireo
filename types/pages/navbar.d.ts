@@ -467,7 +467,7 @@ interface NavPipelinePhotoData {
   keywords?: {name: string}[];
   regions?: NavInspectorRegion[];
   secondary_subject_floor?: number;
-  classification_diagnostics?: {detector_confidence_threshold?: number; max_detector_confidence?: number; hidden_detection_count?: number; part_count?: number; current_prediction_count?: number; hidden_prediction_count?: number; classifier_run_count?: number; full_image_prediction_count?: number; full_image_classifier_run_count?: number; blank_frame?: boolean};
+  classification_diagnostics?: {detector_confidence_threshold?: number; max_detector_confidence?: number; hidden_detection_count?: number; visible_detection_count?: number; part_count?: number; current_prediction_count?: number; hidden_prediction_count?: number; classifier_run_count?: number; full_image_prediction_count?: number; full_image_classifier_run_count?: number; blank_frame?: boolean};
 }
 interface NavInspectorRegion {
   number: number;

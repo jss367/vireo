@@ -25,6 +25,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
   const tools = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectTools'));
   const list = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectList'));
   const rejectedList = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectRejected'));
+  const partsList = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectParts'));
   const unkeptList = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectUnkept'));
   const details = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectDetails'));
   const status = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectStatus'));
@@ -180,7 +181,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     const heading = document.createElement('p');
     heading.className = 'lb-subject-rejected-heading';
     heading.textContent = 'Likely part of a larger animal. Make a crop primary to treat it as a separate subject.';
-    unkeptList.append(heading);
+    partsList.append(heading);
     for (const part of current.probable_parts) {
       const item = document.createElement('div');
       item.className = 'lb-subject-item';
@@ -189,11 +190,12 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       img.alt = 'Possible detail of another subject';
       const button = document.createElement('button');
       button.type = 'button';
+      button.className = 'lb-subject-keep';
       button.textContent = 'Make primary';
       button.disabled = busy || readOnly;
       button.onclick = () => choose(part.id);
       item.append(img, button);
-      unkeptList.append(item);
+      partsList.append(item);
     }
   }
   // A Process run supplies a newly kept subject's species, mask and quality.
@@ -214,6 +216,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     list.replaceChildren();
     details.replaceChildren();
     rejectedList.replaceChildren();
+    partsList.replaceChildren();
     unkeptList.replaceChildren();
     panel.hidden = !data;
     if (panel.hidden || !data) return;

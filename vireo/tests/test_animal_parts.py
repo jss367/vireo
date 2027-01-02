@@ -5,6 +5,7 @@ import subjects
 from classify_job.detection import _classifier_candidates, _DetectBatchRun
 from pipeline_job import _cached_classify_detections
 from repositories.model_runs import _fresh_candidate_detections
+from repositories.prediction_review import AUTO_MATCH_REVIEW_MARKER
 from services import detection_store, keyword_tagging
 from species_memberships import photo_species_memberships
 
@@ -64,6 +65,8 @@ def test_stored_head_guess_is_inspectable_but_does_not_name_a_second_animal(duck
     assert [r["detection_id"] for r in inspector["regions"]] == [body]
     assert inspector["classification_diagnostics"]["raw_detection_count"] == 2
     assert inspector["classification_diagnostics"]["part_count"] == 1
+    assert inspector["classification_diagnostics"]["hidden_detection_count"] == 0
+    assert db.predictions.get_top_confidences([pid])[pid] == .82
     assert [r["part_of"] for r in inspector["match_scores"] if r["detection_id"] == head] == [body, body]
 
 
@@ -78,6 +81,23 @@ def test_fresh_classifier_preflight_and_reuse_agree_without_losing_detector_outp
     assert [d["id"] for d in _classifier_candidates({pid: fresh}, .2)[0][pid]] == [body]
     assert [d["id"] for d in detection_store.get_detections_for_photos(db, [pid])[pid]] == [body]
     assert {d["id"] for d in detection_store.get_detections(db, pid, 0, include_parts=True)} == {body, head}
+
+
+def test_matching_a_photo_tag_automatically_does_not_create_an_independent_animal(duck):
+    _, db, pid, body, head = duck
+    db.predictions.add(head, "Mallard", .93, "third", category="match", status="accepted",
+                       individual=AUTO_MATCH_REVIEW_MARKER)
+    db.commit()
+    assert db.detections.part_parents([pid]) == {head: body}
+
+
+def test_classification_replaces_a_previously_projected_head_even_with_one_subject_left(duck):
+    _, db, pid, body, head = duck
+    db.subjects.set_primary_state(pid, head, .2)
+    db.commit()
+    assert [r["id"] for r in db.subjects.focus_candidates(pid)] == [body]
+    subjects.resync_after_classification(db, [pid], .2)
+    assert db.subjects.primary_state(pid)["detection_id"] == body
 
 
 def test_manual_choice_undo_and_rejection_reconsider_the_pair(duck):
@@ -97,6 +117,29 @@ def test_manual_choice_undo_and_rejection_reconsider_the_pair(duck):
     db.commit()
     assert client.put(url, json={"detection_id": head}).status_code == 400
     assert not subjects.payload(db, pid)["probable_parts"]
+
+
+def test_threshold_and_invalid_parent_do_not_hide_the_wrong_subject(duck):
+    client, db, pid, body, head = duck
+    db.predictions.set_evidence_review(body, "invalid_subject")
+    assert db.detections.part_parents([pid]) == {}
+    db.predictions.set_evidence_review(body, "unreviewed")
+    db.conn.execute("UPDATE detections SET detector_confidence=.1 WHERE id=?", (head,))
+    db.commit()
+    assert db.detections.part_parents([pid]) == {head: body}
+    assert not subjects.payload(db, pid)["probable_parts"]
+    assert client.put(f"/api/photos/{pid}/primary-subject", json={"detection_id": head}).status_code == 400
+    diag = client.get(f"/api/photos/{pid}/pipeline").json["classification_diagnostics"]
+    assert diag["part_count"] == 0 and diag["hidden_detection_count"] == 1
+
+
+def test_centered_animal_with_left_facing_head_and_full_frame_noise(app_and_db):
+    _, db = app_and_db
+    body, head, _, _ = db.detections.save(3, [
+        _animal((.4, .4, .2, .2), .81), _animal((.4, .4, .08, .08), .29),
+        _animal((.001, .001, .99, .99), .61), _animal((.7, .1, .14, .15), .78),
+    ], MODEL)
+    assert db.detections.part_parents([3]) == {head: body}
 
 
 @pytest.mark.parametrize("decision", ["valid", "accepted", "kept", "linked", "observation"])
@@ -125,6 +168,10 @@ def test_human_evidence_wins_over_geometry(duck, decision):
     [_animal(BODY, .8), _animal((.50, .295, .06, .05), .3)],  # extends past the bird
     [_animal(BODY, .8), _animal((.52, .297, .025, .02), .3)],  # tiny
     [_animal((.01, .01, .96, .96), .95), _animal((.01, .01, .38, .42), .3)],
+    [_animal((.02, .01, .17, .97), .95), _animal((.02, .01, .06, .42), .3)],  # frame-spanning strip
+    # An ambiguous crop at a corner shared by two different possible parents.
+    [_animal((.25, .25, .25, .25), .87), _animal((.4, .4, .25, .25), .82),
+     _animal((.4, .4, .1, .1), .24)],
     [_animal(BODY, .81), _animal(HEAD, .56)],
     [_animal(BODY, .51), _animal(HEAD, .42)],
     [_animal(BODY, .81), _animal(HEAD, .29, "b" * 64)],

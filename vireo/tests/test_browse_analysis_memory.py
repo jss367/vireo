@@ -6,6 +6,7 @@ import ast
 import sqlite3
 from pathlib import Path
 
+from region_schema import add_region_evidence
 from repositories.retained_regions import retained_region_sql
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 
@@ -40,7 +41,7 @@ def catalog(photo_source=None):
         CREATE TABLE photo_workspace_visibility(photo_id,workspace_id);
         CREATE TABLE detections(id,photo_id,category,detector_model,detector_confidence,subject_verdict,kept_subject DEFAULT 0);
         CREATE TABLE predictions(id,detection_id,species,confidence,classifier_model,labels_fingerprint,created_at);
-        CREATE TABLE prediction_review(prediction_id,workspace_id,status);
+        CREATE TABLE prediction_review(prediction_id,workspace_id,status,individual);
         CREATE TABLE detector_runs(photo_id,detector_model,box_count);
         INSERT INTO folders VALUES(1,'/invented','one','ok'),
             (2,'/invented-offline','two','missing'),(3,'/invented-partial','three','partial');
@@ -59,6 +60,7 @@ def catalog(photo_source=None):
             (4,'real',1),(6,'real',1),(7,'full-image',1),(8,'real',1),
             (9,'real',1),(10,'real',1);
     """)
+    add_region_evidence(c)
     repo = cls()
     repo.conn, repo.workspace_id = c, 1
     repo.get_folder_subtree_ids = lambda fid: [fid]

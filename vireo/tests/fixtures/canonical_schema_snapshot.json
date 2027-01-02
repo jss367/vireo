@@ -2947,6 +2947,12 @@
    "CREATE TRIGGER trg_audit_review_removed BEFORE DELETE ON library_reviews\n        BEGIN UPDATE audit_evidence SET revision=revision+1 WHERE scope=OLD.token; END"
   ],
   [
+   "view",
+   "identified_regions",
+   "identified_regions",
+   "CREATE VIEW identified_regions AS\n        SELECT d.id AS detection_id FROM detections d\n        WHERE EXISTS (SELECT 1 FROM photo_keywords pk WHERE pk.photo_id = d.photo_id\n                   AND CASE WHEN json_valid(pk.species_provenance)\n                       THEN json_extract(pk.species_provenance, '$.detection_id') = d.id END)\n        OR EXISTS (SELECT 1 FROM subject_observations obs\n                   JOIN subject_identifications ident ON ident.observation_id = obs.id\n                   WHERE obs.photo_id = d.photo_id AND obs.frame_id = d.frame_id\n                     AND ident.status != 'unreviewed'\n                     AND CASE WHEN json_valid(obs.box) THEN\n                         json_extract(obs.box, '$.x') = d.box_x\n                         AND json_extract(obs.box, '$.y') = d.box_y\n                         AND json_extract(obs.box, '$.w') = d.box_w\n                         AND json_extract(obs.box, '$.h') = d.box_h END)"
+  ],
+  [
    "index",
    "one_catalog",
    "catalog_settings",

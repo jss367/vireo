@@ -386,8 +386,8 @@ def _project_primary(db, photo_id, min_conf, detector_model, *, analysis_image=N
 
 
 def resync_after_classification(db, photo_ids, min_conf):
-    """Re-project the primary subject of each photo with two or more
-    retained regions, once its classification is stored.
+    """Re-project the primary when several regions remain or the previous
+    primary was a part of the one remaining animal.
 
     ``primary_order_sql`` ranks regions by their newest classifier match,
     and detection-time analysis syncs before classification writes those
@@ -397,9 +397,10 @@ def resync_after_classification(db, photo_ids, min_conf):
     """
     from pipeline_locks import acquire_photo_mask
     by_photo = detection_store.get_detections_for_photos(db, photo_ids, min_conf=min_conf)
+    grouped = db.subjects.grouped_primary_ids(by_photo)
     for photo_id in db.subjects.capture_order(by_photo):
         regions = by_photo[photo_id]
-        if len([d for d in regions if d.get("detector_model") != "full-image"]) < 2:
+        if photo_id not in grouped and sum(d.get("detector_model") != "full-image" for d in regions) < 2:
             continue
         with acquire_photo_mask(photo_id):
             sync_primary(db, photo_id, min_conf=min_conf)

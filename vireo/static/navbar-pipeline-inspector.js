@@ -162,17 +162,17 @@ function renderMatchSummary(summary) {
 
 /** @param {NavMatchRun} row */
 function matchRunVerdict(row) {
-  if (row.part_of != null) {
-    return {
-      color: 'var(--text-muted)', label: 'likely part',
-      title: 'This crop likely shows part of a larger animal. Its guess is excluded from species suggestions.',
-    };
-  }
   if (row.is_current === 0 || row.is_current === false) {
     return {
       color: 'var(--text-muted)', label: 'superseded',
       title: 'Run against a label list that has since been replaced for this ' +
              'detection. Kept for history; it does not affect the verdict above.',
+    };
+  }
+  if (row.part_of != null) {
+    return {
+      color: 'var(--text-muted)', label: 'likely part',
+      title: 'This crop likely shows part of a larger animal. Its guess is excluded from species suggestions.',
     };
   }
   var state = (row.assessment && row.assessment.state) || 'unavailable';
@@ -496,7 +496,7 @@ function renderNoPredictionsNote(diag) {
     html += '<p style="color:var(--text-dim);font-size:13px;">Classification ran, but no predictions were stored above the classification threshold.</p>';
   } else if (diag.part_count && currentPreds > 0) {
     html += '<p>Stored predictions for likely parts are excluded. Run classification on the larger region.</p>';
-  } else if ((diag.hidden_detection_count || 0) > 0) {
+  } else if ((diag.hidden_detection_count || 0) > 0 && !diag.visible_detection_count) {
     html += '<p style="color:var(--text-dim);font-size:13px;">No predictions visible because all stored detections are below the current detector threshold.</p>';
   } else if (diag.blank_frame) {
     html += blankFrameNote('Species identification');
