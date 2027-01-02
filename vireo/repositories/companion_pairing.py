@@ -147,7 +147,8 @@ class CompanionPairingRepository:
         """
         return self.conn.execute(
             "SELECT d.id, d.detector_model, d.box_x, d.box_y, d.box_w, d.box_h,"
-            f" d.detector_confidence, d.category, d.runtime_fingerprint, {DETECTOR_CATEGORY_SQL} AS id_category"
+            " d.detector_confidence, d.category, d.runtime_fingerprint, d.subject_verdict,"
+            f" {DETECTOR_CATEGORY_SQL} AS id_category"
             " FROM detections d WHERE d.photo_id = ?",
             (photo_id,),
         ).fetchall()
@@ -170,17 +171,23 @@ class CompanionPairingRepository:
     def insert_rekeyed_detection(
         self, new_id: int, photo_id: int, det: sqlite3.Row,
     ) -> None:
-        """Insert ``det`` under ``new_id`` for ``photo_id``; a no-op if that id exists."""
+        """Insert ``det`` under ``new_id`` for ``photo_id``.
+
+        A row already under that id keeps its own values, and takes the
+        reviewer's "not an animal" verdict when ``det`` carries one.
+        """
         self.conn.execute(
             "INSERT INTO detections"
             " (id, photo_id, detector_model, box_x, box_y, box_w, box_h,"
-            "  detector_confidence, category, runtime_fingerprint)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            " ON CONFLICT(id) DO NOTHING",
+            "  detector_confidence, category, runtime_fingerprint, subject_verdict)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET"
+            " subject_verdict = COALESCE(subject_verdict, excluded.subject_verdict)",
             (new_id, photo_id, det["detector_model"],
              det["box_x"], det["box_y"], det["box_w"], det["box_h"],
              det["detector_confidence"], det["category"],
-             "legacy" if det["detector_model"] == "full-image" else COMPANION_FRAME_RUNTIME),
+             "legacy" if det["detector_model"] == "full-image" else COMPANION_FRAME_RUNTIME,
+             det["subject_verdict"]),
         )
 
     def redirect_predictions(self, old_id: int, new_id: int) -> None:

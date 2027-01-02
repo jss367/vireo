@@ -131,6 +131,9 @@ def _separate_one(
         db.companion_pairing.release_companion(raw_id)
         _write_file_columns(db, jpeg_id, raw, file_meta)
         _carry_decisions(db, raw_id, jpeg_id)
+        # The boxes keep their unverified-frame marker: the stored rows do not
+        # prove which file they were measured on. The JPEG has no detector run
+        # of its own yet, so Process measures it again and clears the marker.
         rekey_detections(db, [
             det for det in db.companion_pairing.detections_of(raw_id)
             if det["runtime_fingerprint"] == COMPANION_FRAME_RUNTIME

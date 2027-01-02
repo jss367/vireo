@@ -219,6 +219,54 @@ def test_separating_returns_the_edited_photo_and_its_decisions(folder, folded):
         assert {n: r["id"] for n, r in after.items()} == {"IMG_1.nef": raw["id"], "IMG_1.jpg": jpeg["id"]}
 
 
+def _verdicts(db, photo_id):
+    return [tuple(row) for row in db.conn.execute(
+        "SELECT subject_verdict, kept_subject FROM detections WHERE photo_id=? AND detector_model='megadetector-v6'",
+        (photo_id,),
+    )]
+
+
+def test_separating_keeps_a_rejected_region_rejected(folder, folded):
+    db = folder.db
+    box_id = db.conn.execute(
+        "SELECT id FROM detections WHERE detector_model='megadetector-v6'",
+    ).fetchone()[0]
+    db.detections.set_subject_verdict(box_id, "not_animal")
+    db.commit()
+    jpeg_id = folder.separate(folded).separated[folded]
+    assert _verdicts(db, jpeg_id) == [("not_animal", 0)]
+
+
+def test_detecting_again_replaces_the_marker_and_keeps_the_verdict(folder, folded):
+    db = folder.db
+    jpeg_id = folder.separate(folded).separated[folded]
+    (box,) = folder.boxes(jpeg_id)
+    db.detections.set_subject_verdict(box["id"], "not_animal")
+    db.detections.save(jpeg_id, [BOX], detector_model="megadetector-v6", runtime_fingerprint="measured")
+    rows = db.conn.execute(
+        "SELECT id, runtime_fingerprint, subject_verdict FROM detections WHERE photo_id=?", (jpeg_id,),
+    ).fetchall()
+    assert [tuple(row) for row in rows] == [(box["id"], "measured", "not_animal")]
+
+
+def test_merging_onto_the_same_region_takes_its_rejection(folder):
+    """A RAW already holding the JPEG's region learns that it was rejected."""
+    folder.software = "Ver.1.10"
+    folder.sizes[".jpg"] = (594, 792)
+    folder.raw_time = "2023:09:20 07:41:14"
+    photos = folder.scan()
+    db = folder.db
+    for name in ("IMG_1.nef", "IMG_1.jpg"):
+        db.detections.save(photos[name]["id"], [BOX], detector_model="megadetector-v6")
+    (box,) = folder.boxes(photos["IMG_1.jpg"]["id"])
+    db.detections.set_subject_verdict(box["id"], "not_animal")
+    db.commit()
+    folder.raw_time = folder.jpeg_time
+    photos = folder.scan()
+    assert photos.keys() == {"IMG_1.nef"}
+    assert _verdicts(db, photos["IMG_1.nef"]["id"]) == [("not_animal", 0)]
+
+
 def test_separating_leaves_unsuitable_photos_alone(folder, folded):
     folder.software = "Ver.1.10"
     assert "not exported by a photo editor" in folder.separate(folded).skipped[folded]

@@ -455,8 +455,8 @@ def rekey_detections(db: Database, moving: Iterable[sqlite3.Row], photo_id: int)
             pairing.move_detection(det["id"], photo_id)
             continue
         # Insert the row under the new id. If the photo already has a
-        # detection for the same (model, box, category), the UPSERT no-ops
-        # and we just discard the moving row below.
+        # detection for the same (model, box, category), that row stays, takes
+        # a reviewer's rejection from the moving row, and the moving row goes.
         pairing.insert_rekeyed_detection(new_id, photo_id, det)
         # Redirect predictions to the new detection id. ON CONFLICT in
         # predictions is unlikely (would require the primary already had
