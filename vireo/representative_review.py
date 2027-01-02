@@ -4,6 +4,7 @@ import json
 import time
 from collections import defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 
 from app_paths import media_root
@@ -130,13 +131,20 @@ def _keeping_measurements(prepared):
         prepared.save()
 
 
-def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volumes=None):
-    photos = entry["photos"]
-    first = photos[0]
-    feedback = preferences(db)
+@dataclass
+class _Comparison:
+    pair: dict | None
+    leader: int
+    checked: int = 0
+    missed: int = 0
+    signature: str | None = None
+    incomplete: bool = False
+
+
+def _incumbent(db, key, entry, feedback, touched, field):
+    first = entry["photos"][0]
     reviewed = choice(feedback, entry)
     old_id = (reviewed or first)["id"]
-    field = [p for p in photos if eligible(p)]
     if not reviewed and not first.get("is_highlighted"):
         # A new arrival can already have overtaken an algorithmic leader.
         # A remembered leader that no longer qualifies (for example, it is now
@@ -147,22 +155,48 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volu
             old_id = previous
         elif field and (old_id in touched or old_id not in available):
             old_id = next((p["id"] for p in field if p["id"] not in touched), field[0]["id"])
-    if len(field) < 2 or not any(p["id"] == old_id for p in field):
-        return None, old_id, 0, 0
-    run = publication(db, cache, checkpoint)
-    if run.prepared is None:
-        raise ValueError("Choose a cache folder before comparing species.")
-    run.prepared.begin_review(entry)
+    return old_id
+
+
+def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volumes=None, resume_revision=None):
+    """Return None only when a whole-library result is still current."""
+    photos = entry["photos"]
+    feedback = preferences(db)
+    field = [p for p in photos if eligible(p)]
+    old_id = _incumbent(db, key, entry, feedback, touched, field)
+    # A card check prioritizes arrivals. A single-species check explicitly
+    # requests a fresh result. Neither can stand in for a full comparison.
+    comparable = len(field) >= 2 and any(p["id"] == old_id for p in field)
+    run = None
     ids = [p["id"] for p in field]
-    stamps = candidate_inputs(run, ids, volumes=volumes)
-    if not stamps:
-        return None, old_id, 0, len(ids)
+    stamps = []
+    if comparable:
+        run = publication(db, cache, checkpoint)
+        if run.prepared is None:
+            raise ValueError("Choose a cache folder before comparing species.")
+        run.prepared.begin_review(entry)
+        stamps = candidate_inputs(run, ids, volumes=volumes)
+        if not stamps:
+            return _Comparison(None, old_id, missed=len(ids), incomplete=True)
+
+    signature = None
+    declined = read(db, "declined." + key, {})
+    if resume_revision is not None:
+        # The ordered entry includes eligibility, species identity, highlights
+        # and burst inputs. Candidate stamps cover edits, evidence and files.
+        signature = _digest((db.catalog_key, entry, old_id, bursts, weights, decision_signature(feedback, entry),
+                             declined, _settings(run) if run else None, stamps))
+        if read(db, "completed." + key) == {"revision": resume_revision, "inputs": signature}:
+            return None
+    if run is None:
+        return _Comparison(None, old_id, signature=signature)
     indexed = dict(zip(ids, stamps, strict=True))
     with _keeping_measurements(run.prepared):
         candidates = run._candidates(field, False, db.photo_versions.publication_copies(ids), volumes=volumes)
         old = next((c for c in candidates if c.pid == old_id), None)
         if not old:
-            return None, old_id, 0, len(ids) - len(candidates)
+            return _Comparison(None, old_id, missed=len(ids) - len(candidates),
+                               signature=signature, incomplete=bool(run.unreliable))
         finalists = shortlist(candidates, old, bursts, touched)
         first_pass = catalog_comparison([old.photo, *(c.photo for c in candidates if c is not old)], weights)
         if first_pass:
@@ -190,9 +224,9 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volu
     checked = len(evidence)
     missed = len(ids) - len(candidates) + len(finalists) - checked
     current = evidence.pop(old_id, None)
+    incomplete = bool(run.unreliable or run.review)
     if not current:
-        return None, old_id, checked, missed
-    declined = read(db, "declined." + key, {})
+        return _Comparison(None, old_id, checked, missed, signature, incomplete)
     ignored = set(declined.get(current["stamp"], []))
     for item in feedback["choices"]:
         if item["preferred"] == old_id and item.get("other") in evidence and matches(item, entry):
@@ -211,7 +245,7 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volu
                 total=len(photos),
             )
             option["token"] = _digest({k: v for k, v in option.items() if k != "alternatives"})
-    return pair, old_id, checked, missed
+    return _Comparison(pair, old_id, checked, missed, signature, incomplete)
 
 
 def review(db, cache, checkpoint, progress, touched=None, species=None, *, volumes=None, step_aside=None):
@@ -227,8 +261,14 @@ def review(db, cache, checkpoint, progress, touched=None, species=None, *, volum
     revisions = db.meta.prefixed(PREFIX + "revision.")
     buckets = entries(db, touched, species)
     keys = list(buckets)
+    whole = touched is None and species is None
+    if whole:
+        # Older releases recorded revisions but no input signature. Give
+        # untouched species the first turn, then verify the older results.
+        completed = db.meta.prefixed(PREFIX + "completed.")
+        keys.sort(key=lambda k: (PREFIX + "revision." + k in revisions, PREFIX + "completed." + k in completed))
     weights = ranking_weights(db, preferences(db))
-    stats = dict(species=0, suggested=0, compared=0, unavailable=0)
+    stats = dict(species=0, suggested=0, compared=0, unavailable=0, reused=0)
     position = 0
     while position < len(keys):
         key = keys[position]
@@ -238,10 +278,10 @@ def review(db, cache, checkpoint, progress, touched=None, species=None, *, volum
             # Never replace a pending suggestion with an incomplete comparison
             # because the drive disappeared. A decision during the pause wins.
             if key in buckets and read(db, "revision." + key, 0) == before:
-                progress(stats["species"], len(keys), buckets[key]["species"])
+                progress(position, len(keys), buckets[key]["species"], stats["reused"])
                 result = compare(
                     db, cache, buckets[key], key, touched or set(), _row_bursts(buckets[key]["photos"]), weights,
-                    checkpoint, volumes=volumes,
+                    checkpoint, volumes=volumes, resume_revision=before if whole else None,
                 )
                 checkpoint()
                 _save_comparison(db, key, before, result, stats)
@@ -255,7 +295,7 @@ def review(db, cache, checkpoint, progress, touched=None, species=None, *, volum
             buckets = entries(db, touched, species)
         else:
             position += 1
-    progress(stats["species"], len(keys), "")
+    progress(position, len(keys), "", stats["reused"])
     with db.transaction():
         write(db, "last", {**stats, "at": datetime.now().isoformat(timespec="seconds")})
     return stats
@@ -263,16 +303,29 @@ def review(db, cache, checkpoint, progress, touched=None, species=None, *, volum
 
 def _save_comparison(db, key, before, result, stats):
     """Store one species' result unless a decision arrived while it was measured."""
-    pair, old_id, checked, missed = result
     with db.transaction(immediate=True):
-        if read(db, "revision." + key, 0) == before:
-            write(db, "pending." + key, pair)
-            write(db, "leader." + key, old_id)
-            write(db, "revision." + key, before + 1)
-            stats["suggested"] += bool(pair)
+        if read(db, "revision." + key, 0) != before:
+            return
+        if result is None:
+            stats["reused"] += 1
+            stats["suggested"] += bool(read(db, "pending." + key))
+        else:
+            # A transient read failure must not clear an earlier suggestion
+            # or make a partial result eligible for reuse.
+            if result.incomplete and not result.pair:
+                stats["suggested"] += bool(read(db, "pending." + key))
+            else:
+                write(db, "pending." + key, result.pair)
+                write(db, "leader." + key, result.leader)
+                write(db, "revision." + key, before + 1)
+                stats["suggested"] += bool(result.pair)
+            completed = None
+            if result.signature and not result.incomplete:
+                completed = {"revision": before + 1, "inputs": result.signature}
+            write(db, "completed." + key, completed)
+            stats["compared"] += result.checked
+            stats["unavailable"] += result.missed
     stats["species"] += 1
-    stats["compared"] += checked
-    stats["unavailable"] += missed
 
 
 def pending(db, key, token, kind="pending"):

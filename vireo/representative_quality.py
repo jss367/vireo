@@ -350,10 +350,13 @@ def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
     except (OSError, ValueError, RuntimeError) as exc:
         if volumes:
             volumes.check(folder, refresh=True)
+        run.unreliable.add(pid)
         log.warning("Could not compare photo %d: %s", pid, exc)
         return None
-    if volumes and errors and not result:
-        volumes.check(folder, refresh=True)
+    if errors and not result:
+        run.unreliable.add(pid)
+        if volumes:
+            volumes.check(folder, refresh=True)
     if result and pid not in run.unreliable:
         run.prepared.put(pid, kind, {"box": candidate.box, "evidence": result})
     return result

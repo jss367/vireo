@@ -4,6 +4,8 @@ import base64
 import hashlib
 import io
 import json
+import threading
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -11,10 +13,12 @@ import representative_jobs
 import representative_quality as quality
 import representative_review as review
 import representative_updates as updates
+from db import Database
 from PIL import Image, ImageFilter
 from publication import Publication
 from services import keyword_tagging
 from services.species_choices import choose_best
+from testing.waits import synchronization_timeout
 from wait import wait_for_job_via_client
 
 NAME = "Northern Shoveler"
@@ -85,6 +89,181 @@ def _check(client):
 
 def _scan(db, cache, **opts):
     return review.review(db, cache, lambda: None, lambda *args: None, **opts)
+
+
+def test_restart_prioritizes_unfinished_species_and_reuses_saved_result(flock, monkeypatch):
+    _, db, cache, _, _ = flock
+    original = review.entries(db)
+    ((key, entry),) = original.items()
+    second = dict(entry, species="Another bird", photos=entry["photos"][:1])
+    monkeypatch.setattr(review, "entries", lambda *args: {key: entry, "second": second})
+
+    def stop_after_first(done, total, name, reused):
+        if done == 1:
+            raise InterruptedError()
+
+    with pytest.raises(InterruptedError):
+        review.review(db, cache, lambda: None, stop_after_first)
+    (saved,) = review.records(db, "pending")
+    assert review.read(db, "completed." + key)["revision"] == 1
+    assert review.read(db, "completed.second") is None
+    assert not review.read(db, "last")
+
+    def fail_if_compared(*args, **kwargs):
+        pytest.fail("A matching comparison should not run again")
+
+    monkeypatch.setattr(Publication, "_candidates", fail_if_compared)
+    events = []
+    with closing(Database(db._db_path, initialize_schema=False)) as reopened:
+        result = review.review(reopened, cache, lambda: None, lambda *args: events.append(args))
+    assert events == [(0, 2, second["species"], 0), (1, 2, NAME, 0), (2, 2, "", 1)]
+    assert result == dict(species=2, suggested=1, compared=0, unavailable=0, reused=1)
+    assert review.records(db, "pending") == [saved]
+    assert review.read(db, "revision." + key) == 1
+    assert _scan(db, cache)["reused"] == 2
+
+
+def test_legacy_revisions_are_rechecked_after_untouched_species(flock, monkeypatch):
+    _, db, cache, _, _ = flock
+    ((key, entry),) = review.entries(db).items()
+    with db.transaction():
+        review.write(db, "revision." + key, 5)
+    second = dict(entry, species="New bird", photos=entry["photos"][:1])
+    monkeypatch.setattr(review, "entries", lambda *args: {key: entry, "second": second})
+    names = []
+    stats = review.review(db, cache, lambda: None, lambda done, total, name, reused: names.append(name))
+    assert names == ["New bird", NAME, ""]
+    assert stats["reused"] == 0 and stats["suggested"] == 1
+    assert review.read(db, "completed." + key)["revision"] == 6
+
+
+def test_resume_rechecks_changed_files_catalog_settings_and_preferences(flock, tmp_path, monkeypatch):
+    import site_selections
+
+    _, db, cache, old, _ = flock
+    assert _scan(db, cache)["suggested"] == 1
+    assert _scan(db, cache)["reused"] == 1
+    # Even a frame outside the original shortlist can become a finalist.
+    path = tmp_path / "frame-2568.jpg"
+    path.write_bytes(path.read_bytes() + b"new")
+    assert _scan(db, cache)["compared"] > 0
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET rating = 4 WHERE id = ?", (old,))
+    assert _scan(db, cache)["compared"] > 0
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 999)
+    assert _scan(db, cache)["compared"] > 0
+    monkeypatch.setattr(review, "ranking_weights", lambda *args: dict(quality.WEIGHTS, detail=.2))
+    assert _scan(db, cache)["compared"] > 0
+    assert _scan(db, cache)["reused"] == 1
+
+
+def test_resume_respects_decisions_and_reuses_no_suggestion(flock):
+    _, db, cache, _, _ = flock
+    _scan(db, cache)
+    (pair,) = review.records(db, "pending")
+    review.decide(db, cache, pair["key"], pair["token"], False)
+    stats = _scan(db, cache)
+    assert stats["compared"] > 0 and stats["suggested"] == 0
+    assert _scan(db, cache)["reused"] == 1
+    assert not review.records(db, "pending")
+
+
+@pytest.mark.parametrize("scope", ["card", "single"])
+def test_partial_reviews_do_not_supply_a_whole_library_result(flock, scope):
+    _, db, cache, _, new = flock
+    opts = dict(touched=[new]) if scope == "card" else dict(species=NAME)
+    assert _scan(db, cache)["compared"] > 0
+    assert _scan(db, cache, **opts)["compared"] > 0
+    assert not review.records(db, "completed")
+    assert _scan(db, cache)["compared"] > 0
+
+
+def test_failed_measurement_is_retried(flock, monkeypatch):
+    _, db, cache, _, _ = flock
+    inspect = review.inspect_frame
+
+    def unavailable(*args):
+        raise OSError("temporary read failure")
+
+    monkeypatch.setattr(review, "inspect_frame", unavailable)
+    assert _scan(db, cache)["unavailable"]
+    assert not review.records(db, "completed")
+    monkeypatch.setattr(review, "inspect_frame", inspect)
+    assert _scan(db, cache)["suggested"] == 1
+
+
+def test_unreadable_incumbent_cannot_erase_a_saved_suggestion(flock, monkeypatch):
+    _, db, cache, _, _ = flock
+    _scan(db, cache)
+    (pair,) = review.records(db, "pending")
+
+    def unavailable(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(review, "candidate_inputs", unavailable)
+    assert _scan(db, cache)["unavailable"] > 0
+    assert not review.records(db, "completed")
+    assert review.records(db, "pending") == [pair]
+    assert review.read(db, "revision." + pair["key"]) == 1
+
+
+def test_species_completion_rolls_back_with_the_result(flock, monkeypatch):
+    _, db, cache, _, _ = flock
+    write = review.write
+
+    def fail_on_completion(db, key, value):
+        if key.startswith("completed."):
+            raise OSError("could not save")
+        write(db, key, value)
+
+    monkeypatch.setattr(review, "write", fail_on_completion)
+    with pytest.raises(OSError, match="could not save"):
+        _scan(db, cache)
+    for name in ("pending", "leader", "revision", "completed"):
+        assert not review.records(db, name)
+
+
+def test_cancel_mid_species_keeps_measurements_without_marking_done(flock, monkeypatch):
+    _, db, cache, _, _ = flock
+    inspect = review.inspect_frame
+    inspected = []
+
+    def interrupted(run, candidate, taxon_class):
+        inspected.append(candidate.pid)
+        if len(inspected) == 2:
+            raise InterruptedError()
+        return inspect(run, candidate, taxon_class)
+
+    monkeypatch.setattr(review, "inspect_frame", interrupted)
+    with pytest.raises(InterruptedError):
+        _scan(db, cache)
+    assert not review.records(db, "completed")
+    assert not review.records(db, "pending")
+    assert _scan(db, cache)["suggested"] == 1
+    assert inspected.count(inspected[0]) == 1 and inspected[1] == inspected[2]
+
+
+def test_two_full_review_requests_share_one_job_while_a_single_species_queues(flock, monkeypatch):
+    client, _, _, _, _ = flock
+    entered, release = threading.Event(), threading.Event()
+    load = review.entries
+
+    def block(*args):
+        entered.set()
+        assert release.wait(synchronization_timeout(10))
+        return load(*args)
+
+    monkeypatch.setattr(review, "entries", block)
+    full = client.post(URL + "/review", json={}).json["job_id"]
+    try:
+        assert entered.wait(synchronization_timeout(10))
+        assert client.post(URL + "/review", json={}).json["job_id"] == full
+        single = client.post(URL + "/review", json={"species": NAME}).json["job_id"]
+        assert single != full
+    finally:
+        release.set()
+    for job in (full, single):
+        assert wait_for_job_via_client(client, job)["status"] == "completed"
 
 
 def test_historical_burst_review_and_website_approval(flock):
@@ -387,7 +566,7 @@ def test_concurrent_dismissal_survives_a_background_pass(flock):
     client, db, cache, _, _ = flock
     row = _check(client)
 
-    def dismiss_while_checking(done, total, name):
+    def dismiss_while_checking(done, total, name, reused):
         if name:
             review.dismiss(db, row["key"], row["token"])
 

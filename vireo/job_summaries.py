@@ -801,6 +801,8 @@ def _representatives(result: dict, config: dict) -> tuple[str, list[str]]:
         _n(suggested, "better photo") + " to review" if suggested else "no changes suggested"
     )
     details = [_n(result.get("compared"), "finalist") + " compared"]
+    if reused := _int(result, "reused"):
+        details.append(f"Reused earlier results for {reused:,} unchanged species")
     if unavailable := _int(result, "unavailable"):
         details.append(_n(unavailable, "photo") + " unavailable or inconclusive")
     return summary, details + _error_details(result)

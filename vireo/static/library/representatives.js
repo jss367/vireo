@@ -210,11 +210,13 @@ async function openReview(watch) {
   const check = button('Check whole library',()=>start());
   tools.append(name,single,exclude,check,label);
   container.replaceChildren(tools,node('small','Uses confirmed species, available originals and installed eye models. ' +
-    'A full review can take hours. You can close this dialog and follow progress in Jobs.'),status);
+    'A full review can take hours. Vireo saves each species as it finishes. Check the whole library again to ' +
+    'resume after an interruption. You can close this dialog and follow progress in Jobs.'),status);
   const last = data.last;
   if (last && !last.species) status.textContent = 'No confirmed species matched the last check.';
   else if (last) status.textContent = 'Last check · ' + last.species + ' species · ' + last.compared +
     ' finalists compared · ' + last.unavailable + ' unavailable or inconclusive';
+  if (last?.reused) status.textContent += ' · Reused results for ' + last.reused + ' unchanged species';
   if (data.examples) container.append(node('small',data.examples === 1 ?
     'Ranking uses one recorded comparison.' : 'Ranking uses ' + data.examples + ' recorded comparisons.'));
   for (const species of data.excluded || []) {
@@ -237,7 +239,9 @@ async function openReview(watch) {
       if (job.status !== 'completed') failure(new Error(job.errors?.[0] || 'Check Jobs for details.'));
       return;
     }
-    status.textContent = (job.progress?.phase || 'Working…') + ' ' + (job.progress?.current_file || '');
+    const { phase, current, total, current_file: file } = job.progress || {};
+    const count = total ? ' · ' + current + ' of ' + total : '';
+    status.textContent = (phase || 'Working…') + count + (file ? ' · ' + file : '');
     setTimeout(()=>poll().catch(failure),2500);
   }
   await poll();

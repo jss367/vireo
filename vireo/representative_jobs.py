@@ -18,11 +18,14 @@ LANE = "species-comparison"
 def start(runner, path, catalog, cache, *, touched=None, species=None, lineage=None):
     def work(job):
 
-        def progress(done, total, name):
+        def progress(done, total, name, reused):
+            phase = "Comparing species photos"
+            if reused:
+                phase += f" · Reused results for {reused:,} unchanged species"
             runner.push_event(
                 job["id"],
                 "progress",
-                dict(phase="Comparing species photos", current=done, total=total, current_file=name, unit="species"),
+                dict(phase=phase, current=done, total=total, current_file=name, unit="species", reused=reused),
             )
 
         with (
@@ -30,11 +33,18 @@ def start(runner, path, catalog, cache, *, touched=None, species=None, lineage=N
             closing(Database(path, initialize_schema=False)) as db,
         ):
             db.verify_catalog_key(catalog)
+            runner.push_event(job["id"], "progress", {"phase": "Finding confirmed species"})
             volumes = SourceVolumes(runner, job, turn.step_aside)
             return review(
                 db, cache, turn.checkpoint, progress, touched, species, volumes=volumes, step_aside=turn.step_aside,
             )
 
+    if touched is None and species is None:
+        job_id, _, _ = runner.start_singleton(
+            "representatives", work, workspace_id=catalog, singleton_key=catalog, lineage=lineage,
+            config={"species": None, "photos": None},
+        )
+        return job_id
     return runner.start(
         "representatives",
         work,
