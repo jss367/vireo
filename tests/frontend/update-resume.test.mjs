@@ -31,7 +31,7 @@ test('waits for the jobs to start, then names each outcome', async () => {
     started,
     {id: 'b', name: 'Duplicate scan', resume: 'restart', outcome: 'started', job_id: 'b2'},
     {id: 'c', name: 'Previews', resume: 'resume', outcome: 'failed', error: 'The original collection is unavailable.'},
-    {id: 'd', name: 'Scan', resume: 'resume', outcome: 'finished'},
+    {id: 'd', name: 'Scan', resume: 'resume', outcome: 'ended'},
   ];
   const {toasts} = await load([{pending: true, jobs: []}, {pending: false, jobs}]);
   assert.deepEqual(toasts.map(toast => [toast.type, toast.jobId]), [['info', 'a2'], ['info', 'b2'], ['warning', 'c']]);

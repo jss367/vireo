@@ -103,8 +103,12 @@ def test_interrupted_jobs_start_again_once_and_are_reported_once(app_and_db, mon
     monkeypatch.setattr(launchers, "warm_previews", warm)
     _seed(db, "cut-short", "previews")
     _seed(db, "done-in-time", "previews", status="completed")
+    # The backend can outlive the restart, so the user can still cancel a saved job.
+    _seed(db, "user-cancelled", "previews", status="cancelled")
+    _seed(db, "failed-alone", "previews", status="failed", result='{"error": "Disk full"}')
     _seed(db, "refused", "import")
-    update_resume.save(db, [_entry("cut-short"), _entry("done-in-time"), _entry("refused", "Import")])
+    saved = ["cut-short", "done-in-time", "user-cancelled", "failed-alone", "refused"]
+    update_resume.save(db, [_entry(job_id) for job_id in saved])
     JobHistory().startup_sweep(db)
 
     client = app.test_client()
@@ -117,7 +121,7 @@ def test_interrupted_jobs_start_again_once_and_are_reported_once(app_and_db, mon
     jobs = {job["id"]: job for job in report["jobs"]}
     assert report["pending"] is False
     assert jobs["cut-short"]["outcome"] == "started"
-    assert jobs["done-in-time"]["outcome"] == "finished"
+    assert {jobs[i]["outcome"] for i in ("done-in-time", "user-cancelled", "failed-alone")} == {"ended"}
     assert jobs["refused"]["outcome"] == "failed"
     assert "cannot be restarted" in jobs["refused"]["error"]
     child = wait_for_job_via_client(client, jobs["cut-short"]["job_id"], wait_for_history=True)

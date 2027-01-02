@@ -118,6 +118,12 @@ impl SidecarState {
         }
     }
 
+    /// Whether quitting this window stops the backend, when no other window
+    /// uses it. A headless or manually started backend keeps running.
+    pub fn stops_on_exit(&self) -> bool {
+        self.shutdown_on_exit
+    }
+
     fn owned(child: CommandChild, port: u16, token: String) -> Self {
         Self {
             child: Mutex::new(Some(child)),

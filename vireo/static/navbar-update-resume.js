@@ -13,7 +13,7 @@ const MAX_POLLS = 60;
  * @typedef {{pending: boolean, jobs: ResumedJob[]}} ResumeReport
  */
 
-/** One message per job. A job that finished before the restart needs none.
+/** One message per job. A job that ended before the restart needs none.
  * @param {ResumedJob[]} jobs */
 export function resumeMessages(jobs) {
   return jobs.filter(job => job.outcome === 'started' || job.outcome === 'failed').map(job => {

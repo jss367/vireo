@@ -47,6 +47,10 @@ stop and stay stopped.
 When none of the jobs can start again, the dialog shows **Restart Now**, which
 stops them.
 
+A job that ends on its own or that you cancel before Vireo stops isn't started
+again. The button is also hidden when another Vireo window or a headless server
+keeps the jobs running.
+
 After the restart, a message names each job that started again. If a job
 couldn't start, the message says why and links to that job. The messages stay
 under the bell.

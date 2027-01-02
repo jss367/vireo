@@ -465,7 +465,14 @@ fn decide_restart(
     let shared = crate::sidecar::other_gui_clients_attached();
 
     let readiness = match readiness {
-        Ok(readiness) if !readiness.idle => readiness,
+        Ok(readiness) if !readiness.idle => {
+            // A backend that outlives this restart keeps the jobs running, so
+            // there is nothing to start again.
+            let stops = app
+                .try_state::<SidecarState>()
+                .is_some_and(|sidecar| sidecar.stops_on_exit());
+            readiness.resumable_if(stops && !shared)
+        }
         readiness => {
             if !ask_when_idle && restart_without_asking(&readiness, shared) {
                 return install(app, pending);
@@ -859,6 +866,18 @@ struct Readiness {
     blocking: Vec<ReadinessJob>,
     #[serde(default)]
     paused: Vec<ReadinessJob>,
+}
+
+impl Readiness {
+    /// The same jobs, none of them resumable unless `allowed`.
+    fn resumable_if(mut self, allowed: bool) -> Self {
+        if !allowed {
+            for job in &mut self.blocking {
+                job.resume = None;
+            }
+        }
+        self
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1836,6 +1855,20 @@ mod tests {
         assert!(!note.contains("Restart Now"));
         assert!(!restart_now_note(&blocking[..1]).contains("can't resume"));
         assert_eq!(restart_now_note(&blocking[2..]), "Restart Now stops them.");
+    }
+
+    #[test]
+    fn no_job_resumes_when_the_backend_keeps_running() {
+        let readiness = || Readiness {
+            idle: false,
+            blocking: vec![resumable("Process run", Resume::Resume)],
+            paused: vec![],
+        };
+        let kept = readiness().resumable_if(true);
+        assert_eq!(kept.blocking[0].resume, Some(Resume::Resume));
+        let message = busy_message("1.2.3", &readiness().resumable_if(false), false, false);
+        assert!(!message.contains(RESUME_BUTTON));
+        assert!(message.contains("Restart Now stops them."));
     }
 
     #[test]

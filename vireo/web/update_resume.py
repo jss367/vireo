@@ -11,6 +11,7 @@ happened to each job.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from typing import TYPE_CHECKING
@@ -89,12 +90,21 @@ def create_update_resume_blueprint(get_db: GetDb, get_runner: GetRunner) -> Blue
     return blueprint
 
 
+def _was_interrupted(result: str | None) -> bool:
+    """Whether the startup sweep found the job cut short (``JobHistory.startup_sweep``)."""
+    try:
+        parsed = json.loads(result or "null")
+    except ValueError:
+        return False
+    return isinstance(parsed, dict) and parsed.get("interrupted") is True
+
+
 def _resume_job(app: Flask, db: Database, job_id: str) -> JsonDict:
     """Start one saved job again and describe the result."""
     row = db.job_history.get(job_id)
-    if row is not None and row["status"] == "completed":
-        # It finished while Vireo was installing the update.
-        return {"outcome": "finished"}
+    if row is not None and not _was_interrupted(row["result"]):
+        # It finished, failed or was cancelled before Vireo stopped.
+        return {"outcome": "ended"}
     response = app.test_client().post(
         f"/api/jobs/{job_id}/restart", json={},
         headers={"X-Vireo-Token": app.config["API_TOKEN"] or ""},
