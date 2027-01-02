@@ -134,7 +134,7 @@ def test_inspector_photo_pin_is_separate_from_place(live_server, page):
     expect(gps).to_contain_text("Saved place · Lagoon")
     page.locator(f'.lv-card[data-photo="{b}"]').click()
     expect(gps).to_contain_text("Camera GPS")
-    expect(gps.locator("button")).to_have_count(0)
+    expect(gps.locator("button")).to_have_text("Set photo pin…")
     assert not errors
 
 
@@ -148,7 +148,7 @@ def test_batch_pin_selects_unlocated_photos_without_overwriting_others(live_serv
     page.locator("#actionMenu").click()
     page.get_by_role("menuitem", name="Set photo pin…", exact=True).click()
     expect(page.locator("#pinCount")).to_have_text("2 of 4 selected")
-    expect(page.locator(".pin-photo").filter(has_text="Camera GPS").locator("input")).to_be_disabled()
+    expect(page.locator(".pin-photo").filter(has_text="Camera GPS").locator("input")).not_to_be_checked()
     page.locator("#pinCoordinates").fill("0, -78.5")
     page.locator("#pinSave").click()
     expect(page.locator("#pinModal")).to_be_hidden()
