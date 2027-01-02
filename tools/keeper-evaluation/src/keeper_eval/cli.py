@@ -23,6 +23,11 @@ def main(argv=None):
     review.add_argument('--partition', choices=['development', 'holdout', 'diagnostic'], default='development')
     review.add_argument('--profile', type=Path)
     review.add_argument('--port', type=int, default=8097)
+    spot = commands.add_parser('spot-check', help='Quick, separate feedback on a list of development crops')
+    spot.add_argument('--bundle', type=Path, required=True)
+    spot.add_argument('--queue', type=Path, required=True, help='JSON array of blinded sample IDs in review order')
+    spot.add_argument('--reviewer', required=True)
+    spot.add_argument('--port', type=int, default=8098)
     animal = commands.add_parser('animal-predict', help='Measure two BioCLIP views of development and diagnostic boxes')
     animal.add_argument('--bundle', type=Path, required=True)
     animal.add_argument('--model-directory', type=Path, required=True)
@@ -96,6 +101,10 @@ def main(argv=None):
     elif args.command == 'model-experiment':
         from .model_experiment import run_experiment
         print(json.dumps(run_experiment(args.input), indent=2))
+    elif args.command == 'spot-check':
+        from .spot_check import create_spot_check_app
+        app = create_spot_check_app(args.bundle, args.reviewer, json.loads(args.queue.read_text()))
+        app.run(host='127.0.0.1', port=args.port, threaded=False, debug=False)
     elif args.command == 'review':
         app = create_review_app(args.bundle, args.reviewer, partition=args.partition, profile_path=args.profile,
                                 reviewer_kind=args.reviewer_kind)

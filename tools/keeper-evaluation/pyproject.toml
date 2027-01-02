@@ -19,7 +19,7 @@ vireo-evaluate-keepers = "keeper_eval.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-keeper_eval = ["review.html"]
+keeper_eval = ["review.html", "spot_check.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

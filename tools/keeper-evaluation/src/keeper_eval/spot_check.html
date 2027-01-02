@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animal spot check · Vireo</title>
+<style>
+:root {color-scheme:dark; --gold:#f1cb4b; --muted:#b8b7af; --line:#3d3c36; --panel:#22221f}
+* {box-sizing:border-box}
+[hidden] {display:none !important}
+body {margin:0; background:#161614; color:#faf8ef; font:15px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums}
+button {color:inherit; font:inherit; cursor:pointer; background:transparent; border:1px solid var(--line); border-radius:8px; padding:8px 13px}
+button:enabled:hover {background:#383831}
+button:focus-visible {outline:2px solid var(--gold); outline-offset:3px}
+button:disabled {cursor:default; opacity:.5}
+button[aria-pressed=true] {background:#433b22; color:#ffe387; border-color:#b69938}
+header, .row {display:flex; align-items:center; justify-content:space-between; gap:12px}
+header {height:64px; padding:0 24px; border-bottom:1px solid var(--line)}
+h1 {font-size:16px; font-weight:550; margin:0}
+.brand {font-size:20px; letter-spacing:-.8px; font-weight:700; padding-right:17px; border-right:1px solid var(--line)}
+.brand svg {color:var(--gold); vertical-align:middle; margin-right:7px}
+progress {appearance:none; height:5px; width:clamp(72px,15vw,240px); border:none; border-radius:9px; overflow:hidden; background:var(--line); accent-color:var(--gold)}
+progress::-webkit-progress-bar {background:var(--line)}
+progress::-webkit-progress-value {background:var(--gold)}
+#count {font-size:14px; color:var(--muted)}
+main {display:grid; grid-template-columns:minmax(0,1fr) clamp(344px,30vw,420px); height:calc(100dvh - 64px); min-height:510px}
+article {display:flex; flex-direction:column; min-width:0; min-height:0; background:#0d0d0c}
+.toolbar {padding:11px 20px; font-size:14px}
+#zoom {display:flex; gap:4px}
+#zoom button {padding:4px 12px; font-size:13px}
+#viewer {flex:1; position:relative; overflow:auto; overscroll-behavior:contain; min-height:0}
+#stage {position:absolute; inset:0; width:100%; height:100%; display:grid; place-items:center}
+#region {display:block; width:100%; height:100%; min-width:0; min-height:0; object-fit:contain; cursor:zoom-in; user-select:none}
+#stage.native {width:max-content; height:max-content; min-width:100%; min-height:100%}
+#stage.native #region {width:auto; height:auto; cursor:grab}
+#stage.native #region:active {cursor:grabbing}
+nav {padding:14px 20px; font-size:14px}
+#status {margin:0; font-size:13px; text-align:center; color:var(--muted)}
+#status.error {color:#ffb098}
+aside {display:flex; flex-direction:column; justify-content:center; gap:clamp(14px,3vh,34px); padding:clamp(16px,2vw,32px); background:var(--panel); border-left:1px solid var(--line)}
+#full {position:relative; overflow:hidden; border:0; background:#10100e; padding:0; min-height:105px; flex:1; max-height:36vh; cursor:zoom-in}
+#context, #outline {position:absolute; inset:0; width:100%; height:100%; object-fit:contain}
+#full span {position:absolute; left:9px; bottom:9px; border-radius:5px; padding:4px 8px; background:#10100ed9; font-size:12px}
+h2 {font-size:clamp(19px,1.6vw,24px); letter-spacing:-.5px; margin:0; font-weight:600}
+h2 span {display:inline-block; min-width:24px; margin-right:6px; border-radius:50%; background:var(--line); font-size:14px; text-align:center; vertical-align:3px; line-height:24px}
+.active h2 span {background:var(--gold); color:#201b0e}
+p {color:var(--muted); margin:7px 0 13px; font-size:14px}
+.answers {display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
+.answers button {font-weight:550; background:#2b2b27; border-color:#4d4d45; padding:11px 3px}
+.answers button[aria-pressed=true] {background:#433b22; border-color:#b69938}
+.answers button:enabled:hover {background:#413d2f; border-color:var(--gold)}
+kbd {font:12px system-ui; display:inline-block; min-width:18px; padding:1px 3px; margin-left:4px; border:1px solid #68675d; border-radius:4px; color:#d6d5ca; vertical-align:1px}
+#focus {border-top:1px solid var(--line); padding-top:clamp(14px,3vh,34px)}
+section:not(.active) kbd {display:none}
+#focus:not(.active) h2 {color:var(--muted)}
+#finish {text-align:center; max-width:500px; margin:22vh auto 0; padding:12px}
+dialog {padding:0; background:#151513; border:1px solid var(--line); border-radius:10px}
+dialog::backdrop {background:#000c}
+dialog img {display:block; max-width:91vw; max-height:85vh}
+dialog button {position:absolute; right:10px; top:10px; background:#171710ea}
+@media(min-width:761px) and (max-height:660px) {
+ aside {padding:16px 20px; gap:12px} #focus {padding-top:12px}
+ p {margin:5px 0 9px} nav {padding:8px 16px}
+}
+@media(max-width:760px) {
+ header {padding:0 14px; height:52px} .brand,progress {display:none}
+ main {display:flex; flex-direction:column; min-height:0; height:auto}
+ article {height:max(280px,48dvh)} .toolbar,nav {padding:8px 12px}
+ nav button {padding:6px 9px} #status {font-size:12px}
+ aside {padding:14px; gap:14px; display:grid; grid-template-columns:minmax(0,1fr) 78px; border:none}
+ #full {grid-column:2; grid-row:1; align-self:start; height:60px; min-height:0; border:1px solid #777}
+ #animal {grid-column:1; grid-row:1} #focus {grid-column:1 / -1}
+ #animal .answers {margin-right:-92px}
+ #full span {display:none} #focus {padding-top:12px}
+ p {margin:5px 0 9px; font-size:13px} .answers button {padding:8px 2px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M3 9V5Q3 3 5 3H9M15 3H19Q21 3 21 5V9M21 15V19Q21 21 19 21H15M9 21H5Q3 21 3 19V15"/><circle cx="12" cy="12" r="4"/>
+    </svg>Vireo</div>
+    <h1>Animal spot check</h1>
+  </div>
+  <div class="row"><progress id="progress" aria-label="Crops saved" value="0"></progress><span id="count"></span></div>
+</header>
+<main id="review">
+  <article>
+    <div class="row toolbar">
+      <strong id="position">Selected crop</strong>
+      <div id="zoom"><button id="fit" aria-pressed="true">Fit</button><button id="native" title="One image pixel per CSS pixel (Space)" aria-pressed="false">100%</button></div>
+    </div>
+    <div id="viewer">
+      <div id="stage"><img id="region" alt="Selected crop" draggable="false" hidden></div>
+    </div>
+    <nav class="row" aria-label="Crop navigation">
+      <button id="previous" title="Previous crop (Left arrow)" disabled>← Previous</button>
+      <span id="status" role="status">Loading photos…</span>
+      <button id="skip" title="Next crop (Right arrow)" disabled>Skip →</button>
+    </nav>
+  </article>
+  <aside>
+    <button id="full" aria-label="Enlarge full photo" disabled><img id="context" alt="Full photo with the crop outlined in red" hidden>
+      <svg id="outline" aria-hidden="true" hidden><rect stroke="#ff405c" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+      <span>Full photo ↗</span></button>
+    <section id="animal" aria-labelledby="animal-title">
+      <h2 id="animal-title"><span>1</span>Animal in this crop?</h2>
+      <p>Look inside the red box. Insects and partial animals count.</p>
+      <div class="answers"></div>
+    </section>
+    <section id="focus" aria-labelledby="focus-title">
+      <h2 id="focus-title"><span>2</span>Enough detail?</h2>
+      <p>Choose No if blur hides the detail. If the animal is too small to judge, choose Unsure.</p>
+      <div class="answers"></div>
+    </section>
+  </aside>
+</main>
+<div id="finish" hidden>
+  <h2 tabindex="-1">Spot check complete</h2>
+  <p>All answers are saved locally. Your photos and flags are unchanged.</p>
+  <button id="revisit">Review answers</button>
+</div>
+<dialog id="photo"><img id="large" alt="Full photo with the crop outlined in red"><button id="close">Close</button></dialog>
+<script type="module">
+const el = id => document.getElementById(id);
+const choices = {
+  animal: ['animal', 'not_animal', 'uncertain'],
+  focus: ['sufficient_detail', 'severe_defocus', 'uncertain'],
+};
+let samples = [], index = 0, question = 'animal', busy = true;
+const current = () => samples[index];
+const nextOpen = () => {
+  const next = samples.findIndex((s,i) => !s.answer && i > index);
+  return next < 0 ? samples.findIndex(s => !s.answer) : next;
+};
+
+function status(message, error = false) {
+  el('status').textContent = message;
+  el('status').classList.toggle('error', error);
+}
+
+function controls() {
+  const previous = current()?.answer;
+  for (const name of Object.keys(choices)) {
+    el(name).classList.toggle('active', question === name);
+    const value = name === 'animal' && question === 'focus' ? 'animal' : previous?.[name];
+    for (const [i, button] of [...el(name).querySelectorAll('button')].entries()) {
+      button.disabled = busy || (name === 'focus' && question !== 'focus');
+      button.setAttribute('aria-pressed', value === choices[name][i]);
+    }
+  }
+  el('previous').disabled = busy || index === 0;
+  const remaining = samples.filter(s => !s.answer).length;
+  el('skip').disabled = busy || (!previous && remaining === 1 && index === samples.length-1);
+  el('skip').textContent = !previous ? 'Skip →' : !remaining && index === samples.length-1 ? 'Finish →' : 'Next →';
+  el('full').disabled = busy;
+}
+
+for (const name of Object.keys(choices)) {
+  ['Yes','No','Unsure'].forEach((label,i) => {
+    const button = document.createElement('button');
+    button.innerHTML = label + ' <kbd>' + (i+1) + '</kbd>';
+    button.setAttribute('aria-label', label);
+    button.disabled = true;
+    button.onclick = event => {
+      if (event.detail <= 1) answer(name, i);
+    };
+    el(name).querySelector('.answers').append(button);
+  });
+}
+
+function zoom(native, x = 0.5, y = 0.5) {
+  const viewer = el('viewer');
+  el('stage').classList.toggle('native', native);
+  el('fit').setAttribute('aria-pressed', !native);
+  el('native').setAttribute('aria-pressed', native);
+  viewer.scrollLeft = viewer.scrollWidth * x - viewer.clientWidth / 2;
+  viewer.scrollTop = viewer.scrollHeight * y - viewer.clientHeight / 2;
+}
+
+const asset = (s,kind) => '/asset/' + s.sample_id + '/' + kind;
+async function show(i) {
+  busy = true;
+  const count = samples.filter(s => s.answer).length;
+  el('progress').max = samples.length;
+  el('progress').value = count;
+  el('count').textContent = count + ' of ' + samples.length + ' saved';
+  el('finish').hidden = i !== -1;
+  el('review').hidden = i === -1;
+  if (i === -1) {
+    el('finish').querySelector('h2').focus();
+    return;
+  }
+  index = i;
+  question = 'animal';
+  controls();
+  zoom(false);
+  el('position').textContent = 'Crop ' + (i+1) + ' of ' + samples.length;
+  status('Loading…');
+  const outline = el('outline');
+  outline.setAttribute('hidden', '');
+  const images = [el('region'), el('context')];
+  for (const img of images) {
+    img.hidden = true;
+    img.src = asset(current(),img.id);
+  }
+  try {
+    await Promise.all(images.map(img => img.decode()));
+  } catch {
+    status('Photo unavailable. Reload to retry.', true);
+    return;
+  }
+  // Redraw the thin baked-in marker so it remains visible in the small preview.
+  const {naturalWidth:w, naturalHeight:h} = el('context');
+  const [x,y,width,height] = current().box;
+  outline.setAttribute('viewBox', [0,0,w,h].join(' '));
+  const rect = outline.querySelector('rect');
+  rect.setAttribute('x', x*w);
+  rect.setAttribute('y', y*h);
+  rect.setAttribute('width', width*w);
+  rect.setAttribute('height', height*h);
+  outline.removeAttribute('hidden');
+  images.forEach(img => img.hidden = false);
+  busy = false;
+  controls();
+  status(current().answer ? 'Saved · Answer again to revise' : 'Answers save automatically');
+  const next = samples[nextOpen()];
+  if (next && next !== current()) {
+    for (const img of images) new Image().src = asset(next,img.id);
+  }
+}
+
+async function answer(name,i) {
+  if (busy || (name === 'focus' && question !== 'focus')) return;
+  if (name === 'animal' && i === 0) {
+    question = 'focus';
+    controls();
+    status('Choose the level of detail');
+    return;
+  }
+  const value = name === 'focus' ? {animal:'animal', focus:choices.focus[i]} : {animal:choices.animal[i], focus:null};
+  busy = true;
+  controls();
+  status('Saving…');
+  try {
+    const response = await fetch('/api/answer/' + current().sample_id, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(value)
+    });
+    if (!response.ok || !(await response.json()).ok) throw new Error();
+  } catch {
+    busy = false;
+    controls();
+    status('Save failed. Choose your answer again to retry.', true);
+    return;
+  }
+  current().answer = value;
+  show(nextOpen());
+}
+
+function navigate(direction) {
+  if (busy) return;
+  if (direction < 0) {
+    if (index > 0) show(index-1);
+  } else if (el('skip').disabled) return;
+  else if (index + 1 < samples.length) show(index+1);
+  else show(nextOpen());
+}
+
+el('previous').onclick = () => navigate(-1);
+el('skip').onclick = () => navigate(1);
+el('revisit').onclick = () => show(0);
+el('full').onclick = () => {
+  el('large').src = el('context').src;
+  el('photo').showModal();
+};
+el('close').onclick = () => el('photo').close();
+el('fit').onclick = () => zoom(false);
+el('native').onclick = () => zoom(true);
+
+const viewer = el('viewer');
+let drag;
+el('region').onpointerdown = event => {
+  if (event.pointerType === 'touch') return;
+  drag = {x:event.clientX, y:event.clientY, left:viewer.scrollLeft, top:viewer.scrollTop};
+  event.target.setPointerCapture(event.pointerId);
+};
+el('region').onpointermove = event => {
+  if (!drag) return;
+  viewer.scrollLeft = drag.left + drag.x - event.clientX;
+  viewer.scrollTop = drag.top + drag.y - event.clientY;
+};
+el('region').onpointercancel = () => drag = null;
+el('region').onpointerup = event => {
+  const start = drag;
+  drag = null;
+  if (!start || Math.hypot(start.x-event.clientX,start.y-event.clientY) > 4) return;
+  const img = event.target, rect = img.getBoundingClientRect();
+  const scale = Math.min(rect.width/img.naturalWidth, rect.height/img.naturalHeight);
+  zoom(!el('stage').classList.contains('native'),
+       0.5 + (start.x-rect.x-rect.width/2)/(img.naturalWidth*scale),
+       0.5 + (start.y-rect.y-rect.height/2)/(img.naturalHeight*scale));
+};
+
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || el('photo').open) return;
+  const key = event.key.toLowerCase();
+  const i = [['1','y'],['2','n'],['3','u']].findIndex(keys => keys.includes(key));
+  if (i < 0 && !['arrowleft','arrowright',' ','backspace'].includes(key)) return;
+  event.preventDefault();
+  if (busy || event.repeat) return;
+  if (i >= 0) answer(question,i);
+  else if (key === ' ') zoom(!el('stage').classList.contains('native'));
+  else if (key === 'backspace' && question === 'focus') {
+    question = 'animal';
+    controls();
+    status('Choose whether an animal is visible');
+  } else navigate(key === 'arrowright' ? 1 : -1);
+});
+
+try {
+  const response = await fetch('/api/session', {cache:'no-store'});
+  samples = (await response.json()).samples;
+  show(samples.findIndex(s => !s.answer));
+} catch {
+  status('Unable to load the queue. Reload to retry.', true);
+}
+</script>
+</body>
+</html>

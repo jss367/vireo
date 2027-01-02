@@ -81,11 +81,15 @@ def create_review_app(bundle, reviewer, *, partition='development', reviewer_kin
             own = read_own()
             own['history'].append({'sample_id': sid, 'previous': own['labels'].get(sid), 'label': value})
             own['labels'][sid] = value
-            review_path.parent.mkdir(exist_ok=True)
-            with tempfile.NamedTemporaryFile('w', dir=review_path.parent, delete=False) as stream:
-                json.dump(own, stream, indent=2, sort_keys=True)
-                temporary = stream.name
-            os.replace(temporary, review_path)
+            _save_review(review_path, own)
         return jsonify(ok=True)
 
     return app
+
+
+def _save_review(path, data):
+    path.parent.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as stream:
+        json.dump(data, stream, indent=2, sort_keys=True)
+        temporary = stream.name
+    os.replace(temporary, path)
