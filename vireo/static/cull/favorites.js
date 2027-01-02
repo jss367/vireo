@@ -466,7 +466,7 @@ export function openCullComparison(si, id, acceptedOnly = false) {
     if (current) openLightbox(id, current.filename, photos.map(p => ({id: p.photo_id, filename: p.filename})));
     return;
   }
-  state.cullCompareState = {species: sg.species_key, photoId: id, acceptedOnly};
+  state.cullCompareState = {species: sg.species_key, photoId: id, acceptedOnly, ready: null};
   renderCullComparison();
 }
 
@@ -475,6 +475,57 @@ function cullComparePhotos() {
   if (!shown || !state.cullData) return [];
   var sg = state.cullData.species_groups.find(function(g) { return g.species_key === shown.species; });
   return sg ? cullGroupsForSpecies(sg).flatMap(function(g) { return g.photos; }).filter(shown.acceptedOnly ? isDecidedReject : cullCandidateVisible) : [];
+}
+
+/** The shared viewer sets the image URLs before the browser replaces the old pixels.
+ * Hide only the changing pane so the same keeper stays visible between decisions.
+ * @param {string} side @param {number} id
+ */
+function prepareCullPane(side, id) {
+  const image = /** @type {HTMLImageElement} */ (document.getElementById('browseCompareImg' + side));
+  const status = /** @type {HTMLElement} */ (document.getElementById('cullCompareStatus' + side));
+  if (image.dataset.photoId !== String(id) || image.hidden || !image.naturalWidth) {
+    image.hidden = true;
+    status.textContent = 'Loading photo…';
+  }
+  /** @param {() => boolean} current */
+  return async function reveal(current) {
+    const decoded = await image.decode().then(() => true, () => false);
+    if (!current()) return false;
+    if (!decoded || image.dataset.photoId !== String(id)) {
+      image.hidden = true;
+      // WebKit can reuse a failed load when the same URL is assigned again.
+      image.removeAttribute('src');
+      status.textContent = 'Photo unavailable. ';
+      const retry = document.createElement('button');
+      retry.className = 'browse-compare-btn';
+      retry.textContent = 'Try again';
+      retry.addEventListener('click', renderCullComparison);
+      status.append(retry);
+      return false;
+    }
+    status.replaceChildren();
+    image.hidden = false;
+    return true;
+  };
+}
+
+/** @param {boolean} ready */
+function enableCullComparison(ready) {
+  const stage = /** @type {HTMLElement} */ (document.querySelector('#browseCompareOverlay .browse-compare-stage'));
+  if (ready) delete stage.dataset.photoMenu;
+  else stage.dataset.photoMenu = 'off';
+  stage.querySelectorAll('.cull-compare-actions button').forEach(button => {
+    /** @type {HTMLButtonElement} */ (button).disabled = !ready;
+  });
+}
+
+function visibleCullPair() {
+  const shown = state.cullCompareState;
+  const pair = shown?.ready;
+  if (!shown || !pair || !state.browseCompare?.isOpen() || pair.photoId !== shown.photoId ||
+      pair.reference !== state.cullFavoriteReferences[shown.species]) return null;
+  return pair;
 }
 
 export async function renderCullComparison() {
@@ -501,23 +552,36 @@ export async function renderCullComparison() {
     option.selected = p.photo_id === ref;
     select.appendChild(option);
   });
-  await compare.controller.open([ref, shown.photoId]);
-  if (seq !== state.cullComparisonSeq || state.cullCompareState !== shown || !compare.isOpen()) return;
+  const photoId = shown.photoId;
+  const current = () => seq === state.cullComparisonSeq && state.cullCompareState === shown && compare.isOpen();
+  shown.ready = null;
+  enableCullComparison(false);
+  const left = prepareCullPane('A', ref);
+  const right = prepareCullPane('B', photoId);
+  await compare.controller.open([ref, photoId]);
+  if (!current()) return;
   /** @type {HTMLElement} */ (document.getElementById('browseCompareCount')).textContent = (index + 1) + ' of ' + candidates.length + ' remaining';
   /** @type {HTMLButtonElement} */ (document.getElementById('browseComparePrev')).disabled = index <= 0;
   /** @type {HTMLButtonElement} */ (document.getElementById('browseCompareNext')).disabled = index >= candidates.length - 1;
+  const decoded = await Promise.all([left(current), right(current)]);
+  if (!current() || !decoded.every(Boolean)) return;
+  // Allow a paint between revealing the pair and accepting another decision.
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if (!current()) return;
+  shown.ready = {photoId, reference: ref};
+  enableCullComparison(true);
 }
 
 /** @param {CullAction} action */
 function decideCullComparison(action) {
   const shown = state.cullCompareState;
-  if (!shown || !state.browseCompare || cullOperationPending()) return;
+  const pair = visibleCullPair();
+  if (!shown || !pair || !state.browseCompare || cullOperationPending()) return;
   var candidates = cullComparePhotos();
   var index = candidates.findIndex(function(p) { return p.photo_id === shown.photoId; });
-  var id = shown.photoId;
-  // A reject decided here is a reject in favor of the reference on screen.
-  var reference = state.cullFavoriteReferences[shown.species];
-  if (action === 'reject' && reference) state.cullRejectKeepers[id] = reference;
+  if (index < 0) return;
+  const id = pair.photoId;
+  if (action === 'reject') state.cullRejectKeepers[id] = pair.reference;
   setCullAction(id, action);
   candidates = cullComparePhotos();
   if (!candidates.length) return state.browseCompare.close();
@@ -689,6 +753,12 @@ export function initializeCullFavorites() {
   referenceSelect.id = 'cullCompareReference';
   referenceSelect.setAttribute('aria-label', 'Favorite reference');
   /** @type {HTMLElement} */ (overlay.querySelector('.browse-compare-title')).after(referenceSelect);
+  for (const side of ['A', 'B']) {
+    const status = document.createElement('span');
+    status.id = 'cullCompareStatus' + side;
+    status.setAttribute('role', 'status');
+    document.getElementById('browseCompareWrap' + side)?.append(status);
+  }
   var actions = document.createElement('div');
   actions.className = 'cull-compare-actions';
   [['keep', 'Add to favorites'], ['review', 'Keep undecided'], ['reject', 'Reject']].forEach(function(entry) {
@@ -702,7 +772,8 @@ export function initializeCullFavorites() {
   inspect.className = 'browse-compare-btn';
   inspect.textContent = 'Inspect pair';
   inspect.addEventListener('click', function() {
-    if (state.cullCompareState) openCullInspection(state.cullCompareState.photoId, state.cullFavoriteReferences[state.cullCompareState.species]);
+    const pair = visibleCullPair();
+    if (pair) openCullInspection(pair.photoId, pair.reference);
   });
   actions.prepend(inspect);
   overlay.querySelectorAll('.browse-compare-pane')[1]?.appendChild(actions);

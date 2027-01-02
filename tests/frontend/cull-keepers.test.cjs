@@ -338,8 +338,13 @@ test('rejecting in Compare records the reference on screen, until the decision c
   ctx.setCullAction(3, 'keep');
   ctx.state.cullFavoriteReferences['name:black phoebe'] = 3;
   ctx.state.browseCompare = {close() {}, isOpen: () => true, controller: {open: async () => {}}};
-  ctx.state.cullCompareState = {species: 'name:black phoebe', photoId: 2};
+  ctx.state.cullCompareState = {species: 'name:black phoebe', photoId: 2, ready: {photoId: 2, reference: 1}};
   ctx.renderCullComparison = async () => {};
+  // A switched reference must be visible before a decision can name it.
+  ctx.decideCullComparison('reject');
+  assert.equal(ctx.state.cullManualDecisions[2], undefined);
+  assert.equal(ctx.state.cullRejectKeepers[2], undefined);
+  ctx.state.cullCompareState.ready = {photoId: 2, reference: 3};
   ctx.decideCullComparison('reject');
   assert.equal(ctx.state.cullRejectKeepers[2], 3);
   // Compared against 3, so the record names 3 even though 1 shares its encounter.

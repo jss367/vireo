@@ -9,12 +9,18 @@ from e2e.in_page_dialogs import answer_dialogs
 from e2e.module_pages import install_page_module_exposure
 
 
+def _comparison_image(route):
+    route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"/>')
+
+
 @pytest.fixture
 def page(browser, page):
     """The Cull page's modules as ``pageModules.<file>`` and its state as
     ``cullState`` after every navigation (see module_pages.py). Asks for
     ``browser`` first, as conftest's ``page`` does, so the browser launches
     before ``live_server`` moves HOME."""
+    # The synthetic encounters include photos with no original on disk.
+    page.route('**/photos/*/full', _comparison_image)
     return install_page_module_exposure(page, "cull", "cullState")
 
 
@@ -284,6 +290,95 @@ def test_comparison_preserves_reference_navigation_and_links_zoom(live_server, p
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '8')
     page.keyboard.press('Escape')
     expect(page.locator('#browseCompareOverlay')).to_have_class('browse-compare-overlay')
+
+
+def test_reject_cannot_advance_again_before_the_next_photo_loads(live_server, page):
+    results = _results()
+    for photo in results['photos'][7:9]:
+        photo.update(flag='rejected', flag_confirmation_status='confirmed')
+    pending = []
+    page.route('**/photos/9/full', lambda route: pending.append(route))
+    _open(page, live_server, results)
+    _card(page, 2).get_by_role('button', name='Select reference:', exact=False).click()
+    page.locator('#cullReviewRejected').click()
+    page.locator('.cull-reject-preview').first.click()
+    actions = page.locator('.cull-compare-actions')
+    reject = actions.get_by_role('button', name='Reject', exact=True)
+    expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '8')
+    with page.expect_request('**/photos/9/full'):
+        reject.click()
+    expect(page.locator('#browseCompareImgB')).to_be_hidden()
+    expect(page.locator('#browseCompareWrapB')).to_contain_text('Loading')
+    expect(page.locator('#browseCompareImgA')).to_be_visible()
+    expect(actions.locator('button:enabled')).to_have_count(0)
+    # Dispatch even to a disabled button to exercise the decision guard.
+    reject.dispatch_event('click')
+    assert page.evaluate('cullState.cullManualDecisions') == {'8': 'reject'}
+    assert page.evaluate('cullState.cullRejectKeepers') == {'8': 2}
+    _comparison_image(pending.pop())
+    expect(reject).to_be_enabled()
+    expect(page.locator('#browseCompareImgB')).to_be_visible()
+    expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '9')
+    reject.click()
+    assert page.evaluate('cullState.cullRejectKeepers') == {'8': 2, '9': 2}
+
+
+@pytest.mark.parametrize('reopen', [False, True], ids=['next', 'close-and-reopen'])
+def test_superseded_decode_cannot_unlock_the_new_comparison(live_server, page, reopen):
+    _open(page, live_server)
+    # Resolve the first decode after navigating while the second is still pending.
+    page.evaluate('''() => {
+        const decode = HTMLImageElement.prototype.decode;
+        window.reveal = {};
+        HTMLImageElement.prototype.decode = async function() {
+            const id = this.dataset.photoId;
+            await decode.call(this);
+            if (this.id === 'browseCompareImgB') {
+                await new Promise(resolve => { reveal[id] = resolve; });
+            }
+        };
+    }''')
+    _card(page, 1).get_by_role('button', name='Select reference:', exact=False).click()
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    page.wait_for_function('!!window.reveal[8]')
+    if reopen:
+        page.keyboard.press('Escape')
+        _card(page, 9).get_by_role('button', name='Compare:', exact=False).click()
+    else:
+        page.locator('#browseCompareNext').click()
+    page.wait_for_function('!!window.reveal[9]')
+    page.evaluate('window.reveal[8]()')
+    right = page.locator('#browseCompareImgB')
+    expect(right).to_have_attribute('data-photo-id', '9')
+    expect(right).to_be_hidden()
+    reject = page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True)
+    expect(reject).to_be_disabled()
+    page.evaluate('window.reveal[9]()')
+    expect(right).to_be_visible()
+    expect(reject).to_be_enabled()
+    reject.click()
+    assert page.evaluate('cullState.cullRejectKeepers') == {'9': 1}
+
+
+def test_failed_reference_blocks_decisions_until_retry(live_server, page):
+    _open(page, live_server)
+    _card(page, 1).get_by_role('button', name='Select reference:', exact=False).click()
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    reject = page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True)
+    expect(reject).to_be_enabled()
+    page.route('**/photos/2/full', lambda route: route.fulfill(status=404), times=1)
+    page.locator('#cullCompareReference').select_option('2')
+    left = page.locator('#browseCompareWrapA')
+    expect(left).to_contain_text('Photo unavailable')
+    expect(page.locator('#browseCompareImgA')).to_be_hidden()
+    expect(reject).to_be_disabled()
+    reject.dispatch_event('click')
+    assert page.evaluate('cullState.cullManualDecisions') == {}
+    left.get_by_role('button', name='Try again').click()
+    expect(reject).to_be_enabled()
+    expect(page.locator('#browseCompareImgA')).to_be_visible()
+    reject.click()
+    assert page.evaluate('cullState.cullRejectKeepers') == {'8': 2}
 
 
 def test_apply_leaves_unreviewed_photos_unflagged(live_server, page):
