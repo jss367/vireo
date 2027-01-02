@@ -199,7 +199,7 @@ def test_existing_raw_fallback_diagnostic_keeps_embedded_preview():
         fn = _selected(
             "image_loader.py", "_load_raw", RAW_DECODE_JPEG_FIRST="jpeg", RAW_DECODE_LINEAR="linear",
             RAW_DECODE_ALIGNED="aligned", RAW_DECODE_CAMERA_RENDERED="camera",
-            RAW_DECODE_PRESERVE_HIGHLIGHTS="highlights", _extract_embedded_jpeg=lambda raw: embedded,
+            RAW_DECODE_PRESERVE_HIGHLIGHTS="highlights", embedded_preview=lambda raw: embedded,
             _embedded_preview_suffices=lambda *args: False, _postprocess_raw=Mock(side_effect=original),
             _full_camera_output_qualifier=lambda *args: "", log=logger, logging=logging,
             __builtins__={**vars(builtins), "__import__": fake_import},

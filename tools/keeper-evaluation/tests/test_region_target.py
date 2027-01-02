@@ -30,7 +30,7 @@ APP_CODE = Path(__file__).resolve().parents[3] / 'vireo'
 def test_raw_native_region_matches_app_upright_embedded_recipe(tmp_path, monkeypatch, embedded_icc):
     # Execute only the real pure embedded-preview function, not app imports.
     tree = ast.parse((APP_CODE / 'image_loader.py').read_text())
-    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_extract_embedded_jpeg')
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'embedded_preview')
     namespace = {'io': io, 'Image': Image, 'ImageOps': ImageOps, 'log': logging.getLogger(__name__)}
     exec(compile(ast.Module(body=[function], type_ignores=[]), 'app-embedded-preview', 'exec'), namespace)
     pixels = Image.new('RGB', (1800, 1200), '#135790')
@@ -52,7 +52,7 @@ def test_raw_native_region_matches_app_upright_embedded_recipe(tmp_path, monkeyp
     monkeypatch.setitem(sys.modules, 'exifread', SimpleNamespace(process_file=lambda *a, **k: {'Image Model': 'test-camera'}))
     original = tmp_path / 'source.nef'
     original.write_bytes(b'fake container; real embedded JPEG')
-    app_image = namespace['_extract_embedded_jpeg'](raw)
+    app_image = namespace['embedded_preview'](raw)
     evidence_image, kind, _ = decode_source(original)
     assert kind == 'original_embedded_jpeg'
     assert evidence_image.size == app_image.size == (1200, 1800)

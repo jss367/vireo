@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from config import config_value
+from decode_failures import decode_failure_is_lasting
 from file_replace import replace_file
 from image_loader import (
     RAW_EXTENSIONS,
@@ -667,7 +668,7 @@ class _WorkingCopyBatch:
                 )
                 source = src.catalog_companion
                 ok = extract(source)
-            raw_failed_then_companion = ok
+            raw_failed_then_companion = ok and self._failure_is_lasting(row, src.primary_path)
         return _RowExtraction(
             ok=ok,
             source=source,
@@ -1007,6 +1008,18 @@ class _WorkingCopyBatch:
         source = current_source()
         return source.covers(path) or os.path.isfile(path)
 
+    @staticmethod
+    def _failure_is_lasting(row: sqlite3.Row, path: str) -> bool:
+        """Whether the file at ``path`` is at fault, rather than its drive.
+
+        A remote target's file cannot be read again through the catalog
+        path, so its failure is taken at its word. With a companion, a RAW
+        that only yields a small preview has failed too
+        (``_raw_result_is_full_size``).
+        """
+        expected = (row["width"], row["height"]) if row["companion_path"] else None
+        return current_source().covers(path) or decode_failure_is_lasting(path, expected)
+
     def _mark_extraction_failed(self, row: sqlite3.Row, extraction: _RowExtraction) -> None:
         """Record the failure so the row is not retried every pass.
 
@@ -1022,12 +1035,17 @@ class _WorkingCopyBatch:
         mid-scan answers ENOENT for every path), not because the file is
         broken. A marker there would block previews and thumbnails of a
         healthy file for 24 hours after the share came back; left unmarked,
-        the row is a candidate again on the next pass.
+        the row is a candidate again on the next pass. The same goes for a
+        file that reads and decodes now that its drive answers again.
         """
-        if not self._source_present(extraction.source):
+        blamed = extraction.source
+        if extraction.failure_source == "source":
+            # The companion was tried last, but the marker is about the original.
+            blamed = os.path.join(row["folder_path"], row["filename"])
+        if not (self._source_present(extraction.source) and self._failure_is_lasting(row, blamed)):
             log.warning(
                 "Working copy extraction for photo %s could not read %s: "
-                "the file or its volume is unavailable; not marked as "
+                "the file or its volume was unavailable; not marked as "
                 "failed, so the next pass retries it",
                 row["id"], extraction.source,
             )

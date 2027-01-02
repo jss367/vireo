@@ -1343,7 +1343,7 @@ def _load_raw(path, max_size, raw_decode=RAW_DECODE_JPEG_FIRST):
         # Defer extracting it so a full-size preview does not occupy another
         # frame buffer alongside the sensor and floating-point image.
         embedded = (
-            None if raw_decode == RAW_DECODE_LINEAR else _extract_embedded_jpeg(raw)
+            None if raw_decode == RAW_DECODE_LINEAR else embedded_preview(raw)
         )
 
         if _embedded_preview_suffices(raw, embedded, max_size, raw_decode):
@@ -1378,7 +1378,7 @@ def _load_raw(path, max_size, raw_decode=RAW_DECODE_JPEG_FIRST):
                 # calls (LibRawOutOfOrderCallError), so extract_thumb() on it
                 # would always miss; read the preview from a fresh handle.
                 with rawpy.imread(str(path)) as fresh:
-                    embedded = _extract_embedded_jpeg(fresh)
+                    embedded = embedded_preview(fresh)
             if embedded is not None:
                 qualifier = _full_camera_output_qualifier(raw, embedded)
                 log.info(
@@ -1392,7 +1392,7 @@ def _load_raw(path, max_size, raw_decode=RAW_DECODE_JPEG_FIRST):
             raise
 
 
-def _extract_embedded_jpeg(raw):
+def embedded_preview(raw):
     """Return the embedded JPEG preview as a PIL Image, or None if unavailable."""
     import rawpy
     try:

@@ -22,6 +22,7 @@ from artifact_flight import (
     preview_prefetch_slots,
 )
 from config import config_value
+from decode_failures import decode_failure_is_lasting
 from file_replace import replace_file
 from flask import (
     Response,
@@ -794,6 +795,9 @@ class _ExtractedOriginal:
                 )
             )
             if not display_is_near_full:
+                raw_path = self.extraction.source_for_extraction
+                # Reads the whole RAW again, so ask before taking the guard.
+                confirmed = decode_failure_is_lasting(raw_path, (expected_w, expected_h))
                 # RAW extraction can report success after falling back to
                 # a preview-sized embedded JPEG. Do not persist that as
                 # the 1:1 display cache when a trusted full-res copy is
@@ -813,9 +817,8 @@ class _ExtractedOriginal:
                     if os.path.isfile(self.trusted_wc_path):
                         with contextlib.suppress(OSError):
                             os.unlink(self.extraction.wc_abs)
-                        _record_working_copy_failure(
-                            self.db, self.photo, self.extraction.source_for_extraction,
-                        )
+                        if confirmed:
+                            _record_working_copy_failure(self.db, self.photo, raw_path, confirmed=True)
                         return _serve_trusted_working_copy(self.trusted_wc_path)
         return self._serve_generated_original(private_tmp, uw, uh)
 
