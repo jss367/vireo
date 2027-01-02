@@ -32,6 +32,29 @@ settings are incomplete, return to the original tool. Moves, deletion,
 uploads, publishing and other actions requiring fresh review have no generic
 restart button. Automatic jobs remain under the control of their scheduler.
 
+## Restarting for an update while jobs run
+
+When a downloaded update is ready and jobs are still running, the desktop app
+asks what to do. **Restart After Jobs Finish** waits for them.
+
+**Restart and Resume Jobs** appears when Vireo can start at least one of the
+jobs again. It restarts now. After the update, Vireo does the same thing as the
+**Resume job** or **Restart job** button for each of those jobs. The dialog
+names the jobs that reuse saved results, the jobs that start over, and the jobs
+that stop because Vireo can't start them again, such as imports. Paused jobs
+stop and stay stopped.
+
+When none of the jobs can start again, the dialog shows **Restart Now**, which
+stops them.
+
+A job that ends on its own or that you cancel before Vireo stops isn't started
+again. The button is also hidden when another Vireo window or a headless server
+keeps the jobs running.
+
+After the restart, a message names each job that started again. If a job
+couldn't start, the message says why and links to that job. The messages stay
+under the bell.
+
 ## Supported jobs
 
 | Work | Pause boundary |

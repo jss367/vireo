@@ -74,5 +74,6 @@
     "../vireo/static/navbar-page-search.js",
     "../vireo/static/navbar-tabs.js",
     "../vireo/static/navbar-update-notice.js",
+    "../vireo/static/navbar-update-resume.js",
   ]
 }

@@ -19,6 +19,7 @@ DELETE       /api/processes/<int:process_id>
 DELETE       /api/settings/catalog/<path:key>
 DELETE       /api/settings/global/<path:key>
 DELETE       /api/species-highlights
+DELETE       /api/v1/update-resume
 DELETE,GET,PUT /api/photos/<int:photo_id>/versions/<version_id>
 DELETE,POST  /api/system/claude-desktop
 GET          /
@@ -206,6 +207,7 @@ GET          /api/system/info
 GET          /api/system/mcp-config
 GET          /api/taxonomy/info
 GET          /api/undo/status
+GET          /api/update-resume
 GET          /api/v1/collections
 GET          /api/v1/collections/<int:collection_id>/photos
 GET          /api/v1/folders/<int:folder_id>/bursts
@@ -615,6 +617,7 @@ POST         /api/system/install-exiftool
 POST         /api/system/mcp-check
 POST         /api/thumbnail-cache/recheck
 POST         /api/undo
+POST         /api/update-resume/acknowledge
 POST         /api/v1/batch/flag
 POST         /api/v1/encounters/species
 POST         /api/v1/encounters/species/bulk
@@ -630,6 +633,7 @@ POST         /api/v1/review/imports/proposals
 POST         /api/v1/review/photos
 POST         /api/v1/shutdown
 POST         /api/v1/species-best/choose
+POST         /api/v1/update-resume
 POST         /api/videos/<int:clip_id>/analysis
 POST         /api/videos/<int:clip_id>/frame
 POST         /api/videos/<int:clip_id>/proxy

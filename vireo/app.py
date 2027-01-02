@@ -45,7 +45,7 @@ from services.trash import TrashService
 from services.visual_scope import (
     VisualScope,
 )
-from web import app_hooks
+from web import app_hooks, update_resume
 from web.archive import create_archive_blueprint
 from web.audit import create_audit_blueprint
 from web.batch import create_batch_blueprint
@@ -105,6 +105,7 @@ from web.species_best import create_species_best_blueprint
 from web.storage import create_storage_blueprint
 from web.sync import create_sync_blueprint
 from web.system import _application_build_commit, _application_version, create_system_blueprint
+from web.update_resume import create_update_resume_blueprint
 from web.videos import create_videos_blueprint
 from working_copy_cache import (
     evict_if_over_quota as evict_working_copy_cache_if_over_quota,
@@ -790,6 +791,7 @@ def create_app(db_path, thumb_cache_dir=None, api_token=None, *, trash=None):
     if not os.environ.get("VIREO_DISABLE_STARTUP_BACKFILL_TIMERS"):
         app_hooks.start_after_first_request(app, app._kickoff_preview_cache_maintenance)
         app_hooks.start_after_first_request(app, app._kickoff_catalog_backup_offload)
+        app_hooks.start_after_first_request(app, functools.partial(update_resume.start, app))
 
     return app
 
@@ -1345,6 +1347,7 @@ def _register_file_blueprints(app, w):
 def _register_job_blueprints(app, w):
     """Models and caches through imports, keywords, locations and batch."""
     _get_db, db_path, missing_originals = w.get_db, w.db_path, w.missing_originals
+    app.register_blueprint(create_update_resume_blueprint(_get_db, lambda: app._job_runner))
     app.register_blueprint(
         create_models_blueprint(
             _get_db,
