@@ -114,6 +114,14 @@ collapsed species. **Save flags** covers pending choices across tabs for the
 current collection, species and dates. **Review rejected** lists accepted
 rejects only and offers a separate file deletion confirmation.
 
+In **Compare with favorite**, click a detail in either photo to see both
+at **100% (1:1)**. Each original pixel occupies one physical display pixel.
+Click again for **Fit**. Use the slider or scroll for continuous zoom, or
+jump to **200%** or **400%**. Dragging either image pans both. Cull keeps
+the zoom and relative position through decisions, navigation and reference
+changes. Closing the comparison restores Fit for the next session. The
+**Preview only** label means the original could not be loaded for that pane.
+
 ## Rendered markup
 
 `render.js` and `favorites.js` build the summary, the species sections and the
