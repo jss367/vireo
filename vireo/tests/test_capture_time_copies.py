@@ -28,6 +28,7 @@ def planned(value, minutes=300, target="-03:00", name="XMP-photoshop:DateCreated
     ("2026:12:06 02:30:09", "2026:12:06 07:30:09"),
     ("2026:12:06 02:30-08:00", "2026:12:06 07:30-03:00"),
     ("2026:12:06 10:30:09Z", "2026:12:06 07:30:09-03:00"),
+    ("2026:12:06 10:30Z", "2026:12:06 07:30-03:00"),
     ("2026:12:06", None),
     ("1974:07:01 12:00:00-08:00", None),
     ("2026:12:06 02:30:09+05:30x", None),
@@ -52,6 +53,16 @@ def test_a_manual_shift_keeps_the_offset():
     assert planned("2026:12:06 02:30:09-08:00", minutes=60, target=None) == "2026:12:06 03:30:09-08:00"
     no_zone = dict.fromkeys(("OffsetTimeOriginal", "OffsetTimeDigitized", "OffsetTime"))
     assert planned("2026:12:06 02:30:09+01:00", minutes=60, target=None, **no_zone) == "2026:12:06 03:30:09+01:00"
+
+
+@pytest.mark.parametrize(("name", "value", "expected"), [
+    ("XMP-xmp:CreateDate", "2026:12:06 02:30:09-08:00", "2026:12:06 07:30:09-03:00"),
+    ("XMP-xmp:CreateDate", "2026:12:08 09:00:00-08:00", "2026:12:08 14:00:00-03:00"),
+    ("XMP-photoshop:DateCreated", "2026:12:08 09:00:00-08:00", "2026:12:08 14:00:00-03:00"),
+    ("XMP-xmp:CreateDate", "2026:12:07 02:30:09-08:00", None),
+])
+def test_a_copy_may_repeat_either_the_taken_or_the_digitized_date(name, value, expected):
+    assert planned(value, name=name, CreateDate="2026:12:08 09:00:00") == expected
 
 
 def test_the_edit_date_follows_the_exif_edit_date():

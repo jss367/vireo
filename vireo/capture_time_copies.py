@@ -25,7 +25,7 @@ _TAKEN = ("DateTimeOriginal", "CreateDate")
 _DIGITIZED = ("CreateDate", "DateTimeOriginal")
 _MODIFIED = ("ModifyDate",)
 
-# Each copy and the EXIF dates it can repeat, the closest match first.
+# Each copy and the EXIF dates it can repeat, in the order they are tried.
 _XMP = {
     "XMP-xmp:CreateDate": _DIGITIZED,
     "XMP-exif:DateTimeDigitized": _DIGITIZED,
@@ -81,21 +81,23 @@ def _zone(offset: str) -> timezone:
 def _followed(value: str, exif: dict, sources: tuple[str, ...], minutes: int, target: str | None) -> str | None:
     """``value`` after the correction, or None when it does not repeat an EXIF date."""
     match = _DATE.fullmatch(value)
-    source = next((tag for tag in sources if exif.get(tag)), None)
-    if not match or source is None:
+    if not match:
         return None
     clock, fraction, offset = match["clock"], match["fraction"] or "", match["offset"]
-    taken = datetime.strptime(exif[source], EXIF_FORMAT)
-    zones = (exif.get(tag) for tag in (_OFFSET_TAGS[source], *_OFFSET_TAGS.values()))
-    zone = next((value for value in zones if value and _OFFSET.fullmatch(value)), None)
-    same = taken.strftime(EXIF_FORMAT).startswith(clock)
-    if not same and offset and zone:
-        there = taken.replace(tzinfo=_zone(zone)).astimezone(_zone(offset))
-        same = there.strftime(EXIF_FORMAT) == clock
-    if not same:
-        return None
-    corrected = (taken + timedelta(minutes=minutes)).strftime(EXIF_FORMAT)[:len(clock)]
-    return corrected + fraction + ((target or zone or offset) if offset else "")
+    for source in sources:
+        if not exif.get(source):
+            continue
+        taken = datetime.strptime(exif[source], EXIF_FORMAT)
+        zones = (exif.get(tag) for tag in (_OFFSET_TAGS[source], *_OFFSET_TAGS.values()))
+        zone = next((found for found in zones if found and _OFFSET.fullmatch(found)), None)
+        readings = [taken]
+        if offset and zone:
+            readings.append(taken.replace(tzinfo=_zone(zone)).astimezone(_zone(offset)))
+        # A copy can leave out the seconds or the time, so compare what it has.
+        if any(reading.strftime(EXIF_FORMAT).startswith(clock) for reading in readings):
+            corrected = (taken + timedelta(minutes=minutes)).strftime(EXIF_FORMAT)[:len(clock)]
+            return corrected + fraction + ((target or zone or offset) if offset else "")
+    return None
 
 
 def plan(fields: dict, minutes: int, target: str | None) -> dict[str, str]:
