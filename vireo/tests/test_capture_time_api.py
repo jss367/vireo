@@ -167,7 +167,7 @@ def test_capture_time_job_writes_exiftool_and_refreshes_cache(client_with_photo,
     assert commands
     cmd = _exiftool_command(commands)
     assert "-overwrite_original" not in cmd
-    assert "-AllDates-=0:0:0 3:0:0" in cmd
+    assert "-EXIF:AllDates-=0:0:0 3:0:0" in cmd
     assert "-OffsetTimeOriginal=-10:00" in cmd
     assert path in cmd
 
@@ -301,7 +301,7 @@ def test_capture_time_job_writes_missing_offset_tags(client_with_photo, monkeypa
     assert "-OffsetTime=-10:00" in cmd
     assert "-OffsetTimeOriginal=-10:00" in cmd
     assert "-OffsetTimeDigitized=-10:00" in cmd
-    assert not any(arg.startswith("-AllDates") for arg in cmd)
+    assert not any(arg.startswith("-EXIF:AllDates") for arg in cmd)
 
 
 @pytest.mark.usefixtures("simulated_capture_verifier")
@@ -387,7 +387,7 @@ def test_capture_time_job_does_not_skip_companion_pair_from_primary_cache(
     cmd = _exiftool_command(commands)
     assert primary_path in cmd
     assert companion_path in cmd
-    assert not any(arg.startswith("-AllDates") for arg in cmd)
+    assert not any(arg.startswith("-EXIF:AllDates") for arg in cmd)
 
 
 def test_capture_time_preview_preserves_instant_uses_per_photo_shifts(app_and_db):
@@ -511,7 +511,7 @@ def test_capture_time_manual_mode_ignores_target_offset(client_with_photo, monke
 
     assert commands
     cmd = _exiftool_command(commands)
-    assert "-AllDates+=0:0:0 0:30:0" in cmd
+    assert "-EXIF:AllDates+=0:0:0 0:30:0" in cmd
     assert not any(arg.startswith("-OffsetTime") for arg in cmd), cmd
 
 
@@ -693,10 +693,10 @@ def test_capture_time_job_applies_per_photo_shifts(client_with_photo, monkeypatc
     by_file = {}
     for cmd in commands:
         target = cmd[-1]
-        shift_args = [a for a in cmd if a.startswith("-AllDates")]
+        shift_args = [a for a in cmd if a.startswith("-EXIF:AllDates")]
         by_file[os.path.basename(target)] = shift_args[0] if shift_args else None
-    assert by_file["test.jpg"] == "-AllDates-=0:0:0 3:0:0"
-    assert by_file["second.jpg"] == "-AllDates-=0:0:0 2:0:0"
+    assert by_file["test.jpg"] == "-EXIF:AllDates-=0:0:0 3:0:0"
+    assert by_file["second.jpg"] == "-EXIF:AllDates-=0:0:0 2:0:0"
 
 
 @pytest.mark.usefixtures("simulated_capture_verifier")
@@ -906,9 +906,9 @@ def test_dependent_reset_write_matches_reviewed_shift_and_offset(client_with_pho
     job = wait_for_job_via_client(client, result.get_json()["job_id"])
     assert job["result"]["updated"] == 2
     assert "-OffsetTimeOriginal=-08:00" in commands[first]
-    assert not any(arg.startswith("-AllDates") for arg in commands[first])
-    shifts = [arg for arg in commands[second] if arg.startswith("-AllDates")]
-    assert shifts == (["-AllDates+=0:0:0 1:0:0"] if shift else [])
+    assert not any(arg.startswith("-EXIF:AllDates") for arg in commands[first])
+    shifts = [arg for arg in commands[second] if arg.startswith("-EXIF:AllDates")]
+    assert shifts == (["-EXIF:AllDates+=0:0:0 1:0:0"] if shift else [])
     offsets = [arg for arg in commands[second] if arg.startswith("-OffsetTime")]
     assert offsets == ([f"-OffsetTime={offset}", f"-OffsetTimeOriginal={offset}", f"-OffsetTimeDigitized={offset}"]
                        if offset else [])
