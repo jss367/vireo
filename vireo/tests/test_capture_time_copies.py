@@ -70,6 +70,13 @@ def test_the_edit_date_follows_the_exif_edit_date():
     assert planned("2026:12:06 02:30:09-08:00", name="XMP-xmp:ModifyDate") is None
 
 
+@pytest.mark.parametrize("value", ["2026:12:08 20:00:00-08:00", "2026:12:06 02:30:09-08:00"])
+def test_a_copy_may_repeat_the_date_of_any_image_in_the_file(value):
+    """The thumbnail in IFD1 can have another edit date than the photo."""
+    fields = {**EXIF, "IFD1:Copy1:ModifyDate": "2026:12:06 02:30:09", "XMP-xmp:ModifyDate": value}
+    assert set(copies.plan(fields, 300, "-03:00")) == {"XMP-xmp:ModifyDate"}
+
+
 def test_an_iptc_date_and_time_move_together():
     fields = {**EXIF, "IPTC:Copy1:DateCreated": "2026:12:06", "IPTC:TimeCreated": "02:30:09-08:00"}
     assert copies.plan(fields, 24 * 60, None) == {"IPTC:DateCreated": "2026:12:07"}
