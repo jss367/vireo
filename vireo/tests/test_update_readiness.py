@@ -1,6 +1,11 @@
 """The restart check the desktop shell polls before installing an update."""
 
-from services.update_readiness import job_name, restart_readiness
+from services import update_readiness
+from services.update_readiness import job_name
+
+
+def restart_readiness(jobs):
+    return update_readiness.restart_readiness(jobs, lambda job: None)
 
 
 def _job(job_id, job_type, status, origin="user"):

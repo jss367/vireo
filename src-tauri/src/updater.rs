@@ -24,6 +24,7 @@ const LATER_NOTE: &str = " If you choose Later, the update installs when you qui
 const LATER_NOTE: &str = "";
 
 const AFTER_JOBS_BUTTON: &str = "Restart After Jobs Finish";
+const RESUME_BUTTON: &str = "Restart and Resume Jobs";
 const RESTART_NOW_BUTTON: &str = "Restart Now";
 const RESTART_BUTTON: &str = "Restart to Update";
 const LATER_BUTTON: &str = "Later";
@@ -435,8 +436,10 @@ async fn download_update(
 /// holding the check guard.
 ///
 /// When jobs the user started are queued or running, ask first: the default
-/// waits for them to finish, Restart Now names what it would stop, and Later
-/// keeps the download. A request to restart (the menu item, tray item or
+/// waits for them to finish, and Later keeps the download. Native dialogs have
+/// room for one more button: Restart and Resume Jobs when Vireo can start at
+/// least one of the jobs again after the update, and otherwise Restart Now,
+/// which names what it would stop. A request to restart (the menu item, tray item or
 /// notice) installs at once only when `restart_without_asking` holds; anything
 /// else it would stop or replace (a paused job, a failed check, another Vireo
 /// window on the backend) asks Restart or Later and says so. A manual check
@@ -487,6 +490,12 @@ fn decide_restart(
         }
     };
 
+    let resumes = readiness.blocking.iter().any(|job| job.resume.is_some());
+    let restart_button = if resumes {
+        RESUME_BUTTON
+    } else {
+        RESTART_NOW_BUTTON
+    };
     let choice = app
         .dialog()
         .message(busy_message(&version, &readiness, was_waiting, shared))
@@ -494,17 +503,18 @@ fn decide_restart(
         .kind(MessageDialogKind::Info)
         .buttons(MessageDialogButtons::YesNoCancelCustom(
             AFTER_JOBS_BUTTON.into(),
-            RESTART_NOW_BUTTON.into(),
+            restart_button.into(),
             LATER_BUTTON.into(),
         ))
         .blocking_show_with_result();
 
-    match busy_choice(&choice) {
+    match busy_choice(&choice, resumes) {
         BusyChoice::AfterJobs => {
             start_waiting(app, pending, &readiness);
             Ok(())
         }
         BusyChoice::Now => install_confirmed(app, pending, &Asked::new(Some(&readiness), shared)),
+        BusyChoice::Resume => install_and_resume(app, pending, &readiness, shared),
         BusyChoice::Later => {
             keep_ready(app, pending);
             Ok(())
@@ -612,6 +622,62 @@ fn install_confirmed(app: &AppHandle, pending: PendingUpdate, asked: &Asked) -> 
     install(app, pending)
 }
 
+/// Install after the user chose Restart and Resume Jobs in the dialog that
+/// described `asked_about`. Checks again like `install_confirmed`, and also asks
+/// again when a job can no longer start again the way the dialog said. Saves
+/// the jobs for the next launch before installing, and forgets them if the
+/// install fails, because they are then still running.
+fn install_and_resume(
+    app: &AppHandle,
+    pending: PendingUpdate,
+    asked_about: &Readiness,
+    was_shared: bool,
+) -> Result<(), String> {
+    let pending = confirm_offered(app, pending)?;
+    let readiness = fetch_readiness(app);
+    let shared = crate::sidecar::other_gui_clients_attached();
+    let missed = Asked::new(Some(asked_about), was_shared).missed(&readiness, shared);
+    let now = match readiness {
+        Ok(now) if !missed && resumes_as_described(asked_about, &now) => now,
+        _ => {
+            log::info!("Work changed while the restart dialog was open; asking again");
+            return decide_restart(app, pending, false, false);
+        }
+    };
+    let saved = save_resume(app, &now);
+    match saved {
+        Ok(true) => {}
+        Ok(false) => {
+            log::info!("A job stopped being resumable before the restart; asking again");
+            forget_resume(app);
+            return decide_restart(app, pending, false, false);
+        }
+        Err(error) => {
+            // The save may have happened even though its answer was lost.
+            forget_resume(app);
+            keep_ready(app, pending);
+            return Err(format!(
+                "Vireo didn't restart because it couldn't save the jobs to resume. {error}"
+            ));
+        }
+    }
+    let result = install(app, pending);
+    forget_resume(app);
+    result
+}
+
+/// Whether every job still at work starts again the way the dialog said. A
+/// job that has finished needs nothing; one that is now paused would not be
+/// resumed, although the dialog said it would.
+fn resumes_as_described(described: &Readiness, now: &Readiness) -> bool {
+    described.blocking.iter().all(|job| {
+        let identity = JobIdentity::of(job);
+        let live = now.blocking.iter().chain(&now.paused);
+        live.filter(|current| identity.same(current))
+            .all(|current| current.resume == job.resume)
+    })
+}
+
 /// Whether a click on Restart to Update may restart without a dialog: the job
 /// check answered, nothing the user started is running or paused, and no
 /// other Vireo window runs on this backend's application files.
@@ -622,15 +688,20 @@ fn restart_without_asking(readiness: &Result<Readiness, String>, shared: bool) -
 #[derive(Debug, PartialEq, Eq)]
 enum BusyChoice {
     AfterJobs,
+    Resume,
     Now,
     Later,
 }
 
-fn busy_choice(result: &MessageDialogResult) -> BusyChoice {
+/// `resumes` says which button the dialog showed second. Some platforms report
+/// only the position of a custom button.
+fn busy_choice(result: &MessageDialogResult, resumes: bool) -> BusyChoice {
     match result {
         MessageDialogResult::Yes => BusyChoice::AfterJobs,
+        MessageDialogResult::No if resumes => BusyChoice::Resume,
         MessageDialogResult::No => BusyChoice::Now,
         MessageDialogResult::Custom(label) if label == AFTER_JOBS_BUTTON => BusyChoice::AfterJobs,
+        MessageDialogResult::Custom(label) if label == RESUME_BUTTON => BusyChoice::Resume,
         MessageDialogResult::Custom(label) if label == RESTART_NOW_BUTTON => BusyChoice::Now,
         // Later, a closed dialog, or anything unexpected keeps the download
         // and changes nothing.
@@ -797,15 +868,76 @@ struct ReadinessJob {
     name: String,
     #[serde(default)]
     status: String,
+    /// How Vireo starts the job again after a restart; `None` when it can't.
+    #[serde(default)]
+    resume: Option<Resume>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Resume {
+    /// Reuses the results saved so far.
+    Resume,
+    /// Starts over.
+    Restart,
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedResume {
+    saved: Vec<String>,
 }
 
 /// Ask the backend whether restarting now would stop work the user started
 /// (`/api/v1/update-readiness`; the rules live in `services/update_readiness.py`).
 fn fetch_readiness(app: &AppHandle) -> Result<Readiness, String> {
+    let body = backend_request(app, "GET", "/api/v1/update-readiness", "")?;
+    serde_json::from_str(&body).map_err(|e| e.to_string())
+}
+
+/// Save the jobs the next launch starts again (`web/update_resume.py`). False
+/// when a job changed since `readiness` and was not saved.
+fn save_resume(app: &AppHandle, readiness: &Readiness) -> Result<bool, String> {
+    let ids: Vec<&str> = readiness
+        .blocking
+        .iter()
+        .filter(|job| job.resume.is_some())
+        .map(|job| job.id.as_str())
+        .collect();
+    let request = serde_json::json!({ "job_ids": ids }).to_string();
+    let body = backend_request(app, "POST", "/api/v1/update-resume", &request)?;
+    let answer: SavedResume = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    Ok(ids.iter().all(|id| answer.saved.iter().any(|s| s == id)))
+}
+
+/// Forget the saved jobs after a restart that did not happen. Otherwise an
+/// ordinary quit later on would start them again at the next launch.
+fn forget_resume(app: &AppHandle) {
+    if let Err(error) = backend_request(app, "DELETE", "/api/v1/update-resume", "") {
+        log::warn!("Could not clear the jobs saved for the restart: {error}");
+    }
+}
+
+/// Send one request to this window's backend; return the body.
+fn backend_request(
+    app: &AppHandle,
+    method: &str,
+    path: &str,
+    json: &str,
+) -> Result<String, String> {
     let sidecar = app
         .try_state::<SidecarState>()
         .ok_or_else(|| "the backend is not running".to_string())?;
-    let url = format!("http://127.0.0.1:{}/api/v1/update-readiness", sidecar.port);
+    request_json(sidecar.port, sidecar.token.as_deref(), method, path, json)
+}
+
+/// Send one request with the runtime token; an empty `json` sends no body.
+fn request_json(
+    port: u16,
+    token: Option<&str>,
+    method: &str,
+    path: &str,
+    json: &str,
+) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(2)))
         // Bounds the body read too, so a stalled response fails like any
@@ -813,16 +945,23 @@ fn fetch_readiness(app: &AppHandle) -> Result<Readiness, String> {
         .timeout_global(Some(READINESS_TIMEOUT))
         .build()
         .into();
-    let mut request = agent.get(&url);
-    if let Some(token) = &sidecar.token {
+    let mut request = ureq::http::Request::builder()
+        .method(method)
+        .uri(format!("http://127.0.0.1:{port}{path}"));
+    if let Some(token) = token {
         request = request.header("X-Vireo-Token", token);
     }
-    let mut response = request.call().map_err(|e| e.to_string())?;
-    let body = response
+    let response = if json.is_empty() {
+        agent.run(request.body(()).map_err(|e| e.to_string())?)
+    } else {
+        let request = request.header("Content-Type", "application/json");
+        agent.run(request.body(json.to_string()).map_err(|e| e.to_string())?)
+    };
+    let mut response = response.map_err(|e| e.to_string())?;
+    response
         .body_mut()
         .read_to_string()
-        .map_err(|e| e.to_string())?;
-    serde_json::from_str(&body).map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())
 }
 
 pub fn reserve_for_cleanup(app: &AppHandle) -> Result<(), String> {
@@ -1305,14 +1444,47 @@ fn busy_message(version: &str, readiness: &Readiness, was_waiting: bool, shared:
     } else {
         format!("Vireo v{version} is ready to install, but these jobs haven't finished:")
     };
+    let mut paused = paused_note(&readiness.paused);
+    if !paused.is_empty() && readiness.blocking.iter().any(|job| job.resume.is_some()) {
+        paused += " Vireo doesn't resume them.";
+    }
     format!(
         "{lead}\n\n{}\n\n\
          Restart After Jobs Finish waits for them, then restarts after a 30-second warning. \
-         Restart Now stops them.{}{}",
+         {}{}{}",
         describe_jobs(&readiness.blocking),
-        paused_note(&readiness.paused),
+        restart_now_note(&readiness.blocking),
+        paused,
         shared_note(shared),
     )
+}
+
+/// What the dialog's second button does to each of the jobs.
+fn restart_now_note(blocking: &[ReadinessJob]) -> String {
+    let names = |resume: Option<Resume>| {
+        let jobs = blocking.iter().filter(|job| job.resume == resume);
+        jobs.map(|job| job.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let (resumed, restarted) = (names(Some(Resume::Resume)), names(Some(Resume::Restart)));
+    if resumed.is_empty() && restarted.is_empty() {
+        return "Restart Now stops them.".to_string();
+    }
+    let mut note = format!("{RESUME_BUTTON} restarts now.");
+    if !resumed.is_empty() {
+        note += &format!(
+            " After the update, Vireo resumes these jobs and reuses their saved results: {resumed}."
+        );
+    }
+    if !restarted.is_empty() {
+        note += &format!(" After the update, Vireo starts these jobs over: {restarted}.");
+    }
+    let stopped = names(None);
+    if !stopped.is_empty() {
+        note += &format!(" Vireo can't resume these jobs, so they stop: {stopped}.");
+    }
+    note
 }
 
 /// The jobs a waiting restart is held by, as the page's notice names them.
@@ -1464,6 +1636,7 @@ mod tests {
             id: format!("{}-id", name.to_lowercase().replace(' ', "-")),
             name: name.into(),
             status: status.into(),
+            resume: None,
         }
     }
 
@@ -1472,6 +1645,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             status: status.into(),
+            resume: None,
         }
     }
 
@@ -1593,24 +1767,169 @@ mod tests {
     #[test]
     fn busy_dialog_answers() {
         assert_eq!(
-            busy_choice(&MessageDialogResult::Yes),
-            BusyChoice::AfterJobs
-        );
-        assert_eq!(busy_choice(&MessageDialogResult::No), BusyChoice::Now);
-        assert_eq!(
-            busy_choice(&MessageDialogResult::Custom(AFTER_JOBS_BUTTON.into())),
+            busy_choice(&MessageDialogResult::Yes, false),
             BusyChoice::AfterJobs
         );
         assert_eq!(
-            busy_choice(&MessageDialogResult::Custom(RESTART_NOW_BUTTON.into())),
+            busy_choice(&MessageDialogResult::No, false),
             BusyChoice::Now
         );
         assert_eq!(
-            busy_choice(&MessageDialogResult::Custom(LATER_BUTTON.into())),
+            busy_choice(
+                &MessageDialogResult::Custom(AFTER_JOBS_BUTTON.into()),
+                false
+            ),
+            BusyChoice::AfterJobs
+        );
+        assert_eq!(
+            busy_choice(
+                &MessageDialogResult::Custom(RESTART_NOW_BUTTON.into()),
+                false
+            ),
+            BusyChoice::Now
+        );
+        assert_eq!(
+            busy_choice(&MessageDialogResult::Custom(LATER_BUTTON.into()), false),
             BusyChoice::Later
         );
         // Closing the dialog must never restart.
-        assert_eq!(busy_choice(&MessageDialogResult::Cancel), BusyChoice::Later);
+        assert_eq!(
+            busy_choice(&MessageDialogResult::Cancel, false),
+            BusyChoice::Later
+        );
+    }
+
+    #[test]
+    fn second_button_resumes_when_the_dialog_offered_it() {
+        assert_eq!(
+            busy_choice(&MessageDialogResult::No, true),
+            BusyChoice::Resume
+        );
+        assert_eq!(
+            busy_choice(&MessageDialogResult::Custom(RESUME_BUTTON.into()), true),
+            BusyChoice::Resume
+        );
+        assert_eq!(
+            busy_choice(&MessageDialogResult::Cancel, true),
+            BusyChoice::Later
+        );
+    }
+
+    fn resumable(name: &str, resume: Resume) -> ReadinessJob {
+        ReadinessJob {
+            resume: Some(resume),
+            ..job(name, "running")
+        }
+    }
+
+    #[test]
+    fn busy_message_says_what_happens_to_each_job() {
+        let blocking = vec![
+            resumable("Process run", Resume::Resume),
+            resumable("Duplicate scan", Resume::Restart),
+            job("Import", "running"),
+        ];
+        let note = restart_now_note(&blocking);
+        assert!(note.contains("reuses their saved results: Process run."));
+        assert!(note.contains("starts these jobs over: Duplicate scan."));
+        assert!(note.contains("can't resume these jobs, so they stop: Import."));
+        assert!(!note.contains("Restart Now"));
+        assert!(!restart_now_note(&blocking[..1]).contains("can't resume"));
+        assert_eq!(restart_now_note(&blocking[2..]), "Restart Now stops them.");
+    }
+
+    #[test]
+    fn a_job_that_changed_breaks_what_the_dialog_said() {
+        let with = |blocking, paused| Readiness {
+            idle: false,
+            blocking,
+            paused,
+        };
+        let described = with(vec![resumable("Process run", Resume::Resume)], vec![]);
+        assert!(resumes_as_described(&described, &described));
+        // It finished.
+        assert!(resumes_as_described(&described, &with(vec![], vec![])));
+        // It was paused, so Vireo would leave it stopped.
+        assert!(!resumes_as_described(
+            &described,
+            &with(vec![], vec![job("Process run", "paused")])
+        ));
+        assert!(!resumes_as_described(
+            &described,
+            &with(vec![resumable("Process run", Resume::Restart)], vec![])
+        ));
+    }
+
+    /// Answer one request on a local port; return what the client sent.
+    fn serve_once(status: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut sent = String::new();
+            let mut chunk = [0_u8; 4096];
+            loop {
+                let read = stream.read(&mut chunk).unwrap();
+                sent += std::str::from_utf8(&chunk[..read]).unwrap();
+                let complete = sent
+                    .split_once("\r\n\r\n")
+                    .is_some_and(|(_, body)| !sent.starts_with("POST") || body.ends_with('}'));
+                if read == 0 || complete {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            )
+            .unwrap();
+            sent
+        });
+        (port, server)
+    }
+
+    #[test]
+    fn backend_requests_carry_the_method_token_and_body() {
+        let path = "/api/v1/update-resume";
+        let (port, server) = serve_once("200 OK");
+        let body = r#"{"job_ids":["a"]}"#;
+        assert_eq!(
+            request_json(port, Some("secret"), "POST", path, body).unwrap(),
+            "{}"
+        );
+        let sent = server.join().unwrap();
+        assert!(sent.starts_with("POST /api/v1/update-resume HTTP/1.1"));
+        assert!(sent.to_lowercase().contains("x-vireo-token: secret"));
+        assert!(sent
+            .to_lowercase()
+            .contains("content-type: application/json"));
+        assert!(sent.ends_with(body));
+
+        let (port, server) = serve_once("200 OK");
+        request_json(port, None, "DELETE", path, "").unwrap();
+        assert!(server.join().unwrap().starts_with("DELETE "));
+
+        // A refused save must read as a failure, never as saved.
+        let (port, server) = serve_once("409 Conflict");
+        assert!(request_json(port, None, "POST", path, body).is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn readiness_reads_how_jobs_resume() {
+        let parsed: Readiness = serde_json::from_str(
+            r#"{"idle": false, "blocking": [
+                {"id": "a", "name": "Process run", "status": "running", "resume": "resume"},
+                {"id": "b", "name": "Import", "status": "running", "resume": null},
+                {"id": "c", "name": "Scan", "status": "running"}]}"#,
+        )
+        .unwrap();
+        let resumes: Vec<_> = parsed.blocking.iter().map(|job| job.resume).collect();
+        assert_eq!(resumes, [Some(Resume::Resume), None, None]);
     }
 
     #[test]

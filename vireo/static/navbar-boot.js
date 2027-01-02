@@ -44,6 +44,7 @@ import './navbar-similar-photos.js';
 import './navbar-shared-helpers.js';
 import './navbar-folder-banners.js';
 import './navbar-update-notice.js';
+import './navbar-update-resume.js';
 import './navbar-standing-notices.js';
 import './navbar-help-menu.js';
 import './navbar-command-palette.js';

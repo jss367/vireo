@@ -399,6 +399,7 @@
       "POST /api/shutdown",
       "POST /api/storage/open-folder",
       "POST /api/undo",
+      "POST /api/update-resume/acknowledge",
       "POST /api/v1/shutdown"
     ]
   },
