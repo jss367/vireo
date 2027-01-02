@@ -111,6 +111,8 @@ def _subject(
         reasons.add("No usable localized animal box; inspect the full frame.")
     elif raw.get("subject_verdict") == "not_animal":
         reasons.add("The reviewer rejected this region as not an animal; its predictions are not evidence.")
+    elif raw.get("part_of") is not None:
+        reasons.add("Likely part of a larger detected animal. Excluded from species suggestions.")
     elif did not in eligible:
         reasons.add("This region is outside the current retained-subject selection.")
     if not reviewable:
@@ -183,9 +185,13 @@ def build_species_evidence(db: Database, ids: list[int]) -> JsonDict:
                        for subject in row["subjects"] for p in subject["predictions"]]
     historical = db.predictions.superseded_ids(all_predictions)
     retained = detection_store.get_detections_for_photos(db, ids)
+    parts = db.detections.part_parents(ids)
     photos = []
     for pid in ids:
         raw = by_id[pid]
+        for region in raw["subjects"]:
+            if region["detection_id"] in parts:
+                region["part_of"] = parts[region["detection_id"]]
         eligible = {d["id"] for d in retained.get(pid, [])
                     if d["category"] == "animal" and d["detector_model"] != "full-image"}
         subjects = [_subject(pid, subject, current, eligible, historical) for subject in raw["subjects"]]

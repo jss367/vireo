@@ -162,6 +162,12 @@ function renderMatchSummary(summary) {
 
 /** @param {NavMatchRun} row */
 function matchRunVerdict(row) {
+  if (row.part_of != null) {
+    return {
+      color: 'var(--text-muted)', label: 'likely part',
+      title: 'This crop likely shows part of a larger animal. Its guess is excluded from species suggestions.',
+    };
+  }
   if (row.is_current === 0 || row.is_current === false) {
     return {
       color: 'var(--text-muted)', label: 'superseded',
@@ -205,6 +211,7 @@ function renderMatchScoreTable(rows, numbers) {
       : (region == null ? '' : '#' + region + ' ') +
         escapeHtml(String(r.detector_model || '')) + ' ' +
         (r.detector_confidence == null ? '' : Math.round(r.detector_confidence * 100) + '%');
+    if (r.part_of != null && numbers[r.part_of] != null) det += ' · part of #' + numbers[r.part_of];
     var verdict = matchRunVerdict(r);
     html += '<tr>' +
       '<td style="color:var(--text-dim);">' + escapeHtml(r.classifier_model) + '</td>' +
@@ -329,6 +336,10 @@ function renderDetectionStep(data, photoId) {
   var html = '<div class="pipeline-step">' +
     '<div class="pipeline-step-header"><span class="pipeline-step-num">2</span><span class="pipeline-step-title">Subject Detection (MegaDetector)</span></div>';
   if (data.selection_explanation) html += '<p>' + escapeHtml(data.selection_explanation) + '</p>';
+  if (diag.part_count) {
+    html += '<p>' + diag.part_count + (diag.part_count === 1 ? ' smaller box likely shows' : ' smaller boxes likely show') +
+      ' part of a larger animal. Vireo excludes these crops from species suggestions.</p>';
+  }
   if (data.detection_box && data.detection_box.x != null) {
     var db = /** @type {NavBox} */ (data.detection_box);
     var cropBox = data.crop_box;
@@ -483,6 +494,8 @@ function renderNoPredictionsNote(diag) {
     html += '<p style="color:var(--text-dim);font-size:13px;">Classification ran using the full image, but no predictions were stored above the classification threshold.</p>';
   } else if (classifierRuns > 0 && currentPreds === 0) {
     html += '<p style="color:var(--text-dim);font-size:13px;">Classification ran, but no predictions were stored above the classification threshold.</p>';
+  } else if (diag.part_count && currentPreds > 0) {
+    html += '<p>Stored predictions for likely parts are excluded. Run classification on the larger region.</p>';
   } else if ((diag.hidden_detection_count || 0) > 0) {
     html += '<p style="color:var(--text-dim);font-size:13px;">No predictions visible because all stored detections are below the current detector threshold.</p>';
   } else if (diag.blank_frame) {

@@ -33,6 +33,7 @@ import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
+from repositories.animal_parts import part_parent_sql
 from repositories.retained_regions import retained_region_sql
 from retained_regions import clears_floor
 from sql_chunks import chunked
@@ -603,13 +604,13 @@ class ModelRunsRepository:
         caller, as the existing per-photo routes do before reaching here.
         """
         rows = self.conn.execute(
-            """SELECT DISTINCT pr.detection_id AS detection_id,
+            f"""SELECT DISTINCT pr.detection_id AS detection_id,
                       pr.classifier_model AS classifier_model,
                       d.detector_model AS detector_model,
                       pr.labels_fingerprint AS labels_fingerprint
                FROM predictions pr
                JOIN detections d ON d.id = pr.detection_id
-               WHERE d.photo_id = ?
+               WHERE d.photo_id = ? AND {part_parent_sql('d')} IS NULL
                  AND pr.labels_fingerprint = (
                     SELECT pr2.labels_fingerprint FROM predictions pr2
                     WHERE pr2.detection_id = pr.detection_id
@@ -654,7 +655,7 @@ class ModelRunsRepository:
         caller, as the existing per-photo routes do before reaching here.
         """
         rows = self.conn.execute(
-            """SELECT cms.*, d.detector_confidence, d.detector_model,
+            f"""SELECT cms.*, d.detector_confidence, d.detector_model, {part_parent_sql('d')} AS part_of,
                       CASE WHEN cms.labels_fingerprint = COALESCE(
                              (SELECT pr2.labels_fingerprint FROM predictions pr2
                                WHERE pr2.detection_id = cms.detection_id

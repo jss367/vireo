@@ -1344,6 +1344,7 @@ MIGRATIONS = (
     Migration(93, "highlight_common_names", partial(create_highlight_ranking_triggers, replace=True)),
     Migration(94, "corrected_detector_inputs", _carry_corrected_detector_inputs),
     Migration(95, "cull_coverage_index", create_cull_coverage_index),
+    Migration(96, "highlight_subject_decisions", partial(create_highlight_ranking_triggers, replace=True)),
 )
 
 

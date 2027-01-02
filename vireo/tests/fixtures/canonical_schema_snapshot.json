@@ -2180,6 +2180,42 @@
   ],
   [
    "trigger",
+   "trg_highlight_ranking_subject_observations_insert",
+   "subject_observations",
+   "CREATE TRIGGER trg_highlight_ranking_subject_observations_insert\n                AFTER INSERT ON subject_observations\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, NEW.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND NEW.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = NEW.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_subject_observations_update",
+   "subject_observations",
+   "CREATE TRIGGER trg_highlight_ranking_subject_observations_update\n                AFTER UPDATE ON subject_observations\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, OLD.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND OLD.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = OLD.photo_id);\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, NEW.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND NEW.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = NEW.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_subject_observations_delete",
+   "subject_observations",
+   "CREATE TRIGGER trg_highlight_ranking_subject_observations_delete\n                AFTER DELETE ON subject_observations\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, OLD.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND OLD.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = OLD.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_subject_identifications_insert",
+   "subject_identifications",
+   "CREATE TRIGGER trg_highlight_ranking_subject_identifications_insert\n                AFTER INSERT ON subject_identifications\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, NEW.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND NEW.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = NEW.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_subject_identifications_update",
+   "subject_identifications",
+   "CREATE TRIGGER trg_highlight_ranking_subject_identifications_update\n                AFTER UPDATE ON subject_identifications\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, OLD.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND OLD.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = OLD.photo_id);\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, NEW.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND NEW.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = NEW.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_subject_identifications_delete",
+   "subject_identifications",
+   "CREATE TRIGGER trg_highlight_ranking_subject_identifications_delete\n                AFTER DELETE ON subject_identifications\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, OLD.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND OLD.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = OLD.photo_id);\n                END"
+  ],
+  [
+   "trigger",
    "trg_highlight_ranking_photo_subject_state_insert",
    "photo_subject_state",
    "CREATE TRIGGER trg_highlight_ranking_photo_subject_state_insert\n                AFTER INSERT ON photo_subject_state\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, NEW.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND NEW.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = NEW.photo_id);\n                END"

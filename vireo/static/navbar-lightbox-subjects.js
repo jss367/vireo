@@ -174,8 +174,29 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       + (current.selection_explanation ? current.selection_explanation + ' ' : '')
       + 'Draw a subject box to measure the visible animal.';
   }
-  // Keeping a region makes it a subject at once; its species, mask and
-  // quality come only from a Process run that reaches this photo.
+  /** @param {NavSubjectData} current @param {boolean} readOnly */
+  function renderParts(current, readOnly) {
+    if (!current.probable_parts?.length) return;
+    const heading = document.createElement('p');
+    heading.className = 'lb-subject-rejected-heading';
+    heading.textContent = 'Likely part of a larger animal. Make a crop primary to treat it as a separate subject.';
+    unkeptList.append(heading);
+    for (const part of current.probable_parts) {
+      const item = document.createElement('div');
+      item.className = 'lb-subject-item';
+      const img = document.createElement('img');
+      img.src = '/photos/' + current.photo_id + '/crop?detection_id=' + part.id;
+      img.alt = 'Possible detail of another subject';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Make primary';
+      button.disabled = busy || readOnly;
+      button.onclick = () => choose(part.id);
+      item.append(img, button);
+      unkeptList.append(item);
+    }
+  }
+  // A Process run supplies a newly kept subject's species, mask and quality.
   function processPendingNote() {
     const pending = document.createElement('p');
     pending.textContent = 'Not identified yet. Run Process on this photo to identify this region and measure its mask and quality.';
@@ -220,6 +241,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       data.rejected.forEach((region, index) => rejectedList.append(rejectedCard(region, index, readOnly, readOnlyTitle)));
     }
     renderUnkept(readOnly, readOnlyTitle);
+    renderParts(data, readOnly);
     if (!data.subjects.length) {
       renderWithoutSubjects(data);
       return;

@@ -435,7 +435,7 @@ def _assess_current_rows(match_rows, config):
     seen_runs = set()
     unscored_assessments = []
     for row in match_rows or []:
-        if not is_current_row(row):
+        if not is_current_row(row) or row.get("part_of") is not None:
             continue
         score = row.get("max_match_score")
         model = row.get("classifier_model")

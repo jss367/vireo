@@ -54,6 +54,7 @@ def detector_confidence(region: Any) -> float:
     return 0.0
 
 
-def clears_floor(region: Any, floor: float) -> bool:
-    """Whether ``region`` is retained at ``floor``: kept, or confident enough."""
-    return is_kept(region) or detector_confidence(region) >= floor
+def clears_floor(region: Any, floor: float, *, include_parts: bool = False) -> bool:
+    """Keep explicit subjects. A likely part only qualifies for inspection."""
+    return is_kept(region) or (detector_confidence(region) >= floor
+                               and (include_parts or _read(region, "part_of") is None))

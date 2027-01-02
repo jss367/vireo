@@ -16,6 +16,7 @@ import nearby_species
 import numpy as np
 from focus_point import FocusMatch
 from repositories.location_picks import picks_in_force
+from retained_regions import clears_floor
 from services import detection_store
 from species_memberships import detector_covers_frame
 
@@ -405,11 +406,21 @@ def resync_after_classification(db, photo_ids, min_conf):
             db.commit_with_retry()
 
 
+def selectable(db, photo_id, detection_id, candidates):
+    """A user can override automatic grouping but never rejection or the floor."""
+    if type(detection_id) is not int:
+        return False
+    return any(d["id"] == detection_id for d in candidates) or any(
+        d["id"] == detection_id and d["part_of"] is not None
+        for d in detection_store.get_detections(db, photo_id, include_parts=True)
+    )
+
+
 def select_primary(db, photo_id, detection_id):
     if detection_id is not None:
         if isinstance(detection_id, bool) or not isinstance(detection_id, int):
             raise ValueError("detection_id must be an integer or null for automatic selection")
-        if not any(d["id"] == detection_id for d in retained(db, photo_id)):
+        if not selectable(db, photo_id, detection_id, retained(db, photo_id)):
             raise ValueError("Choose a retained animal detection from this photo")
     sync_primary(db, photo_id)
     if detection_id is None:
@@ -435,6 +446,8 @@ def _region_inventory(photo, regions, retained_ids):
             reason = "Catalog verdict: background"
         elif region["category"] != "animal":
             reason = f"Detector category: {region['category']}"
+        elif region.get("part_of") is not None:
+            reason = "Likely part of a larger detected animal"
         elif region["id"] not in retained_ids:
             reason = "Below detector confidence threshold"
         if reason:
@@ -454,7 +467,7 @@ def inspection_candidates(db, photo, regions, retained_ids):
     previous = []
     primary_id = None
     if previous_id:
-        previous = detection_store.get_detections(db, previous_id, min_conf=0, include_rejected=True)
+        previous = detection_store.get_detections(db, previous_id, min_conf=0, include_rejected=True, include_parts=True)
         previous_retained = retained(db, previous_id)
         primary_id = previous_retained[0]["id"] if previous_retained else None
         previous_generation, _ = _region_inventory(previous_source, previous, {d["id"] for d in previous_retained})
@@ -517,12 +530,16 @@ def _subject_payload(db, photo_id, inspection_photo):
             region["revision"] = reviewer_revision(region)
         region["predictions"] = grouped.get(region["id"], [])
         rejected.append(region)
-    regions = detection_store.get_detections(db, photo_id, min_conf=0, include_rejected=inspection_photo is not None)
+    regions = detection_store.get_detections(db, photo_id, min_conf=0, include_parts=True,
+                                              include_rejected=inspection_photo is not None)
+    detector_floor = cfg.config_value(effective, "detector_confidence")
+    parts = [{"id": r["id"], "part_of": r["part_of"]} for r in regions
+             if r["part_of"] is not None and clears_floor(r, detector_floor, include_parts=True)]
     full_image_ids = {d["id"] for d in regions
                       if d["detector_model"] == "full-image" and not d["subject_verdict"]}
     return {"photo_id": photo_id, "workspace_id": db.catalog_key, "subjects": detections,
             "full_image_predictions": [p for did in full_image_ids for p in grouped.get(did, [])],
-            "primary_detection_id": primary_id,
+            "probable_parts": parts, "primary_detection_id": primary_id,
             **selection_evidence(db, photo_id, detections),
             **({"inspection": inspection_candidates(db, inspection_photo, regions, {d["id"] for d in detections})}
                if inspection_photo is not None else {}),
