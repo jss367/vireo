@@ -787,12 +787,22 @@ class MissingOriginals:
         def work(job: JobDict) -> JobResult:
             return self._run_scan_job(job, scan)
 
+        job_id: str | None = None
+
+        def clear_unstarted_scan() -> None:
+            with self.lock:
+                # Cancellation can arrive before start() returns the job ID.
+                inflight = self.inflight.get(key)
+                if inflight is not None and inflight in (token, job_id):
+                    self.inflight.pop(key, None)
+
         try:
             job_id = runner.start(
                 "missing_originals_scan",
                 work,
                 workspace_id=ws_id,
                 config={"scope": scan.scope_label, "folder_id": folder_id},
+                on_never_started=clear_unstarted_scan,
                 # The navbar's periodic check is Vireo's; "Check now" is yours.
                 lineage=(
                     JobLineage.system(
@@ -803,9 +813,7 @@ class MissingOriginals:
                 ),
             )
         except Exception:
-            with self.lock:
-                if self.inflight.get(key) is token:
-                    self.inflight.pop(key, None)
+            clear_unstarted_scan()
             raise
 
         with self.lock:
