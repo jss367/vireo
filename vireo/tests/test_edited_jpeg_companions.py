@@ -8,9 +8,11 @@ import representative_feedback
 import scanner
 from detection_id import COMPANION_FRAME_RUNTIME
 from edited_jpeg import is_edited_export, is_editor_software
+from flask import Flask
 from PIL import Image
 from scanner import ScanOptions, scan
 from services import companion_separation
+from web.companion_separation import create_companion_separation_blueprint
 
 LIGHTROOM = "Adobe Photoshop Lightroom Classic 12.2.1 (Windows)"
 BOX = {"box": {"x": .3, "y": .3, "w": .4, "h": .4}, "confidence": .9, "category": "animal"}
@@ -102,15 +104,30 @@ def test_first_scan_keeps_only_an_edited_jpeg_separate(folder, software, names, 
     assert folder.scan(incremental=True, extract_full_metadata=extract_full_metadata).keys() == names
 
 
-def test_correcting_the_raws_clock_does_not_fold_an_edited_jpeg_in(folder):
+@pytest.mark.parametrize("stored_exif", [
+    None,
+    {},
+    {"EXIF": {"Software": "Ver.1.10", "Make": "NIKON CORPORATION"}},
+])
+def test_correcting_the_raws_clock_does_not_fold_an_edited_jpeg_in(folder, stored_exif):
     """Times 8 hours apart kept them separate; equal times must not merge them."""
     folder.raw_time = "2023:09:20 07:41:14"
     before = folder.scan()
+    if stored_exif is not None:
+        folder.db.conn.execute(
+            "UPDATE photos SET exif_data=? WHERE id=?",
+            (json.dumps(stored_exif), before["IMG_1.jpg"]["id"]),
+        )
+        folder.db.commit()
     folder.raw_time = folder.jpeg_time
-    after = folder.scan()
+    after = folder.scan(extract_full_metadata=stored_exif is None)
     assert after["IMG_1.nef"]["timestamp"] == after["IMG_1.jpg"]["timestamp"]
     assert {n: r["id"] for n, r in after.items()} == {n: r["id"] for n, r in before.items()}
     assert after["IMG_1.nef"]["companion_path"] is None
+    exif = json.loads(after["IMG_1.jpg"]["exif_data"])["EXIF"]
+    assert exif["Software"] == LIGHTROOM
+    if stored_exif and "EXIF" in stored_exif:
+        assert exif["Make"] == stored_exif["EXIF"]["Make"]
 
 
 def test_existing_pair_survives_its_jpeg_being_edited(folder):
@@ -242,6 +259,49 @@ def test_busy_choices_file_is_reported(folder, folded):
     path.with_suffix(".lock").touch()
     result = folder.separate(folded)
     assert result.separated and result.choices_saved is False
+
+
+def test_batch_separation_leaves_ambiguous_website_choices_unresolved(folder):
+    dated = folder.path / "2023-09-21"
+    dated.mkdir()
+    (dated / folder.raw.name).write_bytes(b"\x01" * 200)
+    Image.new("RGB", (60, 40), "blue").save(dated / folder.jpeg.name)
+    (dated / "IMG_2.nef").write_bytes(b"\x02" * 200)
+    Image.new("RGB", (60, 40), "red").save(dated / "IMG_2.jpg")
+    folder.software = "Ver.1.10"
+    folder.scan()
+    db = folder.db
+    pairs = db.conn.execute("SELECT id, folder_id, companion_path FROM photos ORDER BY id").fetchall()
+    assert sorted(p["companion_path"] for p in pairs) == ["IMG_1.jpg", "IMG_1.jpg", "IMG_2.jpg"]
+    assert len({p["folder_id"] for p in pairs if p["companion_path"] == "IMG_1.jpg"}) == 2
+    folder.software = LIGHTROOM
+    path = representative_feedback.location(db._db_path, db.catalog_key)
+    path.write_text(json.dumps({
+        "version": 1, "excluded": [],
+        "published": [{"species": "Common raven", "preferred": 99999, "filename": "IMG_1.jpg"}],
+        "choices": [
+            {"species": "Common raven", "preferred": 88888, "filename": "IMG_1.jpg"},
+            {"species": "Other", "preferred": 77777, "filename": "IMG_2.jpg"},
+        ],
+    }))
+
+    app = Flask(__name__)
+    app.config["THUMB_CACHE_DIR"] = str(folder.thumbs)
+    app.register_blueprint(create_companion_separation_blueprint(
+        lambda: db, lambda message, status: ({"error": message}, status), app.config,
+    ))
+    raw_ids = [p["id"] for p in pairs]
+    response = app.test_client().post("/api/photos/separate-edited-jpegs", json={"photo_ids": raw_ids})
+    assert response.status_code == 200
+    result = response.get_json()
+    separated = {p["raw_photo_id"]: p["photo_id"] for p in result["separated"]}
+    assert separated.keys() == set(raw_ids)
+    assert not result["skipped"]
+    assert result["website_choices_saved"] is False
+    saved = representative_feedback.preferences(db)
+    unique_raw = next(p["id"] for p in pairs if p["companion_path"] == "IMG_2.jpg")
+    assert [c["preferred"] for c in saved["published"]] == [99999]
+    assert [c["preferred"] for c in saved["choices"]] == [88888, separated[unique_raw]]
 
 
 def test_route_reports_each_photo(app_and_db):

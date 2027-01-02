@@ -29,7 +29,8 @@ def create_companion_separation_blueprint(
         """Give each named RAW's edited JPEG companion its own photo.
 
         ``separated`` lists the RAW and new photo ids. ``skipped`` says why
-        each other photo was left alone.
+        each other photo was left alone. ``website_choices_saved`` is false
+        if a website choice had multiple filename matches or saving failed.
         """
         body = request.get_json(silent=True)
         photo_ids = body.get("photo_ids") if isinstance(body, dict) else None

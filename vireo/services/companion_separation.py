@@ -56,7 +56,7 @@ class SeparationResult:
 
     separated: dict[int, int]
     skipped: dict[int, str]
-    # False when the website's saved species choices could not be updated.
+    # False when website choices could not be saved or some matches were ambiguous.
     choices_saved: bool
 
 
@@ -66,7 +66,7 @@ def separate(
     """Split the edited JPEG companion off each photo in ``photo_ids``."""
     separated: dict[int, int] = {}
     skipped: dict[int, str] = {}
-    names: dict[str, int] = {}
+    names: dict[str, list[int]] = {}
     companions: dict[int, tuple[sqlite3.Row, Path]] = {}
     for photo_id in dict.fromkeys(photo_ids):
         try:
@@ -88,7 +88,7 @@ def separate(
             skipped[photo_id] = str(exc)
             continue
         separated[photo_id] = jpeg_id
-        names[path.name] = jpeg_id
+        names.setdefault(path.name, []).append(jpeg_id)
     return SeparationResult(separated, skipped, _repoint_choices(db, names))
 
 
@@ -181,22 +181,28 @@ def _carry_decisions(db: Database, raw_id: int, jpeg_id: int) -> None:
         db.photo_review.set_flag(raw_id, "none", verify_workspace=False)
 
 
-def _repoint_choices(db: Database, names: dict[str, int]) -> bool:
+def _repoint_choices(db: Database, names: dict[str, list[int]]) -> bool:
     """Point website choices that name a merged-away JPEG at its new photo.
 
     The choices file is outside the catalog, so a busy or unreadable file
     leaves the catalog's separation in place and is reported to the caller.
+    Missing IDs with multiple filename matches are left unresolved.
     """
     path = representative_feedback.location(db._db_path, db.catalog_key)
     if not names or not os.path.exists(path):
         return True
+    all_resolved = True
     try:
         with representative_feedback.edit(path) as data:
             for record in (*data.get("published", ()), *data["choices"]):
-                jpeg_id = names.get(record.get("filename"))
-                if jpeg_id is not None and db.photos.get(record["preferred"]) is None:
-                    record["preferred"] = jpeg_id
+                jpeg_ids = names.get(record.get("filename"))
+                if not jpeg_ids or db.photos.get(record["preferred"]) is not None:
+                    continue
+                if len(jpeg_ids) == 1:
+                    record["preferred"] = jpeg_ids[0]
+                else:
+                    all_resolved = False
     except (OSError, ValueError):
         log.exception("Could not update the website's species choices")
         return False
-    return True
+    return all_resolved

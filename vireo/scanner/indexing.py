@@ -510,6 +510,16 @@ class _FileIndexer:
         if file_meta and self.extract_full_metadata:
             updates.append("exif_data=?")
             update_params.append(json.dumps(file_meta))
+        elif file_meta and item.image_path.suffix.lower() in _COMPANION_JPEG_EXTENSIONS:
+            # Refresh the tag pairing reads, including on rows with a legacy
+            # empty marker, while keeping metadata from earlier full scans.
+            base = "CASE WHEN json_valid(exif_data) THEN exif_data ELSE '{}' END"
+            software = file_meta.get("EXIF", {}).get("Software")
+            if software is None:
+                updates.append(f"exif_data=json_remove({base}, '$.EXIF.Software')")
+            else:
+                updates.append(f"exif_data=json_set({base}, '$.EXIF.Software', json(?))")
+                update_params.append(json.dumps(software))
         elif file_meta:
             # Store minimal marker so we know ExifTool ran (even when
             # extract_full_metadata is off) — prevents perpetual retry
