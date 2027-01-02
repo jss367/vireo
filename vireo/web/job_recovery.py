@@ -201,7 +201,8 @@ def launch_for(row: JsonDict, workspace: int) -> Launch | None:
     body = {key: cfg[key] for key in fields.split()}
     if body.get("preparation_token") is None:
         body.pop("preparation_token", None)
-    return Launch(path, body, kind in INCREMENTAL)
+    whole_review = kind == "representatives" and cfg["species"] is None
+    return Launch(path, body, kind in INCREMENTAL or whole_review)
 
 
 def describe(rows: list[JsonDict], db: Database) -> None:

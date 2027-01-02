@@ -343,6 +343,8 @@ def test_species_photo_review_and_website_staging_read_as_prose():
     assert out["details"] == ["40 finalists compared", "3 photos unavailable or inconclusive"]
     out = describe_result("representatives", {"species": 1, "suggested": 0, "compared": 4, "unavailable": 0})
     assert out["summary"] == "1 species checked, no changes suggested"
+    out = describe_result("representatives", {"species": 12, "reused": 5, "compared": 9})
+    assert out["details"] == ["9 finalists compared", "Reused earlier results for 5 unchanged species"]
     assert describe_result("representatives", {"species": 0})["summary"] == "No confirmed species to compare"
     out = describe_result("website-updates", {"path": "/media/website-updates/abc.json", "count": 3})
     assert out["summary"] == "3 replacements staged for the website"

@@ -72,6 +72,21 @@ def test_refuse_unsafe_and_incomplete_history(app_and_db, kind, config):
     assert not db.job_history.followers("prior", kind)
 
 
+def test_only_whole_species_reviews_offer_resume(app_and_db):
+    app, db = app_and_db
+    seed(db, "representatives", {"species": None, "photos": None}, status="cancelled")
+    client = app.test_client()
+    row = client.get("/api/jobs/prior").json
+    assert row["recovery"] == {"restart": True, "resume": True}
+    row["config"]["species"] = "Northern Shoveler"
+    assert not recovery.launch_for(row, db.catalog_key).incremental
+    row["config"].update(species=None, photos=24)
+    assert recovery.launch_for(row, db.catalog_key) is None
+    child = client.post("/api/jobs/prior/restart", json={}).json["job_id"]
+    job = wait_for_job_via_client(client, child)
+    assert job["status"] == "completed" and job["parent_job_id"] == "prior"
+
+
 def test_recovery_respects_catalog_origin_and_terminal_status():
     row = dict(type="thumbnails", workspace_id=7, status="failed", origin="user", config={})
     assert recovery.launch_for(row, 7)
