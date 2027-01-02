@@ -1,19 +1,19 @@
 {
-  "notes": "https://github.com/jss367/vireo/releases/tag/v0.97.0",
+  "notes": "https://github.com/jss367/vireo/releases/tag/v0.98.0",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZS80SnJScUpEdU1rOFBCdDVDZXNlRWxpWDBxNmwydUhtT0phWG9RYmZ6TngyRHlESHM0TjFMNEtaRWgrZGdLWEgrUjJWMlkwK0Y5UjZoVU5RWkUwU2c0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODI5Njg5CWZpbGU6VmlyZW8uYXBwLnRhci5negp4bnhSekpqOVc1clZXRXpDT1AxNmhtc2tBRFAySDhNQTVjdFVjWnByRWJROEcwMjZDSVd6MlhJRWhDWXMwMnBFekxSNEJhZW5qY0F4QktudW81VVdDQT09Cg==",
-      "url": "https://github.com/jss367/vireo/releases/download/v0.97.0/Vireo_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZTh6ZVpYMmkzMHBidXpGMksyb2NUYXJvWm5YVHBiZDVHbHdUeUpsNG9udE41akp2L2szTW1yaHdFZzJmNkVQb0w0VkRkN1NIeVFCa3BXSURydGY5elFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODU1Mjk0CWZpbGU6VmlyZW8uYXBwLnRhci5negp1RzRXVFZzS0dpTnlqVysxeVRrU0tUamd3bTQydXdMNHZrRVV6Q1ROUVMvbXlYdS9VT2xXNEh1UkNKK0ZyaFcrV2dnUEk3R1FRZWl0UUZ4SmpCa2dDdz09Cg==",
+      "url": "https://github.com/jss367/vireo/releases/download/v0.98.0/Vireo_aarch64.app.tar.gz"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZXljVXp4OWJpcjU2WXA1dUwwdFAyWi83Um83NW1GUjZzZlVFS0tRQnVQWVdXc2JiYkhvV3hWajczYXZNWDNsSTRma1djT1VEM2tCRGFFL2c4Y2x5aUE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODI5OTM2CWZpbGU6VmlyZW9fMC45Ny4wX2FtZDY0LkFwcEltYWdlCnFOd2dJK0dtTUJFM0xVQXNvUFZOYWFjT0ZwVk55QWdYOXZtREYzZS9mdXd4OTlmYTB1VTdBZUhFM2pCemRvcHEzc01oK3BMOTlaeDkydGpISWNyakRnPT0K",
-      "url": "https://github.com/jss367/vireo/releases/download/v0.97.0/Vireo_0.97.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZTRrQ3V5S2xvYmdrMy9DS2dsek1XMFF1aWU0NUxnTkJhS2sxK0xDZ1UrRVArWXhOY2E1aDIreEs3cHI2YVQ1TEZGRUU3OG1VM3dYWWwwSUcvNytJaFE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODU2MTMxCWZpbGU6VmlyZW9fMC45OC4wX2FtZDY0LkFwcEltYWdlCktzampVaS9kQXFhWHFPdlAwbE5iSTA2QlRWOWxGV1hobUJiOEd1M2xKaW1UeVM1MmtpdGNpV0wrNE8zc2V4N3NCZFU1ZDcwMFVEVGZKYUZZc2JDb0JBPT0K",
+      "url": "https://github.com/jss367/vireo/releases/download/v0.98.0/Vireo_0.98.0_amd64.AppImage"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZTJMamFycjRYbTF5VytoYU9VWHYzR1BlZENVTUQ3MExUQUU5VzA0UVZGVnc4Z1B0MjdQbWorbXZQeUd5UStHUmtEOGZsdHNDWWN3V1c4R2ZDNnBRSXdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODI5ODMzCWZpbGU6VmlyZW9fMC45Ny4wX3g2NC1zZXR1cC5leGUKNTY5SVAzZjhsU3ZVTGxZRTZ5MlUyMGdPVzdwOU45WkhKUUk5blZBV1R4ajF5RFFDQVg0Zmt5L2hrSG14RHd4TmJwbUxVSkY3V1A1QXRoK1dCNGhSQ0E9PQo=",
-      "url": "https://github.com/jss367/vireo/releases/download/v0.97.0/Vireo_0.97.0_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZTlFd0xVSTZiNHpJMnhacHg0U21SeGR6Z3pCVDZ3R21ZVDdvdkdUb1lseC9MSE41QlFncHlFeHFDRzBjenI0NUw2K05yY0RnZzZhMmJzTyt3MXRZWVFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODU2MDUzCWZpbGU6VmlyZW9fMC45OC4wX3g2NC1zZXR1cC5leGUKWDk3VDR0VGpWUVlaVENuNWVPcVoxd1IvajN6VnA1VEVzMUFoc0dValZFTnV0NXFYVnlGTFBUdkZpcU1YUm1tWHRVWjJ2Qm9NcFBEc2FqOVVxQncxQ3c9PQo=",
+      "url": "https://github.com/jss367/vireo/releases/download/v0.98.0/Vireo_0.98.0_x64-setup.exe"
     }
   },
-  "pub_date": "2027-01-01T20:17:07Z",
-  "version": "0.97.0"
+  "pub_date": "2027-01-02T02:55:43Z",
+  "version": "0.98.0"
 }
