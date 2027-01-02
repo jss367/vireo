@@ -39,6 +39,7 @@ from repositories.identity_alternatives import (
     remap_identity_keyword_intents,
 )
 from repositories.photo_row_deletion import photo_row_deletion
+from sql_chunks import chunked
 
 # The columns a merge may carry from companion to primary.
 #
@@ -92,6 +93,18 @@ class CompanionPairingRepository:
             " ORDER BY folder_id, filename"
         ).fetchall()
 
+    def exif_software(self, photo_ids: list[int]) -> dict[int, str | None]:
+        """The stored EXIF ``Software`` value of each photo that exists."""
+        result: dict[int, str | None] = {}
+        for ids in chunked(photo_ids):
+            marks = ",".join("?" for _ in ids)
+            result.update(self.conn.execute(
+                "SELECT id, CASE WHEN json_valid(exif_data)"
+                " THEN json_extract(exif_data, '$.EXIF.Software') END"
+                f" FROM photos WHERE id IN ({marks})", ids,
+            ).fetchall())
+        return result
+
     # -- merging a companion row into its RAW --------------------------------
 
     def metadata_transfer_row(self, photo_id: int) -> sqlite3.Row | None:
@@ -117,6 +130,13 @@ class CompanionPairingRepository:
             (filename, primary_id),
         )
 
+    def release_companion(self, primary_id: int) -> None:
+        """Forget the primary's companion and the identity stored for it."""
+        self.conn.execute(
+            "UPDATE photos SET companion_path = NULL WHERE id = ?", (primary_id,),
+        )
+        self.delete_identities(primary_id)
+
     def detections_of(self, photo_id: int) -> list[sqlite3.Row]:
         """The photo's detections, with every column a re-key needs.
 
@@ -127,7 +147,7 @@ class CompanionPairingRepository:
         """
         return self.conn.execute(
             "SELECT d.id, d.detector_model, d.box_x, d.box_y, d.box_w, d.box_h,"
-            f" d.detector_confidence, d.category, {DETECTOR_CATEGORY_SQL} AS id_category"
+            f" d.detector_confidence, d.category, d.runtime_fingerprint, {DETECTOR_CATEGORY_SQL} AS id_category"
             " FROM detections d WHERE d.photo_id = ?",
             (photo_id,),
         ).fetchall()

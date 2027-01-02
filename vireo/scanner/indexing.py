@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from canonical_schema import EXIF_SUMMARY_COLUMNS
+from edited_jpeg import is_edited_export
 from image_loader import RAW_EXTENSIONS
 from metadata import exif_summary_columns
 from PIL import Image
@@ -80,6 +81,17 @@ class _IndexedFile:
     meta: _FileMetadata
     row_already_existed: bool
     prev_file_hash: str | None
+
+
+def _minimal_exif(file_meta: ExifMetadata) -> str:
+    """What ``exif_data`` holds when full metadata is off: that ExifTool ran.
+
+    An editor's export keeps its ``Software`` tag, which is what stops
+    pairing from folding it into a RAW (``scanner.companions``).
+    """
+    if not is_edited_export(file_meta):
+        return "{}"
+    return json.dumps({"EXIF": {"Software": file_meta["EXIF"]["Software"]}})
 
 
 class _CollectionMembership:
@@ -502,7 +514,7 @@ class _FileIndexer:
             # Store minimal marker so we know ExifTool ran (even when
             # extract_full_metadata is off) — prevents perpetual retry
             updates.append("exif_data=COALESCE(exif_data, ?)")
-            update_params.append("{}")
+            update_params.append(_minimal_exif(file_meta))
         if row_already_existed and (file_hash is not None or file_size == 0):
             # add_photo is INSERT OR IGNORE, so the fresh stat values it
             # was passed never reach an existing row. Without these the

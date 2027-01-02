@@ -13,6 +13,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from canonical_schema import EXIF_SUMMARY_COLUMNS
+from edited_jpeg import is_editor_software
 from preview_cache import (
     catalog_masks_directory,
     cleanup_cached_files_for_deleted_photos,
@@ -70,6 +71,26 @@ _COMPANION_RAW_EXTENSIONS = frozenset(
 
 
 _COMPANION_JPEG_EXTENSIONS = frozenset({".jpg", ".jpeg"})
+
+
+def _mark_edited_jpegs(db: Database, groups: Iterable[list[PairingRow]]) -> None:
+    """Set ``edited`` on the cataloged JPEGs a photo editor exported.
+
+    Only JPEGs beside a RAW with no companion are looked up: an existing
+    pair stands whatever its JPEG is, and the lookup reads stored EXIF.
+    """
+    jpegs = {
+        member["id"]: member
+        for members in groups
+        if any(
+            m["extension"] in _COMPANION_RAW_EXTENSIONS and m["companion_path"] is None
+            for m in members
+        )
+        for member in members
+        if member["extension"] in _COMPANION_JPEG_EXTENSIONS and member["id"] is not None
+    }
+    for photo_id, software in db.companion_pairing.exif_software(list(jpegs)).items():
+        jpegs[photo_id]["edited"] = is_editor_software(software)
 
 
 def _pairing_rows_for_stem(db: Database, folder_id: int, stem: str) -> list[PairingRow]:
@@ -158,6 +179,9 @@ def _pick_compatible_raw_jpeg_pairs(
     pass instead of the newer set being starved by the reinserted older
     companion).
 
+    A JPEG marked ``edited`` is the photographer's finished version and stays
+    a photo of its own, unless a RAW already holds it as its companion.
+
     A member may be a JPEG file the scan has not cataloged yet (``id`` is
     None; see ``_CompanionGroups.resolve_companion_group``), so the scan decides
     before inserting it whether it becomes a photo or a companion.
@@ -214,6 +238,7 @@ def _pick_compatible_raw_jpeg_pairs(
     free_jpegs = [
         j for j in jpegs
         if j["filename"] not in claimed and j["filename"] not in taken
+        and not j.get("edited")
     ]
     for raw, jpeg in _max_raw_jpeg_matching(unpaired_raws, free_jpegs):
         pairs.append((raw, jpeg))
@@ -221,7 +246,9 @@ def _pick_compatible_raw_jpeg_pairs(
 
     if not pairs and log_conflicts:
         unmatched_raws = [r for r in raws if r["companion_path"] is None]
-        unmatched_jpegs = [j for j in jpegs if j["filename"] not in claimed]
+        unmatched_jpegs = [
+            j for j in jpegs if j["filename"] not in claimed and not j.get("edited")
+        ]
         if unmatched_raws and unmatched_jpegs:
             log.info(
                 "Not pairing same-stem RAW and JPEG with conflicting "
@@ -363,17 +390,53 @@ def _carry_prediction_reviews_to_survivors(db: Database, old_id: int, new_id: in
     db.companion_pairing.carry_prediction_reviews_to_survivors(old_id, new_id)
 
 
+# A camera JPEG is a few pixels smaller than its RAW's sensor area. Anything
+# further from the RAW's size is a crop, or cannot be told from one.
+_SAME_FRAME_SIZE_TOLERANCE = 0.05
+
+
+def _shows_same_frame(raw: ColumnRow, jpeg: ColumnRow) -> bool:
+    """False when the two files' pixel sizes say they cover different frames.
+
+    Sides are compared longest to longest, because one file may store its
+    pixels rotated. An unknown size is no evidence of a crop.
+    """
+    sizes = [sorted((row["width"] or 0, row["height"] or 0)) for row in (raw, jpeg)]
+    if not sizes[0][0] or not sizes[1][0]:
+        return True
+    return all(
+        abs(a - b) <= _SAME_FRAME_SIZE_TOLERANCE * max(a, b)
+        for a, b in zip(*sizes, strict=True)
+    )
+
+
 def _rekey_companion_detections_onto_primary(
     db: Database, primary: Mapping[str, Any], companion: Mapping[str, Any],
+    *, same_frame: bool = True,
 ) -> None:
     """Transfer detections (and their cascaded predictions) from companion to primary.
 
+    Boxes are fractions of the frame they were measured on. Without
+    ``same_frame`` they would land on the wrong part of the RAW and read as
+    extra animals, so only whole-frame detections move; the rest go with the
+    companion row, and the next detector run measures the RAW itself.
+    """
+    moving = [
+        det for det in db.companion_pairing.detections_of(companion["id"])
+        if same_frame or det["detector_model"] == "full-image"
+    ]
+    rekey_detections(db, moving, primary["id"])
+
+
+def rekey_detections(db: Database, moving: Iterable[sqlite3.Row], photo_id: int) -> None:
+    """Move ``moving`` (``detections_of`` rows) and what hangs off them to ``photo_id``.
+
     Detection IDs are content-addressed on (photo_id, detector_model, box,
     category) — see vireo/detection_id.py. A bare `UPDATE photo_id` would
-    leave the row's `id` column stale (still hashed against the companion's
-    photo_id); a later detector run on the primary that produced the same
+    leave the row's `id` column stale (still hashed against the previous
+    photo_id); a later detector run on the new photo that produced the same
     box would then either collide on the stale id (if SQLite reused the
-    companion's rowid for a new photo) or, more commonly, never match and
+    previous photo's rowid for a new photo) or, more commonly, never match and
     so the stale row would be reaped by the stale-cleanup DELETE in
     `db.detections.upsert_rows`, cascading away its predictions. Recompute
     the id, redirect predictions to the new id, then drop the stale row.
@@ -381,21 +444,20 @@ def _rekey_companion_detections_onto_primary(
     from detection_id import detection_id as _detection_id
 
     pairing = db.companion_pairing
-    moving = pairing.detections_of(companion["id"])
     for det in moving:
         new_id = _detection_id(
-            primary["id"], det["detector_model"],
+            photo_id, det["detector_model"],
             (det["box_x"], det["box_y"], det["box_w"], det["box_h"]),
             det["id_category"],
         )
         if new_id == det["id"]:
             # Cannot happen in practice (photo_id changed) but defensive.
-            pairing.move_detection(det["id"], primary["id"])
+            pairing.move_detection(det["id"], photo_id)
             continue
-        # Insert the row under the new id. If the primary already has a
+        # Insert the row under the new id. If the photo already has a
         # detection for the same (model, box, category), the UPSERT no-ops
-        # and we just discard the companion's row below.
-        pairing.insert_rekeyed_detection(new_id, primary["id"], det)
+        # and we just discard the moving row below.
+        pairing.insert_rekeyed_detection(new_id, photo_id, det)
         # Redirect predictions to the new detection id. ON CONFLICT in
         # predictions is unlikely (would require the primary already had
         # a prediction for this species against the same detection) but
@@ -599,7 +661,10 @@ def _merge_companion_into_primary(
             post_commit_fs_actions, primary, vireo_dir, thumb_cache_dir,
         )
 
-    _rekey_companion_detections_onto_primary(db, primary, companion)
+    _rekey_companion_detections_onto_primary(
+        db, primary, companion,
+        same_frame=_shows_same_frame(primary_full, companion_full),
+    )
     _transfer_companion_pending_changes(db, primary, companion)
     _transfer_companion_inat_submissions(db, primary, companion)
     _transfer_companion_edit_recipe(
@@ -712,6 +777,7 @@ def _pair_raw_jpeg_companions(
     RAW arrived, or a pair left pending.
     """
     groups = _group_photos_by_folder_and_stem(db)
+    _mark_edited_jpegs(db, groups.values())
 
     # Filesystem changes are collected here and executed only after
     # commit_with_retry succeeds. All pairs share one transaction, so a

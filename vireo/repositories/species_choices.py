@@ -217,6 +217,11 @@ class SpeciesChoiceRepository:
                 _, contradicted = split_contradictions(surviving)
                 self.delete_comparisons(contradicted)
 
+    def move_photo(self, source: int, target: int) -> None:
+        """Move highlights and choices from ``source`` to ``target``; both photos stay."""
+        self.remap_photos({source: target})
+        self.conn.execute("DELETE FROM species_representatives WHERE photo_id = ?", (source,))
+
     def relabel_plan(
         self, species: str, moving: set[int],
     ) -> dict[int, list[dict[str, Any]]]:

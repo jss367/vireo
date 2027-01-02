@@ -20,6 +20,7 @@ import logging
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+from edited_jpeg import is_edited_export
 from metadata import exif_summary_columns
 from scanner.companion_keep import _apply_companion_gap_fill, _companion_columns, _lock_companion_owner
 from scanner.companions import (
@@ -27,6 +28,7 @@ from scanner.companions import (
     _COMPANION_RAW_EXTENSIONS,
     _companions_compatible,
     _defer_primary_display_cache_invalidation,
+    _mark_edited_jpegs,
     _pairing_rows_for_stem,
     _pick_compatible_raw_jpeg_pairs,
     _run_post_commit_fs_actions,
@@ -139,6 +141,7 @@ class _CompanionGroups:
             if item.image_path.name not in cataloged
         )
         members.sort(key=lambda m: m["filename"])
+        _mark_edited_jpegs(self.db, [members])
         owners = {
             jpeg["filename"]: raw
             for raw, jpeg in _pick_compatible_raw_jpeg_pairs(
@@ -168,6 +171,7 @@ class _CompanionGroups:
             "camera_make": summary.get("camera_make"),
             "camera_model": summary.get("camera_model"),
             "companion_path": None,
+            "edited": is_edited_export(file_meta),
         }
 
     def _attach_companion(self, item: _IndexedFile, owner: PairingRow) -> bool:

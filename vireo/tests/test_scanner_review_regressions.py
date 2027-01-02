@@ -206,6 +206,8 @@ def test_stale_companion_pair_never_writes_reports_or_cleans(missing):
         "IdentityMergeConflict": type("IdentityMergeConflict", (ValueError,), {}),
         "log": SimpleNamespace(warning=lambda *args: events.append("warning")),
         "_group_photos_by_folder_and_stem": lambda _: {(5, "invented"): [primary, companion]},
+        "_mark_edited_jpegs": lambda *_args: None,
+        "_shows_same_frame": lambda *_args: True,
         "_pick_compatible_raw_jpeg_pairs": lambda _: [(primary, companion)],
         "catalog_masks_directory": lambda _: "/invented/masks",
         "_defer_companion_derivative_cleanup": lambda *a, **k: actions.append("cleanup"),
