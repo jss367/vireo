@@ -14,6 +14,7 @@ from threading import Lock
 
 import capture_time_copies
 import capture_time_verification as verification
+from capture_time_shift import Shift, companion_shift
 from metadata import _exiftool_command, extract_metadata
 try:
     from .proc import no_window_kwargs
@@ -319,12 +320,18 @@ def build_capture_time_preview(photos, *, mode, target_offset=None, shift_minute
     }
 
 
-def _shift_args(minutes):
+def _shift_args(shift):
     """Shift the camera's own dates. ``capture_time_copies`` sets the XMP and IPTC copies."""
-    op = "+=" if minutes >= 0 else "-="
-    total = abs(int(minutes))
-    hours, mins = divmod(total, 60)
-    return [f"-{group}:AllDates{op}0:0:0 {hours}:{mins}:0" for group in ("EXIF", "QuickTime")]
+    dates = shift.by_tag()
+    if len(set(dates.values())) == 1:
+        dates = {"AllDates": shift.taken}
+    args = []
+    for tag, minutes in dates.items():
+        if minutes:
+            hours, mins = divmod(abs(int(minutes)), 60)
+            op = "+=" if minutes > 0 else "-="
+            args.extend(f"-{group}:{tag}{op}0:0:0 {hours}:{mins}:0" for group in ("EXIF", "QuickTime"))
+    return args
 
 
 def _photo_paths(db, photo):
@@ -375,17 +382,15 @@ def _corrected_row(verified, primary):
     return updates, params
 
 
-def _capture_time_command(exiftool, paths, photo_shift, target_offset_str, copies=()):
+def _capture_time_command(exiftool, paths, shift, copies=()):
     """Always request ExifTool's original. Cleanup follows verification and commit."""
-    cmd = [exiftool]
-    if photo_shift:
-        cmd.extend(_shift_args(photo_shift))
-    if target_offset_str:
+    cmd = [exiftool, *_shift_args(shift)]
+    if shift.target:
         cmd.extend(
             [
-                f"-OffsetTime={target_offset_str}",
-                f"-OffsetTimeOriginal={target_offset_str}",
-                f"-OffsetTimeDigitized={target_offset_str}",
+                f"-OffsetTime={shift.target}",
+                f"-OffsetTimeOriginal={shift.target}",
+                f"-OffsetTimeDigitized={shift.target}",
             ]
         )
     cmd.extend(copies)
@@ -422,30 +427,38 @@ def _write_capture_time(db, exiftool, photo, paths, catalog_paths, shift, nas=No
     """
     minutes, target = shift
     primary = paths[0] == catalog_paths[0]
-    # A shared shift preserves the instant only for files with the same
-    # starting offset. Check companions before ExifTool touches either file.
-    before = parse_offset_minutes(_capture_offset(photo))
+    reviewed = Shift.same(minutes, target)
+    # When the photo keeps its moment of capture, the file beside it must end
+    # at the same time, whatever clock time and offset it starts with.
+    taken, offset = _capture_datetime(photo), _capture_offset(photo)
+    before = parse_offset_minutes(offset)
     preserve = target and before is not None and parse_offset_minutes(target) == before + minutes
+
+    def shift_for(path, source):
+        if path == catalog_paths[0] or not preserve:
+            return reviewed
+        try:
+            return companion_shift(capture_time_copies.split(source.fields)[0], (taken, offset), minutes, target)
+        except ValueError as exc:
+            raise ValueError(f"Could not correct {source.path}. {exc}") from exc
 
     def rewrite(files):
         """Correct and verify ``files``: where to find each of ``paths``."""
         sources = [
-            verification.preflight(
-                exiftool, file, photo["file_hash"], _capture_datetime(photo), _capture_offset(photo))
-            if path == catalog_paths[0] else verification.preflight(
-                exiftool, file, expected_offset=_capture_offset(photo) if preserve else None
-            )
+            verification.preflight(exiftool, file, photo["file_hash"], taken, offset)
+            if path == catalog_paths[0] else verification.preflight(exiftool, file)
             for path, file in zip(paths, files, strict=True)
         ]
+        shifts = [shift_for(path, source) for path, source in zip(paths, sources, strict=True)]
         log.info("Running ExifTool capture-time adjustment for photo %s on %d file(s)", photo["id"], len(files))
         # An edited JPEG carries copies of its dates that its RAW does not.
         groups = {}
-        for source in sources:
-            copies = tuple(capture_time_copies.write_args(source.fields, minutes, target))
-            groups.setdefault(copies, []).append(source.path)
-        for copies, group in groups.items():
-            _run_exiftool(_capture_time_command(exiftool, group, minutes, target, copies))
-        return [verification.verify(exiftool, source, minutes, target) for source in sources]
+        for source, each in zip(sources, shifts, strict=True):
+            copies = tuple(capture_time_copies.write_args(source.fields, each))
+            groups.setdefault((each, copies), []).append(source.path)
+        for (each, copies), group in groups.items():
+            _run_exiftool(_capture_time_command(exiftool, group, each, copies))
+        return [verification.verify(exiftool, source, each) for source, each in zip(sources, shifts, strict=True)]
 
     remote = nas is not None and nas.covers(paths)
     with nas.corrected(paths, rewrite) if remote else nullcontext(rewrite(paths)) as checks:

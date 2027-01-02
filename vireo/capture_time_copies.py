@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import timedelta
+
+from capture_time_shift import EXIF_FORMAT, Shift, exif_dates, zone_of
 
 log = logging.getLogger(__name__)
-
-EXIF_FORMAT = "%Y:%m:%d %H:%M:%S"
 
 _TAKEN = ("DateTimeOriginal", "CreateDate")
 _DIGITIZED = ("CreateDate", "DateTimeOriginal")
@@ -47,9 +47,6 @@ _CURRENT_DIGEST = "File:CurrentIPTCDigest"
 _NAMES = (*_XMP, *(name for pair in _IPTC for name in pair), _DIGEST, _CURRENT_DIGEST)
 READ_ARGS = tuple(f"-{name}" for name in _NAMES)
 
-_OFFSET_TAGS = {"DateTimeOriginal": "OffsetTimeOriginal", "CreateDate": "OffsetTimeDigitized",
-                "ModifyDate": "OffsetTime"}
-_OFFSET = re.compile(r"Z|[+-]\d\d:\d\d")
 _DATE = re.compile(
     r"(?P<clock>\d{4}:\d\d:\d\d(?: \d\d:\d\d(?::\d\d)?)?)(?P<fraction>\.\d+)?(?P<offset>Z|[+-]\d\d:\d\d)?")
 
@@ -71,55 +68,31 @@ def split(fields: dict) -> tuple[dict, dict[str, list[str]]]:
     return rest, copies
 
 
-def _zone(offset: str) -> timezone:
-    if offset == "Z":
-        return UTC
-    minutes = int(offset[1:3]) * 60 + int(offset[4:6])
-    return timezone(timedelta(minutes=-minutes if offset[0] == "-" else minutes))
-
-
-def _exif_dates(rest: dict, sources: tuple[str, ...]) -> list[tuple[datetime, str | None]]:
-    """Each EXIF date in ``sources`` with its UTC offset.
-
-    A file can hold several dates of one name, such as the main image's and
-    its thumbnail's, and a copy can repeat any of them.
-    """
-    tags: dict[str, list[str]] = {}
-    for key, value in rest.items():
-        tags.setdefault(key.rsplit(":", 1)[-1], []).append(value)
-    dates = []
-    for source in sources:
-        zones = [zone for tag in (_OFFSET_TAGS[source], *_OFFSET_TAGS.values()) for zone in tags.get(tag, [])]
-        zone = next((zone for zone in zones if zone and _OFFSET.fullmatch(zone)), None)
-        dates.extend((datetime.strptime(value, EXIF_FORMAT), zone) for value in tags.get(source, []) if value)
-    return dates
-
-
-def _followed(value: str, rest: dict, sources: tuple[str, ...], minutes: int, target: str | None) -> str | None:
+def _followed(value: str, rest: dict, sources: tuple[str, ...], shift: Shift) -> str | None:
     """``value`` after the correction, or None when it does not repeat an EXIF date."""
     match = _DATE.fullmatch(value)
     if not match:
         return None
     clock, fraction, offset = match["clock"], match["fraction"] or "", match["offset"]
-    for taken, zone in _exif_dates(rest, sources):
+    for tag, taken, zone in exif_dates(rest, sources):
         readings = [taken]
         if offset and zone:
-            readings.append(taken.replace(tzinfo=_zone(zone)).astimezone(_zone(offset)))
+            readings.append(taken.replace(tzinfo=zone_of(zone)).astimezone(zone_of(offset)))
         # A copy can leave out the seconds or the time, so compare what it has.
         if any(reading.strftime(EXIF_FORMAT).startswith(clock) for reading in readings):
-            corrected = (taken + timedelta(minutes=minutes)).strftime(EXIF_FORMAT)[:len(clock)]
-            return corrected + fraction + ((target or zone or offset) if offset else "")
+            corrected = (taken + timedelta(minutes=shift.by_tag()[tag])).strftime(EXIF_FORMAT)[:len(clock)]
+            return corrected + fraction + ((shift.target or zone or offset) if offset else "")
     return None
 
 
-def plan(fields: dict, minutes: int, target: str | None) -> dict[str, str]:
+def plan(fields: dict, shift: Shift) -> dict[str, str]:
     """The copies to write, and their new values, for one file's ``fields``."""
     rest, found = split(fields)
     copies = {name: values[0] for name, values in found.items() if len(values) == 1}
     planned: dict[str, str] = {}
     for name, sources in _XMP.items():
         value = copies.get(name)
-        if value and (new := _followed(value, rest, sources, minutes, target)):
+        if value and (new := _followed(value, rest, sources, shift)):
             planned[name] = new
     for (date_name, time_name), sources in _IPTC.items():
         date, time = copies.get(date_name), copies.get(time_name)
@@ -128,7 +101,7 @@ def plan(fields: dict, minutes: int, target: str | None) -> dict[str, str]:
         if time and time[-6:-5] not in ("+", "-"):
             # ExifTool would add this computer's offset to a time without one.
             continue
-        new = _followed(f"{date} {time}" if time else date, rest, sources, minutes, target)
+        new = _followed(f"{date} {time}" if time else date, rest, sources, shift)
         if new:
             planned.update(zip((date_name, time_name), new.split(" "), strict=False))
     left = sorted(name for name in found if name not in planned and name not in (_DIGEST, _CURRENT_DIGEST))
@@ -137,18 +110,18 @@ def plan(fields: dict, minutes: int, target: str | None) -> dict[str, str]:
     return {name: value for name, value in planned.items() if value != copies[name]}
 
 
-def write_args(fields: dict, minutes: int, target: str | None) -> list[str]:
+def write_args(fields: dict, shift: Shift) -> list[str]:
     """ExifTool arguments that carry ``plan`` out."""
-    planned = plan(fields, minutes, target)
+    planned = plan(fields, shift)
     args = [f"-{name}={value}" for name, value in planned.items()]
     if _DIGEST in split(fields)[1] and any(name.startswith("IPTC:") for name in planned):
         args.append(f"-{_DIGEST}=new")
     return args
 
 
-def verify(before: dict, after: dict, minutes: int, target: str | None) -> None:
+def verify(before: dict, after: dict, shift: Shift) -> None:
     """Every planned copy has its new value, and nothing else changed."""
-    planned = plan(before, minutes, target)
+    planned = plan(before, shift)
     old, new = split(before)[1], split(after)[1]
     expected = {**old, **{name: [value] for name, value in planned.items()}}
     if any(name.startswith("IPTC:") for name in planned):
