@@ -1,6 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import BirdBenchmark from '../../components/BirdBenchmark.astro';
+import MaskBenchmark from '../../components/MaskBenchmark.astro';
 
 const source = 'https://github.com/jss367/vireo/blob/5787fddc9c665112debd71d937088343c9fb3279/docs/';
 const throughput = source + 'investigations/subject-feature-extraction-throughput.md';
@@ -66,6 +67,7 @@ const studies = [
       <nav aria-label="Benchmark sections">
         <a href="#identification">Bird identification ↓</a>
         <a href="#processing">Processing time ↓</a>
+        <a href="#sam3">Subject masks ↓</a>
         <a href="#studies">Detection through editing ↓</a>
       </nav>
     </div>
@@ -102,6 +104,8 @@ const studies = [
         <a href={throughput}>Read the timing study ↗</a></p>
     </div>
   </section>
+
+  <MaskBenchmark />
 
   <section class="section container" id="studies">
     <p class="eyebrow">Other field tests · October–December 2026</p>
