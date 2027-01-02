@@ -32,7 +32,7 @@ def decode_failure_is_lasting(path, expected_size=None):
     transaction held.
     """
     root, reachable = volume_reachability.photo_sources.check(path)
-    if root is None:
+    if root is None or _is_system_drive(root):
         return True
     if not reachable:
         return False
@@ -56,6 +56,12 @@ def decode_failure_is_lasting(path, expected_size=None):
             return True
     log.info("%s decodes after an earlier failed read; not marked as unreadable", path)
     return False
+
+
+def _is_system_drive(root):
+    """Whether a mount root is the drive Windows runs from, which cannot disconnect."""
+    drive = os.environ.get("SYSTEMDRIVE", "")
+    return bool(drive) and root.rstrip("/\\").upper() == drive.upper()
 
 
 def _decoded_size(path, data):

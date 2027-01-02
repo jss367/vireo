@@ -145,6 +145,16 @@ def test_a_file_on_this_computer_is_not_read_again(tmp_path, decoder, monkeypatc
     assert decoder.read == []
 
 
+@pytest.mark.parametrize("drive, lasting", [("C:/", True), ("Z:/", False)])
+def test_the_windows_system_drive_counts_as_this_computer(tmp_path, photo_share, decoder, monkeypatch, drive, lasting):
+    """Every Windows path has a drive letter, so each one looks like a mount."""
+    import volume_reachability
+
+    monkeypatch.setenv("SYSTEMDRIVE", "C:")
+    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", lambda path: ([drive], True))
+    assert decode_failures.decode_failure_is_lasting(_raw(tmp_path)) == lasting
+
+
 def test_jpegs_are_checked_too(tmp_path, photo_share):
     path = tmp_path / "bird.jpg"
     Image.effect_noise((64, 48), 90).convert("RGB").save(path)
