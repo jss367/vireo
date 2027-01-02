@@ -258,6 +258,27 @@ def test_palette_filters_by_query(live_server, page):
     page.wait_for_selector(".cmd-palette-result[data-nav-id='duplicates']", timeout=2000)
 
 
+def test_palette_finds_pages_by_hidden_descriptions(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    page.keyboard.press("ControlOrMeta+K")
+    process = page.locator('.cmd-palette-result[data-nav-id="pipeline"]')
+    expect(process).to_contain_text("Process")
+    expect(page.locator("#cmdPaletteResults .cmd-palette-detail")).to_have_count(0)
+    expect(process.locator(".cmd-palette-result-pinned")).to_be_visible()
+    expect(process.locator(".nav-command-keys")).to_be_visible()
+
+    search = page.locator("#cmdPaletteInput")
+    search.fill("analyze photos")
+    expect(page.locator(".cmd-palette-result.selected")).to_have_attribute("data-nav-id", "pipeline")
+    expect(process).not_to_contain_text("Analyze photos")
+    page.locator("#cmdPaletteWholeWordBtn").click()
+    expect(process).to_be_visible()
+    page.locator("#cmdPaletteMatchCaseBtn").click()
+    expect(process).to_have_count(0)
+    search.fill("Analyze photos")
+    expect(process).to_be_visible()
+
+
 def test_palette_enter_navigates(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/library")
@@ -784,9 +805,11 @@ def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, pag
         expect(selected).to_have_attribute("data-nav-id", result)
         if query == "compare":
             expect(selected).to_contain_text("Select at least two photos in Browse")
-            expect(page.locator('[data-nav-id="id_conflicts"].cmd-palette-result')).to_contain_text(
-                "Compare species predictions"
-            )
+            conflicts = page.locator('[data-nav-id="id_conflicts"].cmd-palette-result')
+            expect(conflicts).to_contain_text("ID Conflicts")
+            expect(conflicts.locator(".cmd-palette-detail")).to_have_count(0)
+        if query == "Show Edit History":
+            expect(selected).to_contain_text("Open in the bottom panel")
 
 
 def _choose_task(page, query):
@@ -820,6 +843,10 @@ def test_palette_reveals_history_from_the_lightbox(live_server, page):
     page.goto(url)
     page.locator(".lv-card").first.dblclick()
     expect(page.locator("#lightboxOverlay")).to_be_visible()
+    page.keyboard.press("ControlOrMeta+K")
+    page.fill("#cmdPaletteInput", "export")
+    expect(page.locator(".cmd-palette-result.selected .cmd-palette-detail")).to_have_text("Export the current photo")
+    page.keyboard.press("Escape")
     _choose_task(page, "recent actions")
     expect(page.locator("#lightboxOverlay")).to_be_hidden()
     expect(page.locator("#bottomPanel.open #bpHistory")).to_be_visible()
@@ -829,12 +856,21 @@ def test_palette_reveals_history_from_the_lightbox(live_server, page):
 def test_palette_uses_current_photo_selection(live_server, page):
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
+    cards.first.locator("button").first.focus()
+    page.keyboard.press("ControlOrMeta+K")
+    page.fill("#cmdPaletteInput", "export")
+    detail = page.locator(".cmd-palette-result.selected .cmd-palette-detail")
+    expect(detail).to_have_text("Preview selected photos or the current view")
+    page.keyboard.press("Escape")
     cards.nth(0).click()
     cards.nth(1).click(modifiers=["Shift"])
     _choose_task(page, "compare")
     expect(page.locator("#browseCompareCount")).to_have_text("1-2 of 2")
     page.keyboard.press("Escape")
-    _choose_task(page, "export")
+    page.keyboard.press("ControlOrMeta+K")
+    page.fill("#cmdPaletteInput", "export")
+    expect(detail).to_have_text("2 selected")
+    page.keyboard.press("Enter")
     expect(page.locator("#dialogBody")).to_contain_text("2 photos")
     expect(page.locator("#exportSubmitBtn")).to_have_text("Check export")
 

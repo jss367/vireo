@@ -7,7 +7,6 @@ interface NavPage {
   href: string;
   keywords?: string;
   aliases?: string[];
-  description?: string;
 }
 interface NavTabState {
   workspace_id: number | null;

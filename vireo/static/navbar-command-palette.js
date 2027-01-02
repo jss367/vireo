@@ -1,42 +1,44 @@
 import { appendNavigationKeys } from './navbar-tab-reorder-hotkeys.js';
-import { handleNativeMenuCommand, nativeMenuActivePhotoIds, showBottomPanel, showToast } from './navbar-shared-helpers.js';
+import {
+  handleNativeMenuCommand, nativeMenuActivePhotoIds, nativeMenuLightboxOpen, showBottomPanel, showToast,
+} from './navbar-shared-helpers.js';
 import { createPageSearch } from './navbar-page-search.js';
 import { closeCommandPalette, revealCommandPalette } from './navbar-command-palette-open.js';
 import {
   NAV_ALL_PAGES, NAV_DEFAULT_TABS, _navTabs, currentPageId, navigateToPage,
 } from './navbar-tabs.js';
 
-// Enrich the library's pages locally. Tasks can open dialogs and should
-// never appear as pinnable tabs or displace a page in the unfiltered list.
-/** @type {Record<string, {description: string, aliases: string[]}>} */
-const pageTasks = {
-  pipeline: {description: 'Analyze photos and group encounters', aliases: ['classify', 'classification', 'pipeline']},
-  library_tools: {description: 'Manage folders and local copies', aliases: ['folders', 'folder']},
-  location_review: {description: 'Assign places by coordinates or capture time', aliases: ['geotag', 'geotagging', 'GPS', 'GPX']},
-  review: {description: 'Confirm or correct suggested species', aliases: ['review species', 'species predictions', 'correct species']},
-  pipeline_review: {description: 'Organize encounters and bursts', aliases: ['review', 'encounters', 'bursts', 'classic review']},
-  pipeline_rapid_review: {description: 'Stage picks and rejects one burst at a time', aliases: ['quick review', 'burst picks']},
-  cull: {description: 'Choose which photos to keep for each species', aliases: ['keepers', 'culling', 'review keepers', 'by species', 'review by species']},
-  move: {description: 'Organize photos and folders', aliases: ['move']},
-  id_conflicts: {description: 'Compare species predictions with keywords', aliases: ['compare species predictions', 'compare species', 'review disagreements']},
+// Page descriptions are search terms. Only actions display extra detail.
+/** @type {Record<string, string[]>} */
+const pageAliases = {
+  pipeline: ['Analyze photos and group encounters', 'classify', 'classification', 'pipeline'],
+  library_tools: ['Manage folders and local copies', 'folders', 'folder'],
+  location_review: ['Assign places by coordinates or capture time', 'geotag', 'geotagging', 'GPS', 'GPX'],
+  review: ['Confirm or correct suggested species', 'review species', 'species predictions', 'correct species'],
+  pipeline_review: ['Organize encounters and bursts', 'review', 'encounters', 'bursts', 'classic review'],
+  pipeline_rapid_review: ['Stage picks and rejects one burst at a time', 'quick review', 'burst picks'],
+  cull: ['Choose which photos to keep for each species', 'keepers', 'culling', 'review keepers', 'by species', 'review by species'],
+  move: ['Organize photos and folders', 'move'],
+  id_conflicts: ['Compare species predictions with keywords', 'compare species predictions', 'compare species', 'review disagreements'],
 };
 
 const videoTask = {id: 'videos', label: 'Manage videos', href: '/library?panel=videos', aliases: ['video', 'videos', 'clips']};
 
-/** @typedef {NavPage & {panel?: 'history' | 'jobs' | 'logs'}} PaletteItem */
+/** @typedef {NavPage & {detail?: string, panel?: 'history' | 'jobs' | 'logs'}} PaletteItem */
 
+// Actions appear only in search results and cannot be pinned.
 /** @type {PaletteItem[]} */
 const tasks = [
   videoTask,
   {id: 'show_history', label: 'Show Edit History', href: '#bpHistory', panel: 'history',
-    description: 'Open in the bottom panel', aliases: ['history', 'edits', 'undo', 'recent actions']},
+    detail: 'Open in the bottom panel', aliases: ['history', 'edits', 'undo', 'recent actions']},
   {id: 'show_jobs', label: 'Show Jobs', href: '#bpJobs', panel: 'jobs',
-    description: 'Open in the bottom panel', aliases: ['jobs panel']},
+    detail: 'Open in the bottom panel', aliases: ['jobs panel']},
   {id: 'show_logs', label: 'Show Logs', href: '#bpLogs', panel: 'logs',
-    description: 'Open in the bottom panel', aliases: ['logs panel']},
+    detail: 'Open in the bottom panel', aliases: ['logs panel']},
   {id: 'backups', label: 'Catalog backups', href: '/settings#catalogBackupsSection', aliases: ['backup', 'backups', 'restore catalog']},
   {id: 'sync', label: 'Review pending changes', href: '/library?panel=sync', aliases: ['sync', 'sync metadata', 'metadata sync'],
-    description: 'Preview changes before syncing metadata'},
+    detail: 'Preview changes before syncing metadata'},
   {id: 'export', label: 'Export photos', href: '/browse', aliases: ['export', 'export selected photos']},
   {id: 'compare', label: 'Compare in pairs', href: '/browse', aliases: ['compare', 'compare selected photos', 'compare frames', 'side by side']},
   {id: 'rank', label: 'Rank these photos', href: '/browse', aliases: ['best batch', 'rank this batch', 'rank this burst', 'rank related frames', 'rank', 'rank selection', 'review ranked photos']},
@@ -45,18 +47,25 @@ const tasks = [
 
 /** @param {NavPage[]} pages */
 function palettePages(pages) {
-  return pages.map(page => ({...page, ...pageTasks[page.id]}));
+  return pages.map(page => {
+    const aliases = pageAliases[page.id];
+    return aliases ? {...page, aliases: [...(page.aliases || []), ...aliases]} : page;
+  });
 }
 
 // Read the count once before showing the overlay, which blocks photo commands.
 // Never retain photo IDs across invocations or use this count to execute one.
 let browseCount = 0;
 
-/** @param {NavPage} page */
+/** @param {PaletteItem} page */
 function taskDescription(page) {
-  if (!['export', 'compare', 'rank', 'burst'].includes(page.id)) return page.description;
+  if (!['export', 'compare', 'rank', 'burst'].includes(page.id)) return page.detail;
   const minimum = page.id === 'compare' || page.id === 'burst' ? 2 : 1;
-  if (page.id === 'export' && location.pathname === '/library') return 'Preview selected photos or the current view';
+  if (page.id === 'export' && location.pathname === '/library') {
+    if (nativeMenuLightboxOpen()) return 'Export the current photo';
+    const count = browseCount && Vireo.pageHook('getExportSelectionCount')?.();
+    return count ? count.toLocaleString() + ' selected' : 'Preview selected photos or the current view';
+  }
   if (page.id === 'export' && /^\/edit\//.test(location.pathname)) return 'Export the current edit';
   if (browseCount < minimum) {
     if (page.id === 'rank') return 'Best Batch · Select photos in Browse to rank similar frames';
