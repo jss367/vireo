@@ -123,3 +123,42 @@ def test_number_row_layout_and_keypad_with_num_lock_off(spot_check):
     keydown('PageDown', 'Numpad3')
     expect(page.locator('#finish')).to_be_visible()
     assert answers() == [{'animal': 'animal', 'focus': 'severe_defocus'}, {'animal': 'uncertain', 'focus': None}]
+
+
+def test_answer_keys_with_navigation_extension(spot_check):
+    page, expect, answers, _ = spot_check
+    # Navigation extensions receive shortcuts before the page and reserve digits
+    # for repeat counts unless a form field has keyboard focus.
+    page.add_init_script("""window.addEventListener('keydown', event => {
+        if (/^[123ynu]$/i.test(event.key) && !event.target.matches('input, textarea, select')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);""")
+    page.reload()
+    keys = page.get_by_role('textbox', name='Answer keys')
+    expect(keys).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(keys).not_to_be_focused()
+    page.keyboard.press('1')
+    expect(page.locator('#focus button').first).to_be_disabled()
+
+    keys.click()
+    page.keyboard.press('1')
+    expect(page.locator('#focus button').first).to_be_enabled()
+    page.locator('#native').click()
+    expect(keys).to_be_focused()
+    page.locator('#region').click()
+    expect(keys).to_be_focused()
+    page.locator('#full').click()
+    expect(keys).not_to_be_focused()
+    page.keyboard.press('Escape')
+    expect(keys).to_be_focused()
+    page.keyboard.press('1')
+    expect(page.locator('#position')).to_have_text('Crop 2 of 2')
+    expect(keys).to_be_focused()
+    page.locator('#animal button').first.click()
+    expect(keys).to_be_focused()
+    page.keyboard.press('u')
+    expect(page.locator('#finish')).to_be_visible()
+    assert answers() == [{'animal': 'animal', 'focus': 'sufficient_detail'}, {'animal': 'animal', 'focus': 'uncertain'}]

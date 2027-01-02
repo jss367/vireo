@@ -26,6 +26,9 @@ progress::-webkit-progress-value {background:var(--gold)}
 main {display:grid; grid-template-columns:minmax(0,1fr) clamp(344px,30vw,420px); height:calc(100dvh - 64px); min-height:510px}
 article {display:flex; flex-direction:column; min-width:0; min-height:0; background:#0d0d0c}
 .toolbar {padding:11px 20px; font-size:14px}
+#keys {width:130px; min-width:0; border:1px solid var(--line); border-radius:7px; background:var(--panel); color:var(--muted); font:13px system-ui; text-align:center; padding:5px 0; cursor:pointer}
+#keys:focus {outline:1px solid var(--gold); background:#302b1c; color:#ffe387}
+#keys:disabled {opacity:.55}
 #zoom {display:flex; gap:4px}
 #zoom button {padding:4px 12px; font-size:13px}
 #viewer {flex:1; position:relative; overflow:auto; overscroll-behavior:contain; min-height:0}
@@ -68,6 +71,7 @@ dialog button {position:absolute; right:10px; top:10px; background:#171710ea}
  header {padding:0 14px; height:52px} .brand,progress {display:none}
  main {display:flex; flex-direction:column; min-height:0; height:auto}
  article {height:max(280px,48dvh)} .toolbar,nav {padding:8px 12px}
+ .toolbar {gap:6px; font-size:12px} #keys {width:106px; font-size:12px} #zoom button {padding:4px 7px}
  nav button {padding:6px 9px} #status {font-size:12px}
  aside {padding:14px; gap:14px; display:grid; grid-template-columns:minmax(0,1fr) 78px; border:none}
  #full {grid-column:2; grid-row:1; align-self:start; height:60px; min-height:0; border:1px solid #777}
@@ -92,6 +96,9 @@ dialog button {position:absolute; right:10px; top:10px; background:#171710ea}
   <article>
     <div class="row toolbar">
       <strong id="position">Selected crop</strong>
+      <input id="keys" type="text" readonly disabled inputmode="none" value="Answer keys"
+             aria-label="Answer keys" aria-describedby="animal-title status" aria-keyshortcuts="1 2 3 Y N U"
+             title="Press 1 for Yes, 2 for No or 3 for Unsure. Escape releases keyboard focus.">
       <div id="zoom"><button id="fit" aria-pressed="true">Fit</button><button id="native" title="One image pixel per CSS pixel (Space)" aria-pressed="false">100%</button></div>
     </div>
     <div id="viewer">
@@ -144,6 +151,14 @@ function status(message, error = false) {
   el('status').classList.toggle('prompt', !busy && !error && question === 'focus');
 }
 
+// A focused answer field lets keyboard navigation extensions pass shortcuts through.
+const keys = el('keys');
+keys.onfocus = () => keys.value = 'Press 1, 2 or 3';
+keys.onblur = () => keys.value = 'Answer keys';
+function focusKeys() {
+  if (!busy && !el('photo').open) keys.focus({preventScroll:true});
+}
+
 function controls() {
   const previous = current()?.answer;
   for (const name of Object.keys(choices)) {
@@ -159,6 +174,9 @@ function controls() {
   el('skip').disabled = busy || (!previous && remaining === 1 && index === samples.length-1);
   el('skip').textContent = !previous ? 'Skip →' : !remaining && index === samples.length-1 ? 'Finish →' : 'Next →';
   el('full').disabled = busy;
+  keys.disabled = busy;
+  keys.setAttribute('aria-describedby', question + '-title status');
+  focusKeys();
 }
 
 for (const name of Object.keys(choices)) {
@@ -181,6 +199,7 @@ function zoom(native, x = 0.5, y = 0.5) {
   el('native').setAttribute('aria-pressed', native);
   viewer.scrollLeft = viewer.scrollWidth * x - viewer.clientWidth / 2;
   viewer.scrollTop = viewer.scrollHeight * y - viewer.clientHeight / 2;
+  focusKeys();
 }
 
 const asset = (s,kind) => '/asset/' + s.sample_id + '/' + kind;
@@ -276,6 +295,8 @@ el('skip').onclick = () => navigate(1);
 el('revisit').onclick = () => show(0);
 el('full').onclick = () => {
   el('large').src = el('context').src;
+  // The dialog restores focus synchronously, before the later close event.
+  focusKeys();
   el('photo').showModal();
 };
 el('close').onclick = () => el('photo').close();
@@ -298,7 +319,10 @@ el('region').onpointercancel = () => drag = null;
 el('region').onpointerup = event => {
   const start = drag;
   drag = null;
-  if (!start || Math.hypot(start.x-event.clientX,start.y-event.clientY) > 4) return;
+  if (!start || Math.hypot(start.x-event.clientX,start.y-event.clientY) > 4) {
+    focusKeys();
+    return;
+  }
   const img = event.target, rect = img.getBoundingClientRect();
   const scale = Math.min(rect.width/img.naturalWidth, rect.height/img.naturalHeight);
   zoom(!el('stage').classList.contains('native'),
@@ -309,9 +333,10 @@ el('region').onpointerup = event => {
 window.addEventListener('keydown', event => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || el('photo').open) return;
   const key = event.key.toLowerCase();
+  if (key === 'escape' && event.target === keys) keys.blur();
   // Keypad keys can report End/ArrowDown/PageDown. Some layouts type symbols on the number row.
   const shortcut = /^(?:Digit|Numpad)([123])$/.exec(event.code)?.[1] ?? key;
-  const i = [['1','y'],['2','n'],['3','u']].findIndex(keys => keys.includes(shortcut));
+  const i = [['1','y'],['2','n'],['3','u']].findIndex(group => group.includes(shortcut));
   if (i < 0 && !['arrowleft','arrowright',' ','backspace'].includes(key)) return;
   event.preventDefault();
   if (busy || event.repeat) return;
