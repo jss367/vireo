@@ -37,6 +37,12 @@ def main(argv=None):
     comparison = commands.add_parser('animal-report', help='Compare proposed subjects with independent human judgments')
     comparison.add_argument('--bundle', type=Path, required=True)
     comparison.add_argument('--predictions', type=Path, required=True)
+    coverage = commands.add_parser('animal-coverage', help='Compare subject framing on development photos')
+    coverage.add_argument('--bundle', type=Path, required=True)
+    coverage.add_argument('--predictions', type=Path, required=True)
+    coverage.add_argument('--references', type=Path, required=True)
+    coverage.add_argument('--max-detector-confidence', type=float, default=1.0,
+                          help='Only consider replacing detector choices at or below this score')
     experiment = commands.add_parser('model-experiment', help='Test a nearest-neighbor baseline against model reviews')
     experiment.add_argument('--input', nargs=2, action='append', required=True, metavar=('BUNDLE', 'FEATURES'),
                             help='Repeat for each frozen development bundle and its extracted features')
@@ -98,6 +104,10 @@ def main(argv=None):
     elif args.command == 'animal-report':
         from .animal_report import report
         print(json.dumps(report(args.bundle, args.predictions), indent=2))
+    elif args.command == 'animal-coverage':
+        from .animal_coverage import report
+        print(json.dumps(report(args.bundle, args.predictions, args.references,
+                                max_detector_confidence=args.max_detector_confidence), indent=2))
     elif args.command == 'model-experiment':
         from .model_experiment import run_experiment
         print(json.dumps(run_experiment(args.input), indent=2))

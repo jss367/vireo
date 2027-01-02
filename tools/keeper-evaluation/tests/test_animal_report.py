@@ -1,11 +1,13 @@
+import json
 import sqlite3
 from copy import deepcopy
 
 import pytest
 from PIL import Image
 
-from keeper_eval import animal_check, curate
+from keeper_eval import animal_check, animal_coverage, curate
 from keeper_eval.animal_report import POLICIES, choose, compare, report
+from keeper_eval.cli import main
 from keeper_eval.manifest import digest, file_digest, read_bundle, write_json
 from keeper_eval.review import create_review_app
 
@@ -121,7 +123,8 @@ def test_adjacent_boxes_share_only_the_original_and_reviewers_see_no_scores(evid
         assert private not in str(session)
 
 
-def test_report_uses_only_independent_judgments_and_never_promotes_disagreement(evidence, tmp_path, monkeypatch):
+@pytest.fixture
+def paired_predictions(evidence, tmp_path, monkeypatch):
     bundle = paired_bundle(evidence, tmp_path)
     model = tmp_path / 'model'
     model.mkdir()
@@ -140,6 +143,12 @@ def test_report_uses_only_independent_judgments_and_never_promotes_disagreement(
     path = tmp_path / 'predictions.json'
     records = animal_check.predict(bundle, model, path)['samples']
     first, second = [r['sample_id'] for r in records]
+
+    return bundle, path, first, second
+
+
+def test_report_uses_only_independent_judgments_and_never_promotes_disagreement(paired_predictions):
+    bundle, path, first, second = paired_predictions
 
     def totals():
         return report(bundle, path)['partitions']['development']
@@ -167,6 +176,58 @@ def test_report_uses_only_independent_judgments_and_never_promotes_disagreement(
     assert revised['choices'][0]['both']['sample_id'] == second
 
 
+def test_framing_is_separate_from_selection_and_human_review(paired_predictions, tmp_path, capsys):
+    bundle, path, first, second = paired_predictions
+    manifest = read_bundle(bundle)
+    references = tmp_path / 'frames.json'
+    frames = {'schema': 'vireo-animal-references-v1', 'reference_kind': 'assistant',
+              'manifest_sha256': manifest['manifest_sha256'], 'photos': []}
+
+    def run():
+        write_json(references, frames)
+        main(['animal-coverage', '--bundle', str(bundle), '--predictions', str(path), '--references', str(references)])
+        result = json.loads(capsys.readouterr().out)
+        assert result['reference_kind'] == 'assistant'
+        assert result['runtime_approved'] is False
+        assert result['references_sha256'] == digest(frames)
+        assert result['selection_counts'] == {'switched': 1}
+        photo, = result['photos']
+        assert (photo['detector'], photo['conditional']) == (first, second)
+        return result['switch_transitions'], photo['changed_subject']
+
+    assert run() == ({'unreviewed': {'unreviewed': 1}}, None)
+    left, right = [0, 0, 40, 60], [40, 0, 80, 60]
+    frames['photos'] = [{'sample_id': second, 'boxes': [right]}]
+    assert run() == ({'no_overlap': {'fits': 1}}, None)
+    frames['photos'][0]['boxes'] = [left]
+    assert run() == ({'fits': {'no_overlap': 1}}, None)
+    frames['photos'][0]['boxes'] = [left, right]
+    assert run() == ({'fits': {'fits': 1}}, True)
+    frames['photos'][0]['boxes'] = [[0, 0, 80, 60]]
+    assert run() == ({'partial': {'partial': 1}}, False)
+    frames['photos'].append({'sample_id': first, 'boxes': []})
+    with pytest.raises(ValueError, match='one reference'):
+        run()
+    frames['manifest_sha256'] = 'c' * 64
+    with pytest.raises(ValueError, match='frozen bundle'):
+        run()
+    assert not (bundle / 'reviews').exists()
+
+
+@pytest.mark.parametrize('boxes', [
+    [[0, 0, 80, 61]], [[-1, 0, 40, 60]], [[0, 0, 30, 0]], [[True, 0, 40, 60]],
+    [[0, 0, 1.5, 4]], [[0, 0, 40, 60]] * 2, [0, 0, 1, 1], {},
+])
+def test_invalid_reference_rectangles_fail_closed(paired_predictions, boxes, tmp_path):
+    bundle, path, first, _ = paired_predictions
+    refs = tmp_path / 'frames.json'
+    write_json(refs, {'schema': 'vireo-animal-references-v1', 'reference_kind': 'human',
+                      'manifest_sha256': read_bundle(bundle)['manifest_sha256'],
+                      'photos': [{'sample_id': first, 'boxes': boxes}]})
+    with pytest.raises(ValueError, match='rectangles'):
+        animal_coverage.report(bundle, path, refs)
+
+
 def test_holdout_answers_do_not_change_comparison(evidence, tmp_path, monkeypatch):
     bundle = evidence['bundle']
     directory = tmp_path / 'model'
@@ -179,6 +240,18 @@ def test_holdout_answers_do_not_change_comparison(evidence, tmp_path, monkeypatc
         'views': {'center': view, 'padded': view}})
     path = tmp_path / 'predictions.json'
     animal_check.predict(bundle, directory, path)
+    refs = tmp_path / 'frames.json'
+    data = {'schema': 'vireo-animal-references-v1', 'reference_kind': 'assistant',
+            'manifest_sha256': evidence['manifest']['manifest_sha256'], 'photos': []}
+    write_json(refs, data)
+    coverage = animal_coverage.report(bundle, path, refs)
+    assert len(coverage['photos']) == 2
+    for row in evidence['manifest']['samples'][2:]:
+        assert row['sample_id'] not in str(coverage)
+        data['photos'] = [{'sample_id': row['sample_id'], 'boxes': []}]
+        write_json(refs, data)
+        with pytest.raises(ValueError, match='development photo'):
+            animal_coverage.report(bundle, path, refs)
     before = report(bundle, path)
     manifest = read_bundle(bundle)
     sid = manifest['samples'][-1]['sample_id']
@@ -217,8 +290,6 @@ def test_shared_source_hash_checked_for_each_proposal(evidence, tmp_path):
 
 
 def test_duplicate_rectangle_under_two_detector_categories_stops_before_model_load(evidence, tmp_path):
-    from keeper_eval.cli import main
-
     bundle = paired_bundle(evidence, tmp_path)
     manifest = read_bundle(bundle)
     manifest.pop('manifest_sha256')
@@ -232,3 +303,30 @@ def test_duplicate_rectangle_under_two_detector_categories_stops_before_model_lo
         main(['animal-predict', '--bundle', str(bundle), '--model-directory', 'does-not-exist',
               '--output', str(path)])
     assert not path.exists()
+
+
+@pytest.mark.parametrize('fault', ['rectangle', 'source', 'dimensions'])
+def test_coverage_rejects_inconsistent_geometry_even_with_new_digest(paired_predictions, tmp_path, fault):
+    bundle, path, first, _ = paired_predictions
+    manifest = read_bundle(bundle)
+    row = manifest['samples'][1]
+    if fault == 'rectangle':
+        row['pixel_rect'][0] += 1
+    elif fault == 'source':
+        row['source_sha256'] = 'f' * 64
+    else:
+        row['decoded_dimensions'][0] += 1
+    manifest.pop('manifest_sha256')
+    manifest['manifest_sha256'] = digest(manifest)
+    write_json(bundle / 'manifest.json', manifest)
+    data = json.loads(path.read_text())
+    data.pop('predictions_sha256')
+    data['manifest_sha256'] = manifest['manifest_sha256']
+    data['predictions_sha256'] = digest(data)
+    write_json(path, data)
+    refs = tmp_path / 'frames.json'
+    write_json(refs, {'schema': 'vireo-animal-references-v1', 'reference_kind': 'assistant',
+                      'manifest_sha256': manifest['manifest_sha256'],
+                      'photos': [{'sample_id': first, 'boxes': [[0, 0, 40, 60]]}]})
+    with pytest.raises(ValueError, match='native frame'):
+        animal_coverage.report(bundle, path, refs)
