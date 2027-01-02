@@ -192,6 +192,27 @@ def test_failed_measurement_is_retried(flock, monkeypatch):
     assert _scan(db, cache)["suggested"] == 1
 
 
+def test_retry_remeasures_only_the_photo_that_used_a_fallback(flock, monkeypatch):
+    _, db, cache, old, _ = flock
+    inspect = review.inspect_frame
+    inspected = []
+
+    def prepare(run, candidate, taxon_class):
+        inspected.append(candidate.pid)
+        if candidate.pid == old and inspected.count(old) == 1:
+            # A failed edit still provides a usable measurement of the original.
+            run.review.append("automatic edit unavailable")
+        return inspect(run, candidate, taxon_class)
+
+    monkeypatch.setattr(review, "inspect_frame", prepare)
+    assert _scan(db, cache)["suggested"] == 1
+    assert not review.records(db, "completed")
+    first_pass = len(inspected)
+    assert _scan(db, cache)["suggested"] == 1
+    assert inspected[first_pass:] == [old]
+    assert _scan(db, cache)["reused"] == 1
+
+
 def test_unreadable_incumbent_cannot_erase_a_saved_suggestion(flock, monkeypatch):
     _, db, cache, _, _ = flock
     _scan(db, cache)

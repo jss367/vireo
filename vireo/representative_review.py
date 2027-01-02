@@ -14,7 +14,7 @@ from publication import Publication
 from publication_species import WebsiteSubjects
 from representative_feedback import PREFIX, choice, decision_signature, eligible, matches, preferences
 from representative_feedback import weights as ranking_weights
-from representative_quality import assess, catalog_comparison, decide_pair, difference, inspect_frame
+from representative_quality import EVIDENCE_VERSION, assess, catalog_comparison, decide_pair, difference, inspect_frame
 from services import decision_history
 from services.species_choices import choose_best
 from site_selections import _digest, _settings, candidate_inputs
@@ -185,7 +185,7 @@ def compare(db, cache, entry, key, touched, bursts, weights, checkpoint, *, volu
         # The ordered entry includes eligibility, species identity, highlights
         # and burst inputs. Candidate stamps cover edits, evidence and files.
         signature = _digest((db.catalog_key, entry, old_id, bursts, weights, decision_signature(feedback, entry),
-                             declined, _settings(run) if run else None, stamps))
+                             declined, _settings(run) if run else None, stamps, EVIDENCE_VERSION))
         if read(db, "completed." + key) == {"revision": resume_revision, "inputs": signature}:
             return None
     if run is None:

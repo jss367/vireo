@@ -2088,9 +2088,10 @@ def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
 def test_a_render_change_also_drops_the_review_evidence_measured_on_it(recipe):
     from photo_preparation import PreparationCache, _crop_change
     from publication_quality import REVIEW_EVIDENCE
+    from representative_quality import EVIDENCE_VERSION
     from site_selections import _digest
 
-    evidence = REVIEW_EVIDENCE + "5-Aves"
+    evidence = f"{REVIEW_EVIDENCE}{EVIDENCE_VERSION}-Aves"
     cache = object.__new__(PreparationCache)
     cache.settings, cache.previous = "new", {"old": (_crop_change,)}
     cache.inputs, cache.stamps, cache.hits = {}, {}, set()

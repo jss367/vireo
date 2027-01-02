@@ -26,6 +26,9 @@ from resource_ledger import ResourceWaitCancelled
 
 log = logging.getLogger(__name__)
 
+# Earlier evidence can contain a fallback from a failed edit or virtual copy.
+EVIDENCE_VERSION = 6
+
 # Only compare independently measurable attributes. A missing landmark is
 # neutral. Its absence does not establish that the animal is looking away.
 MIN_GAIN = 0.065
@@ -332,7 +335,7 @@ def inspect_frame(run, candidate, taxon_class):
 
 def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
     pid = candidate.pid
-    kind = f"{REVIEW_EVIDENCE}5-{taxon_class}"
+    kind = f"{REVIEW_EVIDENCE}{EVIDENCE_VERSION}-{taxon_class}"
     cached = run.prepared.get(pid, kind)
     if cached and cached["box"] == candidate.box:
         return cached["evidence"]
@@ -342,6 +345,7 @@ def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
             # Highlights can supply a fallback candidate with only its photo ID.
             folder = run.db.photos.review_rows([pid]).get(pid, {}).get("folder_path")
         volumes.check(folder)
+    before = len(run.review)
     try:
         with capture_load_errors() as errors:
             result = inspect(run, candidate, taxon_class)
@@ -357,7 +361,8 @@ def assess(run, candidate, taxon_class, inspect=inspect_frame, *, volumes=None):
         run.unreliable.add(pid)
         if volumes:
             volumes.check(folder, refresh=True)
-    if result and pid not in run.unreliable:
+    # A fallback is useful now, but a later pass must retry its preparation.
+    if result and len(run.review) == before and pid not in run.unreliable:
         run.prepared.put(pid, kind, {"box": candidate.box, "evidence": result})
     return result
 
