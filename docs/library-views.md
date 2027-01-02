@@ -122,7 +122,7 @@ Right-click a photo and choose **Local storage** to cache originals for offline 
 
 Choose **Actions → Adjust capture time** to change the time zone, shift the clock by a number of minutes or do both. Choose **Preview changes** to compare sample times before and after. Changing any setting requires a new preview.
 
-Vireo updates the original files. It first checks each source and saves a backup beside it with the suffix `_original`. It verifies the image data, embedded previews and capture times, then saves the corrected metadata and history in the catalog. Open **Metadata and XMP** in the Inspector to see the previous time and UTC offset for each file.
+Vireo updates the original files. It first checks each source and saves a backup beside it with the suffix `_original`. It verifies the image data, embedded previews and capture times, then saves the corrected metadata and history in the catalog. Photo editors repeat the capture time in a JPEG's XMP and IPTC fields, and Vireo sets those copies to the corrected time and time zone. An XMP or IPTC date that named another moment before the correction stays as it is. Open **Metadata and XMP** in the Inspector to see the previous time and UTC offset for each file.
 
 Photos on a NAS you saved in Settings are corrected over SSH when Vireo can log in to it. Vireo downloads each photo, corrects and verifies the copy on this computer, and sends back only the bytes that changed. The NAS builds the corrected file from its own copy and keeps the original as the backup. If Vireo cannot log in, it rewrites the whole file through the network share, which is slower, and the job says why.
 
