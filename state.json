@@ -2,7 +2,7 @@
   "paused": false,
   "releases": {
     "v0.100.0": {
-      "alpha": null,
+      "alpha": 1798903689,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.100.0",
         "platforms": {
@@ -333,6 +333,7 @@
     },
     "v0.96.0": {
       "alpha": 1798802596,
+      "beta": null,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.96.0",
         "platforms": {
