@@ -28,6 +28,15 @@ bindTroubleshooting();
 jobsElement('retryJobsPolling', HTMLButtonElement).addEventListener('click', retryJobsPolling);
 jobsElement('includeRoutine', HTMLInputElement).addEventListener('change', () => fetchHistory());
 
+// Escape dismisses the tooltip without moving focus or the pointer.
+const awakeNote = jobsElement('keepingAwakeNote', HTMLElement);
+const awakeTip = jobsElement('keepingAwakeTip', HTMLElement);
+awakeNote.addEventListener('pointerenter', () => { awakeTip.hidden = false; });
+awakeNote.addEventListener('focusin', () => { awakeTip.hidden = false; });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && awakeNote.matches(':hover, :focus-within')) awakeTip.hidden = true;
+});
+
 // The type and status filters apply on change.
 jobsElement('filterType', HTMLSelectElement).addEventListener('change', applyFilters);
 jobsElement('filterStatus', HTMLSelectElement).addEventListener('change', applyFilters);

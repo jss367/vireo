@@ -392,34 +392,48 @@ def test_source_cleanup_refreshes_stale_move_result_after_reload(live_server, pa
     expect(panel.get_by_role("button", name="Review remaining files")).to_have_count(0)
 
 
-def test_keep_awake_reminder_opens_with_keyboard_and_click(live_server, page):
+def test_idle_sleep_indicator_and_tooltip_in_jobs_header(live_server, page):
     keeping_awake = True
+    job = _move_folder_job(live_server, {})
     page.route(
         "**/api/jobs",
         lambda route: route.fulfill(
-            json={"active": [], "keeping_awake": keeping_awake},
+            json={"active": [job], "keeping_awake": keeping_awake},
         ),
     )
     page.route("**/api/jobs/history?*", lambda route: route.fulfill(json=[]))
     page.goto(f"{live_server['url']}/jobs")
 
-    note = page.locator("#keepingAwakeNote")
-    summary = note.locator("summary")
-    reminder = note.get_by_text("Keep your laptop open while jobs run", exact=True)
-    expect(summary).to_be_visible()
-    expect(reminder).to_be_hidden()
+    header = page.locator(".jobs-list-header")
+    indicator = header.get_by_text("Preventing idle sleep", exact=True)
+    tooltip = header.get_by_role("tooltip")
+    expect(header.locator("#runningBadge")).to_have_text("1")
+    expect(indicator).to_be_visible()
+    expect(indicator).to_have_accessible_description("Closing the laptop lid can still interrupt jobs.")
+    expect(tooltip).to_be_hidden()
 
-    summary.focus()
-    summary.press("Enter")
-    expect(reminder).to_be_visible()
-    summary.press("Space")
-    expect(reminder).to_be_hidden()
-    summary.click()
-    expect(reminder).to_be_visible()
+    indicator.hover()
+    expect(tooltip).to_be_visible()
+    tooltip.hover()
+    expect(tooltip).to_be_visible()
+    header.locator("#runningBadge").hover()
+    expect(tooltip).to_be_hidden()
+
+    page.locator("#filterOrigin").select_option("system")
+    expect(header.locator("#runningBadge")).to_be_hidden()
+    expect(indicator).to_be_visible()
+    indicator.focus()
+    expect(tooltip).to_be_visible()
+    indicator.press("Escape")
+    expect(tooltip).to_be_hidden()
+    expect(indicator).to_be_focused()
+    indicator.hover()
+    expect(tooltip).to_be_visible()
 
     keeping_awake = False
-    page.reload()
-    expect(note).to_be_hidden()
+    page.evaluate("pageModules.polling.fetchJobs()")
+    expect(indicator).to_be_hidden()
+    expect(tooltip).to_be_hidden()
 
 
 def _move_folder_job(live_server, config):
