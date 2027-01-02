@@ -192,6 +192,44 @@ def test_tone_has_to_improve_the_cropped_photo_to_join_the_crop(monkeypatch):
     assert _crop_trials(monkeypatch, original, *trials, tone=tone, source=dark) == PLAIN
 
 
+def test_a_crop_is_judged_without_the_brightness_it_cannot_change(monkeypatch):
+    original = Appearance(.58, 500, 0, 1, light=.24)
+    # The same bird reads darker at its larger size. Its frame is still better.
+    larger = Appearance(.6, 500, 0, 1, light=.21)
+    assert _crop_trials(monkeypatch, original, (larger, {})) == PLAIN
+    # A brighter reading alone is no reason to crop.
+    brighter = Appearance(.62, 500, 0, 1, light=.27)
+    assert _crop_trials(monkeypatch, original, (brighter, {})) is None
+
+
+def test_light_is_the_part_of_the_score_that_follows_the_subjects_tones():
+    with Image.new("RGB", (400, 300), (119, 119, 119)) as mid, Image.new("RGB", (400, 300), (40, 40, 40)) as dark:
+        good, poor = measure(mid, BOX), measure(dark, BOX)
+    assert good.light == pytest.approx(.24)
+    assert poor.light < good.light
+    assert poor.framing_score == pytest.approx(good.framing_score)
+
+
+@pytest.mark.parametrize(("look", "kept"), [(.7, True), (.62, False)])
+def test_a_gentler_tone_keeps_the_crop_when_the_best_tone_washes_it_out(monkeypatch, look, kept):
+    run = _fake_run(monkeypatch)
+    strong, gentle = {"adjustments": {"exposure": 2.4}}, {"adjustments": {"exposure": .4}}
+    with Image.new("RGB", (400, 300), "gray") as image:
+        dark = replace(measure_edit(image, BOX), middle=40.)
+    original, larger = Appearance(.5, 500, 0, 1), Appearance(.6, 500, 0, 1)
+    renders = Mock(side_effect=[
+        (replace(original, score=.65), replace(dark, middle=110.)),
+        (replace(original, score=.55), replace(dark, middle=60.)),
+        (larger, dark),
+        (replace(larger, clipping=.3), replace(dark, middle=110.)),
+        (replace(larger, score=look), replace(dark, middle=60.)),
+    ])
+    monkeypatch.setattr(run, "_measure", renders)
+    winner = run._compare_edits({}, {}, BOX, original, dark, [strong, gentle], CROP, None, None)
+    assert winner == ({**gentle, "crop": CROP} if kept else strong)
+    assert renders.call_count == 5
+
+
 def test_native_focus_respects_eye_setting_confidence_and_region(monkeypatch):
     import keypoints
 

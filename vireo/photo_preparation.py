@@ -89,11 +89,17 @@ def _noise_change(render, recipe):
     return None
 
 
+def _crop_change(render, recipe):
+    if not recipe:
+        return "Vireo needs to recheck automatic crops of small and dark subjects."
+    return None
+
+
 # Only list changes confined to the render step. Each check must cover
 # every challenger, including photos that lost or failed the quality check.
 # A gap (ranking, sampling or any unclassified change) stops reuse entirely.
 _RENDER_CHANGES = {4: _saved_crop_change, 5: _exposure_change, 6: _background_change, 11: _exposure_change,
-                   12: _exposure_change, 13: _noise_change}
+                   12: _exposure_change, 13: _noise_change, 15: _crop_change}
 
 
 def _compatible_settings(settings):

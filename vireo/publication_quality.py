@@ -41,6 +41,17 @@ class Appearance:
     median: float = 119
     frame_clipping: float = 0.
     identification_score: float | None = None
+    #: The part of ``score`` earned by the subject's own brightness and clipping.
+    light: float = 0.
+
+    @property
+    def framing_score(self):
+        """The score without the subject's tones, which a crop cannot change.
+
+        The preview of a small subject gets sharper as it grows, and that alone
+        moves its measured brightness.
+        """
+        return self.score - self.light
 
     @property
     def usable(self):
@@ -125,13 +136,16 @@ def measure(image, box, *, identification=False, foreground=None, source_localiz
         focus = min(.5, focus)
     identification_score = .46 * focus + .26 * size + .25 * light + .03 * separation
     score = identification_score if identification else .36 * focus + .22 * size + .24 * light + .18 * separation
+    light_share = (.25 if identification else .24) * light
     # Hitting a frame edge often means a clipped wing or tail.
     if box != FULL and min(x, y, 1 - x - w, 1 - y - h) < .01:
         score *= .78
         identification_score *= .78
+        light_share *= .78
     frame_clipping = float(np.mean((pixels < 5) | (pixels > 250)))
     return Appearance(float(score * min(1., visible)), float(detail), clipping, visible,
-                      exposure["subject_y_median"], frame_clipping, float(identification_score * min(1., visible)))
+                      exposure["subject_y_median"], frame_clipping, float(identification_score * min(1., visible)),
+                      float(light_share * min(1., visible)))
 
 
 def _inside_mask(mask, image, x, y):
