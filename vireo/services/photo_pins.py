@@ -44,9 +44,10 @@ def _photo(row: Row, place: Row | None) -> JsonDict:
         "id": row["id"], "filename": row["filename"], "source": source, "pin": pin,
         "place": place["name"] if place else None,
         "center": center if center and has_usable_coordinates(center) else None,
-        # A rescan can discover camera GPS after a pin was saved. Allow removing
-        # that pin to reveal the camera point, but keep the camera fix protected.
-        "can_pin": not camera and (evidence is None or pin is not None),
+        "camera_gps": camera,
+        # A pin overrides camera GPS, and removing it reveals the camera point
+        # again. A track or an audit correction has to be removed first.
+        "can_pin": evidence is None or pin is not None,
     }
 
 

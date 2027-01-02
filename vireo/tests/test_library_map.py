@@ -51,8 +51,8 @@ def test_map_and_inspector_share_positions_and_accuracy(app_and_db):
 
     body = {"photo_ids": [a, b, c], "library_scope": all_photos}
     response = client.post(PINS + "preview", json=body)
-    assert [p["can_pin"] for p in response.json["photos"]] == [True, False, False]
-    body.update(token=response.json["token"], selected=[a, b], latitude=5, longitude=6)
+    assert [p["can_pin"] for p in response.json["photos"]] == [True, True, False]
+    body.update(token=response.json["token"], selected=[a, c], latitude=5, longitude=6)
     assert client.post(PINS + "save", json=body).status_code == 400
     assert db.locations.get_effective([a, b, c]) == effective
     body["selected"] = [a]

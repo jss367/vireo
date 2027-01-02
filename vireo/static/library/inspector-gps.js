@@ -59,7 +59,7 @@ export function gpsPanel(scope, id, point, signal) {
       node('small',point.accuracy_m ? 'Accuracy radius · ' + point.accuracy_m.toLocaleString() + ' m' : 'Accuracy unknown'));
     preview(panel,point,signal);
   } else panel.append(node('small','No coordinates on this photo.'));
-  if (!point || point.source === 'pin' || point.source === 'assigned') {
+  if (!point || ['pin', 'assigned', 'camera'].includes(point.source)) {
     const edit = button(point?.source === 'pin' ? 'Edit photo pin…' : 'Set photo pin…', () => {
       if (!signal.aborted) return openPhotoPins(scope,[id],edit);
     });
