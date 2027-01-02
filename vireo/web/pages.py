@@ -193,6 +193,8 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
             + json.dumps(1920 if preview_max_size is None else preview_max_size)
             + ";\nwindow.VIREO_TIME_FORMAT = "
             + json.dumps(config_value(config, "time_format"))
+            + ";\nwindow.VIREO_BIRD_NAMES = "
+            + json.dumps(config_value(config, "bird_names"))
             + ";\nwindow.VIREO_PLATFORM = "
             + json.dumps(sys.platform)
             + ";\nwindow.VIREO_RSYNC_INSTALL = "

@@ -140,10 +140,10 @@ export function bucketDecision(bucket) {
     text = 'First photo: the newest of ' + decision.tied_photo_ids.length
       + ' highlights here that were never compared. Use Compare favorites to choose between them.';
   } else if (kind === 'in_frame') {
-    text = 'First photo: ' + bucket.species + ' is not the subject of any photo here; '
+    text = 'First photo: ' + (bucket.display_name || bucket.species) + ' is not the subject of any photo here; '
       + 'ordered by how much of the frame it fills where Vireo found it';
   } else if (kind === 'outside_crop') {
-    text = 'First photo: every photo here crops ' + bucket.species + ' out, so the order is capture order';
+    text = 'First photo: every photo here crops ' + (bucket.display_name || bucket.species) + ' out, so the order is capture order';
   } else if (kind === 'pick') {
     text = 'First photo: a pick, ranked by Vireo\'s score among picks';
   } else if (kind === 'score') {
@@ -184,7 +184,7 @@ export function renderBucket(bucket) {
     + escapeAttr(bucket.species) + '">Change</button></div>';
   return '<section class="bucket">'
     + '<div class="bucket-header">'
-    + '<div class="bucket-heading"><div class="bucket-title">' + escapeAttr(bucket.species) + badge + '</div>'
+    + '<div class="bucket-heading"><div class="bucket-title">' + escapeAttr(bucket.display_name || bucket.species) + badge + '</div>'
     + '<div class="bucket-meta">' + meta + '</div>' + bucketDecision(bucket) + '</div>'
     + actions
     + '</div>'

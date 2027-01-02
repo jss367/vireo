@@ -17,6 +17,12 @@ unconfirmed predictions. **Species as tagged** keeps the catalog labels,
 including custom tags without a taxonomy link. Existing presets keep this
 behavior. Identical keywords are written once.
 
+**Common names** follows **Settings → Taxonomy → Bird names**. With eBird
+selected, a verified match can write *Maned Duck* while **Species as tagged**
+still writes *Australian Wood Duck*. Unverified matches and known splits
+keep the catalog common name. Changing this setting leaves saved tags,
+filenames, and the original photos and sidecars alone.
+
 To name a JPEG `Nycticorax nycticorax.jpg`, choose `{scientific_name}` in
 the naming template. Filename and metadata choices are independent.
 For a photo tagged with several species, this template uses the one

@@ -27,6 +27,29 @@ _TAG_TAXON = """LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL T
                     ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END"""
 
 
+def _species_order(term, names, aliases, *, tags=False):
+    """Search all spellings before paging, without filtering out members of a group."""
+    keyword, scientific, taxon = ("k.name", "t.name", "t.id") if tags else (
+        "keyword", "scientific_name", "taxon_id")
+    alternate = f"json_extract(?, '$.' || min({taxon}))"
+    params = []
+    having = ""
+    if term:
+        having = (f"HAVING instr(lower(label), lower(?)) OR max(instr(lower({keyword}), lower(?)))"
+                  f" OR instr(lower(min({scientific})), lower(?))")
+        params.extend([term, term, term])
+        if aliases:
+            having += f" OR instr(lower({alternate}), lower(?))"
+            params.extend([json.dumps(aliases), term])
+    order = "label"
+    if names == "ebird" and aliases:
+        order = f"coalesce({alternate}, label)"
+        params.append(json.dumps(aliases))
+    elif names == "scientific":
+        order = f"coalesce(min({scientific}), label)"
+    return having, f"{order} COLLATE NOCASE, identity", params
+
+
 class Relation(NamedTuple):
     sql: str
     params: list
@@ -639,7 +662,8 @@ class LibraryRepository:
     def next_pin(self):
         return self.conn.execute("SELECT coalesce(max(pin_order), 0) + 1 FROM library_views").fetchone()[0]
 
-    def _tag_page(self, where, eligible, term, limit, offset):
+    def _tag_page(self, where, eligible, term, limit, offset, names, aliases):
+        having, order, params = _species_order(term, names, aliases, tags=True)
         # Find represented identities first. An existence check can stop at
         # the first visible frame for each keyword. Keep aliases together and
         # rank photographs only for identities that made this page.
@@ -652,13 +676,13 @@ class LibraryRepository:
                 JOIN folders f ON f.id=p.folder_id
                 WHERE pk.keyword_id=k.id AND {_VISIBLE} IS TRUE {eligible}
             ) {where}
-            GROUP BY identity HAVING instr(lower(min({_TAG_LABEL})), lower(?))
-            ORDER BY label COLLATE NOCASE, identity LIMIT ? OFFSET ?
+            GROUP BY identity {having}
+            ORDER BY {order} LIMIT ? OFFSET ?
             """,
-            (term, limit, offset),
+            [*params, limit, offset],
         ).fetchall()
 
-    def summary_groups(self, rel, tool, limit, offset, term, *, life_order="name"):
+    def summary_groups(self, rel, tool, limit, offset, term, *, life_order="name", names="common", aliases=None):
         # Aliases share an identity. COUNT(DISTINCT id) counts the photo once,
         # and equal copies of the winning id never change the first row.
         where = ""
@@ -671,7 +695,7 @@ class LibraryRepository:
         # Keep rejected-only groups out of the page count as well as the ranking.
         eligible = "AND p.flag IS NOT 'rejected'" if tool == "highlights" else ""
         ordering = {
-            "name": "label COLLATE NOCASE, identity",
+            "name": "",
             "first": "first_seen IS NULL, first_seen, label COLLATE NOCASE, identity",
             "latest": "last_seen DESC, label COLLATE NOCASE, identity",
             "count": "total DESC, label COLLATE NOCASE, identity",
@@ -679,7 +703,7 @@ class LibraryRepository:
         if life_order not in ordering:
             raise ValueError("Unknown Life List order")
         if rel.entire_library and life_order == "name" and limit > 0:
-            page = self._tag_page(where, eligible, term, limit, offset)
+            page = self._tag_page(where, eligible, term, limit, offset, names, aliases)
             if not page:
                 return {"groups": [], "card_total": 0}
             total = page[0]["groups_total"]
@@ -689,10 +713,12 @@ class LibraryRepository:
             )"""
             params.extend(row["identity"] for row in page)
             term, offset = "", 0
+        # Chronological numbering (including ties) is independent of display names.
+        having, ordering["name"], extra = _species_order(term, names if life_order == "name" else "common", aliases)
         rows = self.conn.execute(
             f"""
             WITH members AS (
-                SELECT s.id, {identity_sql()} AS identity, {_TAG_LABEL} AS label,
+                SELECT s.id, {identity_sql()} AS identity, {_TAG_LABEL} AS catalog_label, k.name AS keyword,
                     t.id AS taxon_id, t.inat_id, t.name AS scientific_name, t.common_name,
                     p.rating, p.quality_score, p.timestamp, f.status
                 FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
@@ -705,16 +731,16 @@ class LibraryRepository:
                     ORDER BY rating DESC, quality_score DESC, timestamp DESC, id) AS pos
                 FROM members
             )
-            SELECT identity, min(label) AS label, count(DISTINCT id) AS total,
+            SELECT identity, min(catalog_label) AS label, count(DISTINCT id) AS total,
                 min(taxon_id) AS taxon_id, min(inat_id) AS inat_id,
                 min(scientific_name) AS scientific_name, min(common_name) AS common_name,
                 min(nullif(timestamp,'')) AS first_seen, max(nullif(timestamp,'')) AS last_seen,
                 max(id) FILTER (WHERE pos=1) AS id, max(status) FILTER (WHERE pos=1) AS folder_status,
                 count(*) OVER () AS groups_total
-            FROM ranked GROUP BY identity HAVING instr(lower(min(label)), lower(?))
+            FROM ranked GROUP BY identity {having}
             ORDER BY {ordering[life_order]} LIMIT ? OFFSET ?
         """,
-            [*params, term, limit, offset],
+            [*params, *extra, limit, offset],
         ).fetchall()
         if total is None:
             total = rows[0]["groups_total"] if rows else 0

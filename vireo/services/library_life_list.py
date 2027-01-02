@@ -6,7 +6,8 @@ import json
 from typing import TYPE_CHECKING
 
 import aba_checklist
-from ebird_names import add_ebird_names
+import config as cfg
+from ebird_names import add_ebird_names, catalog_names
 from services import library_highlights
 
 if TYPE_CHECKING:
@@ -64,7 +65,7 @@ def _number(rows: list[JsonDict], start: int) -> None:
 
 
 def _groups(
-    db: Database, rel: Relation, *, size: int, offset: int, term: str, order: str, aba: str, codes: bool,
+    db: Database, rel: Relation, *, size: int, offset: int, term: str, order: str, aba: str, codes: bool, names: str,
 ) -> JsonDict:
     """One page of species rows, in ``order``, kept by the ABA code filter ``aba``.
 
@@ -79,8 +80,11 @@ def _groups(
     checklist = aba_checklist.installed() if by_code or codes else None
     if by_code and checklist is None:
         raise ValueError("Download the ABA Checklist to sort or filter by ABA code.")
+    aliases = catalog_names(db) if term or (names == "ebird" and order in ("name", ABA_ORDER)) else {}
     if not by_code:
-        result = db.library.summary_groups(rel, "life-list", size, offset, term, life_order=order)
+        result = db.library.summary_groups(
+            rel, "life-list", size, offset, term, life_order=order, names=names, aliases=aliases,
+        )
         if order == "first":
             _number(result["groups"], offset + 1)
         if checklist is not None:
@@ -88,7 +92,7 @@ def _groups(
         return result
     assert checklist is not None
     rows = db.library.summary_groups(
-        rel, "life-list", -1, 0, term, life_order="name" if order == ABA_ORDER else order,
+        rel, "life-list", -1, 0, term, life_order="name" if order == ABA_ORDER else order, names=names, aliases=aliases,
     )["groups"]
     if order == "first":
         _number(rows, 1)
@@ -105,7 +109,7 @@ def _groups(
 
 def checklist_groups(db: Database, rel: Relation, *, order: str, names: str) -> list[JsonDict]:
     """The entire confirmed checklist, including species without an available cover."""
-    groups = _groups(db, rel, size=-1, offset=0, term="", order=order, aba="all", codes=False)["groups"]
+    groups = _groups(db, rel, size=-1, offset=0, term="", order=order, aba="all", codes=False, names=names)["groups"]
     _names(db, groups, names)
     return groups
 
@@ -119,13 +123,14 @@ def page(db: Database, rel: Relation, body: JsonDict, size: int, number: int) ->
     if not isinstance(aba, str):
         raise ValueError("Unknown ABA code filter")
     mode = body.get("life_mode")
+    names = body["life_names"] if "life_names" in body else cfg.get("bird_names")
     offset = (number - 1) * size
     result = _groups(
         db, rel, size=size, offset=offset, term=str(body.get("term", ""))[:120],
-        order=order, aba=aba, codes=mode == "checklist",
+        order=order, aba=aba, codes=mode == "checklist", names=names,
     )
     groups = result["groups"]
-    _names(db, groups, body.get("life_names", "common"))
+    _names(db, groups, names)
     if mode == "checklist":
         result["aba_checklist"] = aba_checklist.status()
     if mode in ("checklist", "explorer"):

@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlite3 import Row
 from typing import TYPE_CHECKING, Any
 
+import config as cfg
 from library_view import digest
 from services.service_types import JsonDict
 
@@ -49,7 +50,7 @@ def read_navigation(
     if (cache is None or db.in_transaction or db._db_path == ":memory:" or scope.get("collection_id") is not None
             or "visual" in view or not _catalog_rules(view.get("rules") or [])):
         return read()
-    key = ("navigation", source, section, digest(scope))
+    key = ("navigation", source, section, digest(scope), cfg.get("bird_names") if section == "species" else None)
     return cache.read(Path(db._db_path), key, read)
 
 

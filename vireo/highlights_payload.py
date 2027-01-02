@@ -14,8 +14,10 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from operator import itemgetter
 
+import config as cfg
 import nearby_species
 from db import text_search_match
+from ebird_names import catalog_names
 from photo_payload import attach_edit_recipes, attach_location_names
 from repositories.species_navigation import required_species_groups, shared_group
 from row_bursts import row_bursts as _row_bursts
@@ -1442,11 +1444,14 @@ def _highlight_photo_matches_query(
     query,
     match_case=False,
     whole_word=False,
+    alternate=None,
 ):
     tokens = str(query or "").split()
     if not tokens:
         return True
     fields = _highlight_search_fields(photo)
+    if alternate:
+        fields.append(alternate)
     return all(
         any(
             text_search_match(field, token, match_case, whole_word)
@@ -1485,16 +1490,18 @@ def filter_highlight_sections(
     query,
     match_case=False,
     whole_word=False,
+    *, db=None,
 ):
     query = (query or "").strip()
     if not query:
         return buckets, unidentified_photos
+    aliases = _bird_aliases(db, buckets) if db else {}
 
     filtered_buckets = []
     for bucket in buckets:
         photos = [
             p for p in (bucket.get("photos") or [])
-            if _highlight_photo_matches_query(p, query, match_case, whole_word)
+            if _highlight_photo_matches_query(p, query, match_case, whole_word, aliases.get(id(bucket)))
         ]
         if photos:
             updated = {**bucket, "photos": photos}
@@ -1543,18 +1550,15 @@ def _life_list_alphabetical_key(name):
 
 def filter_highlights_by_species(
     buckets, unidentified_photos, species_filter, species_match_case,
-    species_whole_word,
+    species_whole_word, *, db=None,
 ):
     """Keep the buckets (and the Unidentified section) the species filter matches."""
     if species_filter:
+        aliases = _bird_aliases(db, buckets) if db else {}
         buckets = [
             b for b in buckets
-            if text_search_match(
-                b["species"],
-                species_filter,
-                species_match_case,
-                species_whole_word,
-            )
+            if any(text_search_match(name, species_filter, species_match_case, species_whole_word)
+                   for name in (b["species"], aliases.get(id(b)), b.get("common_name")) if name)
         ]
         if not _species_filter_keeps_unidentified(
             species_filter, species_match_case, species_whole_word,
@@ -1709,7 +1713,7 @@ def _rank_species_view(db, query, candidates, include_score_parts):
             canonicalize_species=species_canonicalizer(db), include_score_parts=include_score_parts,
         )
         buckets, other = filter_highlight_sections(
-            buckets, other, query.search.text, query.search.match_case, query.search.whole_word,
+            buckets, other, query.search.text, query.search.match_case, query.search.whole_word, db=db,
         )
         apply_highlight_preferences(db, buckets, include_offline=query.include_offline)
     if query.chosen_only:
@@ -1735,10 +1739,22 @@ def _bucket_taxon_ids(db, buckets):
     return [b.get("taxon_id") or ids.get(b["species"]) for b in buckets]
 
 
+def _bird_aliases(db, buckets):
+    """Only confirmed rows can borrow a name from their catalog identification."""
+    names = catalog_names(db)
+    if not names:
+        return {}
+    return {id(bucket): names[tid] for bucket, tid in zip(buckets, _bucket_taxon_ids(db, buckets), strict=True)
+            if tid in names and bucket.get("is_accepted")}
+
+
 def attach_species_taxonomy(db, buckets):
     identifiers = _bucket_taxon_ids(db, buckets)
+    names = catalog_names(db) if cfg.get("bird_names") == "ebird" else {}
     lines = db.species_curation.get_taxon_lineages(set(identifiers))
     for bucket, tid in zip(buckets, identifiers, strict=True):
+        if tid in names and bucket.get("is_accepted"):
+            bucket["display_name"] = names[tid]
         line = lines.get(tid, {})
         bucket["taxonomy"] = [line.get(rank, {}).get("name") or "~" for rank in ("class", "order", "family", "genus")]
 
@@ -1783,7 +1799,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     offline = {r["id"] for r in candidates if _in_offline_folder(r)}
     buckets, unidentified_photos = filter_highlights_by_species(
         buckets, unidentified_photos, (query.species.text or "").strip(), query.species.match_case,
-        query.species.whole_word,
+        query.species.whole_word, db=db,
     )
 
     buckets, unidentified_photos = filter_highlight_curation_state(
@@ -1935,7 +1951,7 @@ def workspace_card_payload(db, query, ranked):
     species_filter = query.species.text.strip()
     buckets, _ = filter_highlights_by_species(
         ranked["buckets"], [], species_filter,
-        query.species.match_case, query.species.whole_word,
+        query.species.match_case, query.species.whole_word, db=db,
     )
     undecided = undecided_species_filter(
         ranked["undecided"], species_filter, query.species.match_case, query.species.whole_word,
@@ -2208,9 +2224,10 @@ def ranked_confirmed_species(
     evidence = {(name, p["id"]): p for name, group in groups.items() for p in group["photos"]}
     buckets = _life_list_buckets(rows, identities, class_by_taxon or {}, evidence)
     if search and search.text.strip():
+        aliases = catalog_names(db)
         for key, entry in list(buckets.items()):
             entry["photos"] = [p for p in entry["photos"] if _highlight_photo_matches_query(
-                p, search.text.strip(), search.match_case, search.whole_word,
+                p, search.text.strip(), search.match_case, search.whole_word, aliases.get(entry["taxon_id"]),
             )]
             if not entry["photos"]:
                 del buckets[key]

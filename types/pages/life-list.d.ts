@@ -1,5 +1,6 @@
 // The shared globals the page's shared.js reads.
 interface Window {
+  VIREO_BIRD_NAMES?: 'common' | 'ebird';
   escapeHtml(value:unknown):string;
   escapeAttr(value:unknown):string;
   photoThumbnailUrl(photo:LifePhoto|null|undefined):string;

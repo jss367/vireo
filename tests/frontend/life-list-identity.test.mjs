@@ -64,3 +64,13 @@ test('unlinked same-name entries send an explicit null identity instead of reque
   assert.deepEqual(entries[0].photos.map(photo => photo.id), [1, 4]);
   assert.deepEqual(entries[2].photos.map(photo => photo.id), [3, 5]);
 });
+
+test('a split explains the review in eBird mode and keeps the saved identity', () => {
+  const {ctx, entries} = harness();
+  const entry = {...entries[0], species:'Marsh Wren', ebird_split:['Eastern Marsh Wren','Western Marsh Wren']};
+  assert.doesNotMatch(ctx.renderCard(entry, 1), /Review identification/);
+  const html = ctx.renderCard(entry, 1, entry.species, true);
+  assert.match(html, /data-species="Marsh Wren" data-taxon-id="11"/);
+  assert.match(html, /Review identification .* Eastern Marsh Wren and Western Marsh Wren/);
+  assert.match(html, /class="species-name">Marsh Wren</);
+});

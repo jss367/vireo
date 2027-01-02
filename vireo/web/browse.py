@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import filter_shortcuts
 from config import config_value
+from ebird_names import catalog_names
 from filter_fields import SUGGEST_FIELDS, fields_for_api
 from flask import Blueprint, current_app, g, jsonify, request
 from photo_payload import prepare_browse_photo_dicts
@@ -621,8 +622,11 @@ def create_browse_blueprint(
             if section == "folders":
                 return dict(folders=[dict(row) for row in rows], workspace_id=workspace_id)
             workspace = db.catalog_settings.get(workspace_id)
-            build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
-            return dict(**build(rows), workspace_id=workspace_id, workspace=workspace["name"] if workspace else "")
+            if section == "species":
+                tree = species_navigation(rows, catalog_names(db))
+            else:
+                tree = {"places": place_navigation, "dates": date_navigation}[section](rows)
+            return dict(**tree, workspace_id=workspace_id, workspace=workspace["name"] if workspace else "")
 
         try:
             key = dict(scope.as_json(), workspace_id=workspace_id)

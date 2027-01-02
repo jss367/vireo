@@ -5,6 +5,19 @@ from playwright.sync_api import expect
 from .test_life_list_explorer import _seed_hummingbird_tree
 
 
+def test_bird_name_setting_initializes_both_life_lists(live_server, page):
+    url = live_server["url"]
+    assert page.request.post(url + "/api/config", data={"bird_names": "ebird"}).ok
+    page.goto(url + "/library?tool=life-list")
+    expect(page.locator("#toolSummary").get_by_label("Species names")).to_have_value("ebird")
+    page.goto(url + "/life-list?classic=1")
+    names = page.get_by_label("Bird names")
+    expect(names).to_have_value("ebird")
+    names.select_option("catalog")
+    page.reload()
+    expect(names).to_have_value("catalog")
+
+
 def test_library_checklist_download_and_explorer(live_server, page):
     _seed_hummingbird_tree(live_server["db"])
     page.set_default_timeout(5000)

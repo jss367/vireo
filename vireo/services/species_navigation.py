@@ -3,6 +3,7 @@
 import json
 from collections import Counter, defaultdict
 
+import config as cfg
 from services.navigation import compact
 from services.service_types import JsonDict
 
@@ -34,7 +35,8 @@ def _node(row: JsonDict, parent: str | None) -> JsonDict:
                 aliases=aliases, parent=parent, count=row["total"], op=op)
 
 
-def species_navigation(rows: list[JsonDict]) -> JsonDict:
+def species_navigation(rows: list[JsonDict], bird_names: dict[int, str] | None = None) -> JsonDict:
+    prefer_ebird = cfg.get("bird_names") == "ebird"
     by_id = {row["taxon_id"]: row for row in rows if row["taxon_id"] is not None}
     nodes = {}
     children = defaultdict(list)
@@ -48,6 +50,12 @@ def species_navigation(rows: list[JsonDict]) -> JsonDict:
             continue
         parent = _parent(row, by_id)
         node = nodes[key] = _node(row, parent)
+        if bird_names and (bird := bird_names.get(row["taxon_id"])):
+            alternate = bird
+            if prefer_ebird:
+                alternate, node["label"] = node["label"], bird
+            if alternate != node["label"] and alternate not in node["aliases"]:
+                node["aliases"].append(alternate)
         children[parent].append(key)
         if row["below"] and row["direct"]:
             count = row["total"] - row["below"]

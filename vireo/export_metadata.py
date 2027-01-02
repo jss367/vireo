@@ -4,6 +4,9 @@ import json
 import re
 from datetime import datetime
 
+import config as cfg
+from ebird_names import catalog_names
+
 
 def metadata_object(raw):
     """Decode catalog metadata without failing an otherwise usable export."""
@@ -276,7 +279,8 @@ SPECIES_FIELDS = ("species", "common_name", "scientific_name")
 
 def species_for_export(db, photo_ids):
     """Resolve names in bulk. Only a tagged species can be a filename candidate."""
-    rows = db.photo_species.species_names_for_photos(photo_ids)
+    names = catalog_names(db, by_inat=True) if cfg.get("bird_names") == "ebird" else {}
+    rows = db.photo_species.species_names_for_photos(photo_ids, common_names=names)
     mixed = [pid for pid, entries in rows.items() if len(entries) > 1]
     if mixed:
         highlights = {}
@@ -316,6 +320,10 @@ def species_args(selected, species, report):
             values = list(species_keywords(species, field))
             report_key = "species_keywords" if field == "species" else field
             report[report_key] = "catalog" if values else f"unavailable:no_{field}"
+            if field == "common_name" and values:
+                sources = {entry.get("common_name_source", "catalog") for entry in species
+                           if isinstance(entry, dict) and entry.get(field)}
+                report[report_key] = "+".join(sorted(sources))
             keywords.extend(values)
     return [
         assignment(tag + ("+" if index else ""), name)

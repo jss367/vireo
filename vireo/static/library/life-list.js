@@ -11,7 +11,7 @@ import {abaCell, abaControls, abaCountLine, abaEmptyLine, abaFilter, abaSortOpti
 let mode = new URLSearchParams(location.search).get('mode') === 'explorer' ? 'Explorer' : 'Checklist';
 export function lifeMode() { return mode.toLowerCase(); }
 let order = 'name';
-let names = 'common';
+let names = window.VIREO_BIRD_NAMES === 'ebird' ? 'ebird' : 'common';
 
 export function lifeOrdering() {
   return {life_order:order, life_names:names, life_mode:lifeMode(), life_aba:abaFilter()};
@@ -54,6 +54,9 @@ function checklist(data,scope,signal,browse) {
         field:'species_branch',op:'exact',value:group.identity,label:group.label,workspace_id:null,
       })));
       if (group.scientific_name !== group.label) label.append(node('em',group.scientific_name));
+      if (group.ebird_split) {
+        label.append(node('div','Review identification · eBird lists ' + group.ebird_split.join(' and ')));
+      }
       if (codes) abaCell(row.insertCell(),group,codes);
       row.insertCell().textContent = group.total.toLocaleString();
       row.insertCell().textContent = group.first_seen?.slice(0,10) || 'Unknown';
@@ -102,7 +105,7 @@ export function lifeControls(data,scope,signal,browse,refresh) {
   }
   if (mode !== 'Explorer') {
     const sort = select('Species order',[
-      ['name','Common name (A–Z)'],['first','Life order (oldest first)'],['latest','Last seen'],['count','Most photos'],
+      ['name','Name (A–Z)'],['first','Life order (oldest first)'],['latest','Last seen'],['count','Most photos'],
       ...abaSortOptions(data.aba_checklist),
     ]);
     sort.value = order;

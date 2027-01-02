@@ -77,7 +77,7 @@ async function nextPair() {
   var signal = listeners.signal;
   var pair = ids.slice(0, 2);
   var title = document.querySelector('.browse-compare-title');
-  if (title) title.textContent = bucket.species;
+  if (title) title.textContent = bucket.display_name || bucket.species;
   var choices = [button('chooseA'), button('chooseB')];
   choices.forEach(btn => { btn.disabled = true; });
   var skip = button('skipSpecies');

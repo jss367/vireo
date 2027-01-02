@@ -48,6 +48,7 @@ function populateConfigForm(cfg) {
     _rememberSavedSecrets(_readSecretFields());
     /** @type {HTMLInputElement} */ (document.getElementById('cfgGoogleMapsPreferEnglish')).checked = cfg.google_maps_prefer_english !== false;
     /** @type {HTMLSelectElement} */ (document.getElementById('cfgKeywordCase')).value = String(cfg.keyword_case || 'auto');
+    /** @type {HTMLSelectElement} */ (document.getElementById('cfgBirdNames')).value = cfg.bird_names || 'common';
     /** @type {HTMLInputElement} */ (document.getElementById('cfgMaxEditHistory')).value = String(cfg.max_edit_history != null ? cfg.max_edit_history : 1000);
     /** @type {HTMLInputElement} */ (document.getElementById('cfgBackupKeep')).value = String(cfg.catalog_backup_keep ?? 3);
     /** @type {HTMLInputElement} */ (document.getElementById('cfgUpgradeFolder')).value = cfg.catalog_backup_dir || '';
@@ -307,6 +308,7 @@ function readConfigForm() {
       grouping_window_seconds: grouping,
       similarity_threshold: similarity,
       keyword_case: keywordCase,
+      bird_names: /** @type {HTMLSelectElement} */ (document.getElementById('cfgBirdNames')).value,
       ...display,
       max_edit_history: maxEditHistory,
       catalog_backup_keep: /** @type {HTMLInputElement} */ (document.getElementById('cfgBackupKeep')).valueAsNumber,

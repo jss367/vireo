@@ -197,6 +197,13 @@ SCHEMA = {
         "label": "Edit history limit",
         "desc": "Maximum number of undo-able edits kept.",
     },
+    "bird_names": {
+        "type": "enum", "enum": ["common", "ebird"],
+        "enum_labels": {"common": "Catalog", "ebird": "eBird/Clements (US English)"},
+        "category": "Behavior", "scope": "global",
+        "label": "Bird names",
+        "desc": "Use verified eBird names in species lists, Life List exports, and exported common names. Saved keywords stay unchanged.",
+    },
     "keyword_case": {
         # scope=global: Database.add_keyword reads cfg.get("keyword_case"), so
         # a library override would not change keyword capitalization.

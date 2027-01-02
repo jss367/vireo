@@ -267,3 +267,170 @@ def test_map_batches_reach_the_last_location(app_and_db):
     assert [p["filename"] for p in last["points"]] == ["point10001.jpg"]
     assert last["points"][0]["lng"] == 100
     assert first["points"][-1]["id"] < last["points"][0]["id"]
+
+
+@pytest.fixture
+def bird_names(birds, app_and_db):
+    _, db = app_and_db
+    with db.transaction():
+        db.conn.executemany(
+            "UPDATE taxa SET inat_id=?, name=?, common_name=? WHERE id=?",
+            [(7176, "Chenonetta jubata", "Australian Wood Duck", 12),
+             (7601, "Cistothorus palustris", "Marsh Wren", 13)],
+        )
+        db.conn.execute("UPDATE keywords SET name='Australian Wood Duck' WHERE id=101")
+        db.conn.execute("UPDATE keywords SET name='Western marsh wren' WHERE id=103")
+    return birds
+
+
+def test_bird_preference_follows_settings_and_preserves_originals(bird_names, app_and_db):
+    client = bird_names
+    _, db = app_and_db
+    body = {**_scope(1, 2), "tool": "life-list", "life_mode": "checklist", "life_order": "first"}
+    assert client.get("/api/config").json["bird_names"] == "common"
+    original = client.post("/api/library/resolve", json=body).json["groups"]
+    assert [r["label"] for r in original] == ["Australian Wood Duck", "Marsh Wren"]
+    assert client.post("/api/config", json={"bird_names": "ebird"}).status_code == 200
+    assert client.patch("/api/settings/global", json={"key": "bird_names", "value": "invalid"}).status_code == 400
+    assert client.get("/api/config").json["bird_names"] == "ebird"
+    assert 'window.VIREO_BIRD_NAMES = "ebird";' in client.get("/config-defaults.js").text
+    shown = client.post("/api/library/resolve", json=body).json["groups"]
+    duck, wren = shown
+    assert duck["label"] == "Maned Duck"
+    assert wren["label"] == "Marsh Wren" and "ebird_common_name" not in wren
+    assert wren["ebird_split"] == ["Eastern Marsh Wren", "Western Marsh Wren"]
+    for field in ("identity", "total", "life_number", "common_name", "first_seen"):
+        assert [r[field] for r in shown] == [r[field] for r in original]
+    assert client.post("/api/library/resolve", json=dict(body, life_names="common")).json["groups"] == original
+    assert db.conn.execute("SELECT name FROM keywords WHERE id=103").fetchone()[0] == "Western marsh wren"
+
+
+@pytest.mark.parametrize("scope", [_scope(1, 2), {"view": {"version": 1, "source": {"kind": "library"}}}])
+@pytest.mark.parametrize("names", ["common", "ebird", "scientific"])
+def test_both_names_search_before_paging_preserves_covers(bird_names, scope, names):
+    client = bird_names
+    body = {**scope, "tool": "life-list", "size": 1, "life_names": names}
+    expected = {"ebird": "Maned Duck", "common": "Australian Wood Duck", "scientific": "Chenonetta jubata"}
+    for term in ("maned duck", "Australian Wood Duck", "Chenonetta", "Ruby"):
+        result = client.post("/api/library/resolve", json=dict(body, term=term)).json
+        assert result["card_total"] == 1
+        row, = result["groups"]
+        assert row["label"] == expected[names] and row["id"] == 1
+        assert row["total"] == (1 if scope.get("view", {}).get("rules") else 2)
+    assert client.post("/api/library/resolve", json=dict(body, term="Eastern Marsh Wren")).json["card_total"] == 0
+
+
+@pytest.mark.parametrize("view", [_scope(1, 2), {"view": {"version": 1, "source": {"kind": "library"}}}])
+def test_ebird_alphabetical_order_precedes_page_but_preserves_life_numbers(birds, monkeypatch, view):
+    monkeypatch.setattr(ebird_names, "_relationships", lambda: {
+        "102": {"scientific_name": "Testus rubra", "relationship": "match",
+                "targets": [{"common_name": "Amber bird"}]},
+    })
+    body = {**view, "tool": "life-list", "size": 1, "life_names": "ebird"}
+    first, second = [birds.post("/api/library/resolve", json=dict(body, page=i)).json["groups"][0] for i in (1, 2)]
+    assert [first["label"], second["label"]] == ["Amber bird", "Pale bird"]
+    assert first["groups_total"] == second["groups_total"] == 2
+
+
+def test_bird_names_navigation_and_filter_keep_rule_values(bird_names, monkeypatch):
+    client = bird_names
+    source = _scope(1, 2)
+
+    def node():
+        nodes = client.post("/api/library/navigation", json=dict(source, section="species")).json["nodes"]
+        return next(n for n in nodes if n["id"] == "inat:7176")
+
+    monkeypatch.setattr("labels.get_active_labels", lambda: [])
+    assert client.get("/api/species/search?q=Maned%20Duck").json == ["Australian Wood Duck"]
+    assert client.get("/api/species/search?q=Eastern%20Marsh%20Wren").json == []
+    assert node()["label"] == "Australian Wood Duck" and "Maned Duck" in node()["aliases"]
+    assert client.post("/api/config", json={"bird_names": "ebird"}).status_code == 200
+    assert node()["label"] == "Maned Duck" and "Australian Wood Duck" in node()["aliases"]
+    values = client.post("/api/library/resolve", json=dict(source, facet={"field": "species", "q": "maned"})).json
+    assert {v["value"] for v in values["values"]} == {"Australian Wood Duck", "Ruby"}
+    assert all(v["label"] == "Maned Duck" and v["count"] == 1 for v in values["values"])
+    rank = client.post("/api/life-list/explorer/rank?rank=species", json={"library_source": source}).json
+    assert {r["common_name"] for r in rank["items"]} == {"Maned Duck", "Marsh Wren"}
+
+
+def test_bird_name_exports_select_by_original_and_honor_overrides(bird_names):
+    client = bird_names
+    client.post("/api/config", json={"bird_names": "ebird"})
+    path = "/api/life-list/export?format=json"
+    original = next(row for row in client.get("/api/life-list").json["species"] if row["taxon_id"] == 12)
+    assert original["species"] == "Australian Wood Duck" and original["ebird_common_name"] == "Maned Duck"
+    chosen = {"entries": [{"species": original["species"], "taxon_id": 12}]}
+    for body in (chosen, {"library_source": _scope(1)}):
+        exported, = client.post(path, json=body).json["species"]
+        assert (exported["species"], exported["common_name"], exported["best"]["id"]) == (
+            "Maned Duck", "Australian Wood Duck", 1)
+    assert client.post(path + "&life_names=common", json=chosen).json["species"][0]["species"] == original["species"]
+    assert "Maned Duck" in client.get("/api/life-list/export?format=txt").text
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE taxa SET name='Insecta' WHERE id=10", "UPDATE taxa SET name='Changed binomial' WHERE id=12",
+    "UPDATE taxa SET rank='genus' WHERE id=12", "UPDATE taxa SET inat_id=999 WHERE id=12",
+])
+def test_never_match_stale_or_incomplete_identities(bird_names, app_and_db, change):
+    _, db = app_and_db
+    with db.transaction():
+        db.conn.execute(change)
+    assert 12 not in ebird_names.catalog_names(db)
+    result = bird_names.post("/api/library/resolve", json=dict(_scope(1), tool="life-list", term="Maned Duck"))
+    assert not result.json["groups"]
+
+
+def test_verified_names_are_display_only_on_cards_and_export_metadata(bird_names, app_and_db):
+    from export_metadata import species_args, species_for_export
+    from photo_payload import attach_species
+
+    _, db = app_and_db
+    client = bird_names
+    cards = [{"id": 1}, {"id": 2}]
+    attach_species(db, cards)
+    assert cards[0]["species"] == ["Australian Wood Duck"]
+    assert client.post("/api/config", json={"bird_names": "ebird"}).status_code == 200
+    attach_species(db, cards)
+    assert cards[0]["species"] == ["Australian Wood Duck"]
+    assert cards[0]["species_labels"] == ["Maned Duck"]
+    assert cards[1]["species_labels"] == ["Western marsh wren"]
+    species = species_for_export(db, [1, 2])
+    assert species[1][0]["name"] == "Australian Wood Duck"
+    assert species[1][0]["scientific_name"] == "Chenonetta jubata"
+    assert species[2][0]["common_name"] == "Marsh Wren"
+    report = {}
+    assert any(s.endswith("=Maned Duck") for s in species_args(["common_name"], species[1], report))
+    assert report["common_name"] == "ebird"
+    assert all(s.endswith("=Australian Wood Duck") for s in species_args(["species"], species[1], {}))
+
+
+@pytest.mark.parametrize("field", ["species", "q"])
+def test_highlights_find_confirmed_species_by_either_name(bird_names, field):
+    client = bird_names
+    query = dict(scope="workspace", view="cards", species_only=1, confirmation="confirmed", taxonomy=1)
+    for pref, label in (("common", "Australian Wood Duck"), ("ebird", "Maned Duck")):
+        client.post("/api/config", json={"bird_names": pref})
+        for search in ("Australian Wood Duck", "Maned Duck"):
+            response = client.get("/api/highlights", query_string={**query, field: search})
+            bucket, = response.json["buckets"]
+            assert bucket["species"] == "Australian Wood Duck"
+            assert bucket.get("display_name", bucket["species"]) == label
+            assert bucket["photo_count"] == 2
+
+
+@pytest.mark.parametrize("preference", ["common", "ebird"])
+def test_main_search_matches_alias_without_renaming_keyword_rules(bird_names, preference):
+    client = bird_names
+    client.post("/api/config", json={"bird_names": preference})
+
+    def ids(field, term, op="contains"):
+        view = {"version": 1, "source": {"kind": "library"}, "rules": [{"field": field, "op": op, "value": term}]}
+        response = client.post("/api/library/resolve", json={"view": view, "ids_only": True})
+        assert response.status_code == 200, response.json
+        return set(response.json["ids"])
+
+    assert ids("metadata", "Maned Duck", "phrase") == ids("metadata", "Australian Wood Duck") == {1, 3}
+    assert ids("metadata", "Maned", "word") == {1, 3}
+    assert ids("metadata", "Eastern Marsh Wren") == set()
+    assert ids("keyword", "Maned Duck") == set()

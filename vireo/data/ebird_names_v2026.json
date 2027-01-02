@@ -68,5 +68,560 @@
       "https://www.inaturalist.org/taxa/144491/taxonomy_details",
       "https://www.birds.cornell.edu/clementschecklist/updates-and-corrections-october-2026/"
     ]
+  },
+  "2025": {
+    "scientific_name": "Megapodius reinwardt",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "orfscr1",
+        "concept_id": "avibase-73651931",
+        "common_name": "Orange-footed Megapode"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/2025?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=73651931"
+    ]
+  },
+  "2038": {
+    "scientific_name": "Alectura lathami",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "ausbrt1",
+        "concept_id": "avibase-6BD20F58",
+        "common_name": "Australian Brushturkey"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/2038?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=6BD20F58"
+    ]
+  },
+  "2293": {
+    "scientific_name": "Eurystomus orientalis",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "dollar1",
+        "concept_id": "avibase-924BAB9C",
+        "common_name": "Oriental Dollarbird"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/2293?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=924BAB9C"
+    ]
+  },
+  "3048": {
+    "scientific_name": "Columba palumbus",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "cowpig1",
+        "concept_id": "avibase-760F307A",
+        "common_name": "Common Wood-Pigeon"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/3048?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=760F307A"
+    ]
+  },
+  "4304": {
+    "scientific_name": "Phalacrocorax varius",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "piecor1",
+        "concept_id": "avibase-E5FAABD0",
+        "common_name": "Pied Cormorant"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/4304?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=E5FAABD0"
+    ]
+  },
+  "4848": {
+    "scientific_name": "Haematopus unicolor",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "varoys1",
+        "concept_id": "avibase-B8CF5A97",
+        "common_name": "Variable Oystercatcher"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/4848?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=B8CF5A97"
+    ]
+  },
+  "4925": {
+    "scientific_name": "Burhinus grallarius",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "butkne1",
+        "concept_id": "avibase-C61A821B",
+        "common_name": "Bush Thick-knee"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/4925?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=C61A821B"
+    ]
+  },
+  "4966": {
+    "scientific_name": "Ardea pacifica",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "pacher1",
+        "concept_id": "avibase-69F7C030",
+        "common_name": "Pacific Heron"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/4966?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=69F7C030"
+    ]
+  },
+  "4999": {
+    "scientific_name": "Nyctanassa violacea",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "ycnher",
+        "concept_id": "avibase-C6772490",
+        "common_name": "Yellow-crowned Night Heron"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/4999?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=C6772490"
+    ]
+  },
+  "5049": {
+    "scientific_name": "Tigrisoma mexicanum",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "btther1",
+        "concept_id": "avibase-9DB9D675",
+        "common_name": "Bare-throated Tiger-Heron"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/5049?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=9DB9D675"
+    ]
+  },
+  "5061": {
+    "scientific_name": "Anhinga novaehollandiae",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "darter4",
+        "concept_id": "avibase-C57D9973",
+        "common_name": "Australasian Darter"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/5061?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=C57D9973"
+    ]
+  },
+  "5301": {
+    "scientific_name": "Elanoides forficatus",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "swtkit",
+        "concept_id": "avibase-1BAC6645",
+        "common_name": "Swallow-tailed Kite"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/5301?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=1BAC6645"
+    ]
+  },
+  "5366": {
+    "scientific_name": "Gyps fulvus",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "eurgri1",
+        "concept_id": "avibase-5D1987CE",
+        "common_name": "Eurasian Griffon"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/5366?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=5D1987CE"
+    ]
+  },
+  "6896": {
+    "scientific_name": "Dendrocygna arcuata",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "wawduc1",
+        "concept_id": "avibase-69D272A6",
+        "common_name": "Wandering Whistling-Duck"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/6896?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=69D272A6"
+    ]
+  },
+  "6969": {
+    "scientific_name": "Anas gracilis",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "gretea1",
+        "concept_id": "avibase-9CBAFD8F",
+        "common_name": "Gray Teal"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/6969?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=9CBAFD8F"
+    ]
+  },
+  "7051": {
+    "scientific_name": "Aythya australis",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "wheduc1",
+        "concept_id": "avibase-ABEF107C",
+        "common_name": "Hardhead"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/7051?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=ABEF107C"
+    ]
+  },
+  "7176": {
+    "scientific_name": "Chenonetta jubata",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "manduc1",
+        "concept_id": "avibase-149A8E7E",
+        "common_name": "Maned Duck"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/7176?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=149A8E7E"
+    ]
+  },
+  "7983": {
+    "scientific_name": "Coracina maxima",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "grocus1",
+        "concept_id": "avibase-69C99EC0",
+        "common_name": "Ground Cuckooshrike"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/7983?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=69C99EC0"
+    ]
+  },
+  "7990": {
+    "scientific_name": "Coracina novaehollandiae",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "bkfcus1",
+        "concept_id": "avibase-EBACA7A4",
+        "common_name": "Black-faced Cuckooshrike"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/7990?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=EBACA7A4"
+    ]
+  },
+  "8143": {
+    "scientific_name": "Rhipidura leucophrys",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "wilwag1",
+        "concept_id": "avibase-F65B55BD",
+        "common_name": "Willie-wagtail"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/8143?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=F65B55BD"
+    ]
+  },
+  "8425": {
+    "scientific_name": "Strepera versicolor",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "grycur1",
+        "concept_id": "avibase-B7717F2A",
+        "common_name": "Gray Currawong"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/8425?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=B7717F2A"
+    ]
+  },
+  "8470": {
+    "scientific_name": "Cyanocorax yucatanicus",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "yucjay1",
+        "concept_id": "avibase-6462D4B8",
+        "common_name": "Yucatan Jay"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/8470?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=6462D4B8"
+    ]
+  },
+  "10684": {
+    "scientific_name": "Himatione sanguinea",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "apapan",
+        "concept_id": "avibase-374CF449",
+        "common_name": "Apapane"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/10684?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=374CF449"
+    ]
+  },
+  "12104": {
+    "scientific_name": "Malurus melanocephalus",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "rebfai1",
+        "concept_id": "avibase-0E9290F8",
+        "common_name": "Red-backed Fairywren"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/12104?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=0E9290F8"
+    ]
+  },
+  "12580": {
+    "scientific_name": "Prosthemadera novaeseelandiae",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "tui1",
+        "concept_id": "avibase-0A0D3BB9",
+        "common_name": "Tui"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/12580?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=0A0D3BB9"
+    ]
+  },
+  "12832": {
+    "scientific_name": "Oenanthe leucopyga",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "whtwhe1",
+        "concept_id": "avibase-CAFA98EE",
+        "common_name": "White-crowned Wheatear"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/12832?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=CAFA98EE"
+    ]
+  },
+  "13494": {
+    "scientific_name": "Gerygone igata",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "gryger1",
+        "concept_id": "avibase-C3D7DC15",
+        "common_name": "Gray Gerygone"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/13494?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=C3D7DC15"
+    ]
+  },
+  "13688": {
+    "scientific_name": "Motacilla cinerea",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "grywag",
+        "concept_id": "avibase-AE073221",
+        "common_name": "Gray Wagtail"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/13688?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=AE073221"
+    ]
+  },
+  "14047": {
+    "scientific_name": "Emblema pictum",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "paifir1",
+        "concept_id": "avibase-AA669EFC",
+        "common_name": "Painted Finch"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/14047?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=AA669EFC"
+    ]
+  },
+  "14069": {
+    "scientific_name": "Neochmia temporalis",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "rebfir1",
+        "concept_id": "avibase-4359B503",
+        "common_name": "Red-browed Finch"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/14069?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=4359B503"
+    ]
+  },
+  "14175": {
+    "scientific_name": "Petroica macrocephala",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "tomtit1",
+        "concept_id": "avibase-E0027EC9",
+        "common_name": "Tomtit"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/14175?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=E0027EC9"
+    ]
+  },
+  "14492": {
+    "scientific_name": "Pomatostomus temporalis",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "gycbab1",
+        "concept_id": "avibase-B783AA95",
+        "common_name": "Gray-crowned Babbler"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/14492?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=B783AA95"
+    ]
+  },
+  "14549": {
+    "scientific_name": "Scenopoeetes dentirostris",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "tobcat2",
+        "concept_id": "avibase-BE1B01A5",
+        "common_name": "Tooth-billed Bowerbird"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/14549?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=BE1B01A5"
+    ]
+  },
+  "15282": {
+    "scientific_name": "Sylvia atricapilla",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "blackc1",
+        "concept_id": "avibase-61F9065B",
+        "common_name": "Eurasian Blackcap"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/15282?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=61F9065B"
+    ]
+  },
+  "18185": {
+    "scientific_name": "Melanerpes pygmaeus",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "yucwoo",
+        "concept_id": "avibase-3F247BBA",
+        "common_name": "Yucatan Woodpecker"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/18185?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=3F247BBA"
+    ]
+  },
+  "18976": {
+    "scientific_name": "Amazona viridigenalis",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "recpar",
+        "concept_id": "avibase-B1595124",
+        "common_name": "Red-crowned Amazon"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/18976?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=B1595124"
+    ]
+  },
+  "18995": {
+    "scientific_name": "Amazona albifrons",
+    "relationship": "match",
+    "targets": [
+      {
+        "species_code": "whfpar1",
+        "concept_id": "avibase-DD669F07",
+        "common_name": "White-fronted Amazon"
+      }
+    ],
+    "evidence": [
+      "https://api.inaturalist.org/v1/taxa/18995?all_names=true",
+      "https://avibase.bsc-eoc.org/species.jsp?avibaseid=DD669F07"
+    ]
   }
 }

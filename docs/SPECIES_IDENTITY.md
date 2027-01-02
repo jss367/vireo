@@ -168,11 +168,25 @@ may be native Tree-of-Life evidence and are preserved. Legacy-only consensus
 also snapshots source text and sidecars and rechecks them inside its writer
 transaction; changed evidence leaves the pass unmarked for retry.
 
-## eBird names on the numbered Life List
+## Preferred bird names
 
-The Bird names control uses eBird/Clements v2026 English (US) names for reviewed
-one-to-one matches. Both names are searchable. Card identity, numbering,
-representative photos, and confirmed keywords use the catalog identification.
+In **Settings → Taxonomy → Bird names**, choose **Catalog** (the default)
+or **eBird/Clements (US English)**. Vireo uses the bundled v2026 name only
+for reviewed one-to-one matches. The iNaturalist ID, scientific name,
+species rank and bird class must all agree with the installed taxonomy.
+No eBird account or network access is needed.
+
+Search photos by either name. For example, searching for *Maned Duck* also
+finds photos identified as *Australian Wood Duck*. The Taxa sidebar keeps
+the same selection when the display name changes. Keyword searches, edits
+and species comparisons still use the stored identification.
+
+The Life List name selector overrides the default for that list and its
+download. Alphabetical order follows the displayed names. Life numbers,
+species counts and representative photos stay the same. In eBird mode,
+a known split keeps its catalog label and shows the alternatives to review.
+For example, a historical Marsh Wren identification could cover Eastern or
+Western Marsh Wren. Vireo does not assign either name automatically.
 
 To compare the running catalog, download the v2026 workbook from
 [Cornell's common names page](https://support.ebird.org/en/support/solutions/articles/48000804865-bird-names-in-ebird).
@@ -193,3 +207,11 @@ its taxon framework relationship. When the framework cites an older Clements
 release, look up its species in that edition on Avibase and compare its concept
 ID with the v2026 workbook. Record both sources with the mapping. A retained
 binomial or eBird code alone cannot establish equivalent species boundaries.
+
+For the additional v2026 name pairs, the linked iNaturalist records list
+both English names on the same active species with no recorded taxon
+changes. The Avibase entries identify the Clements concept and its
+geographic coverage. Check the subspecies in that account against the
+iNaturalist children and leave uncertain matches out. The comparison
+script checks the target name, species code and concept ID against the
+release workbook.
