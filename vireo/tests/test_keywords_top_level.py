@@ -36,6 +36,40 @@ def test_old_path_still_resolves_to_the_moved_keyword(app_and_db):
     assert resolve_import_path(db.keyword_merges, ["Group of birds", "Garden thrush"]) == child
 
 
+def test_importing_an_old_path_recreates_nothing(app_and_db):
+    from scanner.keywords import _import_keyword_lists
+
+    app, db = app_and_db
+    photo = db.photos.list_page()[0]["id"]
+    with db.transaction():
+        group = db.keywords.add("Group of birds")
+        middle = db.keywords.add("My raptors", parent_id=group)
+        leaf = db.keywords.add("Fish hawk", parent_id=middle)
+    _post(app, [middle])
+    with db.transaction():
+        db.keyword_tree.delete(group)
+    before = {r["id"] for r in db.keyword_tree.parent_rows()}
+    with db.transaction():
+        _import_keyword_lists(db, photo, {"Fish hawk"}, ["Group of birds|My raptors|Fish hawk"])
+    assert {r["id"] for r in db.keyword_tree.parent_rows()} == before
+    assert leaf in {k["id"] for k in db.photo_keywords.get_for_photo(photo)}
+
+
+def test_a_reviewed_alias_on_an_old_path_survives_the_move(app_and_db):
+    import json
+
+    from keyword_identity import path_key, resolve_import_path
+
+    app, db = app_and_db
+    old = ["Group of birds", "Garden thrush"]
+    with db.transaction():
+        target = db.keywords.add("Wood thrush of mine")
+        nested = db.keywords.add(old[1], parent_id=db.keywords.add(old[0]))
+        db.keyword_merges.set_alias(path_key(old), json.dumps(old), target)
+    assert _post(app, [nested]).get_json()["moved"] == [nested]
+    assert resolve_import_path(db.keyword_merges, old) == target
+
+
 def test_refuses_a_name_already_used_at_the_top(app_and_db):
     app, db = app_and_db
     with db.transaction():

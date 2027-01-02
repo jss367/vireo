@@ -1,10 +1,12 @@
 """The ``import_keyword_parents`` setting across every path that reads keywords."""
 
+import json
+
 import config as cfg
 import pytest
 from audit import check_drift
 from importer import _import_photo_keywords
-from keyword_identity import drop_parent_keywords
+from keyword_identity import drop_parent_keywords, path_key
 from scanner.keywords import _import_embedded_keywords_for_photo, _import_keywords_for_photo
 from services import keyword_tagging, photo_ingest, workspace_folders
 from sync import sync_from_xmp
@@ -71,6 +73,22 @@ def test_path_already_in_the_library_is_followed(library):
     write_sidecar(xmp, flat_keywords={"Lake Hodges"}, hierarchical_keywords={"California|Lake Hodges"})
     _import_keywords_for_photo(db, photo_id, xmp)
     assert {k["id"] for k in db.photo_keywords.get_for_photo(photo_id)} == {place}
+
+
+def test_path_of_a_merged_keyword_still_finds_it(library):
+    db, photo_id, xmp = library
+    merged = db.keywords.add("European robin")
+    other = db.keywords.add("Robin")
+    path = ["Wildlife", "Robin"]
+    db.keyword_merges.set_alias(path_key(path), json.dumps(path), merged)
+    write_sidecar(xmp, flat_keywords=set(path), hierarchical_keywords={"|".join(path)})
+    _import_keywords_for_photo(db, photo_id, xmp)
+    assert {k["id"] for k in db.photo_keywords.get_for_photo(photo_id)} == {merged}
+    sync_from_xmp(db, [photo_id])
+    assert {k["id"] for k in db.photo_keywords.get_for_photo(photo_id)} == {merged}
+    rows = {r["name"]: r["id"] for r in db.keyword_tree.parent_rows()}
+    assert rows["Robin"] == other
+    assert "Wildlife" not in rows
 
 
 def test_removed_group_does_not_hide_the_keyword_below_it(library):

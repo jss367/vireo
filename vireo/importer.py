@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from catalog import read_catalog
-from keyword_identity import drop_parent_keywords, validate_import_locations
+from keyword_identity import add_import_path, drop_parent_keywords, validate_import_locations
 from keyword_normalization import keyword_match_key, normalize_keyword_display
 from services import keyword_tagging
 from xmp import write_sidecar
@@ -262,11 +262,7 @@ def _import_photo_keywords(db, photo, kw_data, file_path, write_xmp):
             parts = hier.split("|")
             if any(not keyword_match_key(part) for part in parts):
                 continue
-            parent_id = None
-            for index, part in enumerate(parts):
-                kid = db.keywords.add(part, parent_id=parent_id, _resolve_alias=index == len(parts) - 1)
-                parent_id = kid
-            keyword_tagging.tag_photo(db, photo["id"], parent_id, source="manual")
+            keyword_tagging.tag_photo(db, photo["id"], add_import_path(db, parts), source="manual")
             hierarchy_leaf_keys.add(keyword_match_key(parts[-1]))
 
         # Hierarchical leaves already represent their flat spelling.

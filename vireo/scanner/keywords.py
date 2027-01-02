@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from db import KEYWORD_SOURCE_UNKNOWN
 from keyword_identity import (
+    add_import_path,
     drop_parent_keywords,
     drop_stale_vireo_location_keywords,
     filter_removed_import_aliases,
@@ -242,16 +243,13 @@ def _import_keyword_lists(
             for part in parts
         ):
             continue
-        parent_id = None
-        for index, part in enumerate(parts):
-            kid = db.keywords.add(part, parent_id=parent_id, _resolve_alias=index == len(parts) - 1)
-            parent_id = kid
+        leaf_id = add_import_path(db, parts)
         # Tag with the leaf keyword. A sidecar term is genuinely ambiguous —
         # the user may have typed it in Lightroom, or Vireo may have written
         # it out itself — so this is one of the few writers that declines to
         # claim manual authorship.
-        assert parent_id is not None  # A valid hierarchy has at least one segment.
-        keyword_tagging.tag_photo(db, photo_id, parent_id, source=KEYWORD_SOURCE_UNKNOWN)
+        assert leaf_id is not None  # A valid hierarchy has at least one segment.
+        keyword_tagging.tag_photo(db, photo_id, leaf_id, source=KEYWORD_SOURCE_UNKNOWN)
         hierarchy_leaf_keys.add(keyword_match_key(parts[-1]))
 
     # Also add any flat keywords not already covered by hierarchy. Compare
