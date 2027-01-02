@@ -61,6 +61,14 @@ def test_a_photo_that_is_already_right_repairs_the_file_beside_it():
     assert shift_of(AFTER, "-08:00", BEFORE, EXPORTED, photo=photo, minutes=0) == Shift(0, 300, 300, "-03:00")
 
 
+@pytest.mark.parametrize("thumbnail_first", [False, True])
+def test_a_thumbnail_date_does_not_move_the_photo(thumbnail_first):
+    exif = {"ExifIFD:DateTimeOriginal": AFTER, "IFD0:ModifyDate": AFTER, "ExifIFD:OffsetTimeOriginal": "-06:00"}
+    thumbnail = {"IFD1:Copy1:ModifyDate": EXPORTED}
+    exif = {**thumbnail, **exif} if thumbnail_first else {**exif, **thumbnail}
+    assert companion_shift(exif, PHOTO, 300, "-03:00") == Shift.same(0, "-03:00")
+
+
 def test_a_file_without_any_offset_moves_as_one():
     assert shift_of(BEFORE, None, modified=EXPORTED) == Shift.same(300, "-03:00")
 

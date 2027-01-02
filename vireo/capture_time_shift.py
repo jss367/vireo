@@ -86,6 +86,9 @@ def companion_shift(exif: dict, photo: tuple[datetime, str], minutes: int, targe
     same moment, shows the same clock time, or already shows the corrected
     clock time. Anything else is refused, because then one of them is wrong.
     """
+    # The thumbnail in IFD1 can carry dates of its own, which say nothing about
+    # how far the photo's dates move.
+    exif = {key: value for key, value in exif.items() if not key.startswith("IFD1:")}
     dates = exif_dates(exif, ("DateTimeOriginal", "CreateDate"))
     if not dates:
         raise ValueError("No EXIF capture time to verify")
