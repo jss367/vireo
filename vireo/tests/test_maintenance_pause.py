@@ -580,7 +580,7 @@ def test_final_file_write_pauses_after_completion(
         monkeypatch.setattr(capture_time.subprocess, "run", run)
         monkeypatch.setattr(capture_time, "_corrected_row", lambda verified, primary: (["rating=?"], [2]))
         monkeypatch.setattr(capture_time.verification, "preflight", lambda exe, path, *args: SimpleNamespace(
-            path=path, digest="test",
+            path=path, digest="test", fields={},
         ))
         monkeypatch.setattr(capture_time.verification, "verify", lambda exe, source, *args: SimpleNamespace(
             original=source, before_time="2026-01-01T12:00:00", before_offset=None,

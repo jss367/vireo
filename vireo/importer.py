@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from catalog import read_catalog
-from keyword_identity import validate_import_locations
+from keyword_identity import add_import_path, drop_parent_keywords, validate_import_locations
 from keyword_normalization import keyword_match_key, normalize_keyword_display
 from services import keyword_tagging
 from xmp import write_sidecar
@@ -241,6 +241,9 @@ def _merge_catalog_keywords(catalog_paths, photos_by_path, strategy, pause_callb
 
 def _import_photo_keywords(db, photo, kw_data, file_path, write_xmp):
     """Tag one photo with its merged catalog keywords (and write its sidecar)."""
+    flat_keywords, hierarchical_keywords = drop_parent_keywords(
+        db, kw_data["flat_keywords"], kw_data["hierarchical_keywords"],
+    )
     # Import keywords into DB. Skip entries that normalize to `""`
     # (a lone smart quote, whitespace) — add_keyword() rejects those,
     # and the surrounding try/except would otherwise
@@ -249,27 +252,23 @@ def _import_photo_keywords(db, photo, kw_data, file_path, write_xmp):
     # Durable boundary: one photo's catalog tags commit together, before
     # its sidecar is written (a failed write keeps the tags).
     with db.transaction():
-        validate_import_locations(db, photo['id'], kw_data['flat_keywords'], kw_data['hierarchical_keywords'])
+        validate_import_locations(db, photo['id'], flat_keywords, hierarchical_keywords)
         # Import hierarchical keywords. Skip an entry whose chain
         # contains any segment that normalizes to `""` — the resulting
         # `add_keyword()` call would raise and the whole hierarchical
         # tree for this photo would be lost.
         hierarchy_leaf_keys = set()
-        for hier in kw_data["hierarchical_keywords"]:
+        for hier in hierarchical_keywords:
             parts = hier.split("|")
             if any(not keyword_match_key(part) for part in parts):
                 continue
-            parent_id = None
-            for index, part in enumerate(parts):
-                kid = db.keywords.add(part, parent_id=parent_id, _resolve_alias=index == len(parts) - 1)
-                parent_id = kid
-            keyword_tagging.tag_photo(db, photo["id"], parent_id, source="manual")
+            keyword_tagging.tag_photo(db, photo["id"], add_import_path(db, parts), source="manual")
             hierarchy_leaf_keys.add(keyword_match_key(parts[-1]))
 
         # Hierarchical leaves already represent their flat spelling.
         existing_keys = {keyword_match_key(k["name"])
                          for k in db.photo_keywords.get_for_photo(photo["id"])} | hierarchy_leaf_keys
-        for kw_name in kw_data["flat_keywords"]:
+        for kw_name in flat_keywords:
             if not keyword_match_key(kw_name) or keyword_match_key(kw_name) in existing_keys:
                 continue
             kid = db.keywords.add(kw_name, _resolve_alias=True)
@@ -290,11 +289,11 @@ def _import_photo_keywords(db, photo, kw_data, file_path, write_xmp):
     if write_xmp and Path(file_path).exists():
         xmp_flat = {
             normalize_keyword_display(kw)
-            for kw in kw_data["flat_keywords"]
+            for kw in flat_keywords
             if keyword_match_key(kw)
         }
         xmp_hier = set()
-        for hier in kw_data["hierarchical_keywords"]:
+        for hier in hierarchical_keywords:
             parts = hier.split("|")
             if any(not keyword_match_key(part) for part in parts):
                 continue

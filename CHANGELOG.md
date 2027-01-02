@@ -5,6 +5,10 @@ All notable changes to Vireo are documented in this file.
 ## Unreleased
 
 ### Changed
+- **Deleted views leave Saved views and search immediately.** Choose **Undo**
+  in the notification or restore a view from **Library tools → Recently deleted**
+  in Browse within 30 days. Vireo then removes the view permanently during
+  daily cleanup. Your photos stay in the library.
 - **One library replaces workspaces.** **All photos** now holds the photos
   from every workspace. Filter by date, place, folder or species in Browse
   and save the result as a view. Your earlier workspaces are under **Imported

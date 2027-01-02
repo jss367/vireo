@@ -1,6 +1,6 @@
 [package]
 name = "vireo"
-version = "0.97.0"
+version = "0.98.0"
 description = "AI-powered wildlife photo organizer"
 authors = []
 license = "MIT"

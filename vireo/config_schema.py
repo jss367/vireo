@@ -218,6 +218,17 @@ SCHEMA = {
         "label": "Keyword case",
         "desc": "Capitalization convention for species keywords.",
     },
+    "import_keyword_parents": {
+        "type": "bool",
+        "category": "Metadata", "scope": "both",
+        "label": "Import parent keywords",
+        "desc": (
+            "Keep the groups above each keyword when reading Lightroom keyword "
+            "lists, so Birds|Raptors|Osprey files Osprey under Raptors and "
+            "Birds. Turn this off to import only Osprey. Groups already in "
+            "your library stay until you remove them."
+        ),
+    },
     "sync_flags_to_xmp": {
         "type": "bool",
         "category": "Metadata", "scope": "both",

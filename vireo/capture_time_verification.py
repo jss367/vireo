@@ -17,6 +17,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+import capture_time_copies
 from metadata import _exiftool_command
 from proc import no_window_kwargs
 
@@ -113,7 +114,8 @@ def _read_evidence(exiftool, path):
         *_exiftool_command(exiftool), "-j", "-G1:4", "-n", "-a", "-b",
         "-api", "ImageHashType=SHA256", "-ImageDataHash", "-preview:all",
         "-EXIF:DateTimeOriginal", "-EXIF:CreateDate", "-EXIF:ModifyDate",
-        "-EXIF:SubSecTime*", "-EXIF:OffsetTime*", "-Warning", "-Error", "--", path,
+        "-EXIF:SubSecTime*", "-EXIF:OffsetTime*", *capture_time_copies.READ_ARGS,
+        "-Warning", "-Error", "--", path,
     ], capture_output=True, timeout=120, **no_window_kwargs())
     if result.returncode:
         raise ValueError(f"ExifTool could not verify {path}: {result.stderr!r}")
@@ -140,7 +142,7 @@ def _tag(key):
 
 
 def _reading(fields):
-    tags = {_tag(key): value for key, value in fields.items()}
+    tags = {_tag(key): value for key, value in capture_time_copies.split(fields)[0].items()}
     date = tags.get("DateTimeOriginal") or tags.get("CreateDate")
     if not date:
         raise ValueError("No EXIF capture time to verify")
@@ -153,7 +155,9 @@ def _reading(fields):
 
 
 def _verify_fields(before, after, minutes, target):
-    """Only the three date fields and explicitly requested offsets may change."""
+    """Only the EXIF dates, their copies and explicitly requested offsets may change."""
+    capture_time_copies.verify(before, after, minutes, target)
+    before, after = capture_time_copies.split(before)[0], capture_time_copies.split(after)[0]
     for key in before.keys() | after.keys():
         tag = _tag(key)
         expected = before.get(key)

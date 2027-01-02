@@ -314,12 +314,12 @@ async function openSaved(id, push = true) {
     offerVisualSetup(e,refresh);
   }
 }
-function reset(id = 0, preserve = false) {
+function reset(id = 0, {preserve = false, push = true} = {}) {
   scope = {view:fresh(id)};
   restoreBar(scope.view);
   labels.clear();
   if (preserve) relax();
-  else change();
+  else change(push);
 }
 // The card checked last. Checking a stack checks its frames too.
 function lastChecked() {
@@ -489,7 +489,7 @@ function chips() {
     bar.append(button('Leave saved view', () => reset(scope.view.source.id)));
   } else if (!scope.saved_id && bar.childElementCount) {
     const hasBar = window.VireoFilter.isReady() && (barIndex(scope.view) !== -1 || scope.view.visual || pausedBar());
-    const clear = button(hasBar ? 'Clear all filters' : 'Clear filters', () => reset(scope.view.source.id,true));
+    const clear = button(hasBar ? 'Clear all filters' : 'Clear filters', () => reset(scope.view.source.id,{preserve:true}));
     clear.title = 'Remove sidebar choices, search and filters. Keep selected photos.';
     bar.append(clear);
   }
@@ -571,8 +571,7 @@ el('findViews').addEventListener('input',savedRows);
 function savedRows() {
   // bindPicker handles clicks on [data-view-id] buttons for the whole sidebar,
   // and syncSidebar marks the current view, so the rows need no handler here.
-  drawSavedViews(catalog, undefined, () => {},
-    row => row.deleted ? edit('restore',row) : manage(row));
+  drawSavedViews(catalog, undefined, () => {}, manage);
   syncSidebar();
 }
 async function catalogInfo() {
@@ -583,6 +582,7 @@ function applyCatalog(data) {
   if (catalog && data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
   if (!catalog) initSize(data.thumb_default);
   catalog = data;
+  el('recentlyDeleted').removeAttribute('disabled');
   populatePicker(catalog.saved);
   savedRows();
   if (scope && !opening) syncView();
@@ -592,10 +592,54 @@ async function edit(action,row,name='') {
   const target = row ? {saved_id:row.id,revision:row.revision} : scope;
   const saved = await request('library/views',{...target,action,name,catalog:catalog.catalog});
   dialog.close();
+  if (action === 'delete' && row) {
+    const current = (opening || scope?.saved_id) === saved.id;
+    if (current) reset(0,{push:false});
+    applyCatalog({...catalog,saved:catalog.saved.filter(/** @param {Data} item */ item => item.id !== saved.id)});
+    const gen = generation;
+    window.showToast?.('Deleted view “' + row.name + '”.','info',{
+      undo:()=>restoreView(saved,current && gen === generation).catch(failure)
+    });
+    return;
+  }
   await catalogInfo();
-  if (action !== 'delete') return openSaved(saved.id);
-  if (scope.saved_id === saved.id) await openSaved(saved.id,false);
+  return openSaved(saved.id);
 }
+/** @param {Data} row @param {boolean} reopen */
+async function restoreView(row,reopen) {
+  const gen = generation;
+  const seq = dialogGeneration;
+  await request('library/views',{action:'restore',catalog:catalog.catalog,saved_id:row.id,revision:row.revision});
+  await catalogInfo();
+  if (reopen && gen === generation && seq === dialogGeneration) return openSaved(row.id);
+  window.showToast?.('View restored.','success');
+}
+async function recentlyDeleted() {
+  const seq = panel('Recently deleted');
+  const data = await request('library/views?deleted=1',undefined,panelSignal());
+  if (seq !== dialogGeneration) return;
+  if (data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
+  if (!data.deleted.length) {
+    modal.append(node('p','No saved views to restore.'));
+    return;
+  }
+  modal.append(node('p','You can restore a view for 30 days after deleting it. Your photos stay in the library.'));
+  for (const row of data.deleted) {
+    const line = node('div','','lv-inline');
+    const label = node('p',row.name,'lv-grow');
+    const expires = window.VireoTime.dateTime(new Date(row.expires * 1000),{dateStyle:'medium',timeStyle:'short'});
+    label.append(node('small',(row.snapshot ? 'Snapshot' : 'Live view') + ' · Restore by ' + expires));
+    const restore = button('Restore',async () => {
+      restore.disabled = true;
+      try { await restoreView(row,true); }
+      finally { restore.disabled = false; }
+    });
+    restore.setAttribute('aria-label','Restore ' + row.name);
+    line.append(label,restore);
+    modal.append(line);
+  }
+}
+el('recentlyDeleted').addEventListener('click',()=>recentlyDeleted().catch(failure));
 /** @param {Data} row */
 function manage(row) {
   panel(row.name);
@@ -620,7 +664,7 @@ function manage(row) {
     button('Delete view', () => edit('delete',row),'lv-danger'));
   modal.append(field('Name',text,rename),
     field('Group',group,move),
-    footer,node('p','Deleted views can be restored in the sidebar.','lv-hint'));
+    footer,node('p','Restore a deleted view within 30 days under Library tools → Recently deleted.','lv-hint'));
 }
 /** @param {string} label @param {HTMLInputElement} input @param {HTMLButtonElement} action */
 function field(label,input,action) {

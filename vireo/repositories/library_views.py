@@ -19,6 +19,8 @@ from repositories.photo_sql import (
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
 
+VIEW_RECOVERY_SECONDS = 30 * 24 * 60 * 60
+
 _ONLINE = "f.status IN ('ok','partial')"
 _TAG_LABEL = "coalesce(t.common_name, t.name, k.name)"
 _TAG_TAXON = """LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
@@ -602,10 +604,23 @@ class LibraryRepository:
             for row in self.conn.execute("""
             SELECT id, name, revision, pin_order, deleted, snapshot, group_name,
                    json_extract(definition, '$.source.id') AS origin
-            FROM library_views ORDER BY deleted IS NOT NULL, pin_order IS NULL, pin_order,
+            FROM library_views WHERE deleted IS NULL ORDER BY pin_order IS NULL, pin_order,
             group_name COLLATE NOCASE, name COLLATE NOCASE, id
         """)
         ]
+
+    def recently_deleted(self, now: float) -> list[dict[str, Any]]:
+        rows = self.conn.execute("""
+            SELECT id, name, revision, snapshot, deleted + ? AS expires
+            FROM library_views WHERE deleted > ? ORDER BY deleted DESC, id DESC
+        """, (VIEW_RECOVERY_SECONDS, now - VIEW_RECOVERY_SECONDS))
+        return [dict(row) for row in rows]
+
+    def purge_expired_views(self, now: float) -> int:
+        """Foreign keys remove snapshot memberships. The photos stay in the library."""
+        return self.conn.execute(
+            "DELETE FROM library_views WHERE deleted <= ?", (now - VIEW_RECOVERY_SECONDS,)
+        ).rowcount
 
     def create(self, name, definition, now, snapshot=None, *, group=None, pin=None):
         result = self.conn.execute(

@@ -47,6 +47,13 @@ function monitorTiles(layer, warning) {
   layer.on('tileload', () => { warning.hidden = true; });
 }
 
+/** What the gold reference point shows. Camera GPS takes priority over a saved place. @param {BrowsePinPhoto|undefined} photo */
+function referenceName(photo) {
+  if (!photo?.center) return photo?.filename;
+  if (photo.source === 'camera' || (photo.pin && photo.camera_gps)) return 'the camera GPS of ' + photo.filename;
+  return photo.source === 'assigned' || photo.pin ? photo.place : photo.filename;
+}
+
 /**
  * @param {BrowsePinPhoto|undefined} photo
  * @param {(point:BrowsePinPoint) => void} change
@@ -117,7 +124,7 @@ export function createPinMap(photo, change) {
     if (reference) L.circleMarker(pair(reference), {
       color:'#623c09', fillColor:'#ffbe46', fillOpacity:1, weight:2, radius:8, interactive:false,
     }).addTo(map);
-    const name = photo?.center && (photo.source === 'assigned' || photo.pin) ? photo.place : photo?.filename;
+    const name = referenceName(photo);
     note.textContent = 'Click the map or drag the pin.' + (name ? ' Gold marks ' + name + '.' : '');
     map.on('click', event => place(event.latlng));
     update(point);

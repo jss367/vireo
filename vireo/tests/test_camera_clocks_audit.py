@@ -223,7 +223,7 @@ def test_set_offset_mode_keeps_clock_time_and_writes_offset(client_with_photo, m
     assert job["result"]["updated"] == 1
     cmd = next(c for c in commands if any(os.path.basename(a) == "exiftool" for a in c[:2]))
     assert "-OffsetTimeOriginal=-08:00" in cmd
-    assert not any(arg.startswith("-AllDates") for arg in cmd)
+    assert not any("AllDates" in arg for arg in cmd)
 
 
 def test_set_offset_mode_requires_a_target():

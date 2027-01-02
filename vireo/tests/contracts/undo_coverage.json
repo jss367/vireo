@@ -133,6 +133,7 @@
       "POST /api/keywords/clean",
       "POST /api/keywords/merge",
       "POST /api/keywords/reconcile-location",
+      "POST /api/keywords/top-level",
       "POST /api/labels/active",
       "POST /api/library/collections",
       "POST /api/library/folders",

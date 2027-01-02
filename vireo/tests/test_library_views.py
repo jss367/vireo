@@ -2,6 +2,7 @@
 
 import contextlib
 import sqlite3
+import time
 
 import pytest
 from repositories.audit_coverage import RULES
@@ -258,6 +259,45 @@ def test_saved_views_revisions_and_snapshot(shared):
     assert edit("delete", **ref).status_code == 200
     assert client.post("/api/library/resolve", json=dict(saved_id=ref["saved_id"])).status_code == 400
     assert edit("restore", saved_id=ref["saved_id"], revision=3).status_code == 200
+
+
+def test_deleted_views_are_only_available_for_recovery_for_30_days(shared):
+    client, db, *_ = shared
+    url = "/api/library/views"
+    catalog = db.library.catalog()
+
+    def edit(action, **kw):
+        return client.post(url, json=dict(action=action, catalog=catalog, **kw))
+
+    live = edit("create", view=view(), name="Active").json["id"]
+    first = edit("snapshot", view=view(), name="Snapshot").json["id"]
+    second = edit("create", view=view(), name="Recent").json["id"]
+    expired = edit("create", view=view(), name="Expired").json["id"]
+    for key in (first, second, expired):
+        assert edit("delete", saved_id=key, revision=1).status_code == 200
+    now = time.time()
+    day = 86400
+    with db.transaction():
+        db.conn.executemany("UPDATE library_views SET deleted=? WHERE id=?", [
+            (now - 29 * day, first), (now - day, second), (now - 30 * day, expired),
+        ])
+    assert [r["id"] for r in client.get(url).json["saved"]] == [live]
+    recovery = client.get(url + "?deleted=1").json
+    assert recovery["catalog"] == catalog
+    assert [r["id"] for r in recovery["deleted"]] == [second, first]
+    snapshot = recovery["deleted"][1]
+    assert snapshot["expires"] == now + day
+    assert snapshot["snapshot"] == 1
+    assert edit("restore", saved_id=expired, revision=2).status_code == 400
+    assert edit("restore", saved_id=live, revision=1).status_code == 400
+    assert edit("restore", saved_id=first, revision=1).status_code == 400
+    assert edit("restore", saved_id=first, revision=snapshot["revision"]).status_code == 200
+    assert post(client, saved_id=first)["total"] == post(client, saved_id=live)["total"]
+    assert [r["id"] for r in client.get(url + "?deleted=1").json["deleted"]] == [second]
+    with db.transaction():
+        assert db.library.purge_expired_views(now) == 1
+        assert db.library.purge_expired_views(now + day) == 0
+    assert db.library.saved(first)["deleted"] is None
 
 
 def test_live_view_tracks_label_edits_while_snapshot_keeps_original_photos(shared):

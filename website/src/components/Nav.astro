@@ -5,6 +5,7 @@ const base = import.meta.env.BASE_URL;
 const links = [
   { href: `${base}#demo`, label: 'Demo' },
   { href: `${base}features/`, label: 'Features' },
+  { href: `${base}benchmarks/`, label: 'Benchmarks' },
   { href: `${base}docs/`, label: 'Docs' },
   { href: 'https://github.com/jss367/vireo', label: 'GitHub ↗' },
 ];
@@ -152,7 +153,7 @@ const links = [
     transition: all var(--transition-fast);
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 920px) {
     .nav__toggle {
       display: flex;
     }

@@ -7,8 +7,9 @@ from job_summaries import describe_result
 
 
 def test_storage_maintenance_describes_unused_results():
-    out = describe_result("retained-cache-maintenance", {"orphan_results_removed": 2})
+    out = describe_result("retained-cache-maintenance", {"orphan_results_removed": 2, "expired_views_removed": 1})
     assert "removed 2 unused result files" in out["summary"]
+    assert "permanently removed 1 expired saved view" in out["summary"]
     assert "workspace" not in out["summary"].lower()
 
 

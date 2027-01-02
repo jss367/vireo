@@ -38,7 +38,11 @@ Follow progress in **Jobs**. Stopping preserves completed work. To add new photo
 
 **Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Taxa** shows confirmed tags at every rank.
 
-Open **Browse by → Taxa** to choose a species such as **Belted Kingfisher** or a broader group such as **Kingfishers** or **Birds**. Choosing **Birds** adds the filter **Taxon: Birds** and includes photos identified as birds at any rank. To combine groups, open **Filters → Add filter → Taxonomic group** and check each one, from kingdom to genus. Search by common or scientific name. Choose **is not one of** to leave groups out. Photos without an identification stay in that result, so add **Has species** if you want only identified photos.
+Open **Browse by → Taxa** in **Tree** mode and choose a class tab such as **Birds**. Switching tabs changes only the sidebar. Choose **All birds** to filter the photos to birds at any rank, or choose a family such as **Kingfishers** to see that family. Use the arrow beside a family to see its species. **No identification** shows photos without a confirmed identification.
+
+By default, the tree shows class, family and species. Open **Ranks** to include order or genus, or hide family. For example, turn on **Genus** to browse genera within each family. Photos identified only to a hidden rank remain available. **Find taxa** searches all classes and ranks by common or scientific name. **List** shows individual identifications across classes. Browse and Website remember your rank choices on this device.
+
+To combine groups, open **Filters → Add filter → Taxonomic group** and check each one, from kingdom to genus. Search by common or scientific name. Choose **is not one of** to leave groups out. Photos without an identification stay in that result, so add **Has species** if you want only identified photos.
 
 If a view from a previous release has an **Exact text** chip, choose **Search as separate words** to retry the phrase in the search box. The saved definition stays unchanged until you update it.
 
@@ -120,7 +124,7 @@ Right-click a photo and choose **Local storage** to cache originals for offline 
 
 Choose **Actions → Adjust capture time** to change the time zone, shift the clock by a number of minutes or do both. Choose **Preview changes** to compare sample times before and after. Changing any setting requires a new preview.
 
-Vireo updates the original files. It first checks each source and saves a backup beside it with the suffix `_original`. It verifies the image data, embedded previews and capture times, then saves the corrected metadata and history in the catalog. Open **Metadata and XMP** in the Inspector to see the previous time and UTC offset for each file.
+Vireo updates the original files. It first checks each source and saves a backup beside it with the suffix `_original`. It verifies the image data, embedded previews and capture times, then saves the corrected metadata and history in the catalog. Photo editors repeat the capture time in a JPEG's XMP and IPTC fields, and Vireo sets those copies to the corrected time and time zone. An XMP or IPTC date that named another moment before the correction stays as it is. Open **Metadata and XMP** in the Inspector to see the previous time and UTC offset for each file.
 
 Photos on a NAS you saved in Settings are corrected over SSH when Vireo can log in to it. Vireo downloads each photo, corrects and verifies the copy on this computer, and sends back only the bytes that changed. The NAS builds the corrected file from its own copy and keeps the original as the backup. If Vireo cannot log in, it rewrites the whole file through the network share, which is slower, and the job says why.
 
@@ -144,7 +148,7 @@ When you add or remove keywords, photos that no longer match your filters leave 
 
 With one photo checked, **File information** shows camera and exposure details. Open **Histogram** for the thumbnail’s tonal range. It stays open as you change photos and reappears when you go from several checked photos back to one. The viewer’s histogram follows the rendered image as you zoom. Expand **Metadata and XMP** to search embedded metadata and compare sidecar keywords with catalog tags. You can also step through checked photos with **Actions → Details and metadata**.
 
-Under **Location**, look for the coordinates, their source and the accuracy radius when known. **Show map** loads the map on demand. Use **Set photo pin** to adjust individual photos, or select several and choose **Actions → Set photo pin**. To change the fallback coordinates for every photo using a saved place, use **Set place pin** beside its name.
+Under **Location**, look for the coordinates, their source and the accuracy radius when known. **Show map** loads the map on demand. Use **Set photo pin** to adjust individual photos, or select several and choose **Actions → Set photo pin**. A pin also overrides a wrong camera position. The original file keeps its GPS, and **Remove pin** uses the camera position again. To change the fallback coordinates for every photo using a saved place, use **Set place pin** beside its name.
 
 **While a photo is open, a shortcut edits only that photo**, even when the grid has a selection. In the grid, shortcuts edit the checked photos or, if none are checked, the focused card. With neither a selection nor a focused card, rating and flag shortcuts do nothing.
 
@@ -206,7 +210,7 @@ Publishing again renders only photos whose original, edit or output settings cha
 
 ## Switch tools without losing your place
 
-The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. After you save your first view, use **Saved views** in the sidebar to search, organize and pin views. **Imported views** and **Deleted** start collapsed. Searching saved views opens matching groups. Fixed sets carry a **Snapshot** label. Hover over a view name to see its source and whether it updates as you add photos.
+The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. After you save your first view, use **Saved views** in the sidebar to search, organize and pin views. The **Imported views** group starts collapsed. Searching saved views opens matching groups. Fixed sets carry a **Snapshot** label. Hover over a view name to see its source and whether it updates as you add photos.
 
 Choose a tab to switch tools. Open **Pages** to see every tool that works with the current photo view, including Map, Dashboard, Keywords and Highlights. Selecting an unpinned tool opens a temporary tab. Use its pin to keep it in the strip. Drag pinned tabs to reorder them. Numbered shortcuts and the command palette use the same view.
 
@@ -326,6 +330,9 @@ One location applies to every photo listed. If you recorded a GPX track, import
 it instead to place each photo separately. Choose **Keep camera position** when
 the position is right. **Restore camera GPS** undoes either choice.
 
+To move only some of the photos in a finding, or photos that no check lists,
+select them in Browse and choose **Set photo pin**.
+
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 
@@ -367,7 +374,7 @@ In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates firs
 
 The grid shows a date, trip or folder oldest first, so bursts play in the order you shot them. Other views, including **All photos**, start with the newest. This also applies to saved views and to **Filters** that limit photos to a date range or folder. Pick another order from the menu above the grid to use it in every view on this device. To return to these defaults, pick the order the current view starts with: **Oldest** in a date, trip or folder, **Newest** elsewhere.
 
-The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. Browse picks up a changed saved view automatically. If you have temporary filters, choose **Reopen view** to discard them and load the latest definition. You can restore a deleted view from the sidebar.
+The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. Browse picks up a changed saved view automatically. If you have temporary filters, choose **Reopen view** to discard them and load the latest definition.
 
 ## What each choice includes
 
@@ -385,7 +392,11 @@ Places use tags. Map uses usable coordinates and shows its display limit. A plac
 
 Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off, written like “Nov 2–3, 2025”. Suggestions only use the current view. A section with nothing to list says so: “No imports recorded” when the library has none, “No imports in this view” when other filters leave none, and “No matches” when a section search finds nothing. A selected span keeps its dates. Saving it gives it a name.
 
-In **Saved views**, use the menu beside a name to pin, duplicate, rename, group, delete or restore. Group names organize views without changing their membership.
+In **Saved views**, use the menu beside a name to pin, duplicate, rename, group or delete a view. Group names organize views without changing their membership.
+
+Deleting a view removes it from the sidebar, search and view picker. If you delete the view you have open, Browse returns to **All photos**. Your photos stay in the library.
+
+Choose **Undo** in the notification to bring the view back immediately. For 30 days after deletion, you can also open **Library tools → Recently deleted** in Browse and choose **Restore** beside the view. Each entry shows its recovery deadline. After that deadline, Vireo permanently removes the view during the next daily cleanup.
 
 ## Keywords and saved places
 

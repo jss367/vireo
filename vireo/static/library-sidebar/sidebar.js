@@ -2,6 +2,7 @@ import {dateRange,dateLabel,tripLabel,changeDays,auditLegend,dateSpan} from './d
 import {drawRows,rowName,holdFocus,moveFocus,folders,folderActivity} from './tree.js';
 import {el,input,node,button,select,entry,bindDivider} from './controls.js';
 import {axes,bindOrder} from './order.js';
+import {taxaControls} from './taxa.js';
 import {libraryFolders} from './sources.js';
 import {createDateOrder,request} from './shared.js';
 
@@ -338,8 +339,8 @@ function sectionList(details,axis) {
   return {list,setBusy};
 }
 
-/** @param {HTMLDetailsElement} details @param {string} axis @param {string} title */
-function sectionTools(details,axis,title) {
+/** @param {HTMLDetailsElement} details @param {string} axis @param {string} title @param {()=>void} render */
+function sectionTools(details,axis,title,render) {
   const tools = node('div', '', 'lv-tools');
   const find = entry('Find ' + sectionName(axis));
   find.type = 'search';
@@ -348,17 +349,22 @@ function sectionTools(details,axis,title) {
   direct.type = 'checkbox';
   tools.append(find, mode);
   details.append(tools);
+  closeOnEscape(details);
+  find.addEventListener('input', render);
+  mode.addEventListener('change', () => { localStorage.setItem('vireo.' + axis + '.mode', mode.value); render(); });
   return {tools,find,mode,direct};
 }
 
 /** @param {string} axis @param {Sidebar} context @param {HTMLDetailsElement} details @param {string} title */
 function section(axis,context,details,title) {
   const {read,labels,sessionKey,choose,chips} = context;
-  const {tools,find,mode,direct} = sectionTools(details,axis,title);
+  const controls = sectionTools(details,axis,title,render);
+  const {tools,find,mode,direct} = controls;
   const showFolders = axis === 'folders' ? folderControls(tools,details,direct,context) : null;
   /** @type {Data[]} */ let rows = [];
   const dates = axis === 'dates' ? dateControls(details,context,() => rows) : null;
   const {list,setBusy} = sectionList(details,axis);
+  const taxa = axis === 'species' ? taxaControls(controls,list,render) : null;
   // Search and display changes must not redraw the old rows after a failed refresh.
   let loaded = false;
   let seq = 0;
@@ -368,12 +374,12 @@ function section(axis,context,details,title) {
   let refocus = () => {};
   const expandKey = () => sessionKey() + '.' + (read()?.scope.view.source.id || 'all') + '.' + axis;
   list.addEventListener('keydown',moveFocus);
-  const render = () => {
+  function render() {
     const current = read();
     if (!current || !details.open || !loaded) return;
     const selected = current.scope.view.choices[axis];
     showFolders?.(selected);
-    drawRows({axis,rows,opened,keyName:expandKey(),find,mode,list,direct,selected,
+    drawRows({axis,rows:taxa?.display(rows) ?? rows,opened,keyName:expandKey(),find,mode,list,direct,selected,
       empty:emptyText(axis,current.scope.view),manageFolder:context.manageFolder,
       choose:(key,next,label,action) => {
         // Building a set takes several steps, so focus returns to the row. Opening a row leaves
@@ -383,7 +389,7 @@ function section(axis,context,details,title) {
         else if (dates) dates.pick(next,label,action);
         else choose(key,next,label);
       }});
-  };
+  }
   const order = axis === 'dates' ? createDateOrder(() => {
     list.scrollTop = 0;
     sortRows();
@@ -419,6 +425,7 @@ function section(axis,context,details,title) {
         last = expandKey();
         opened = new Set(JSON.parse(localStorage.getItem(last) || '[]'));
       }
+      taxa?.load(byId,choice,last);
       const name = showFolders && nameFolderSet(choice,rows,byId,opened) || nameCurrentBranch(axis,choice,byId,opened);
       if (name) { labels.set(axis,name); chips(); }
       loaded = true;
@@ -441,14 +448,11 @@ function section(axis,context,details,title) {
       if (details.open && !loaded && !list.inert) void refresh();
     });
   }
-  closeOnEscape(details);
-  find.addEventListener('input', render);
   direct.addEventListener('change', () => {
     const choice = read()?.scope.view.choices.folders;
     if (choice) choose(axis,{...choice,op:direct.checked ? 'exact' : 'under'},labels.get(axis));
     else render();
   });
-  mode.addEventListener('change', () => { localStorage.setItem('vireo.' + axis + '.mode', mode.value); render(); });
   return refresh;
 }
 
@@ -457,7 +461,7 @@ function section(axis,context,details,title) {
 export function drawSavedViews(catalog,current,chooseView,manage) {
   const box = el('savedViews');
   box.replaceChildren();
-  const views = catalog.saved.filter(/** @param {Data} row */ row => manage || !row.deleted);
+  const views = catalog.saved.filter(/** @param {Data} row */ row => !row.deleted);
   el('savedSection').hidden = !views.length;
   const query = input('findViews').value.toLocaleLowerCase().trim();
   const groups = new Map();
@@ -465,14 +469,14 @@ export function drawSavedViews(catalog,current,chooseView,manage) {
   for (const row of views) {
     const origin = row.origin ? catalog.origins.find(/** @param {Data} w */ w => w.id === row.origin)?.name ||
       'Original set unavailable' : 'All photos';
-    const key = row.deleted ? 'Deleted' : row.pin_order ? 'Pinned' : row.group_name || '';
+    const key = row.pin_order ? 'Pinned' : row.group_name || '';
     if (query && ![row.name,key,origin].some(s=>s.toLocaleLowerCase().includes(query))) continue;
     // Keep system groups distinct from user groups with the same names.
-    const groupId = row.deleted ? 'deleted' : row.pin_order ? 'pinned' : 'group:' + key;
+    const groupId = row.pin_order ? 'pinned' : 'group:' + key;
     if (key && !groups.has(groupId)) {
       const group = node('details');
       group.append(node('summary',key));
-      const quiet = row.deleted || key === 'Imported views';
+      const quiet = key === 'Imported views';
       group.open = !quiet || !!query;
       if (quiet) group.className = 'lv-secondary-views';
       (quiet ? secondary : box).append(group);
@@ -482,15 +486,14 @@ export function drawSavedViews(catalog,current,chooseView,manage) {
     const open = button((row.pin_order ? '★ ' : '') + row.name, () => chooseView(row.id), 'lv-grow');
     open.dataset.viewId = String(row.id);
     if (current === row.id) open.setAttribute('aria-current','true');
-    open.disabled = !!row.deleted;
     const description = origin + (row.snapshot ? ' · Snapshot' : ' · Live view');
     open.title = description;
     open.setAttribute('aria-description',description);
     if (row.snapshot) open.append(node('small','Snapshot','lv-snapshot'));
     div.append(open);
     if (manage) {
-      const menu = button(row.deleted ? 'Restore' : '•••', () => manage(row));
-      menu.setAttribute('aria-label', (row.deleted ? 'Restore ' : 'Manage ') + row.name);
+      const menu = button('•••', () => manage(row));
+      menu.setAttribute('aria-label', 'Manage ' + row.name);
       div.append(menu);
     }
     (groups.get(groupId) || box).append(div);

@@ -1,7 +1,7 @@
 // The right-click menu for keyword rows and identity groups.
 
 import { state, TYPES } from './state.js';
-import { applyKeywordType, deleteSelectedKeywords } from './bulk.js';
+import { applyKeywordType, deleteSelectedKeywords, moveKeywordsToTopLevel } from './bulk.js';
 import { openMergeDialog } from './merge-dialog.js';
 import { renameKeyword } from './rename.js';
 import { render } from './render.js';
@@ -37,6 +37,8 @@ export function buildKeywordContextMenu(kwIds, showPhotos) {
         }
       } },
     ...(kwIds.length > 1 ? [{label: 'Merge selected…', onClick: () => openMergeDialog(kwIds)}] : []),
+    ...(state.allKeywords.some(k => k.parent_id && kwIds.includes(k.id))
+      ? [{label: 'Move to top level', onClick: () => moveKeywordsToTopLevel(kwIds)}] : []),
     { chips: TYPES.map(typeChip) },
     { separator: true },
     { label: showPhotos ? 'Show matching photos in this view' : 'Show photos with this keyword',

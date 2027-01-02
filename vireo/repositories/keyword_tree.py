@@ -177,6 +177,20 @@ class KeywordTreeRepository:
         ).fetchall()
 
 
+    def id_at_path(self, parts: list[str]) -> int | None:
+        """The keyword at a root-to-leaf path of names, or None."""
+        found: int | None = None
+        for part in parts:
+            row = self.conn.execute(
+                "SELECT id FROM keywords WHERE name = ? COLLATE NOCASE AND parent_id IS ? ORDER BY id LIMIT 1",
+                (normalize_keyword_display(part), found),
+            ).fetchone()
+            if row is None:
+                return None
+            found = row["id"]
+        return found
+
+
     # -- placement -------------------------------------------------------------
 
     def taxonomy_root_twins(self) -> list[tuple[int, int]]:

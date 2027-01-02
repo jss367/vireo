@@ -12,6 +12,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 
+import capture_time_copies
 import capture_time_verification as verification
 from metadata import _exiftool_command, extract_metadata
 try:
@@ -318,11 +319,12 @@ def build_capture_time_preview(photos, *, mode, target_offset=None, shift_minute
     }
 
 
-def _shift_arg(minutes):
+def _shift_args(minutes):
+    """Shift the camera's own dates. ``capture_time_copies`` sets the XMP and IPTC copies."""
     op = "+=" if minutes >= 0 else "-="
     total = abs(int(minutes))
     hours, mins = divmod(total, 60)
-    return f"-AllDates{op}0:0:0 {hours}:{mins}:0"
+    return [f"-{group}:AllDates{op}0:0:0 {hours}:{mins}:0" for group in ("EXIF", "QuickTime")]
 
 
 def _photo_paths(db, photo):
@@ -373,11 +375,11 @@ def _corrected_row(verified, primary):
     return updates, params
 
 
-def _capture_time_command(exiftool, paths, photo_shift, target_offset_str):
+def _capture_time_command(exiftool, paths, photo_shift, target_offset_str, copies=()):
     """Always request ExifTool's original. Cleanup follows verification and commit."""
     cmd = [exiftool]
     if photo_shift:
-        cmd.append(_shift_arg(photo_shift))
+        cmd.extend(_shift_args(photo_shift))
     if target_offset_str:
         cmd.extend(
             [
@@ -386,6 +388,7 @@ def _capture_time_command(exiftool, paths, photo_shift, target_offset_str):
                 f"-OffsetTimeDigitized={target_offset_str}",
             ]
         )
+    cmd.extend(copies)
     cmd.append("--")
     cmd.extend(paths)
     return cmd
@@ -435,7 +438,13 @@ def _write_capture_time(db, exiftool, photo, paths, catalog_paths, shift, nas=No
             for path, file in zip(paths, files, strict=True)
         ]
         log.info("Running ExifTool capture-time adjustment for photo %s on %d file(s)", photo["id"], len(files))
-        _run_exiftool(_capture_time_command(exiftool, files, minutes, target))
+        # An edited JPEG carries copies of its dates that its RAW does not.
+        groups = {}
+        for source in sources:
+            copies = tuple(capture_time_copies.write_args(source.fields, minutes, target))
+            groups.setdefault(copies, []).append(source.path)
+        for copies, group in groups.items():
+            _run_exiftool(_capture_time_command(exiftool, group, minutes, target, copies))
         return [verification.verify(exiftool, source, minutes, target) for source in sources]
 
     remote = nas is not None and nas.covers(paths)

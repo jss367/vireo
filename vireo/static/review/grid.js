@@ -190,11 +190,12 @@ function markPredictionTarget() {
   if (!hint) return;
   const first = predictionTarget(reviewGridItems);
   const card = first && document.querySelector('#grid [data-pred-id="' + first.id + '"]');
-  if (!first || !card) { hint.textContent = ''; return; }
+  if (!first || !card) { hint.textContent = hint.title = ''; return; }
   card.classList.add('keyboard-target');
   const count = reviewCardMembers(first).filter(p => p.status === 'pending').length;
   hint.textContent = (first.filename || getConsensusSpecies(first)) + ' · ' + count +
-    (count === 1 ? ' prediction' : ' predictions') + ' · Accept and reject save now';
+    (count === 1 ? ' prediction' : ' predictions');
+  hint.title = hint.textContent;
 }
 
 export function renderGrid() {

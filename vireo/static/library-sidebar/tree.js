@@ -131,8 +131,9 @@ export function drawRows(tree,limit=250) {
     const value = r.op === 'only' ? key.replace(/:only$/, '') : r.id;
     const choice = {id:value, op:state && direct.checked ? 'exact' : r.op};
     const label = rowName(r);
-    const shown = compact && r.compactLabel || r.label;
+    const shown = compact && r.compactLabel || r.treeLabel || r.label;
     const pick = node('button', shown, 'lv-grow');
+    if (r.treeLabel) pick.classList.add('lv-all-taxa');
     pick.type = 'button';
     // Command-click (Ctrl-click on Windows and Linux) adds a folder or a day to the combined set or
     // removes it. Shift-click chooses a run of days.
@@ -145,7 +146,8 @@ export function drawRows(tree,limit=250) {
     row.append(pick);
     if (state) folderRow(tree,r,pick,row,state,choice);
     else {
-      if (r.context || r.scientific) pick.append(node('small', r.context || r.scientific));
+      const detail = r.context || r.scientific;
+      if (detail && detail !== shown) pick.append(node('small', detail));
       pick.setAttribute('aria-pressed', String(selected?.id === value && selected?.op === r.op ||
         axis === 'dates' && hasDay(selected, String(value))));
     }
