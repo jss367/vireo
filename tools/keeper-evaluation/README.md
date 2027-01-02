@@ -207,6 +207,70 @@ missed entirely, establish absolute focus, or authorize a Keep or Reject.
 Native evidence pixels can differ from the app’s aligned proxy. Verify that
 rendition and evaluate new, held-out encounters before changing runtime behavior.
 
+### Check whether a box fits one visible animal
+
+A recognizable eye may be enough to identify a bird. A tight box around that
+eye can still cut off most of the bird, and a box around the whole pond may
+contain several birds. Measure framing separately from animal presence and
+focus with a development-only comparison.
+
+On each unmarked, upright `source.png`, draw one tight rectangle per visible
+animal before inspecting proposals or scores. Include visible tails and feet.
+Do not guess where hidden parts would be. Record integer pixel coordinates as
+`[left, top, right, bottom]`, excluding the right and bottom edges. Use the
+original dimensions even if you drew the rectangles on a scaled image. Save
+the following structure outside the bundle, substituting the manifest digest
+and any one development sample ID from each photo.
+
+```json
+{
+  "schema": "vireo-animal-references-v1",
+  "manifest_sha256": "<manifest_sha256 from manifest.json>",
+  "reference_kind": "assistant",
+  "photos": [
+    {"sample_id": "000000000001", "boxes": [[25, 40, 175, 210], [220, 64, 380, 190]]},
+    {"sample_id": "000000000002", "boxes": []},
+    {"sample_id": "000000000003", "boxes": null}
+  ]
+}
+```
+
+Keep `assistant` and `human` references in separate files. An empty list means
+no visible animal, `null` means uncertain, and an omitted photo stays unreviewed.
+Every submitted box on the same photo is measured against the same references.
+Diagnostic and held-out photos are excluded.
+
+```sh
+vireo-evaluate-keepers animal-coverage --bundle /scratch/native-region-review \
+  --predictions /scratch/animal-predictions.json --references /scratch/visible-animals.json
+```
+
+The conditional rule starts with the strongest animal detection. It switches
+only if neither BioCLIP view supports that detection and the `either` policy
+finds a unique alternative. It preserves ties or missing detector choices as
+unresolved. To test a stricter rule, add `--max-detector-confidence 0.4` to
+protect detector choices above 0.4. The default is 1.0. Choose this limit
+before evaluating new photos. The selection step never reads the rectangles
+drawn by a reviewer.
+
+- **Coverage** is the fraction of the animal's rectangle inside the proposal.
+  **Tightness** is the fraction of the proposal inside that rectangle. These
+  are rectangle areas, so they can include background between body parts.
+- A match needs at least half of the smaller rectangle in common. A single
+  match with coverage below 90% is `partial`. Tightness below 50% is `loose`.
+  Both can be true. Smaller overlaps are `incidental`.
+- Several matches give `multiple`. The report shows the measurements for the
+  match with the largest intersection over union but leaves identity open.
+  `changed_subject` compares zero-based animal indexes only when both choices
+  in a switch have one match. A change can occur even when both boxes fit.
+- `selection_counts` includes every development photo. `switch_transitions`
+  counts only changed choices, including unreviewed ones. Inspect individual
+  `regions` for the raw measurements, especially close to a threshold.
+
+These cutoffs are exploratory. This report neither contributes formal review
+labels nor establishes which animal the photographer intended. It cannot
+authorize automatic decisions.
+
 ### Measure detail and extract training features
 
 An optional bounded extraction pilot uses an **already installed** DINOv2-B

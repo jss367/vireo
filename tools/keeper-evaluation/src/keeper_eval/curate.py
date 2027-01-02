@@ -77,21 +77,25 @@ def catalog_sample(conn, requested):
     return photo, detection, box
 
 
-def save_assets(bundle, sid, image, box, *, source_asset=None):
-    directory = bundle / 'samples' / sid
-    directory.mkdir(parents=True)
-    width, height = image.size
+def pixel_rect(box, width, height):
     x, y, w, h = box
     rect = [max(0, math.floor(x * width)), max(0, math.floor(y * height)),
             min(width, math.ceil((x + w) * width)), min(height, math.ceil((y + h) * height))]
     if rect[2] <= rect[0] or rect[3] <= rect[1]:
         raise ValueError('Selected box has no decoded pixels')
+    return rect
+
+
+def save_assets(bundle, sid, image, box, *, source_asset=None):
+    directory = bundle / 'samples' / sid
+    directory.mkdir(parents=True)
+    rect = pixel_rect(box, *image.size)
     crop = image.crop(rect)
     if source_asset is None:
         image.save(directory / 'source.png')
     crop.save(directory / 'region.png')
     context = image.copy()
-    ImageDraw.Draw(context).rectangle(rect, outline='#ff3050', width=max(2, width // 500))
+    ImageDraw.Draw(context).rectangle(rect, outline='#ff3050', width=max(2, image.width // 500))
     context.thumbnail((1400, 1000), Image.Resampling.LANCZOS)
     context.save(directory / 'context.jpg', quality=92)
     assets = {}
