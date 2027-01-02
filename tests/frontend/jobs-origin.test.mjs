@@ -429,7 +429,9 @@ test('a job waiting for its turn says what it waits for and offers Run next', ()
   const waiting = row({status: 'running', parked: true, can_run_next: true, waiting_on: [blocker]});
   const card = context.renderJobCard(waiting);
   assert.match(card, /job-detail-status waiting">Waiting</);
-  assert.match(card, /Waiting for representatives\. Continues on its own/);
+  assert.match(card, /Waiting for representatives\. Goes ahead on its own/);
+  const sameType = context.renderJobCard({...waiting, type: 'representatives'});
+  assert.match(sameType, /Waiting for another representatives job\. Goes ahead on its own/);
   assert.match(card, /data-run-next="job"/);
   assert.match(context.renderListItem(waiting, 'active'), /job-list-item-dot waiting/);
   assert.match(context.renderJobList([waiting]), /\(waiting\)/);

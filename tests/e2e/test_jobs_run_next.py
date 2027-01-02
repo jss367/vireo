@@ -1,0 +1,55 @@
+"""Waiting jobs on the Jobs page: what they wait for, and Run next."""
+
+import re
+import threading
+
+from job_runner.turns import StepAside
+from playwright.sync_api import expect
+from testing.waits import synchronization_timeout
+
+WAIT = synchronization_timeout(20)
+
+
+def _comparison(live_server, release, started=None):
+    """A real job in the comparison lane that works until ``release`` is set."""
+    runner = live_server["app"]._job_runner
+
+    def work(job):
+        with runner.turn(job["id"], "comparison") as turn:
+            if started:
+                started.set()
+            while not release.wait(0.01):
+                try:
+                    turn.checkpoint()
+                except StepAside:
+                    turn.step_aside()
+
+    return runner.start("representatives", work, workspace_id=live_server["db"].catalog_key)
+
+
+def test_run_next_puts_a_waiting_job_ahead_of_the_running_one(live_server, page):
+    releases = [threading.Event() for _ in range(3)]
+    try:
+        started = threading.Event()
+        first = _comparison(live_server, releases[0], started)
+        assert started.wait(WAIT)
+        second, third = (_comparison(live_server, release) for release in releases[1:])
+        page.goto(f"{live_server['url']}/jobs?job={third}")
+        detail = page.locator("#jobDetailPane")
+        status = detail.locator(".job-detail-status").first
+        expect(status).to_have_text("Waiting")
+        expect(detail.locator(".job-turn-note")).to_contain_text("Waiting for another")
+        run_next = detail.get_by_role("button", name="Run next")
+        run_next.click()
+        expect(status).to_have_text("Running")
+        expect(run_next).to_have_count(0)
+        row = page.locator(f'.job-list-item[data-job-id="{first}"]')
+        expect(row).to_contain_text("Goes ahead on its own when that finishes.")
+        expect(row.locator(".job-list-item-dot")).to_have_class(re.compile(r"\bwaiting\b"))
+
+        releases[2].set()
+        expect(row.locator(".job-list-item-dot")).to_have_class(re.compile(r"\brunning\b"))
+        expect(page.locator(f'.job-list-item[data-job-id="{second}"]')).to_contain_text("Waiting for")
+    finally:
+        for release in releases:
+            release.set()

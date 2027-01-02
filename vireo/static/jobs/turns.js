@@ -16,7 +16,9 @@ export function shownStatus(job) {
 
 /** @param {JobsRow} job */
 function blockerNames(job) {
-  const names = [...new Set((job.waiting_on || []).map(other => formatJobType(other.type)))];
+  const names = [...new Set((job.waiting_on || []).map(other => (
+    other.type === job.type ? 'another ' + formatJobType(other.type) + ' job' : formatJobType(other.type)
+  )))];
   if (names.length < 2) return names[0] || '';
   return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 }
@@ -32,7 +34,7 @@ export function waitingText(job) {
   if (job.wants_library || (job.parked && job.run_next_rank)) {
     return 'Runs next, as soon as ' + names + ' reaches a safe stopping point.';
   }
-  if (job.parked) return 'Waiting for ' + names + '. Continues on its own when that finishes.';
+  if (job.parked) return 'Waiting for ' + names + '. Goes ahead on its own when that finishes.';
   return 'Waiting for ' + names + ' to finish.';
 }
 
