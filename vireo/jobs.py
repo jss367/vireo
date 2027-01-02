@@ -43,6 +43,8 @@ from resource_ledger import (
 
 log = logging.getLogger(__name__)
 
+_DEFAULT_JOB_VISIBILITY = JobVisibility()
+
 # Job types that must NOT hold an idle-sleep assertion. Everything else
 # does, including types added later: over-protecting a short job costs a
 # few seconds of battery, while under-protecting a long one costs the
@@ -568,7 +570,7 @@ class JobRunner:
             yield
 
     def start(self, job_type, work_fn, config=None, workspace_id=None,
-              visibility=JobVisibility(),
+              visibility=_DEFAULT_JOB_VISIBILITY,
               pausable=None, blocks_local_transitions=None,
               workspace_transfer_batch=None, workspace_paths=None, lineage=None, after_job=None,
               on_never_started=None):
@@ -798,7 +800,7 @@ class JobRunner:
 
     def start_singleton(self, job_type, work_fn, *, singleton_key,
                         config=None, workspace_id=None,
-                        visibility=JobVisibility(),
+                        visibility=_DEFAULT_JOB_VISIBILITY,
                         pausable=None, blocks_local_transitions=None,
                         exclusive_workspace=False, workspace_paths=None,
                         lineage=None, after_job=None):
