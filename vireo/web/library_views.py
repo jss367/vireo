@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -145,6 +146,8 @@ def create_library_blueprint(
         if request.args.get("reviews") == "1":
             owner = db.catalog_key
             return jsonify(catalog=db.library.catalog(), active=owner, reviews=db.library.reviews(owner))
+        if request.args.get("deleted") == "1":
+            return jsonify(catalog=db.library.catalog(), deleted=db.library.recently_deleted(time.time()))
         settings = db.effective_config()
         return jsonify(
             catalog=db.library.catalog(),

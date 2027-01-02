@@ -99,6 +99,23 @@ test('only routine feedback expires; warnings remain dismissible and recoverable
   assert.equal(h.elements.notificationList.textContent, 'No notifications yet.');
 });
 
+test('an Undo button acts on its own notification and stays out of history', () => {
+  const h = ui();
+  const restored = [];
+  for (const name of ['First', 'Second']) {
+    h.context.showToast(name, 'info', {undo: () => restored.push(name)});
+  }
+  const undo = h.container.children[0].children[1];
+  assert.equal(undo.textContent, 'Undo');
+  undo.click();
+  assert.deepEqual(restored, ['First']);
+  assert.equal(h.container.children.length, 1);
+  h.elements.notificationsToggle.click();
+  for (const row of h.elements.notificationList.children) {
+    assert.ok(!row.children.some(child => child.textContent === 'Undo'));
+  }
+});
+
 test('clicking a toast\'s details button opens the panel and expands the matching row', () => {
   const h = ui();
   h.context.showToast('Missing species', 'warning', {details: 'Species keywords unavailable'});

@@ -108,8 +108,7 @@ class StartupTasks:
                     "retained-cache-maintenance", self._maintain_retained_caches,
                     workspace_id=None, singleton_key="retained-cache-maintenance",
                     lineage=JobLineage.system(
-                        "Daily cleanup of generated files (previews, working "
-                        "copies, analysis caches) Vireo can rebuild"
+                        "Daily cleanup of generated files, expired saved views and old undo history"
                     ),
                 )
             except Exception:
@@ -154,6 +153,7 @@ class StartupTasks:
             io_checkpoint()
             with db.transaction(immediate=True):
                 retired_total = db.prune_edit_history()
+                result["expired_views_removed"] = db.library.purge_expired_views(time.time())
             for key, count in retired_total.items():
                 result[key] = result.get(key, 0) + count
             # Previous results remain available alongside their archived edits.

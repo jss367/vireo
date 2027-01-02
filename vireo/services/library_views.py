@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
 from metadata_search import has_metadata_rule
 from repositories.collections import SnapshotMembers, normalize_browse_stack_config
+from repositories.library_views import VIEW_RECOVERY_SECONDS
 from services import library_highlights, library_life_list, library_videos
 from services.library_sections import extra_rules, section_nodes
 from services.navigation import date_navigation, place_navigation
@@ -29,8 +30,9 @@ def saved_reference(db: Database, body: JsonDict) -> JsonDict | None:
     if "saved_id" not in body:
         return None
     saved = db.library.saved(positive(body["saved_id"]))
-    if saved["deleted"]:
-        raise ValueError("This view was deleted. Restore it from Saved views.")
+    if saved["deleted"] is not None:
+        _check_recovery_window(saved, time.time())
+        raise ValueError("This view was deleted. Restore it under Library tools → Recently deleted.")
     if "revision" in body and positive(body["revision"]) != saved["revision"]:
         raise ValueError("This view changed. Refresh to open the latest version.")
     return saved
@@ -453,6 +455,13 @@ def _name(value: Any) -> str:
     return value.strip()
 
 
+def _check_recovery_window(row: JsonDict, now: float) -> None:
+    if row["deleted"] is None:
+        raise ValueError("This view is already in Saved views.")
+    if row["deleted"] <= now - VIEW_RECOVERY_SECONDS:
+        raise ValueError("The 30-day recovery period for this view has ended.")
+
+
 def edit_saved(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     repo = db.library
     action = body.get("action")
@@ -469,8 +478,9 @@ def edit_saved(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
         return repo.create(_name(body.get("name")), definition, now, snapshot)
     row = repo.saved(positive(body.get("saved_id")))
     if action == "restore":
+        _check_recovery_window(row, now)
         row["deleted"] = None
-    elif row["deleted"]:
+    elif row["deleted"] is not None:
         raise ValueError("Restore this view before editing it")
     elif action == "delete":
         row["deleted"] = now
