@@ -1,0 +1,171 @@
+---
+import Base from '../../layouts/Base.astro';
+import BirdBenchmark from '../../components/BirdBenchmark.astro';
+
+const source = 'https://github.com/jss367/vireo/blob/5787fddc9c665112debd71d937088343c9fb3279/docs/';
+const throughput = source + 'investigations/subject-feature-extraction-throughput.md';
+const stages = [
+  { name: 'Build thumbnails', seconds: 136, photos: 2549 },
+  { name: 'Make previews', seconds: 459, photos: 2549 },
+  { name: 'Detect subjects', seconds: 1013, photos: 2549 },
+  { name: 'Identify species', seconds: 1661, photos: 2549 },
+  { name: 'Mask and analyze subjects', seconds: 10373, photos: 2288 },
+  { name: 'Locate eyes', seconds: 246, photos: 2258 },
+  { name: 'Group encounters and flag misses', seconds: 9 },
+];
+const total = stages.reduce((sum, stage) => sum + stage.seconds, 0);
+const duration = (seconds: number) => [
+  Math.floor(seconds / 3600) + 'h', Math.floor(seconds / 60) % 60 + 'm', seconds % 60 + 's',
+].filter(part => !part.startsWith('0')).join(' ');
+const studies = [
+  {
+    id: 'detection', stage: 'Animal detection', type: 'One difficult encounter',
+    title: 'What happens when the detector misses the bird?',
+    finding: 'In a sequence of 71 duck photos, 61 had a box labeled “person” but no animal box at the 0.20 threshold. Rerunning MegaDetector V6 on those 61 frames took 3 min 50 s. It recovered none of them. All 61 stayed in review.',
+    limit: 'We chose this sequence because detection failed. It shows what a repeat run can miss, but it can’t tell us how frequently that happens across a library.',
+    path: 'investigations/mandarin-duck-recovery-verification.md',
+  },
+  {
+    id: 'masks', stage: 'Subject masks', type: '12 photos',
+    title: 'What changes with a smaller mask model?',
+    finding: 'The SAM 2 Base+ image encoder ran 2.3 times as fast as Large. The masks overlapped by 95.3% on average, yet the sharpness measurement inside the subject changed by as much as 56%.',
+    limit: 'This times the encoder alone. Overlap measures the area shared by the two masks divided by their combined area. Neither mask was hand-traced, so we can’t say which outline was better.',
+    path: 'investigations/subject-feature-extraction-throughput.md',
+  },
+  {
+    id: 'grouping', stage: 'Encounter grouping', type: '16,414 test photos',
+    title: 'Can nearby frames keep a sighting together?',
+    finding: 'When grouping used neighboring photos to bridge weak detections and isolated identification changes, short splits between matching species tags fell from 315 to 289. Joins between different tags stayed at 12 of 14 comparison pairs.',
+    limit: 'We held out entire shooting days. Matching tags within three seconds suggest continuity but cannot identify an individual bird. The test had few different-tag pairs and predates a stricter check for conflicting predictions. We didn’t time the two rules separately.',
+    path: 'encounter-continuity-evaluation.md',
+  },
+  {
+    id: 'ranking', stage: 'Burst ranking', type: '31 bursts',
+    title: 'How far down a burst should you look?',
+    finding: 'Looking at the first three frames ranked by subject detail would have shown 22 of a reviewer’s 47 picks. Looking at six would have shown 37 picks, including at least one in 29 of 31 bursts. With eye detection on, just 5 picks made the top three.',
+    limit: 'One reviewer compared full-size crops from one shoot. Pose and exposure mattered too. Some eye locations fell on feathers or the tail. This test reused saved measurements, so it gives no timing comparison for running eye detection.',
+    path: 'investigations/burst-ranking-against-reviewer-picks.md',
+  },
+  {
+    id: 'editing', stage: 'RAW editing', type: 'Two Nikon files',
+    title: 'How long does a full-size edit preview take?',
+    finding: 'With the decoded photo already in memory, median preview time fell from 12.71 to 9.92 seconds on a 24-megapixel file and from 22.89 to 18.84 seconds on a 46-megapixel file. The new Rust detail filters matched the reference pixel values on both files.',
+    limit: 'Three timed requests per case on a shared Apple M3 Max with two processing threads. These are full-resolution requests. Smaller previews saw mixed results, and the timer excluded display time.',
+    path: 'photo-editing-rust-experiment.md',
+  },
+];
+---
+
+<Base title="Wildlife photo benchmarks — Vireo" description="Compare bird identification results and runtime on one photographer’s library. See how Vireo detects animals, groups sightings, ranks bursts and renders RAW previews.">
+  <header class="section--dark">
+    <img src={`${import.meta.env.BASE_URL}images/field/guira-profile.webp`} alt="" width="1920" height="1200" />
+    <div class="container">
+      <p class="eyebrow">Vireo benchmarks</p>
+      <h1 class="display">How Vireo performs on <em>real wildlife photos</em></h1>
+      <p class="lead">We tested how often Vireo suggests the right species, how it ranks a burst and how long each step takes. All the photos came from one photographer’s private library.</p>
+      <nav aria-label="Benchmark sections">
+        <a href="#identification">Bird identification ↓</a>
+        <a href="#processing">Processing time ↓</a>
+        <a href="#studies">Detection through editing ↓</a>
+      </nav>
+    </div>
+  </header>
+  <BirdBenchmark />
+
+  <section class="section section--light" id="processing">
+    <div class="container">
+      <p class="eyebrow">Processing time · November 2026</p>
+      <h2 class="display">Where did the time go?</h2>
+      <p class="intro">Processing one card of 2,549 Nikon RAW files took <strong>{duration(total)}</strong>.
+        Creating subject masks, scoring quality and measuring visual similarity accounted for nearly three quarters of that time.</p>
+      <table>
+        <caption>One full run on an Apple M3 Max with 64 GB of memory</caption>
+        <thead><tr><th scope="col">Step</th><th scope="col">Photos</th><th scope="col">Elapsed time</th></tr></thead>
+        <tbody>
+          {stages.map(stage => (
+            <tr>
+              <th scope="row">{stage.name}</th>
+              <td>{stage.photos?.toLocaleString('en-US') ?? '—'}</td>
+              <td>
+                <div class="time">
+                  <div class="track" aria-hidden="true"><div style={{ width: `${stage.seconds / total * 100}%` }}></div></div>
+                  <span>{duration(stage.seconds)}</span>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="note">This historical run used BioCLIP 2.5, SAM 2 Large, DINOv2 Base and 2,048-pixel previews for subject analysis.
+        Later steps processed fewer photos. The log didn’t record a separate photo count for grouping.
+        These times include work that the bird model comparison skips, and the settings and machine load differ.
+        <a href={throughput}>Read the timing study ↗</a></p>
+    </div>
+  </section>
+
+  <section class="section container" id="studies">
+    <p class="eyebrow">Other field tests · October–December 2026</p>
+    <h2 class="display">From finding the bird to editing the photo</h2>
+    <p class="intro">These are snapshots of individual experiments. Each used a different sample and version of Vireo.
+      The linked reports document the settings and the limits of each test.</p>
+    {studies.map(study => (
+      <article id={study.id}>
+        <div><h3>{study.stage}</h3><p class="sample">{study.type}</p></div>
+        <div>
+          <h4>{study.title}</h4>
+          <p>{study.finding}</p>
+          <p class="limit">{study.limit}</p>
+          <a href={source + study.path}>Read the study <span class="sr-only">on {study.stage}</span>↗</a>
+        </div>
+      </article>
+    ))}
+  </section>
+</Base>
+
+<style>
+  header { position: relative; padding-block: clamp(3rem, 5vw, 5rem); }
+  header .container { position: relative; }
+  header img {
+    position: absolute; right: 0; top: 0; width: 49%; height: 100%; object-fit: cover;
+    object-position: 48% 34%;
+    mask-image: linear-gradient(90deg, transparent, black 43%);
+  }
+  .container { max-width: 1140px; }
+  h1 { margin-block: 1.4rem; max-width: 20ch; }
+  em { color: var(--color-accent); }
+  .lead, .intro { color: var(--color-text-muted); font-size: 1.1rem; max-width: 70ch; }
+  .lead { font-size: 1.18rem; max-width: min(52ch, 46vw); }
+  nav { max-width: 51vw; margin-top: 1.8rem; display: flex; flex-wrap: wrap; gap: .75rem 2rem; }
+  a { font-weight: 650; }
+  a:hover { text-decoration: underline; }
+  h2 { font-size: clamp(2rem, 4vw, 3rem); margin-block: 1rem; }
+  table { width: 100%; font-variant-numeric: tabular-nums; border-collapse: collapse; text-align: right; margin-block: 2rem 1rem; }
+  caption { text-align: left; font-weight: 600; margin-bottom: .75rem; }
+  th, td { padding-block: .8rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+  th:first-child { text-align: left; width: 34%; }
+  thead th, .note, .sample { font-size: .92rem; color: var(--color-text-muted); }
+  .time { display: grid; grid-template-columns: 1fr 7.5rem; align-items: center; margin-left: 2.5rem; }
+  .track { height: .62rem; background: var(--color-border-accent); }
+  .track div { height: 100%; background: var(--color-ink-accent); }
+  .note { max-width: 85ch; }
+  article { display: grid; grid-template-columns: 1fr 2.5fr; gap: 2rem; padding-block: 2.35rem; border-top: 1px solid var(--color-border-accent); }
+  article:first-of-type { margin-top: 2rem; }
+  article:last-child { padding-bottom: 0; }
+  h3 { font-size: 1rem; color: var(--color-ink-accent); }
+  h4 { font-size: 1.3rem; line-height: 1.3; margin-bottom: .6rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .limit { margin-block: .75rem; color: var(--color-text-muted); }
+  article a { font-size: .92rem; }
+  @media (max-width: 950px) {
+    header img { display: none; }
+    .lead, nav { max-width: 60ch; }
+  }
+  @media (max-width: 720px) {
+    article { grid-template-columns: 1fr; gap: .75rem; padding-block: 1.75rem; }
+    .time { display: block; margin: 0; white-space: nowrap; }
+    .track { display: none; }
+    th:first-child { width: 45%; }
+    table { font-size: .86rem; }
+    .lead { font-size: 1.06rem; }
+  }
+</style>

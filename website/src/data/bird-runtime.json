@@ -1,0 +1,61 @@
+{
+  "sampleSize": 32,
+  "models": {
+    "timm-inat21-eva02-l": [
+      {
+        "loadMs": 3159.4,
+        "totalMs": 86847.7,
+        "medianMs": 3055.9,
+        "p95Ms": 4448.2
+      },
+      {
+        "loadMs": 2621.2,
+        "totalMs": 37845.6,
+        "medianMs": 1157.2,
+        "p95Ms": 1350.3
+      }
+    ],
+    "bioclip-2.5-vith14": [
+      {
+        "loadMs": 13508.2,
+        "totalMs": 81062.6,
+        "medianMs": 2615.8,
+        "p95Ms": 4094.9
+      },
+      {
+        "loadMs": 10549.2,
+        "totalMs": 32519.7,
+        "medianMs": 991.2,
+        "p95Ms": 1276.0
+      }
+    ],
+    "PlumaDINO-vits16plus": [
+      {
+        "loadMs": 558.1,
+        "totalMs": 7525.1,
+        "medianMs": 258.6,
+        "p95Ms": 382.3
+      },
+      {
+        "loadMs": 233.4,
+        "totalMs": 2956.7,
+        "medianMs": 88.9,
+        "p95Ms": 110.5
+      }
+    ],
+    "PlumaNet-Q-micro": [
+      {
+        "loadMs": 105.1,
+        "totalMs": 294.2,
+        "medianMs": 7.2,
+        "p95Ms": 28.3
+      },
+      {
+        "loadMs": 47.8,
+        "totalMs": 168.6,
+        "medianMs": 4.6,
+        "p95Ms": 9.1
+      }
+    ]
+  }
+}

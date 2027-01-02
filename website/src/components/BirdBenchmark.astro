@@ -1,0 +1,208 @@
+---
+import { models, sample, timedCount, vote } from '../data/bird-identification';
+
+const groups = ['All species', 'In iNat21', 'Outside iNat21'];
+const percent = (hits: number, total: number) => (100 * hits / total).toFixed(1) + '%';
+const time = (ms: number) => ms < 1000 ? `${ms.toFixed(1)} ms` : `${(ms / 1000).toFixed(2)} s`;
+const medianRange = (times: number[]) => {
+  const low = Math.min(...times);
+  const high = Math.max(...times);
+  const format = (value: number) => high >= 1000 ? (value / 1000).toFixed(2) : value.toFixed(1);
+  return `${format(low)}–${format(high)}\u00a0${high >= 1000 ? 's' : 'ms'}`;
+};
+const baseline = models[0].first;
+const withVote = baseline + vote.gained - vote.lost;
+---
+
+<section class="container" id="identification">
+  <p class="eyebrow">Bird identification · January 2027</p>
+  <h2 class="display">Which model recognized the bird?</h2>
+  <p class="intro">
+    We chose one photo per species so a long burst of a single bird couldn’t dominate the results.
+    A match means the suggestion agreed with the species tag in the catalog. Only photos with a confident
+    animal detection qualified, so this test leaves out missed subjects.
+  </p>
+
+  <fieldset>
+    <legend>Compare species by coverage in iNat21</legend>
+    {groups.map((label, i) => (
+      <label>
+        <input type="radio" name="coverage" value={i} checked={i === 0} />
+        <span>{label} <small>{models[0].groups[i].n}</small></span>
+      </label>
+    ))}
+    {groups.map((label, index) => (
+      <div class="results">
+        <table>
+          <caption>{label} · {models[0].groups[index].n} photos</caption>
+          <thead>
+            <tr><th scope="col">Model</th><th scope="col">First choice</th><th scope="col">In top five</th>{index === 0 && <th scope="col">Median per crop</th>}</tr>
+          </thead>
+          <tbody>
+            {models.map(model => {
+              const { first, five, n } = model.groups[index];
+              return (
+                <tr>
+                  <th scope="row">
+                    <a href={model.url}>{model.name}</a>
+                    <span>{model.variant} · {model.available ? 'In Vireo' : 'Experimental'}</span>
+                  </th>
+                  <td class="matches">
+                    <strong>{percent(first, n)}</strong> <span>{first} / {n}</span>
+                    <div class="track" aria-hidden="true"><div style={{ width: percent(first, n) }}></div></div>
+                  </td>
+                  <td>{five}<span class="denominator"> / {n}</span></td>
+                  {index === 0 && <td>{medianRange(model.runtime.map(run => run.medianMs))}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {index === 0 ? (
+          <p class="note">
+            Match counts cover {sample.all} photos. Times show the range of two run medians on the same {timedCount} crops, using an Apple M3 Max CPU.
+            <a href="#runtime">See timing details ↓</a>
+          </p>
+        ) : (
+          <p class="note">
+            We matched scientific names after applying Vireo’s synonyms. iNat21 can only suggest species on its fixed list.
+            {index === 2 && ` Just ${sample.outside} examples fall outside that list. A single match changes the result by ${(100/sample.outside).toFixed(1)} percentage points.`}
+          </p>
+        )}
+      </div>
+    ))}
+  </fieldset>
+
+  <aside>
+    <h3>What if a third model breaks a tie?</h3>
+    <p>iNat21 and BioCLIP disagreed on {vote.disagreements} photos. We tried keeping iNat21’s answer unless PlumaDINO agreed with BioCLIP.
+      That changed {vote.switched} answers, gaining {vote.gained} matches and losing {vote.lost}. The score rose from
+      <strong>{baseline} to {withVote} of {sample.all}</strong>. We tried the rule on the same photos that suggested it.
+      It needs a test on new outings before we can recommend it.</p>
+  </aside>
+
+  <details>
+    <summary>How we selected and scored the photos</summary>
+    <p>We started with 2,107 qualifying photos from one library. Each had one linked species tag for a bird,
+      a cached 1,920-pixel preview, and one animal box from MegaDetector V6 scoring at least 0.50, with
+      no second animal box at 0.20 or higher. We shuffled them with a fixed seed and took the first available
+      preview for each species. We added 20% of the box width and height on each side, stopping at the photo edges.</p>
+    <p>We compared scientific names after applying Vireo’s synonyms. We counted the first suggestion and whether
+      any of the first five matched, without a confidence cutoff, location hints or neighboring frames.
+      BioCLIP used Vireo’s full Tree of Life list. The initial scoring experiment used accelerated inference. We measured CPU runtime separately. Both Pluma models predict birds only.</p>
+    <p>Tags can be mistaken or influenced by earlier suggestions. We did not independently verify each crop or check for
+      overlap with model training data. The scores describe these photos. The two Pluma models are research comparisons
+      and aren’t included in Vireo.</p>
+  </details>
+
+  <details id="runtime">
+    <summary>Runtime, hardware and model loading</summary>
+    <p>We ran the same test twice. Each run used the first {timedCount} crops in the frozen sample, one at a time, after three warm-up predictions per model.
+      We rotated model order on each crop. The timer includes resizing, normalization, inference and finding the top five
+      names, including the full label comparison for BioCLIP. Reading photos, detecting animals and preparing the crops
+      happened beforehand.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Model runtime measurements">
+      <table>
+        <caption>Two runs of {timedCount} crops per model</caption>
+        <thead>
+          <tr><th scope="col">Model</th><th scope="col">Run</th><th scope="col">Load once</th><th scope="col">Median</th><th scope="col">95th percentile</th><th scope="col">{timedCount} crops</th></tr>
+        </thead>
+        <tbody>
+          {models.map(({ name, runtime }) => runtime.map((run, index) => (
+            <tr>
+              <th scope="row">{name}</th><td>{index + 1}</td>
+              <td>{time(run.loadMs)}</td><td>{time(run.medianMs)}</td>
+              <td>{time(run.p95Ms)}</td><td>{time(run.totalMs)}</td>
+            </tr>
+          )))}
+        </tbody>
+      </table>
+    </div>
+    <p>Loading includes local weights, labels and session setup, measured once without clearing system caches.
+      The total sums timed predictions only. The 95th percentile shows a slow prediction near the end of the range.</p>
+    <p>Apple M3 Max, 64 GB, macOS 27.2.1. We ran all four models with ONNX Runtime 1.24.4 on the CPU using four threads.
+      Other jobs competed for CPU time, especially during the first run. These times can vary substantially with load, hardware and the size of the label list.</p>
+  </details>
+
+  <div class="links">
+    <a href={`${import.meta.env.BASE_URL}benchmarks/bird-identification.csv`} download>Download aggregate results (CSV) ↓</a>
+    <a href="https://github.com/jss367/vireo/tree/main/tools/bird-identification">Read the test protocol ↗</a>
+  </div>
+</section>
+
+<style>
+  section { max-width: 1140px; padding-block: clamp(3rem, 6vw, 5.5rem); }
+  h2 { margin-block: 1rem; font-size: clamp(2rem, 4vw, 3rem); }
+  .intro { max-width: 72ch; font-size: 1.1rem; color: var(--color-text-muted); }
+  fieldset { min-width: 0; border: 0; margin-block: 2rem; font-variant-numeric: tabular-nums; }
+  legend, caption, input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  label { cursor: pointer; display: inline-block; font-weight: 600; font-size: .92rem; }
+  label span { display: inline-block; padding: .5rem 1rem; border-radius: var(--border-radius); }
+  label small { font: inherit; margin-left: .25rem; opacity: .8; }
+  label:hover span { background: var(--color-bg-light); }
+  input:focus-visible + span { outline: 3px solid #2688d9; outline-offset: 1px; }
+  input:checked + span { background: var(--color-bg-dark); color: var(--color-text-on-dark); }
+  input:checked + span small { opacity: 1; color: var(--color-accent); }
+  fieldset:has(input:checked) .results { display: none; }
+  fieldset:has([value="0"]:checked) .results:nth-of-type(1),
+  fieldset:has([value="1"]:checked) .results:nth-of-type(2),
+  fieldset:has([value="2"]:checked) .results:nth-of-type(3) { display: block; }
+  table { width: 100%; text-align: right; font-variant-numeric: tabular-nums; border-collapse: collapse; margin-top: 1.25rem; }
+  th, td { padding: 1rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+  th:first-child { text-align: left; padding-left: 0; }
+  th:last-child, td:last-child { padding-right: 0; }
+  thead th { padding-block: .55rem; font-size: .86rem; font-weight: 600; color: var(--color-text-muted); }
+  tbody th span { display: block; font-weight: 400; font-size: .82rem; }
+  th a { color: inherit; text-decoration: underline; text-decoration-color: var(--color-border-accent); text-underline-offset: 3px; }
+  th a:hover { color: var(--color-ink-accent); }
+  .matches { width: 30%; }
+  .matches span { margin-left: .3rem; font-size: .88rem; }
+  .track { background: color-mix(in srgb, var(--color-ink-accent) 12%, transparent); margin-top: .35rem; border-radius: 4px; }
+  .track div { background: var(--color-ink-accent); height: 5px; border-radius: inherit; }
+  .note, .matches span, th span, details p { color: var(--color-text-muted); }
+  .note { margin-top: .9rem; font-size: .9rem; }
+  aside { background: var(--color-bg-light); border-left: .25rem solid var(--color-accent); padding: 1.5rem 2rem; margin: 2rem 0; }
+  h3 { font-size: 1.16rem; margin-bottom: .5rem; }
+  details { padding-block: 1rem; border-bottom: 1px solid var(--color-border-accent); }
+  summary { color: var(--color-ink-accent); cursor: pointer; font-weight: 650; }
+  details p { max-width: 78ch; margin-block: .75rem; }
+  .scroll { overflow-x: auto; }
+  .scroll table { white-space: nowrap; }
+  .links { display: flex; gap: 1rem 2rem; flex-wrap: wrap; font-weight: 600; font-size: .95rem; margin-top: 1.5rem; }
+  .links a:hover { text-decoration: underline; }
+  @media (max-width: 670px) {
+    .results table { font-size: .87rem; line-height: 1.35; }
+    .results thead th, tbody th span, .matches span { font-size: .75rem; }
+    .matches { width: 25%; }
+    .matches span { display: block; margin: .14rem 0; }
+    th, td { padding-inline: .25rem; }
+    .results td { white-space: normal; }
+    .results td:last-child { max-width: 6.7rem; }
+    tbody th { overflow-wrap: anywhere; }
+    label { font-size: clamp(.72rem, 3.3vw, .8rem); text-align: center; }
+    label span { padding: .5rem .4rem; }
+    label small { display: block; margin: 0; }
+    aside { padding: 1.25rem; }
+  }
+  @media (max-width: 530px) {
+    .denominator { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    .matches { width: 20%; }
+    .results .matches span { white-space: nowrap; }
+    .results table { font-size: .81rem; }
+    .results tbody th { min-width: 5.5rem; }
+    .results th a { white-space: nowrap; }
+    .results th:last-child { max-width: 5rem; }
+  }
+</style>
+
+<script>
+  function revealTiming() {
+    const timing = document.querySelector<HTMLDetailsElement>('#runtime');
+    if (timing && window.location.hash === '#runtime') {
+      timing.open = true;
+      timing.scrollIntoView();
+    }
+  }
+  revealTiming();
+  window.addEventListener('hashchange', revealTiming);
+</script>
