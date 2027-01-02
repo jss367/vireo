@@ -110,6 +110,8 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
         endpoint = path.strip("/").replace("/", "_").replace("-", "_") or "index"
 
         def render_page() -> str:
+            if template in ("library.html", "life_list.html"):
+                return render_template(template, bird_names=cfg.get("bird_names"))
             return render_template(template)
 
         blueprint.add_url_rule(path, endpoint, render_page)

@@ -18,11 +18,14 @@ export function speciesLegend(photos) {
   const legend = node('details','','lv-map-legend');
   const entries = node('div');
   const counts = new Map();
+  const labels = new Map();
   let unidentified = 0;
   for (const photo of photos) {
     const species = photo.species[0];
-    if (species) counts.set(species, (counts.get(species) || 0) + 1);
-    else unidentified++;
+    if (species) {
+      counts.set(species, (counts.get(species) || 0) + 1);
+      labels.set(species, photo.species_labels?.[0] || species);
+    } else unidentified++;
   }
   const sorted = [...counts].sort(([a,n],[b,m]) => m-n || a.localeCompare(b));
   const colors = new Map();
@@ -35,7 +38,7 @@ export function speciesLegend(photos) {
   for (const [i,[name,count]] of sorted.slice(0, palette.length).entries()) {
     const color = palette[i] || other;
     colors.set(name,color);
-    add(name,count,color);
+    add(labels.get(name),count,color);
   }
   const remaining = sorted.slice(palette.length).reduce((sum,[,count]) => sum + count,0);
   if (remaining) add('Other species',remaining,other);
@@ -65,7 +68,7 @@ export function thumbnail(photo, media) {
 export function popup(point, media, detail) {
   const body = node('div','','lv-map-popup');
   body.append(thumbnail(point,media),node('strong', point.filename));
-  if (point.species.length) body.append(node('span',point.species.join(', ')));
+  if (point.species.length) body.append(node('span',(point.species_labels || point.species).join(', ')));
   const accuracy = point.accuracy_m ? ' · ±' + point.accuracy_m.toLocaleString() + ' m' : '';
   body.append(node('small',positionCaption(point) + accuracy),node('small',coordinates(point)),
     button('Open photo',()=>detail(point.id),'lv-primary'));
@@ -102,7 +105,7 @@ export function photoList(points, media, color, detail, reveal) {
     locate.setAttribute('aria-label','Locate ' + p.filename);
     const info = node('span');
     const species = node('span','','lv-map-species');
-    species.append(dot(color(p)),p.species.join(', ') || 'No confirmed species');
+    species.append(dot(color(p)),(p.species_labels || p.species).join(', ') || 'No confirmed species');
     const date = p.timestamp ? window.VireoTime.captureDateTime(p.timestamp) : '';
     const caption = [p.filename,date,p.rating ? p.rating + ' ★' : ''].filter(Boolean).join(' · ');
     info.append(species,node('strong',p.filename));

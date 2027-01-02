@@ -38,6 +38,7 @@ import sqlite3
 from collections.abc import Iterable
 from typing import TypedDict
 
+import settings_source
 from metadata_search import (
     WORD_SEARCH_OPS,
     SearchTerm,
@@ -48,6 +49,7 @@ from metadata_search import (
     values_contain,
 )
 from repositories import UNSET, chunks
+from repositories.bird_names import names_for_taxa, relationships
 from repositories.candidate_subjects import (
     PERSON_VEHICLE_CHECKED_SQL,
     PERSON_VEHICLE_ONLY_SQL,
@@ -79,6 +81,7 @@ from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 from repositories.species_navigation import species_condition, species_counts, taxon_choices, taxon_condition
+from repositories.taxa import TaxaRepository
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
 from sql_chunks import chunked
@@ -1890,7 +1893,22 @@ class CollectionRepository:
             self._suggest_field_sql(field)
         )
         conditions.append(f"{group_expr} IS NOT NULL")
-        if q:
+        # A suggestion selects the saved keyword. Only offer an alternate
+        # label for groups with one unambiguous source, counting every member.
+        alt = ""
+        having = ""
+        prefer_ebird = field == "species" and settings_source.get("bird_names") == "ebird"
+        bird_names = {}
+        if field == "species" and (q or prefer_ebird):
+            bird_names = names_for_taxa(TaxaRepository(self.conn), relationships())
+        if bird_names:
+            source = "coalesce(kv.source_taxon_id, tv.inat_id, -1)"
+            alt = f", CASE WHEN min({source}) = max({source}) THEN min({source}) END AS bird_id"
+            if q:
+                having = ("HAVING vireo_keyword_text_match(value, ?, 0, 0)"
+                          " OR vireo_keyword_text_match(json_extract(?, '$.' || bird_id), ?, 0, 0)")
+                extra_params.extend([q, json.dumps(bird_names), q])
+        elif q:
             # Match the canonical choice before limiting the ranked results.
             conditions.append(f"vireo_keyword_text_match({group_expr}, ?, 0, 0)")
             extra_params.append(q)
@@ -1907,13 +1925,13 @@ class CollectionRepository:
         else:
             where_full = f"WHERE {joined}"
         query = f"""
-            SELECT {display_expr} AS value, COUNT(DISTINCT p.id) AS count
+            SELECT {display_expr} AS value, COUNT(DISTINCT p.id) AS count{alt}
             FROM photos p
             {folder_join}
             {join_clause}
             {extra_joins}
             {where_full}
-            GROUP BY {group_expr}
+            GROUP BY {group_expr} {having}
             ORDER BY count DESC, value ASC
             LIMIT ?
         """
@@ -1922,11 +1940,15 @@ class CollectionRepository:
         # only the normal page and the extra names needed for the merge.
         clip_names = {name.lower() for name in include_species} if field == "species" else set()
         rows = self.conn.execute(query, [*params, *extra_params, -1 if clip_names else limit])
-        return [
-            {"value": row["value"], "count": row["count"]}
-            for index, row in enumerate(rows)
-            if index < limit or row["value"].lower() in clip_names
-        ]
+        choices = []
+        for index, row in enumerate(rows):
+            if index < limit or row["value"].lower() in clip_names:
+                choice = {"value": row["value"], "count": row["count"]}
+                if alt and (bird := bird_names.get(row["bird_id"])) and bird != row["value"]:
+                    choice.update(label=bird if prefer_ebird else row["value"],
+                                  detail=row["value"] if prefer_ebird else bird)
+                choices.append(choice)
+        return choices
 
     def _suggest_field_sql(self, field):
         """``(conditions, extra_joins, extra_params, display_expr, group_expr)``
@@ -2769,6 +2791,7 @@ class _RuleQueryBuilder:
         self._repo = repo
         self._row_scoped = row_scoped
         self._conf_cache = {}
+        self._bird_names = None
 
     def build_node(self, node):
         if "rules" in node and "field" not in node:
@@ -2941,7 +2964,17 @@ class _RuleQueryBuilder:
         term = SearchTerm(value, op)
         # Include the displayed species spelling even on a hierarchy leaf.
         species = _species_name_matches(term.text_sql("{name_col}"))
-        parts, params = photo_metadata_predicates(term, species, term.text_params * 4)
+        binds = term.text_params * 4
+        # Match the small reviewed list once per term. Preserve the existing
+        # keyword-only and exact species predicates used by saved filters.
+        if self._bird_names is None:
+            self._bird_names = names_for_taxa(TaxaRepository(self._repo.conn), relationships())
+        if self._bird_names:
+            species += (" OR ((k.is_species = 1 OR k.type = 'taxonomy')"
+                        " AND coalesce(k.source_taxon_id, t.inat_id) IN ("
+                        "SELECT cast(key AS INTEGER) FROM json_each(?) WHERE " + term.text_sql("value") + "))")
+            binds.extend([json.dumps(self._bird_names), *term.text_params])
+        parts, params = photo_metadata_predicates(term, species, binds)
         parts.append(
             "EXISTS (SELECT 1 FROM photo_color_labels search_color "
             "WHERE search_color.photo_id = p.id AND search_color.workspace_id = ? "

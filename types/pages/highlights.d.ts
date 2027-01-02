@@ -77,6 +77,7 @@ interface HighlightPreparation {
   problem?: string; retry?: boolean;
 }
 interface HighlightsBucket extends HighlightsSection {
+  display_name?: string;
   first_seen?: string | null;
   taxonomy?: string[];
   preparation?: HighlightPreparation;

@@ -202,16 +202,18 @@ export function sortedBuckets() {
     return newest ? String(tb).localeCompare(String(ta)) : String(ta).localeCompare(String(tb));
   }
   buckets.sort(function(a, b) {
+    const nameA = a.display_name || a.species || '';
+    const nameB = b.display_name || b.species || '';
     if (sort === 'first_seen' || sort === 'taxonomy') {
       const key = (/** @type {HighlightsBucket} */ row) => sort === 'first_seen'
         ? row.first_seen || '9999' : (row.taxonomy || []).join('/');
-      return key(a).localeCompare(key(b)) || a.species.localeCompare(b.species);
+      return key(a).localeCompare(key(b)) || nameA.localeCompare(nameB);
     }
     if (sort === 'most') return b.photo_count - a.photo_count;
     if (sort === 'best') return (b.best_score || 0) - (a.best_score || 0);
     if (sort === 'worst') return (a.best_score || 0) - (b.best_score || 0);
-    if (sort === 'species_asc') return String(a.species || '').localeCompare(String(b.species || ''));
-    if (sort === 'species_desc') return String(b.species || '').localeCompare(String(a.species || ''));
+    if (sort === 'species_asc') return nameA.localeCompare(nameB);
+    if (sort === 'species_desc') return nameB.localeCompare(nameA);
     if (sort === 'newest') return compareTimestamp(a, b, true);
     if (sort === 'oldest') return compareTimestamp(a, b, false);
     if (sort === 'confidence') return (b.avg_confidence || 0) - (a.avg_confidence || 0);

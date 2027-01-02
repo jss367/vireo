@@ -130,6 +130,7 @@ export async function downloadLifeListExport() {
     format: format,
     detail: detail,
     include_locations: includeLocations,
+    life_names: /** @type {HTMLSelectElement} */ (document.getElementById('birdNames')).value === 'ebird' ? 'ebird' : 'common',
   });
   if (format === 'csv') params.set('columns', columns.join(','));
   if (format === 'files' || (format === 'csv' && detail === 'photos')) {

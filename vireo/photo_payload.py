@@ -11,6 +11,8 @@ accept the ``photo_id`` shape used by cached pipeline results.
 
 import hashlib
 
+import config as cfg
+from ebird_names import catalog_names
 from services import detection_store
 
 
@@ -57,9 +59,17 @@ def attach_species(db, photo_dicts):
     if not photo_dicts:
         return photo_dicts
     ids = [p["id"] for p in photo_dicts]
-    species_map = db.photo_species.get_species_for_photos(ids)
-    for p in photo_dicts:
-        p["species"] = species_map.get(p["id"], [])
+    if cfg.get("bird_names") == "ebird":
+        aliases = {f"taxon:{tid}": name for tid, name in catalog_names(db, by_inat=True).items()}
+        linked = db.photo_species.get_species_for_photos(ids, include_identities=True)
+        for p in photo_dicts:
+            tags = linked.get(p["id"], [])
+            p["species"] = [tag["name"] for tag in tags]
+            p["species_labels"] = [aliases.get(tag["key"], tag["name"]) for tag in tags]
+    else:
+        species_map = db.photo_species.get_species_for_photos(ids)
+        for p in photo_dicts:
+            p["species"] = species_map.get(p["id"], [])
     return photo_dicts
 
 

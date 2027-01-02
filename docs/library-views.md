@@ -22,6 +22,8 @@ To see more rows in **Taxa** or any other **Browse by** section, drag the bar be
 
 ## Find photos
 
+Choose **Settings → Taxonomy → Bird names** to use verified eBird/Clements names. **Search photos** and **Browse by → Taxa** recognize both names, even with the default catalog labels. For example, try *Australian Wood Duck* or *Maned Duck*. [How Vireo handles bird names and splits](SPECIES_IDENTITY.md#preferred-bird-names).
+
 Press **Command+F** or **Ctrl+F** and type in **Search photos**. Search matches whole words, with partial matches for filenames. Use `humm*` for words starting with *humm* or `*humm*` for those letters anywhere in a word. For example, `swallow tailed humm*` matches *Swallow-tailed Hummingbird* even when **Places → Brazil** is selected. Quotation marks require the phrase as written. You can combine terms with **AND**, **OR**, **NOT** and parentheses.
 
 Browse shows your **Settings → Quick filters** shortcuts above the grid. In other photo tools, open **Filters** for those shortcuts. Active filters stay visible when you switch tools. In tools that show a photo preview grid, open **Grid** for thumbnail size and available sorting, grouping and stacking options.

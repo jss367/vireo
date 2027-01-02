@@ -73,6 +73,7 @@ interface SettingsConfig {
   similarity_threshold?: number;
   preview_max_size?: number;
   keyword_case?: string;
+  bird_names?: string;
   sync_flags_to_xmp?: boolean;
   write_assigned_location_to_xmp?: boolean;
   write_location_keywords_to_xmp?: boolean;

@@ -7,7 +7,8 @@ import { escapeAttr, hasLightbox, openLightbox, photoThumbnailUrl, safeFetch, Vi
 
 export const LIFE_LIST_PAGE_SIZE = 100;
 
-/** @param {LifeSpecies} entry @param {number} displayNumber @param {string} [displayName] */ export function renderCard(entry, displayNumber, displayName = entry.species) {
+/** @param {LifeSpecies} entry @param {number} displayNumber @param {string} [displayName] @param {boolean} [useEbird] */
+export function renderCard(entry, displayNumber, displayName = entry.species, useEbird = false) {
   var best = entry.best;
   var thumb = best ? photoThumbnailUrl(best) : '';
   var sci = entry.scientific_name && entry.scientific_name !== displayName
@@ -49,6 +50,8 @@ export const LIFE_LIST_PAGE_SIZE = 100;
     + '<div class="species-info">'
     + '<div class="species-name">' + escapeAttr(displayName) + '</div>'
     + sci
+    + (useEbird && entry.ebird_split
+      ? '<div class="species-meta">Review identification · eBird lists ' + escapeAttr(entry.ebird_split.join(' and ')) + '</div>' : '')
     + '<div class="species-meta">' + metaParts.join(' &middot; ') + '</div>'
     + (locations ? '<div class="species-locations">' + locations + '</div>' : '')
     + videoLinks(entry)
@@ -164,7 +167,7 @@ export function render() {
 
   var renumberView = /** @type {HTMLInputElement} */ (document.getElementById('renumberView')).checked;
   content.innerHTML = list.map(function(entry, index) {
-    return renderCard(entry, renumberView ? index + 1 : entry.number, displayBirdName(entry, useEbird));
+    return renderCard(entry, renumberView ? index + 1 : entry.number, displayBirdName(entry, useEbird), useEbird);
   }).join('')
     || '<div class="lifelist-empty" style="grid-column:1/-1;"><p>No life-list entries match these filters.</p></div>';
 

@@ -7,8 +7,11 @@ import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import config as cfg
+from ebird_names import catalog_names
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
 from metadata_search import has_metadata_rule
+from photo_payload import attach_species
 from repositories.collections import SnapshotMembers, normalize_browse_stack_config
 from services import library_highlights, library_life_list, library_videos
 from services.library_sections import extra_rules, section_nodes
@@ -381,16 +384,20 @@ class ResolvedView:
             mapped = repo.points(self.rel, page=page)
             # Hydrate only the displayed batch. Species names match the Browse
             # cards even when the photographer hides species on thumbnails.
-            species = self.db.photo_species.get_species_for_photos([p["id"] for p in mapped["points"]])
-            for point in mapped["points"]:
-                point["species"] = species.get(point["id"], [])
+            attach_species(self.db, mapped["points"])
             return mapped
         if tool == "dashboard":
             return repo.dashboard(self.rel)
         if tool == "life-list":
             return library_life_list.page(self.db, self.rel, body, size, page)
         if tool in ("highlights", "keywords"):
-            result = repo.summary_groups(self.rel, tool, size, (page - 1) * size, str(body.get("term", ""))[:120])
+            term = str(body.get("term", ""))[:120]
+            names = cfg.get("bird_names") if tool == "highlights" else "common"
+            aliases = catalog_names(self.db) if tool == "highlights" and (term or names == "ebird") else {}
+            result = repo.summary_groups(self.rel, tool, size, (page - 1) * size, term, names=names, aliases=aliases)
+            if names == "ebird":
+                for row in result["groups"]:
+                    row["label"] = aliases.get(row["taxon_id"], row["label"])
             if tool == "highlights":
                 library_highlights.apply_covers(self.db, self.rel, result["groups"])
             return result
@@ -422,7 +429,9 @@ class ResolvedView:
             return {"folders": self.db.library.folders(self.rel)}
         if section not in AXES:
             raise ValueError("Unknown section")
-        build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
+        if section == "species":
+            return species_navigation([dict(row) for row in self._navigation_rows(section)], catalog_names(self.db))
+        build = {"places": place_navigation, "dates": date_navigation}[section]
         return build(self._navigation_rows(section))
 
     def _navigation_rows(self, section: str) -> list[Row]:

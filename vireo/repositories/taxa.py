@@ -206,7 +206,7 @@ class TaxaRepository:
     def lineages(self, inat_ids: Iterable[int], names: Iterable[str]) -> list[sqlite3.Row]:
         """The class and kingdom of every taxon with one of these iNat ids or scientific names.
 
-        One row per matching taxon: ``taxon_id`` (its iNat id),
+        One row per matching taxon: ``local_id``, ``taxon_id`` (its iNat id),
         ``scientific_name``, ``rank``, ``class_name`` (the taxon itself or its
         ancestor of rank ``class``; None when the chain has none) and
         ``kingdom_name`` (the ancestor of rank ``kingdom``, else the row's own
@@ -229,7 +229,7 @@ class TaxaRepository:
                    FROM chain JOIN taxa t ON t.id = chain.id
                    WHERE t.parent_id IS NOT NULL AND chain.depth < 64
                )
-               SELECT s.inat_id AS taxon_id, s.name AS scientific_name, s.rank,
+               SELECT s.id AS local_id, s.inat_id AS taxon_id, s.name AS scientific_name, s.rank,
                       MAX(CASE WHEN a.rank = 'class' THEN a.name END) AS class_name,
                       COALESCE(MAX(CASE WHEN a.rank = 'kingdom' THEN a.name END), s.kingdom)
                           AS kingdom_name

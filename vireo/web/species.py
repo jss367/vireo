@@ -14,6 +14,7 @@ import sqlite3
 from typing import TYPE_CHECKING, cast
 
 from db import text_search_match
+from ebird_names import catalog_names
 from flask import Blueprint, jsonify, request
 from services.edit_history import run_atomic_edit
 from web.request_args import request_bool_arg
@@ -169,6 +170,17 @@ def create_species_blueprint(get_db: GetDb, json_error: JsonError, db_path: str)
                 seen.add(name_key)
                 matches.append(kw_name)
 
+        # A pick writes a keyword. Offer the existing catalog spelling for
+        # an alias hit, so the search cannot create a second tag for the bird.
+        matched = {tid for tid, name in catalog_names(db).items() if text_search_match(name, q, match_case, whole_word)}
+        if matched:
+            for keyword in db.species_curation.get_life_list_keywords():
+                if keyword["taxon_id"] in matched:
+                    matched.remove(keyword["taxon_id"])
+                    name = keyword["species"]
+                    if name.casefold() not in seen:
+                        seen.add(name.casefold())
+                        matches.append(name)
         if db.catalog_key:
             from video_sightings import confirmed_rows
 

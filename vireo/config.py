@@ -62,6 +62,7 @@ DEFAULTS = {
     "similarity_threshold": 0.85,
     "preview_max_size": 1920,
     "keyword_case": "auto",
+    "bird_names": "common",
     "sync_flags_to_xmp": True,
     "write_assigned_location_to_xmp": False,
     "write_location_keywords_to_xmp": False,

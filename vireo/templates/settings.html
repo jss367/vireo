@@ -566,6 +566,16 @@
 
   <div class="section">
     <div class="section-title">Taxonomy</div>
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="cfgBirdNames">Bird names</label>
+        <small>Use verified eBird names in species lists, Life List exports, and exported common names. Other birds keep their catalog names. Saved keywords stay unchanged.</small>
+      </div>
+      <select id="cfgBirdNames" data-setting-keys="bird_names" data-settings-on="change:saveConfig">
+        <option value="common">Catalog</option>
+        <option value="ebird">eBird/Clements (US English)</option>
+      </select>
+    </div>
     <div id="taxonomyContent"><span style="color:var(--text-ghost);font-size:13px;">Loading...</span></div>
   </div>
 

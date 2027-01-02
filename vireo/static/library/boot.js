@@ -758,7 +758,7 @@ function cardField(row, field) {
   switch (field) {
     case 'location_status': return locations[row.location_status];
     case 'sharpness': return row.sharpness != null && 'Sharpness ' + Math.round(row.sharpness);
-    case 'species': return row.species?.join(', ');
+    case 'species': return (row.species_labels || row.species)?.join(', ');
     case 'dimensions': return row.width && row.height && row.width + ' × ' + row.height;
     case 'file_size': return row.file_size && window.formatBytes(row.file_size);
     case 'extension': return [...new Set([row.extension,row.companion_extension].filter(Boolean)

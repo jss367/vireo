@@ -18,7 +18,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import aba_checklist
-from ebird_names import add_ebird_names
+import config as cfg
+from ebird_names import add_ebird_names, catalog_names
 from flask import Blueprint, current_app, jsonify, make_response, request
 from highlights_payload import build_life_list_payload
 from services import library_life_list
@@ -213,11 +214,12 @@ def _build_explorer_species(db: Database, genus_id: int, *, view: JsonDict | Non
     found_ids = [r["id"] for r in rows if r["id"] in found]
     photos = (db.species_curation.get_life_list_best_photo_by_taxon(found_ids)
               if view is None else view["photos"])
+    names = catalog_names(db) if cfg.get("bird_names") == "ebird" else {}
     species = []
     for r in rows:
         is_found = r["id"] in found
         species.append({
-            "id": r["id"], "name": r["name"], "common_name": r["common_name"],
+            "id": r["id"], "name": r["name"], "common_name": names.get(r["id"], r["common_name"]),
             "found": is_found,
             "photo": photos.get(r["id"]) if is_found else None,
         })
@@ -279,11 +281,12 @@ def _build_explorer_rank(
     photos = (db.species_curation.get_life_list_best_photo_by_taxon(found_species_ids)
               if found_species_ids and view is None else (view or {}).get('photos', {}))
 
+    names = catalog_names(db) if rank == "species" and cfg.get("bird_names") == "ebird" else {}
     items = []
     for n in targets:
         is_found = n["found_species"] > 0
         items.append({
-            "id": n["id"], "name": n["name"], "common_name": n["common_name"],
+            "id": n["id"], "name": n["name"], "common_name": names.get(n["id"], n["common_name"]),
             "rank": rank, "found": is_found,
             "found_species": n["found_species"],
             "total_species": n["total_species"],
@@ -678,7 +681,7 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
                     db.hold_read_snapshot()
                     rel = ResolvedView(db, body["library_source"], visual).rel
                     payload = library_life_list.export(
-                        db, rel, names=body.get("life_names", "common"),
+                        db, rel, names=body.get("life_names", cfg.get("bird_names")),
                         all_photos=photo_mode == "all" and (uses_photo_scope or fmt == "json"),
                         include_locations=_life_list_export_bool_arg("include_locations"),
                     )
@@ -690,6 +693,15 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
                 photos_per_species=payload_photos_per_species, include_videos=True,
                 selected_entries=selected_entries,
             )
+            names = request.args.get("life_names", cfg.get("bird_names"))
+            if names not in ("common", "ebird"):
+                return json_error("Unknown Life List names")
+            if names == "ebird":
+                # Resolve the selected entries by saved name and taxon before relabeling.
+                add_ebird_names(payload["species"])
+                for entry in payload["species"]:
+                    if "ebird_common_name" in entry:
+                        entry["species"] = entry["ebird_common_name"]
         if selected_entries is not None and len(payload["species"]) != len(selected_entries):
             return json_error("Life List changed. Refresh and try again.", 409)
         if not _life_list_export_bool_arg("include_locations"):

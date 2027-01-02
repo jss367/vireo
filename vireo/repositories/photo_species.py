@@ -167,12 +167,15 @@ class PhotoSpeciesRepository:
         """
         return self._species_rows(photo_ids, "identity" if include_identities else "name")
 
-    def species_names_for_photos(self, photo_ids: Collection[int]) -> dict[int, list[dict[str, Any]]]:
+    def species_names_for_photos(
+        self, photo_ids: Collection[int], *, common_names: dict[int, str] | None = None,
+    ) -> dict[int, list[dict[str, Any]]]:
         """Return catalog tags with names from their exact linked taxa, in catalog order."""
-        return self._species_rows(photo_ids, "taxon_names")
+        return self._species_rows(photo_ids, "taxon_names", common_names)
 
     def _species_rows(
         self, photo_ids: Collection[int], mode: Literal["name", "identity", "taxon_names"],
+        common_names: dict[int, str] | None = None,
     ) -> dict[int, list[Any]]:
         """Resolve tags once for the catalog, identity checks and photo exports.
 
@@ -240,9 +243,10 @@ class PhotoSpeciesRepository:
                 if mode == "identity":
                     details.setdefault((r["photo_id"], identity), {"key": _species_source_key(r)})
                 elif mode == "taxon_names":
-                    details.setdefault((r["photo_id"], identity), {
-                        "common_name": r["common_name"], "scientific_name": r["scientific_name"],
-                    })
+                    taxon_names = {"common_name": r["common_name"], "scientific_name": r["scientific_name"]}
+                    if common_names and r["source_taxon_id"] in (None, r["inat_id"]) and r["inat_id"] in common_names:
+                        taxon_names.update(common_name=common_names[r["inat_id"]], common_name_source="ebird")
+                    details.setdefault((r["photo_id"], identity), taxon_names)
         canonical_roots = self._canonical_species_roots(chosen)
         result = {}
         for photo_id, by_identity in chosen.items():

@@ -10,6 +10,7 @@ interface LibraryGps {
 interface LibraryMapPhoto extends LibraryGps {
   filename: string;
   species: string[];
+  species_labels?: string[];
   timestamp: string | null;
   rating: number | null;
 }

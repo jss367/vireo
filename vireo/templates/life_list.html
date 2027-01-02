@@ -94,9 +94,9 @@
   </div>
   <div class="control-group">
     <label for="birdNames">Bird names</label>
-    <select id="birdNames" data-view-preference="vireo.lifeList.birdNames">
+    <select id="birdNames" data-view-preference="vireo.lifeList.birdNames{% if bird_names == 'ebird' %}.ebird{% endif %}">
       <option value="catalog">Catalog</option>
-      <option value="ebird">eBird (verified matches)</option>
+      <option value="ebird"{% if bird_names == "ebird" %} selected{% endif %}>eBird (verified matches)</option>
     </select>
   </div>
   <div class="control-group">
