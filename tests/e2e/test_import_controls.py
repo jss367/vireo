@@ -59,6 +59,9 @@ def _wait_for_previews(page, bodies, count):
 def test_enter_in_the_source_field_adds_the_folder(live_server, page):
     bodies = _route_previews(page)
     page.goto(f"{live_server['url']}/import")
+    # Once its saved settings arrive, the page refreshes the form, which asks
+    # for another preview when a folder is already listed.
+    page.wait_for_load_state("networkidle")
     field = page.locator("#sourceInput")
     rows = page.locator("#sourceList .source-item")
 

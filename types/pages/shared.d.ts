@@ -112,14 +112,21 @@ interface ComparePhoto {
   id: number; filename?: string; width?: number; height?: number;
   timestamp?: string; rating?: number; sharpness?: number; flag?: string;
 }
+interface CompareView {
+  /** Scale relative to Fit, or to original pixels for an actual-size stop. */
+  zoom: number; native: boolean;
+  /** Offset from the center in fractions of the image, shared by linked panes. */
+  x: number; y: number;
+}
 interface ComparePointer {
   pointerId: number; prefix: ComparePane; startX: number; startY: number;
-  panX: number; panY: number;
+  x: number; y: number;
 }
 interface CompareOptions {
   window?: Pick<Window & typeof globalThis, 'document' | 'Image' | 'addEventListener' | 'removeEventListener' | 'Keymap'>;
   keymap?: Pick<VireoKeymap, 'pushEsc' | 'popEsc' | 'lockBodyScroll' | 'unlockBodyScroll'>;
   syncZoom?: boolean;
+  preserveZoom?: boolean;
   findPhoto(id: number): ComparePhoto | null | undefined;
   fetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast(message: string, type?: string): void;
@@ -135,7 +142,8 @@ interface CompareContext {
   /** Bumped by every render and by close; a response from an earlier value is dropped. */
   seq: number;
   escToken: number | null;
-  views: Record<ComparePane, {zoom: number; panX: number; panY: number}>;
+  views: Record<ComparePane, CompareView>;
+  dragged: boolean;
   pointer: ComparePointer | null;
   /** Removers for the listeners added while open. */
   listeners: (() => void)[];
