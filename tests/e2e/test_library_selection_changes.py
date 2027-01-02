@@ -85,7 +85,13 @@ def test_accept_group_still_allows_removing_another_shared_keyword(live_server, 
     dialog = page.locator("#viewDialog")
     dialog.get_by_role("button", name="Accept on all 2").click()
     expect(dialog).to_contain_text("No pending predictions")
-    page.locator("#closeViewDialog").click()
+    # The inspector can still show the species before closing the dialog
+    # starts the grid refresh. Check the selection after it is revalidated.
+    with hold(page, "**/api/library/resolve", "retain") as pending:
+        page.locator("#closeViewDialog").click()
+    assert targets(page) == []
+    pending[0].continue_()
+    idle(page)
     expect(page.locator(INSPECTOR)).to_contain_text("Red-tailed Hawk")
     assert set(targets(page)) == set(ids)
     page.get_by_role("button", name="Remove Perched").click()
