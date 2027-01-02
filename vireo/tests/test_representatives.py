@@ -287,6 +287,105 @@ def test_two_full_review_requests_share_one_job_while_a_single_species_queues(fl
         assert wait_for_job_via_client(client, job)["status"] == "completed"
 
 
+@pytest.fixture
+def busy_lane(flock):
+    """Another comparison has the turn until the test releases it."""
+    client, _, _, _, _ = flock
+    runner = client.application._job_runner
+    entered, release = threading.Event(), threading.Event()
+
+    def hold(job):
+        with runner.turn(job["id"], representative_jobs.LANE):
+            entered.set()
+            assert release.wait(synchronization_timeout(10))
+
+    runner.start("representatives", hold, workspace_id=1)
+    assert entered.wait(synchronization_timeout(10))
+    yield runner, release
+    release.set()
+
+
+def _changed(runner, db, cache, photos):
+    return representative_jobs.start(runner, db._db_path, db.catalog_key, cache, touched=photos)
+
+
+def _record_reviews(monkeypatch):
+    reviewed = []
+
+    def record(db, cache, checkpoint, progress, touched=None, species=None, **kwargs):
+        reviewed.append((touched, species))
+        return {"species": 0}
+
+    monkeypatch.setattr(representative_jobs, "review", record)
+    return reviewed
+
+
+def test_saves_made_while_a_comparison_waits_join_it(flock, busy_lane, monkeypatch):
+    client, db, cache, old, new = flock
+    runner, release = busy_lane
+    reviewed = _record_reviews(monkeypatch)
+    waiting = _changed(runner, db, cache, {old})
+    assert _changed(runner, db, cache, {new}) == waiting
+    assert _changed(runner, db, cache, {old, new}) == waiting
+    assert runner.get(waiting)["config"]["photos"] == 2
+    # A person who asked for one species gets that species, in its own job.
+    single = client.post(URL + "/review", json={"species": NAME}).json["job_id"]
+    assert single != waiting
+    release.set()
+    for job in (waiting, single):
+        assert wait_for_job_via_client(client, job)["status"] == "completed"
+    assert reviewed == [({old, new}, None), (None, NAME)]
+    saved = db.conn.execute("SELECT config FROM job_history WHERE id=?", (waiting,)).fetchone()
+    assert json.loads(saved["config"])["photos"] == 2
+
+
+def test_a_save_does_not_join_a_paused_comparison(flock, busy_lane, monkeypatch):
+    client, db, cache, old, new = flock
+    runner, release = busy_lane
+    reviewed = _record_reviews(monkeypatch)
+    paused = _changed(runner, db, cache, {old})
+    assert runner.pause_job(paused)
+    later = _changed(runner, db, cache, {new})
+    assert later != paused
+    release.set()
+    assert wait_for_job_via_client(client, later)["status"] == "completed"
+    assert reviewed == [({new}, None)]
+    assert runner.resume_job(paused)
+    assert wait_for_job_via_client(client, paused)["status"] == "completed"
+    assert reviewed[1:] == [({old}, None)]
+
+
+def test_a_save_after_the_comparison_began_or_was_cancelled_gets_its_own_job(flock, busy_lane, monkeypatch):
+    client, db, cache, old, new = flock
+    runner, release = busy_lane
+    began, finish = threading.Event(), threading.Event()
+    reviewed = []
+
+    def record(db, cache, checkpoint, progress, touched=None, species=None, **kwargs):
+        reviewed.append(touched)
+        began.set()
+        assert finish.wait(synchronization_timeout(10))
+        return {"species": 0}
+
+    monkeypatch.setattr(representative_jobs, "review", record)
+    cancelled = _changed(runner, db, cache, {old})
+    assert runner.cancel_job(cancelled)
+    first = _changed(runner, db, cache, {new})
+    assert first != cancelled
+    release.set()
+    try:
+        assert began.wait(synchronization_timeout(10))
+        second = _changed(runner, db, cache, {old})
+        assert second != first
+    finally:
+        finish.set()
+    for job in (first, second):
+        assert wait_for_job_via_client(client, job)["status"] == "completed"
+    assert reviewed == [{new}, {old}]
+    assert wait_for_job_via_client(client, cancelled)["status"] == "cancelled"
+    assert not representative_jobs._waiting[runner]
+
+
 def test_historical_burst_review_and_website_approval(flock):
     client, db, cache, old, new = flock
     pair = _check(client)
