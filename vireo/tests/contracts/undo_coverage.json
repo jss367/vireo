@@ -380,6 +380,7 @@
   "control": {
     "description": "Navigation, history controls, or job lifecycle actions have their own controls.",
     "routes": [
+      "DELETE /api/v1/update-resume",
       "POST /api/catalog/local-folders/preflight/cancel",
       "POST /api/edit-preview/cancel",
       "POST /api/files/reveal",
@@ -400,7 +401,8 @@
       "POST /api/storage/open-folder",
       "POST /api/undo",
       "POST /api/update-resume/acknowledge",
-      "POST /api/v1/shutdown"
+      "POST /api/v1/shutdown",
+      "POST /api/v1/update-resume"
     ]
   },
   "reversible_reviews": {
