@@ -95,13 +95,16 @@ def test_choose_batch_targets_and_copy_camera_point_offline(live_server, page):
     rows = page.locator(".pin-photo")
     expect(rows.filter(has_text="Canyon Park").locator("input")).not_to_be_checked()
     camera = rows.filter(has_text="Camera GPS")
-    expect(camera.locator("input")).to_be_disabled()
+    expect(camera.locator("input")).not_to_be_checked()
     expect(rows.filter(has_text="GPX track").locator("input")).to_be_disabled()
     page.locator("#pinCoordinates").fill("91, -120")
     expect(page.locator("#pinSave")).to_be_disabled()
     expect(page.locator("#pinInvalid")).to_be_visible()
     camera.get_by_role("button", name="Use point").click()
     expect(page.locator("#pinCoordinates")).to_have_value("0.0000000, 35.0000000")
+    camera.locator("input").check()
+    expect(page.locator("#pinHint")).to_contain_text("instead of the camera GPS on 1 photo.")
+    camera.locator("input").uncheck()
     rows.filter(has_text="Canyon Park").locator("input").check()
     page.get_by_role("button", name="Save to 2 photos").click()
     expect(page.locator("#pinModal")).to_be_hidden()
@@ -113,11 +116,33 @@ def test_choose_batch_targets_and_copy_camera_point_offline(live_server, page):
     page.get_by_role("menuitem", name="Set photo pin…").click()
     expect(page.locator("#pinCount")).to_have_text("0 of 4 selected")
     page.locator("#pinAll").click()
-    expect(page.locator("#pinCount")).to_have_text("2 of 4 selected")
-    expect(page.locator("#pinHint")).to_contain_text("2 existing manual pins")
+    expect(page.locator("#pinCount")).to_have_text("3 of 4 selected")
+    expect(page.locator("#pinHint")).to_contain_text("2 existing manual pins and use this pin instead of the camera GPS on 1 photo")
     page.keyboard.press("Escape")
     expect(page.locator("#pinModal")).to_be_hidden()
     expect(page.locator(".lv-card input:checked")).to_have_count(4)
+
+
+def test_replace_wrong_camera_gps_from_the_inspector(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][0]
+    db.conn.execute("UPDATE photos SET latitude=32.5352, longitude=-117.0881 WHERE id=?", (pid,))
+    db.commit()
+    _browse(live_server, page, offline=True)
+    page.locator(f'.lv-card[data-photo="{pid}"]').click()
+    inspector = page.locator("#libraryInspector")
+    expect(inspector).to_contain_text("32.535200, -117.088100")
+    page.get_by_role("button", name="Set photo pin…").click()
+    expect(page.locator("#pinPhotos")).to_contain_text("Camera GPS")
+    page.locator("#pinCoordinates").fill("32.55435, -117.08494")
+    expect(page.locator("#pinHint")).to_contain_text("Remove the pin to use the camera GPS again")
+    page.locator("#pinSave").click()
+    expect(inspector).to_contain_text("32.554350, -117.084940")
+    page.get_by_role("button", name="Edit photo pin…").click()
+    expect(page.locator("#pinPhotos")).to_contain_text("Manual pin over camera GPS")
+    page.locator("#pinRemove").click()
+    page.get_by_role("button", name="Confirm removal").click()
+    expect(inspector).to_contain_text("32.535200, -117.088100")
 
 
 def test_pin_review_stale_place_and_cancel(live_server, page):

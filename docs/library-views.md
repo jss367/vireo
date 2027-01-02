@@ -142,7 +142,7 @@ When you add or remove keywords, photos that no longer match your filters leave 
 
 With one photo checked, **File information** shows camera and exposure details. Open **Histogram** for the thumbnail’s tonal range. It stays open as you change photos and reappears when you go from several checked photos back to one. The viewer’s histogram follows the rendered image as you zoom. Expand **Metadata and XMP** to search embedded metadata and compare sidecar keywords with catalog tags. You can also step through checked photos with **Actions → Details and metadata**.
 
-Under **Location**, look for the coordinates, their source and the accuracy radius when known. **Show map** loads the map on demand. Use **Set photo pin** to adjust individual photos, or select several and choose **Actions → Set photo pin**. To change the fallback coordinates for every photo using a saved place, use **Set place pin** beside its name.
+Under **Location**, look for the coordinates, their source and the accuracy radius when known. **Show map** loads the map on demand. Use **Set photo pin** to adjust individual photos, or select several and choose **Actions → Set photo pin**. A pin also overrides a wrong camera position. The original file keeps its GPS, and **Remove pin** uses the camera position again. To change the fallback coordinates for every photo using a saved place, use **Set place pin** beside its name.
 
 **While a photo is open, a shortcut edits only that photo**, even when the grid has a selection. In the grid, shortcuts edit the checked photos or, if none are checked, the focused card. With neither a selection nor a focused card, rating and flag shortcuts do nothing.
 
@@ -323,6 +323,9 @@ has a map point, enter coordinates or click the map. Then choose **Use for … p
 One location applies to every photo listed. If you recorded a GPX track, import
 it instead to place each photo separately. Choose **Keep camera position** when
 the position is right. **Restore camera GPS** undoes either choice.
+
+To move only some of the photos in a finding, or photos that no check lists,
+select them in Browse and choose **Set photo pin**.
 
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.

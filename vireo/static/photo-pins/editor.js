@@ -54,7 +54,7 @@ function photoRow(photo, single, editable) {
   const label = document.createElement('label');
   const check = document.createElement('input');
   check.type = 'checkbox';
-  check.disabled = !photo.can_pin && !photo.pin;
+  check.disabled = !photo.can_pin;
   check.checked = selected.has(photo.id);
   check.addEventListener('change', () => {
     if (check.checked) selected.add(photo.id);
@@ -69,8 +69,8 @@ function photoRow(photo, single, editable) {
   const details = document.createElement('span');
   const name = document.createElement('strong');
   name.textContent = photo.filename;
-  const source = {pin:photo.can_pin ? 'Manual pin' : 'Manual pin over camera GPS · remove only',
-    assigned:'Saved place', none:'No coordinates', camera:'Camera GPS · protected',
+  const source = {pin:photo.camera_gps ? 'Manual pin over camera GPS' : 'Manual pin',
+    assigned:'Saved place', none:'No coordinates', camera:'Camera GPS',
     gpx:'GPX track · protected', reviewed:'Reviewed GPS · protected'}[photo.source];
   details.append(name, [source, photo.place].filter(Boolean).join(' · '));
   const point = photo.pin || photo.center;
@@ -102,7 +102,18 @@ function showPage() {
   el('pinRange').textContent = (start + 1) + '–' + end;
   button('pinPrevious').disabled = start === 0;
   button('pinNext').disabled = end === photos.length;
-  el('pinChoose').hidden = photos.length === 1 || !photos.some(p => p.can_pin || p.pin);
+  el('pinChoose').hidden = photos.length === 1 || !photos.some(p => p.can_pin);
+}
+
+/** What saving replaces. Photos with neither a pin nor camera GPS only gain a position. @param {BrowsePinPhoto[]} photos */
+function replaced(photos) {
+  const pins = photos.filter(p => p.pin).length;
+  const camera = photos.filter(p => p.source === 'camera').length;
+  const changes = [];
+  if (pins && preview && preview.photos.length > 1) changes.push('move ' + pins + ' existing manual ' + (pins === 1 ? 'pin' : 'pins'));
+  if (camera) changes.push('use this pin instead of the camera GPS on ' + camera + (camera === 1 ? ' photo' : ' photos'));
+  if (!changes.length) return '';
+  return 'Saving will ' + changes.join(' and ') + '.' + (camera ? ' Remove the pin to use the camera GPS again.' : '');
 }
 
 function update() {
@@ -126,8 +137,7 @@ function update() {
   controls.disabled = confirming;
   el('pinHint').textContent = confirming
     ? 'Remove ' + pins + (pins === 1 ? ' manual pin?' : ' manual pins?') + ' Photos revert to their camera GPS, saved place, or no coordinates.'
-    : pins > 0 && preview.photos.length > 1 ? 'Saving will move ' + pins + ' existing manual ' + (pins === 1 ? 'pin.' : 'pins.')
-    : 'Saved place names, originals, and sidecars stay unchanged.';
+    : replaced(photos) || 'Saved place names, originals, and sidecars stay unchanged.';
 }
 
 /** @param {BrowsePinPreview} data */
@@ -138,7 +148,7 @@ function render(data) {
   const pin = single ? data.photos[0]?.pin : null;
   input.value = pin && editable ? formatPoint(pin) : '';
   for (const p of data.photos) {
-    if (single ? p.can_pin || p.pin : p.source === 'none') selected.add(p.id);
+    if (single ? p.can_pin : p.source === 'none') selected.add(p.id);
   }
   start = 0;
   showPage();
@@ -146,7 +156,7 @@ function render(data) {
   el('pinEditor').hidden = !editable;
   el('pinIntro').textContent = editable
     ? 'Save one position for the selected photos on the map and in location-enabled exports.'
-    : 'Camera GPS, GPX tracks, and other reviewed positions are protected.';
+    : 'GPX tracks and Audit corrections are protected. Remove them in Audit before you set a pin.';
   controls.hidden = false;
   if (editable) {
     const reference = data.photos.find(p => p.center || p.pin);
@@ -219,7 +229,7 @@ function bindControls() {
   button('pinNext').addEventListener('click', () => { start += PAGE_SIZE; showPage(); });
   button('pinPrevious').addEventListener('click', () => { start -= PAGE_SIZE; showPage(); });
   button('pinAll').addEventListener('click', () => {
-    for (const photo of preview?.photos ?? []) if (photo.can_pin || photo.pin) selected.add(photo.id);
+    for (const photo of preview?.photos ?? []) if (photo.can_pin) selected.add(photo.id);
     showPage();
     update();
   });

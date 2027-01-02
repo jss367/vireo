@@ -58,20 +58,41 @@ def test_pin_move_and_remove_preserve_fallback_and_metadata(pins):
     assert b not in db.locations.get_effective(ids)
 
 
+def test_pin_overrides_camera_gps_until_removed(pins):
+    client, db, ids = pins
+    a, b, _ = ids
+    db.conn.execute("UPDATE photos SET latitude=3, longitude=4 WHERE id IN (?, ?)", (a, b))
+    db.commit()
+    before = db.locations.get_effective(ids)
+    photo, = client.post(URL + "preview", json={"photo_ids": [a]}).json["photos"]
+    assert (photo["source"], photo["camera_gps"], photo["can_pin"]) == ("camera", True, True)
+    assert photo["center"] == dict(latitude=3, longitude=4)
+    assert client.post(URL + "save", json=review(client, [a])).json == {"applied": 1}
+    after = db.locations.get_effective(ids)
+    assert (after[a]["source"], after[a]["latitude"], after[a]["longitude"]) == ("reviewed_gps", 0, -123.456)
+    assert after[b] == before[b]
+    detail = client.get(f"/api/photos/{a}").json
+    assert (detail["latitude"], detail["longitude"]) == (3, 4)
+    photo, = client.post(URL + "preview", json={"photo_ids": [a]}).json["photos"]
+    assert (photo["source"], photo["camera_gps"], photo["can_pin"]) == ("pin", True, True)
+    assert client.post(URL + "remove", json=review(client, [a])).json == {"applied": 1}
+    assert db.locations.get_effective(ids) == before
+
+
 @pytest.mark.parametrize("evidence", ["gpx:previous", "correction"])
 def test_mixed_selection_protects_other_sources_and_rejects_partial_writes(pins, evidence):
     client, db, ids = pins
     a, b, c = ids
-    db.conn.execute("UPDATE photos SET latitude=0, longitude=0 WHERE id=?", (b,))
+    db.conn.execute("UPDATE photos SET latitude=0, longitude=0 WHERE id IN (?, ?)", (b, c))
     db.audit.apply_gps_review([c], evidence, 10, 11)
     db.commit()
     before = db.locations.get_effective(ids)
     preview = client.post(URL + "preview", json={"photo_ids": ids}).json
-    assert [p["can_pin"] for p in preview["photos"]] == [True, False, False]
+    assert [p["can_pin"] for p in preview["photos"]] == [True, True, False]
     body = review(client, ids)
-    for protected in [b, c]:
-        assert client.post(URL + "save", json={**body, "selected": [a, protected]}).status_code == 400
-        assert client.post(URL + "remove", json={**body, "selected": [protected]}).status_code == 400
+    assert client.post(URL + "save", json={**body, "selected": [a, c]}).status_code == 400
+    for unpinned in [b, c]:
+        assert client.post(URL + "remove", json={**body, "selected": [unpinned]}).status_code == 400
     assert db.locations.get_effective(ids) == before
     assert client.post(URL + "save", json={**body, "selected": [a]}).json == {"applied": 1}
     assert db.locations.get_effective([b, c]) == before
@@ -92,7 +113,6 @@ def test_preview_expires_on_reassignment_rescan_and_offline_folder(pins):
     db.commit()
     assert client.post(URL + "save", json=edit).status_code == 409
     latest = review(client, [pid])
-    assert client.post(URL + "save", json=latest).status_code == 400
     assert client.post(URL + "remove", json=latest).status_code == 200
     assert db.locations.get_effective([pid])[pid]["source"] == "exif"
     body = review(client, ids)

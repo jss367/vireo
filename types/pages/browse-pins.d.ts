@@ -7,6 +7,8 @@ interface BrowsePinPhoto {
   pin: BrowsePinPoint | null;
   place: string | null;
   center: BrowsePinPoint | null;
+  /** The camera recorded a position, which a pin overrides until it is removed. */
+  camera_gps: boolean;
   can_pin: boolean;
 }
 interface BrowsePinPreview {photos: BrowsePinPhoto[]; token: string}
