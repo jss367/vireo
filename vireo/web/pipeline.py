@@ -1863,7 +1863,7 @@ def create_pipeline_blueprint(
         except (TypeError, ValueError):
             min_conf = 0.2
         raw_dets = [
-            d for d in detection_store.get_detections(db, photo_id, min_conf=0)
+            d for d in detection_store.get_detections(db, photo_id, min_conf=0, include_parts=True)
             if d["detector_model"] != "full-image"
         ]
         dets = [d for d in raw_dets if clears_floor(d, min_conf)]
@@ -2277,11 +2277,14 @@ def _inspector_classification_diagnostics(
         max(d["detector_confidence"] for d in raw_dets)
         if raw_dets else None
     )
+    # Explain each exclusion once. A box below the floor is hidden regardless of grouping.
+    parts = sum(d["part_of"] is not None and clears_floor(d, min_conf, include_parts=True) for d in raw_dets)
     return {
         "detector_confidence_threshold": min_conf,
         "raw_detection_count": len(raw_dets),
+        "part_count": parts,
         "visible_detection_count": len(dets),
-        "hidden_detection_count": max(0, len(raw_dets) - len(dets)),
+        "hidden_detection_count": max(0, len(raw_dets) - len(dets) - parts),
         "max_detector_confidence": max_raw_conf,
         "current_prediction_count": len(current_pred_rows),
         "visible_prediction_count": len(preds),

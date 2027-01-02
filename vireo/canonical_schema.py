@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 95
+SCHEMA_VERSION = 96
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -416,6 +416,28 @@ def create_library_views(conn):
     if "db_meta" in tables:
         conn.execute("""INSERT OR IGNORE INTO db_meta(key, value)
                     VALUES ('library_id', lower(hex(randomblob(16))))""")
+
+
+def create_identified_regions(conn):
+    """Regions with their own saved decisions, independent of the species name.
+
+    As in subject_identifications.subjects, a replacement detection inherits
+    a reviewed observation only at the exact same box on the same frame.
+    """
+    conn.execute("""CREATE VIEW IF NOT EXISTS identified_regions AS
+        SELECT d.id AS detection_id FROM detections d
+        WHERE EXISTS (SELECT 1 FROM photo_keywords pk WHERE pk.photo_id = d.photo_id
+                   AND CASE WHEN json_valid(pk.species_provenance)
+                       THEN json_extract(pk.species_provenance, '$.detection_id') = d.id END)
+        OR EXISTS (SELECT 1 FROM subject_observations obs
+                   JOIN subject_identifications ident ON ident.observation_id = obs.id
+                   WHERE obs.photo_id = d.photo_id AND obs.frame_id = d.frame_id
+                     AND ident.status != 'unreviewed'
+                     AND CASE WHEN json_valid(obs.box) THEN
+                         json_extract(obs.box, '$.x') = d.box_x
+                         AND json_extract(obs.box, '$.y') = d.box_y
+                         AND json_extract(obs.box, '$.w') = d.box_w
+                         AND json_extract(obs.box, '$.h') = d.box_h END)""")
 
 
 def create_subject_observations(conn):
@@ -1018,6 +1040,8 @@ HIGHLIGHT_RANKING_INPUTS = (
     ("subject_candidates", ("detection_id", "classifier_model", "detector_category", "promoted"),
      "photo", _DETECTION_PHOTO),
     ("photo_subject_choices", None, "photo", "{row}.photo_id"),
+    ("subject_observations", None, "photo", "{row}.photo_id"),
+    ("subject_identifications", None, "photo", "{row}.photo_id"),
     ("photo_subject_state", ("photo_id", "detection_id"), "photo", "{row}.photo_id"),
     ("photo_masks", None, "photo", "{row}.photo_id"),
     ("photo_keywords", None, "photo", "{row}.photo_id"),
@@ -2552,6 +2576,7 @@ class CanonicalSchema:
         create_highlight_rankings(self.conn)
         create_versioned_audits(self.conn)
         if fresh:
+            create_identified_regions(self.conn)
             self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_catalog ON catalog_settings((1))")
             self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self.conn.commit()

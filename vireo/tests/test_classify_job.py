@@ -1191,8 +1191,9 @@ def test_detect_batch_handles_same_batch_detection_id_collapse(tmp_path):
         "detector_model": "megadetector-v6",
         "kept_subject": 0,
     }]
-    mock_db.detections.get.assert_any_call(1, 0, "megadetector-v6", include_rejected=False)
-    mock_db.detections.get.assert_any_call(1, 0.2, None, include_rejected=False)
+    # The detector handoff needs every persisted ID. Quality uses only independent subjects.
+    mock_db.detections.get.assert_any_call(1, 0, "megadetector-v6", include_rejected=False, include_parts=True)
+    mock_db.detections.get.assert_any_call(1, 0.2, None, include_rejected=False, include_parts=False)
 
 
 def test_detect_batch_skips_empty_photo_on_rerun(tmp_path, monkeypatch):
@@ -2091,11 +2092,9 @@ def test_classify_photos_surfaces_cached_full_image_predictions(tmp_path):
     mock_clf = MagicMock()
     mock_db = MagicMock()
     # No real detections → full-image path. Existing full-image
-    # detection is cached. The lambda mirrors db.detections.get's
-    # keyword-only ``include_rejected`` so production's default-filtered
-    # reads (which pass include_rejected=False) do not trip the double.
+    # detection is cached. Mirror the repository's keyword-only filters.
     mock_db.detections.get.side_effect = (
-        lambda photo_id, floor, detector_model, *, include_rejected=False: (
+        lambda photo_id, floor, detector_model, *, include_rejected=False, include_parts=False: (
             [] if detector_model == "reviewer-selected" else [{"id": 999}]
         )
     )
@@ -2158,11 +2157,9 @@ def test_classify_photos_honors_measured_zero_candidate_full_image_run(tmp_path)
     # No real detections → full-image path. Existing full-image detection
     # is reused; its (model, fingerprint) run key exists; no cached
     # predictions; but a measured match-score row records the run as a
-    # zero-candidate no-match. The lambda mirrors db.detections.get's
-    # keyword-only ``include_rejected`` so production's default-filtered
-    # reads (which pass include_rejected=False) do not trip the double.
+    # zero-candidate no-match. Mirror the repository's keyword-only filters.
     mock_db.detections.get.side_effect = (
-        lambda photo_id, floor, detector_model, *, include_rejected=False: (
+        lambda photo_id, floor, detector_model, *, include_rejected=False, include_parts=False: (
             [] if detector_model == "reviewer-selected" else [{"id": 999}]
         )
     )

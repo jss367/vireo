@@ -82,7 +82,7 @@ def detector_floor(db: Database, min_conf: float | None) -> float:
 
 def get_detections(
     db: Database, photo_id: int, min_conf: float | None = None,
-    detector_model: str | None = None, *, include_rejected: bool = False,
+    detector_model: str | None = None, *, include_rejected: bool = False, include_parts: bool = False,
 ) -> list[sqlite3.Row]:
     """Return all boxes for a photo above `min_conf`, globally.
 
@@ -93,14 +93,17 @@ def get_detections(
         photo_id: the photo
         min_conf: confidence floor. ``None`` pulls ``detector_confidence``
             from the library's effective config (default 0.2).
-            ``0`` returns raw rows with no confidence filtering.
+            ``0`` removes the confidence floor. Likely parts still require
+            ``include_parts`` or the complete ``include_rejected`` inventory.
+        include_parts: also return probable parts with their parent ID in part_of.
         detector_model: optional — filter to a single detector model.
         include_rejected: also return regions the user rejected as
             background (``subject_verdict``); by default they are not
             retained, whatever the floor.
     """
     floor = detector_floor(db, min_conf)
-    return db.detections.get(photo_id, floor, detector_model, include_rejected=include_rejected)
+    return db.detections.get(photo_id, floor, detector_model, include_rejected=include_rejected,
+                             include_parts=include_parts)
 
 
 def get_rescue_detections(
@@ -193,7 +196,8 @@ def get_detections_for_photos(
         photo_ids: iterable of photo ids
         min_conf: confidence floor. ``None`` resolves to the
             library's effective ``detector_confidence`` (default 0.2).
-            ``0`` returns raw rows.
+            ``0`` removes the confidence floor. The complete inventory
+            including likely parts requires ``include_rejected``.
         detector_model: optional — filter to a single detector model.
     """
     if not photo_ids:

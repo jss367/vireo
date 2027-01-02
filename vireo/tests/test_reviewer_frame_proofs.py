@@ -405,6 +405,8 @@ def test_detector_frame_upgrade_retires_measurements_and_keeps_choices_and_boxes
     db.predictions.add(did, "Synthetic bird", .9, "synthetic-classifier")
     db.conn.execute("INSERT INTO detection_subjects VALUES (?, 'legacy', '{}', 90, 1, '{}')", (did,))
     db.conn.execute("UPDATE photos SET rating=5, quality_score=90 WHERE id=?", (pid,))
+    # Migration 96 creates this view after frame_id has been added.
+    db.conn.execute("DROP VIEW identified_regions")
     db.conn.execute("ALTER TABLE detections DROP COLUMN frame_id")
     db.conn.execute(f"PRAGMA user_version={version}")
     db.commit()

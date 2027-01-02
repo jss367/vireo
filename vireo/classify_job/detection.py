@@ -405,7 +405,7 @@ class _DetectBatchRun:
                     "category": row["category"],
                 } for row in sorted(detection_store.get_detections(
                     db, photo["id"], min_conf=0,
-                    detector_model="megadetector-v6",
+                    detector_model="megadetector-v6", include_parts=True,
                 ), key=lambda row: (-row["detector_confidence"], row["id"]))]
             # Reconstruct the configured ArtifactStore from
             # the path stashed by ``run_classify_job`` /
@@ -459,7 +459,7 @@ class _DetectBatchRun:
         else:
             for det in detection_store.get_detections(
                 self.db, photo["id"], min_conf=0,
-                detector_model="megadetector-v6",
+                detector_model="megadetector-v6", include_parts=True,
             ):
                 det_list.append({
                     "id": det["id"],
@@ -472,6 +472,13 @@ class _DetectBatchRun:
                     "detector_model": det["detector_model"],
                     "kept_subject": int(is_kept(det)),
                 })
+        # Keep every ID for reclassification cleanup. Both classifier paths
+        # and preflight check clears_floor before using a fresh box.
+        if len(det_list) > 1:
+            parents = self.db.detections.part_parents([photo["id"]])
+            for entry in det_list:
+                if entry["id"] in parents:
+                    entry["part_of"] = parents[entry["id"]]
         return det_list
 
     def _score_subject_quality(self, photo: sqlite3.Row, image_path: str) -> None:

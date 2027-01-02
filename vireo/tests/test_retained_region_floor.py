@@ -35,6 +35,12 @@ NOT_A_FLOOR = {
         'detector_confidence"] < CONFIDENT_DETECTION':
             "decides whether an inspection crop may follow the camera focus hint; kept regions are excluded",
     },
+    "repositories/animal_parts.py": {
+        "detector_confidence < {CONFIDENT_DETECTION}":
+            "a strong direct animal box cannot be a body part",
+        "detector_confidence >= {part}.detector_confidence / 2":
+            "another box inside a potential parent argues against grouping the pair",
+    },
     "repositories/candidate_subjects.py": {
         "detector_confidence < 0.20":
             "limits the strongest unretained candidate to the measured iNat21 band",

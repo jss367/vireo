@@ -20,6 +20,7 @@ HELPER = "repositories/prediction_review.py"
 # workspace has a manual decision, or carry ALL workspaces' reviews on pairing.
 # Scoping them to the active workspace would lose another workspace's decisions.
 CROSS_WORKSPACE_REVIEWS = {
+    "repositories/animal_parts.py:_independent_sql",
     "repositories/companion_pairing.py:CompanionPairingRepository.carry_prediction_reviews_to_survivors",
     "repositories/computation_cache.py:ComputationCacheRepository.manual_review_exists",
     "repositories/model_runs.py:ModelRunsRepository.pinned_detector_photo_ids",
@@ -35,6 +36,8 @@ CROSS_WORKSPACE_REVIEWS = {
 # reads. These do not present workspace review state. Keep their query counts
 # fixed; a new reader must explicitly opt out of workspace review semantics.
 RAW_READS = {
+    # An explicit review of a region protects it from automatic grouping.
+    "repositories/animal_parts.py:_independent_sql": 1,
     # Removal history captures raw identities and all workspaces so Undo can restore the cascade exactly.
     "repositories/predictions.py:PredictionRepository.region_removal_state": 3,
     # Primary-region selection is shared with global processing stages. Its

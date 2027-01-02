@@ -891,6 +891,7 @@ def test_every_input_the_ranking_reads_is_watched(ranked_db):
     not_inputs = {
         "photo_workspace_visibility": "a view over photos, workspace_folders and workspace_photos",
         "workspace_visible_folders": "a view over workspace_folders, workspace_photos and photos",
+        "identified_regions": "a view over detections, photo_keywords, subject_observations and subject_identifications",
         "json_each": "a table-valued function over a bound parameter",
         "sqlite_master": "the schema",
     }

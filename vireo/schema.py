@@ -39,6 +39,7 @@ from canonical_schema import (
     create_formerly_lazy_objects,
     create_highlight_ranking_triggers,
     create_highlight_rankings,
+    create_identified_regions,
     create_identity_alternatives,
     create_import_review_checks,
     create_import_review_journal,
@@ -1203,6 +1204,11 @@ def _carry_corrected_detector_inputs(conn):
     ModelRunsRepository(conn, auto_match_review_marker="").carry_all_corrected_inputs()
 
 
+def _protect_identified_regions(conn):
+    create_identified_regions(conn)
+    create_highlight_ranking_triggers(conn, replace=True)
+
+
 MIGRATIONS = (
     Migration(
         13, "companion_identities_file_mtime",
@@ -1344,6 +1350,7 @@ MIGRATIONS = (
     Migration(93, "highlight_common_names", partial(create_highlight_ranking_triggers, replace=True)),
     Migration(94, "corrected_detector_inputs", _carry_corrected_detector_inputs),
     Migration(95, "cull_coverage_index", create_cull_coverage_index),
+    Migration(96, "identified_regions", _protect_identified_regions),
 )
 
 

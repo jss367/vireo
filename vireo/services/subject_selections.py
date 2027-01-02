@@ -15,6 +15,7 @@ from subjects import (
     retained,
     reviewer_revision,
     select_reviewer_box,
+    selectable,
     sync_primary,
     validate_reviewer_box,
 )
@@ -128,8 +129,7 @@ def set_selection(
             primary_id = candidates[0]["id"] if candidates else None
             if "expected_primary_detection_id" in body and body["expected_primary_detection_id"] != primary_id:
                 raise SubjectVerdictError("Primary subject changed. Reload the subjects and try again.", 409)
-            if detection_id is not None and (type(detection_id) is not int
-                    or not any(d["id"] == detection_id for d in candidates)):
+            if detection_id is not None and not selectable(db, photo_id, detection_id, candidates):
                 raise SubjectVerdictError("Choose a retained animal detection from this photo")
             sync_primary(db, photo_id)
             if detection_id is None:

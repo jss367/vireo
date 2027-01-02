@@ -6,6 +6,10 @@ animal in it) clears every floor, because that answer does not depend on how
 sure the detector was. Its ``detector_confidence`` stays the detector's own
 number, so the evidence readers rank and display is unchanged.
 
+A detector may box the same animal twice, once around just a part of
+it. On fresh runs the catalog supplies a part_of link before classification.
+The raw box remains available for inspection and a primary override.
+
 SQL readers use ``repositories.retained_regions.retained_region_sql``
 and Python readers call ``clears_floor``; ``test_retained_region_floor.py``
 fails on a floor comparison that does neither.
@@ -54,6 +58,7 @@ def detector_confidence(region: Any) -> float:
     return 0.0
 
 
-def clears_floor(region: Any, floor: float) -> bool:
-    """Whether ``region`` is retained at ``floor``: kept, or confident enough."""
-    return is_kept(region) or detector_confidence(region) >= floor
+def clears_floor(region: Any, floor: float, *, include_parts: bool = False) -> bool:
+    """Keep explicit subjects. A likely part only qualifies for inspection."""
+    return is_kept(region) or (detector_confidence(region) >= floor
+                               and (include_parts or _read(region, "part_of") is None))

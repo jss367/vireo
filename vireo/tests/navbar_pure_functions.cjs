@@ -32,6 +32,19 @@ const inspector = 'navbar-pipeline-inspector.js';
 const banners = 'navbar-folder-banners.js';
 const helpers = 'navbar-shared-helpers.js';
 
+test('the inspector distinguishes a part crop from an independent species prediction', () => {
+  const ctx = load(['matchRunVerdict', 'renderMatchScoreTable'].map(name => fn(inspector, name)), {
+    escapeHtml: String, escapeAttr: String, backgroundCell: () => '', formatMatchScore: String,
+  });
+  const html = ctx.renderMatchScoreTable([{
+    detection_id: 2, part_of: 1, top_species: 'Mexican Duck', detector_model: 'megadetector-v6',
+  }], {1: 1});
+  assert.match(html, /Mexican Duck/);
+  assert.match(html, /part of #1/);
+  assert.match(html, /excluded from species suggestions/);
+  assert.equal(ctx.matchRunVerdict({part_of: 1, is_current: false}).label, 'superseded');
+});
+
 test('a repeated background warning names the conflicting guesses and escapes them once', () => {
   const ctx = load(['highlightsRoleText', 'regionDetectorText', 'renderRegionTable'].map(name => fn(inspector, name)), {
     escapeHtml: value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;'),

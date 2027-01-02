@@ -37,6 +37,7 @@ import sqlite3
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
+from repositories.animal_parts import part_parent_sql
 from repositories.candidate_subjects import CandidateSubjectRepository
 from repositories.retained_regions import retained_region_sql
 from retained_regions import clears_floor
@@ -511,7 +512,7 @@ class DetectionsRepository:
 
     def get(
         self, photo_id: int, min_conf: float, detector_model: str | None = None,
-        *, include_rejected: bool = False,
+        *, include_rejected: bool = False, include_parts: bool = False,
     ) -> list[sqlite3.Row]:
         """Return a photo's detections at or above ``min_conf``, primary first.
 
@@ -519,8 +520,9 @@ class DetectionsRepository:
         not retained and is left out unless ``include_rejected`` is set,
         which only the readers that show the user what they rejected use.
         """
-        q = ("SELECT * FROM detections WHERE photo_id = ? "
-             f"AND {retained_region_sql(include_rejected=include_rejected)}")
+        retained = retained_region_sql(include_rejected=include_rejected, include_parts=include_parts)
+        link = f", {part_parent_sql('detections')} AS part_of" if include_parts else ""
+        q = f"SELECT *{link} FROM detections WHERE photo_id = ? AND {retained}"
         params = [photo_id, min_conf]
         if detector_model is not None:
             q += " AND detector_model = ?"
@@ -707,6 +709,17 @@ class DetectionsRepository:
             list(photo_ids),
         ).fetchall()
         return {row["runtime_fingerprint"] for row in rows}
+
+    def part_parents(self, photo_ids: Iterable[int]) -> dict[int, int]:
+        """Map probable part box IDs to their animal for inspection and fresh detector runs."""
+        result = {}
+        for chunk in self._chunks(photo_ids):
+            rows = self.conn.execute(
+                f"SELECT d.id, {part_parent_sql('d')} AS parent FROM detections d "
+                f"WHERE d.photo_id IN ({','.join('?' * len(chunk))})", chunk,
+            )
+            result.update((row["id"], row["parent"]) for row in rows if row["parent"] is not None)
+        return result
 
     def kept_ids(self, photo_id: int) -> set[int]:
         """The ids of a photo's regions kept as subjects (``kept_subject``).
@@ -903,7 +916,7 @@ class DetectionsRepository:
             f"WHERE photo_id IN ({placeholders}) "
             f"  AND (detector_model IS NULL OR detector_model != 'full-image') "
             f"  AND COALESCE(category, 'animal') = 'animal' "
-            f"  AND subject_verdict IS NULL "
+            f"  AND subject_verdict IS NULL AND {part_parent_sql('detections')} IS NULL "
             f"ORDER BY photo_id, {primary_order_sql(floor=min_conf)}",
             photo_ids,
         ).fetchall()

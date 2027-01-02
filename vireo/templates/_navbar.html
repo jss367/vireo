@@ -372,6 +372,7 @@
         <summary>Manage <span id="lightboxSubjectSummary">Subjects</span></summary>
         <div id="lightboxSubjectList" class="lb-subject-list" aria-label="Choose primary subject"></div>
         <div id="lightboxSubjectRejected" class="lb-subject-rejected" aria-label="Rejected regions"></div>
+        <div id="lightboxSubjectParts" class="lb-subject-unkept" aria-label="Likely parts of larger animals"></div>
         <div id="lightboxSubjectUnkept" class="lb-subject-unkept" aria-label="Person and vehicle regions"></div>
         <div id="lightboxSubjectDetails"></div>
         <label><input id="lightboxSubjectCorrected" type="checkbox" checked> Preview suggested exposure</label>
@@ -650,6 +651,7 @@
 .lb-subject-rejected span { font-size: 11px; opacity: .8; }
 .lb-subject-unkept { display: flex; gap: 8px; overflow-x: auto; align-items: flex-end; margin: 0 0 12px; }
 .lb-subject-unkept:empty { display: none; }
+#lightboxSubjectParts { flex-wrap: wrap; }
 .lb-subject-unkept img { width: 80px; height: 64px; object-fit: contain; }
 .lb-subject-unkept span { font-size: 11px; opacity: .8; max-width: 120px; }
 .lb-subject-keep { font-size: 11px; padding: 2px 6px; background: #2f3a33; color: inherit; border: 1px solid #46594c; border-radius: 4px; cursor: pointer; }

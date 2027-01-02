@@ -1,4 +1,4 @@
-"""Selected AST, invented SQLite and fake finalization only; no product imports."""
+"""Selected source definitions, SQL policy, invented SQLite and fake finalization."""
 
 import ast
 import builtins
@@ -7,6 +7,9 @@ import posixpath
 import sqlite3
 import types
 from pathlib import Path
+
+from repositories.animal_parts import part_parent_sql
+from repositories.retained_regions import retained_region_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,11 +31,9 @@ def classify_functions(names):
 
 def make_repo():
     root = ROOT
-    ns = {"Any": object}
+    ns = {"Any": object, "part_parent_sql": part_parent_sql, "retained_region_sql": retained_region_sql}
     t = ast.parse((root / "repositories/model_runs.py").read_text(encoding="utf-8"))
-    policy = ast.parse((root / "repositories/retained_regions.py").read_text(encoding="utf-8"))
-    nodes = [n for n in policy.body if isinstance(n, ast.FunctionDef) and n.name == "retained_region_sql"]
-    nodes.extend(n for n in t.body if isinstance(n, (ast.Assign, ast.ClassDef, ast.FunctionDef)))
+    nodes = [n for n in t.body if isinstance(n, (ast.Assign, ast.ClassDef, ast.FunctionDef))]
     exec(
         compile(
             ast.Module(body=nodes, type_ignores=[]),
@@ -46,7 +47,7 @@ def make_repo():
     c.row_factory = sqlite3.Row
     snapshot = json.loads((root / "tests/fixtures/canonical_schema_snapshot.json").read_text(encoding="utf-8"))
     for kind, name, _table, sql in snapshot["sqlite_master"]:
-        if kind == "table" and (not name.startswith("sqlite_")):
+        if (kind == "table" and not name.startswith("sqlite_")) or (kind == "view" and name == "identified_regions"):
             c.execute(sql)
     c.execute("INSERT INTO folders(id,path) VALUES(1,'/invented')")
     for pid in range(1, 10):
