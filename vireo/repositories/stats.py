@@ -116,6 +116,17 @@ class StatsRepository:
 
     def cull_coverage(self, rel):
         """Analysis recorded for the current view, regardless of the last run's scope."""
+        if rel.entire_library:
+            # Sum the indexed expressions directly. COUNT(column) would fetch
+            # the wide photo row for every mask or score in the library.
+            return dict(self.conn.execute(
+                f"""SELECT coalesce(sum(p.mask_path IS NOT NULL), 0) AS masks,
+                           coalesce(sum(p.quality_score IS NOT NULL), 0) AS scored
+                    FROM photos p INDEXED BY idx_photos_cull_coverage
+                    JOIN folders f ON f.id=p.folder_id
+                    WHERE {LIBRARY_VISIBLE} IS TRUE
+                      AND (p.mask_path IS NOT NULL OR p.quality_score IS NOT NULL)"""
+            ).fetchone())
         row = self.conn.execute(
             f"""SELECT count(p.mask_path) AS masks, count(p.quality_score) AS scored
                 FROM ({rel.sql}) s JOIN photos p ON p.id=s.id""", rel.params,

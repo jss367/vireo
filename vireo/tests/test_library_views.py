@@ -536,25 +536,64 @@ def test_equipment_import_and_trip_rows_are_reusable_predicates(shared):
             assert {r["id"] for r in data["photos"]} == {1, 2}
 
 
-def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(shared):
+@pytest.mark.parametrize("sort", ["date", "date_desc"])
+def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(shared, sort):
     client, db, _, photo, sibling = shared
     with db.transaction():
         db.photo_visibility.grant(db.catalog_key, [1])
         db.conn.execute("UPDATE photos SET timestamp=CASE WHEN id=2 THEN NULL ELSE '2026-02-04T01:00:00' END")
         db.conn.executemany(
             "INSERT INTO photo_embeddings(photo_id,model,variant,embedding) VALUES (?,'sample',?,X'00')",
-            [(1, ""), (1, "crop"), (photo, ""), (sibling, "")],
+            [(1, ""), (1, "visual"), (2, "crop"), (photo, "visual"), (sibling, "")],
         )
     all_photos = db.library.relation([])
     rules = [{"field": "photo_ids", "value": [1, 2, 3, photo, sibling]}]
     reference = db.library.relation(rules)
     counts = db.library.totals(all_photos, "sample")
     assert counts == db.library.totals(reference, "sample") == {"total": 4, "available": 3, "indexed": 2}
-    pages = [post(client, view=view(), sort="date_desc", page=i, size=2)["photos"] for i in (1, 2, 3)]
-    expected = post(client, view=view(rules=rules), sort="date_desc")["photos"]
+    pages = [post(client, view=view(), sort=sort, page=i, size=2)["photos"] for i in (1, 2, 3)]
+    expected = post(client, view=view(rules=rules), sort=sort)["photos"]
     assert pages[0] + pages[1] == expected
     assert expected[-1]["id"] == 2
     assert pages[2] == []
+
+
+def test_cull_coverage_counts_each_visible_photo_once_and_tracks_changes(shared):
+    client, db, _, remote, hidden = shared
+
+    def counts(**filters):
+        return post(client, view=view(**filters), tool="review", review_tool="cull")["cull"]
+
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET mask_path=NULL, quality_score=NULL")
+    assert counts() == {"masks": 0, "scored": 0}
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET mask_path='mask' WHERE id IN (1, ?, ?)", (remote, hidden))
+        db.conn.execute("UPDATE photos SET quality_score=0 WHERE id IN (2, ?, ?)", (remote, hidden))
+    # An offline individual grant counts. Its hidden sibling does not.
+    assert counts() == {"masks": 2, "scored": 2}
+    assert counts(rules=[{"field": "photo_ids", "value": [1, remote, hidden]}]) == {"masks": 2, "scored": 1}
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET mask_path=NULL WHERE id=1")
+    assert counts() == {"masks": 1, "scored": 2}
+
+
+@pytest.mark.parametrize("sort", ["date", "date_desc"])
+def test_switching_tools_reuses_date_page_when_anchor_is_visible(shared, sort):
+    _, db, _, _, hidden = shared
+    first = db.library.page([], None, sort, 1, 2, False)
+    anchor = first["photos"][1]["id"]
+    statements = []
+    db.conn.set_trace_callback(statements.append)
+    try:
+        assert db.library.page([], None, sort, 1, 2, False, anchor=anchor) == first
+    finally:
+        db.conn.set_trace_callback(None)
+    assert len(statements) == 1
+    assert "idx_photos_timestamp" in statements[0]
+    # A different page still follows a visible anchor. A hidden one cannot move it.
+    assert db.library.page([], None, sort, 2, 2, False, anchor=anchor) == first
+    assert db.library.page([], None, sort, 1, 2, False, anchor=hidden) == first
 
 
 DAY = {"field": "capture_period", "op": "under", "value": "2026-02-04", "workspace_id": None}
@@ -607,6 +646,19 @@ def test_automatic_order_follows_each_view(shared):
     }).get_json()
     data = post(client, saved_id=saved["id"], sort="auto", size=1)
     assert (data["default_sort"], data["photos"]) == ("date", pages[0]["photos"])
+
+
+@pytest.mark.parametrize("section", ["folders", "dates"])
+def test_whole_library_sidebar_matches_explicit_photo_selection(shared, section):
+    client, _, _, remote, hidden = shared
+
+    def navigate(source):
+        response = client.post("/api/library/navigation", json={"view": source, "section": section})
+        assert response.status_code == 200
+        return response.get_json()
+
+    explicit = view(rules=[{"field": "photo_ids", "value": [1, 2, 3, remote, hidden]}])
+    assert navigate(view()) == navigate(explicit)
 
 
 def test_library_query_uses_membership_indexes(shared):
