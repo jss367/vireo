@@ -89,5 +89,40 @@ def test_report_only_includes_aggregates_and_accounts_for_lost_matches():
     result = bench.report(truth, guesses, set(truth[:3]), {m: {} for m in bench.MODELS})
     assert "private" not in json.dumps(result)
     assert result["outsideSize"] == 1
+    assert result["splitSize"] == 0 and result["missingSize"] == 1
+    assert result["models"][eva]["listed"] == {"first": 2, "five": 2}
     assert result["models"][bio]["outside"] == {"first": 0, "five": 1}
     assert result["vote"] == {"disagreements": 3, "switched": 2, "gained": 1, "lost": 1}
+
+
+def test_credit_requires_a_reviewed_pre_split_prediction_from_inat21():
+    truth = ["setophaga aestiva", "numenius hudsonicus", "fringilla spodiogenys", "other bird"]
+    older = ["setophaga petechia", "numenius phaeopus", "fringilla coelebs"]
+    guesses = {model: [[name] for name in older] + [["wrong"]] for model in bench.MODELS}
+    result = bench.report(truth, guesses, set(older), {m: {} for m in bench.MODELS})
+    assert (result["listedSize"], result["splitSize"], result["missingSize"]) == (0, 3, 1)
+    for model, scores in result["models"].items():
+        assert scores["first"] == scores["five"] == 0
+        assert scores["missing"] == {"first": 0, "five": 0}
+        hits = 3 if model == bench.MODELS[0] else 0
+        assert scores["adjusted"] == scores["splits"] == {"first": hits, "five": hits}
+    assert all(name not in json.dumps(result) for name in truth + older)
+
+
+def test_coverage_depends_on_both_labels_and_credit_respects_rank():
+    truth = ["setophaga aestiva", "numenius hudsonicus", "fringilla spodiogenys", "numenius hudsonicus"]
+    vocab = {"setophaga aestiva", "setophaga petechia", "numenius phaeopus", "wrong"}
+    rows = [["setophaga petechia"], ["wrong", "numenius phaeopus"], ["wrong"], ["wrong"]]
+    result = bench.report(truth, dict.fromkeys(bench.MODELS, rows), vocab, {m: {} for m in bench.MODELS})
+    assert (result["listedSize"], result["splitSize"], result["missingSize"]) == (1, 2, 1)
+    scores = result["models"][bench.MODELS[0]]
+    assert scores["splits"] == scores["adjusted"] == {"first": 0, "five": 1}
+    assert scores["five"] == 0
+
+
+def test_vote_scores_each_changed_answer_at_its_own_taxonomic_resolution():
+    truth = ["numenius hudsonicus"] * 3
+    guesses = {m: [["numenius hudsonicus"], ["wrong"], ["numenius hudsonicus"]] for m in bench.MODELS}
+    guesses[bench.MODELS[0]] = [["numenius phaeopus"], ["numenius phaeopus"], ["wrong"]]
+    result = bench.report(truth, guesses, {"numenius phaeopus", "wrong"}, {m: {} for m in bench.MODELS})
+    assert result["vote"] == {"disagreements": 3, "switched": 3, "gained": 1, "lost": 1}
