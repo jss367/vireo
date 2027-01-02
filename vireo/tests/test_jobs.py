@@ -7,6 +7,7 @@ import threading
 import time
 
 import pytest
+from job_runner.options import JobVisibility
 from job_type_names import job_type_name
 from testing.waits import synchronization_timeout
 
@@ -1698,7 +1699,7 @@ def test_ephemeral_job_skips_history_persistence(tmp_path):
     def work(job):
         return {"new_count": 7}
 
-    job_id = runner.start("new_images_walk", work, ephemeral=True)
+    job_id = runner.start("new_images_walk", work, visibility=JobVisibility(ephemeral=True))
 
     wait_for_job_via_runner(runner, job_id)
     time.sleep(0.1)
@@ -1742,7 +1743,7 @@ def test_job_can_opt_out_of_badge_counting():
     def work(job):
         release.wait(timeout=synchronization_timeout(2))
 
-    job_id = runner.start("new_images_walk", work, counts_for_badge=False)
+    job_id = runner.start("new_images_walk", work, visibility=JobVisibility(counts_for_badge=False))
     try:
         job = runner.get(job_id)
         assert job["counts_for_badge"] is False
@@ -1762,7 +1763,7 @@ def test_ephemeral_failed_job_skips_history_persistence(tmp_path):
     def work(job):
         raise RuntimeError("boom")
 
-    job_id = runner.start("new_images_walk", work, ephemeral=True)
+    job_id = runner.start("new_images_walk", work, visibility=JobVisibility(ephemeral=True))
 
     wait_for_job_via_runner(runner, job_id)
     time.sleep(0.1)
@@ -2401,7 +2402,7 @@ def test_ephemeral_job_is_never_checkpointed(tmp_path):
         release.wait(timeout=synchronization_timeout(5))
         return {}
 
-    job_id = runner.start("walk", work, ephemeral=True, pausable=False)
+    job_id = runner.start("walk", work, visibility=JobVisibility(ephemeral=True), pausable=False)
     assert started.wait(timeout=synchronization_timeout(5))
     assert runner.checkpoint_live_jobs() == 0
     assert _history_row(db, job_id) is None

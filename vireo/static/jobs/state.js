@@ -9,6 +9,7 @@
  * @property {boolean} controlling
  * @property {JobsRow[]} activeJobs
  * @property {JobsPlan[]} plannedJobs
+ * @property {JobsFollowUp[]} followUps
  * @property {boolean} plansUnavailable
  * @property {JobsRow[]} historyJobs
  * @property {number} historyLimit
@@ -53,6 +54,7 @@ export const state = {
   controlling: false,
   activeJobs: [],
   plannedJobs: [],
+  followUps: [],
   plansUnavailable: false,
   historyJobs: [],
   historyLimit: 100,

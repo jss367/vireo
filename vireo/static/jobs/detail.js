@@ -3,6 +3,7 @@
 import { jobsElement, state, stepView } from './state.js';
 import { isLiveStatus } from './format.js';
 import { renderJobCard } from './job-card.js';
+import { renderFollowUp } from './follow-ups.js';
 import { groupOperations } from './lineage.js';
 import { filteredActiveJobs, filteredHistory, filteredQueue } from './list.js';
 import { escapeHtml } from './shared.js';
@@ -92,6 +93,7 @@ export function renderQueueOverview() {
   const queue = filteredQueue();
   let html = '<div class="queue-overview"><h2>Queue</h2>';
   for (const job of queue.waiting) html += renderJobCard(job);
+  for (const row of queue.followUps) html += renderFollowUp(row);
   if (queue.plans.length) {
     html += '<h3>Planned outside Vireo</h3>' +
       '<p>Job controls appear when each step is submitted to Vireo.</p><ol class="queue-plans">';

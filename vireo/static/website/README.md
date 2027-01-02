@@ -21,3 +21,19 @@ export dialog.
   browse when it moved.
 - `state.siteExportStarting` blocks a second start and keeps the dialog open while
   the job request is in flight.
+
+## Queued publication and inspection
+
+**When to publish** lists live jobs in the current library. Choosing one
+submits a normal website job with `after_job` and `refresh_selection`.
+Vireo validates the current preview at submission. When the prerequisite
+succeeds, it resolves the same view again and freezes the refreshed photo
+selection for publication. The final photos and counts can change. A
+changed saved view, moved destination or failed selection check stops the
+export. The Jobs page lets you hold, reschedule or cancel the export.
+
+The optional full-library species review waits for explicit approval in
+Jobs. The library stores the export id and destination so the inspection
+remains available after restarting Vireo. Approval requires a successful
+export, the original site in that folder and no newer publication there.
+Removing the review leaves the export intact.

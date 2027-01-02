@@ -103,7 +103,7 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "imports.api_send_pending_archive",
     "system.api_shutdown", "system.api_v1_shutdown",
     "jobs.api_job_cancel", "jobs.api_job_pause", "jobs.api_job_resume",
-    "jobs.api_jobs_cancel_queued", "jobs.api_jobs_control",
+    "jobs.api_jobs_cancel_queued", "jobs.api_jobs_control", "jobs.api_change_queue",
     # The list of jobs to start again after an update restart.
     "update_resume.save", "update_resume.clear", "update_resume.acknowledge",
     "move_cleanup.source_cleanup", "media.api_cancel_edit_preview",
@@ -247,6 +247,12 @@ def _stop_without_client(db: Database) -> None:
     checks = [check for check in (g.get("search_superseded"), g.client_gone) if check]
     if checks:
         search_lanes.cancel_when(db, *checks)
+
+
+def hold_requested() -> bool:
+    """Only user launches from an opted-in client enter the queue on hold."""
+    return (has_request_context() and request.method == "POST"
+            and request.headers.get("X-Vireo-Queue") == "hold" and not g.get("automatic_job"))
 
 
 def claim_search_lane(db: Database) -> None:
@@ -611,6 +617,7 @@ def register_app_hooks(
         db = g.get("db")
         if response.status_code < 400 and db and getattr(db, "review_tagged_ids", None):
             from representative_jobs import follow
+            g.automatic_job = True
             follow(get_runner(), db._db_path, db.catalog_key, app.config["THUMB_CACHE_DIR"], db.review_tagged_ids)
         return response
 

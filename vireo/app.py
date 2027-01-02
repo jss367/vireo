@@ -758,6 +758,7 @@ def create_app(db_path, thumb_cache_dir=None, api_token=None, *, trash=None):
     # ``missing_originals.invalidate`` at construction.
     with _startup_phase("catalog repairs and background job setup"):
         init_db, missing_originals = _start_app_runtime(app, db_path)
+        app._job_runner.hold_requested = app_hooks.hold_requested
 
     wiring = _build_shared_services(
         app,

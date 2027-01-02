@@ -90,9 +90,18 @@
 .job-plan { background: transparent; border-bottom: 1px solid var(--border-subtle); }
 .job-plan .job-list-item-dot { border: 1px dashed var(--text-muted); }
 .queue-note { padding: 8px 16px; font-size: 12px; color: var(--text-muted); }
+.queue-mode { display: block; padding: 6px 16px; font-size: 13px; cursor: pointer; }
+.queue-mode small { display: block; margin: 4px 0; color: var(--text-muted); }
+#jobTiming { width: min(430px, 90vw); margin: auto; padding: 20px; color: var(--text-primary);
+  border: 1px solid var(--border-primary); border-radius: 10px; background: var(--bg-secondary); }
+#jobTiming::backdrop { background: rgb(0 0 0 / 40%); }
+#jobTiming select { display: block; width: 100%; font: inherit; margin: 14px 0; }
+#jobTiming p { font-size: 13px; color: var(--text-secondary); margin: 12px 0; }
 .queue-overview { padding: 16px 24px; }
 .queue-overview h2 { font-size: 20px; margin: 0 0 16px; }
 .queue-overview h3 { font-size: 15px; margin: 0 0 4px; }
+.queue-follow-up .job-detail-meta { overflow-wrap: anywhere; }
+.job-turn-note a, .queue-follow-up .job-detail-meta a { color: var(--info); }
 .queue-overview > p, .queue-plans p { font-size: 13px; color: var(--text-secondary); }
 .queue-plans { margin: 14px 0; padding-left: 36px; background: var(--bg-secondary);
   border: 1px solid var(--border-subtle); border-radius: 6px; }
@@ -438,6 +447,15 @@
 <body>
 {% include '_navbar.html' %}
 
+<dialog id="jobTiming" aria-labelledby="jobTimingTitle">
+  <form id="jobTimingForm">
+    <strong id="jobTimingTitle">When to start</strong>
+    <select id="jobTimingChoice" aria-label="When to start"></select>
+    <p>Dependent jobs start only after the selected job succeeds. If it fails or is canceled, you can choose a different job here.</p>
+    <button class="btn-retry" type="submit">Save</button>
+    <button class="btn-link" id="jobTimingCancel" type="button">Cancel</button>
+  </form>
+</dialog>
 <div class="jobs-layout">
   <div class="jobs-list-pane">
     {% include '_pending_archives.html' %}
@@ -470,6 +488,10 @@
       </div>
       <div id="activeList">Loading…</div>
       <button type="button" class="jobs-list-divider clickable" id="queueHeader" data-view="queue">Queue</button>
+      <label class="queue-mode">
+        <input id="holdNewJobs" type="checkbox"> Hold new jobs in this tab
+        <small id="queueHelp" hidden>Start jobs from their usual pages, then choose when they run here. Held jobs stop if Vireo restarts.</small>
+      </label>
       <div id="queueList"></div>
       <div class="jobs-list-divider clickable" id="historyHeader" data-view="history">History</div>
       <div class="jobs-filter-bar">

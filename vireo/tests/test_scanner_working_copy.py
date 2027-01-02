@@ -3,6 +3,7 @@ import contextlib
 import os
 
 import pytest
+from job_runner.options import JobVisibility
 from PIL import Image
 from scanner import ScanHooks, ScanOptions
 from services import photo_ingest, workspace_folders
@@ -1213,7 +1214,7 @@ def _start_backfill(app):
         finally:
             db.close()
 
-    runner.start("working_copy_backfill", work, ephemeral=True, pausable=True)
+    runner.start("working_copy_backfill", work, visibility=JobVisibility(ephemeral=True), pausable=True)
 
 
 def _wait_for_backfill_status(runner, statuses, timeout=30.0, poll=0.02):

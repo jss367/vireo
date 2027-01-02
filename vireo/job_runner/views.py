@@ -101,8 +101,9 @@ def synthesize_queued_view(job_id, ctx, position=1):
         "ephemeral": False,
         "counts_for_badge": True,
         "pausable": False,
-        "queue_position": position,
-        "can_run_next": position > 1,
+        "queue_position": None if ctx.get("queue_gate") else position,
+        "queue_gate": dict(ctx["queue_gate"]) if ctx.get("queue_gate") else None,
+        "can_run_next": position > 1 and not ctx.get("queue_gate"),
         "runtime_warning": ctx.get("runtime_warning"),
         **queued_lineage(ctx),
         "resource_wait_seconds": 0.0,
@@ -129,6 +130,8 @@ def snapshot_job(job):
     the nested mutable containers under the lock too.
     """
     snap = dict(job)
+    if job.get("queue_gate"):
+        snap["queue_gate"] = dict(job["queue_gate"])
     # Checkpoint-only state: can be large, and callers read ``result``.
     snap.pop("partial_result", None)
     snap.pop("_checkpointed_partial", None)

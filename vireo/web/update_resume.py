@@ -38,7 +38,7 @@ def resume_plan(job: JobDict, catalog_key: int) -> str | None:
     ``resume`` reuses saved results, ``restart`` starts over, and ``None``
     means Vireo cannot start it again without the user.
     """
-    if job.get("ephemeral") or job.get("status") not in ("running", "queued"):
+    if job.get("ephemeral") or job.get("queue_gate") or job.get("status") not in ("running", "queued"):
         return None
     launch = launch_for({**job, "status": "failed"}, catalog_key)
     if launch is None:

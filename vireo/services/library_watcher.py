@@ -12,6 +12,7 @@ import dir_listing_cache
 from db import Database
 from image_loader import load_image
 from job_runner.lineage import JobLineage
+from job_runner.options import JobVisibility
 from job_runner.work_control import JobCancelled, repeat_on_pause
 from library_view import digest
 from new_images import count_new_images_for_workspace
@@ -108,7 +109,7 @@ class LibrarySources:
         job_id, joined, _ = runner.start_singleton(
             "library-discovery", work, singleton_key=f"auto-{catalog}", workspace_id=catalog,
             lineage=JobLineage.system("Check watched Library folders for new photos"),
-            counts_for_badge=False, blocks_local_transitions=False,
+            visibility=JobVisibility(counts_for_badge=False), blocks_local_transitions=False,
         )
         if joined:
             completed.set()

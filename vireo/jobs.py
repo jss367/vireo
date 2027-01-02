@@ -2,6 +2,7 @@
 
 import logging
 import queue
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -17,8 +18,9 @@ from job_runner.history import INTERRUPTED_BY_RESTART as INTERRUPTED_BY_RESTART
 from job_runner.history import JobHistory
 from job_runner.lineage import JobLineage as JobLineage
 from job_runner.lineage import resolve_lineage
+from job_runner.options import JobVisibility
 from job_runner.pipeline_queue import SLOT_CAP as SLOT_CAP
-from job_runner.pipeline_queue import PipelineQueue
+from job_runner.pipeline_queue import JobQueue
 from job_runner.reservations import WorkspaceBusyError as WorkspaceBusyError
 from job_runner.reservations import WorkspaceReservations
 from job_runner.reservations import describe_job as describe_job
@@ -40,6 +42,8 @@ from resource_ledger import (
 )
 
 log = logging.getLogger(__name__)
+
+_DEFAULT_JOB_VISIBILITY = JobVisibility()
 
 # Job types that must NOT hold an idle-sleep assertion. Everything else
 # does, including types added later: over-protecting a short job costs a
@@ -123,6 +127,7 @@ class JobRunner:
 
     def __init__(self, db=None):
         self._jobs = {}
+        self.hold_requested = lambda: False
         self._lock = threading.RLock()
         self._pause_condition = threading.Condition(self._lock)
         # Held while any sleep-blocking job runs. Resolved
@@ -142,7 +147,7 @@ class JobRunner:
         self._control = JobControl(
             self._lock, self._pause_condition, self._jobs, self._streams,
         )
-        self._queue = PipelineQueue(
+        self._queue = JobQueue(
             self._lock, self._jobs, self._workers,
             promote=lambda: self._try_promote_queued(),
         )
@@ -241,7 +246,7 @@ class JobRunner:
 
     def enqueue_pipeline(self, work_fn, config=None, workspace_id=None,
                          runtime_warning=None, workspace_paths=None, lineage=None,
-                         on_never_started=None):
+                         on_never_started=None, after_job=None):
         """Admit and persist a pipeline, then attempt promotion into a free slot.
 
         ``workspace_paths`` are the realpath'd folders of every photo the
@@ -262,7 +267,7 @@ class JobRunner:
         try:
             return self._enqueue_pipeline_admitted(
                 work_fn, config, workspace_id, runtime_warning, resolved,
-                on_never_started=on_never_started,
+                on_never_started=on_never_started, after_job=after_job,
             )
         finally:
             self._queue.release_admission(workspace_id)
@@ -289,11 +294,10 @@ class JobRunner:
 
     def _enqueue_pipeline_admitted(self, work_fn, config=None, workspace_id=None,
                                    runtime_warning=None, lineage=None,
-                                   on_never_started=None):
+                                   on_never_started=None, after_job=None):
         """Enqueue a pipeline job and attempt promotion before returning.
 
-        Unlike ``start`` (which spawns a worker thread synchronously),
-        ``enqueue_pipeline`` persists the job to ``job_history`` with
+        Even with no prerequisite, ``enqueue_pipeline`` persists the job to ``job_history`` with
         ``status='queued'``, stashes the work closure in-process, and
         then asks the scheduler to promote it. Promotion is attempted, not
         guaranteed: the job stays queued when no slot is free, when queue
@@ -318,32 +322,82 @@ class JobRunner:
                 job_id, now_iso, config_blob, workspace_id, lineage,
             )
 
-        with self._lock:
-            self._queue.add_locked(job_id, {
-                "work_fn": work_fn,
-                "config": config_blob,
-                "workspace_id": workspace_id,
-                "runtime_warning": runtime_warning,
-                "started_at": now_iso,
-                "on_never_started": on_never_started,
-                **lineage,
-            })
-            shutdown_raced = self._workers.shutting_down
-
-        # The database insert happens outside the runner lock. shutdown() may
-        # begin in that window after the initial admission check; publish a
-        # terminal cancellation instead of leaving a queued row behind after
-        # the runner has already reported itself drained.
-        if shutdown_raced:
-            self.cancel_job(job_id, promote_after_cancel=False)
-            raise RuntimeError("JobRunner is shut down")
-
-        # Promote eagerly so a free slot is filled before we return.
-        self._try_promote_queued()
+        self._publish_queued(job_id, {
+            "queue_gate": {"after": None} if after_job or self._hold_new_job(lineage) else None,
+            "work_fn": work_fn,
+            "config": config_blob,
+            "workspace_id": workspace_id,
+            "runtime_warning": runtime_warning,
+            "started_at": now_iso,
+            "on_never_started": on_never_started,
+            **lineage,
+        }, after_job)
         return job_id
 
+    def _publish_queued(self, job_id, ctx, after_job):
+        """Publish the context and its dependency in the same critical section.
+
+        The history insert ran without the lock. Honor a shutdown or a
+        prerequisite that finished during that write before starting work.
+        """
+        try:
+            with self._lock:
+                self._queue.add_locked(job_id, ctx)
+                stopping = self._workers.shutting_down
+                if not stopping and after_job:
+                    self._queue.change_locked(job_id, after_job, ctx["workspace_id"])
+        except ValueError:
+            self.cancel_job(job_id, expected_status="queued")
+            raise
+        if stopping:
+            self.cancel_job(job_id, promote_after_cancel=False)
+            raise RuntimeError("JobRunner is shut down")
+        self._try_promote_queued()
+
+    def _hold_new_job(self, job):
+        # Discovery jobs watch a cache worker that starts independently.
+        # Keep the watcher running so cancellation reaches the walk.
+        return (self.hold_requested() and job.get("origin") == "user"
+                and not job.get("parent_job_id") and not job.get("ephemeral")
+                and job.get("type") != "new_images_walk")
+
+    def _launch_registered(self, job, work_fn, after_job=None, on_never_started=None):
+        """Hold an ordinary job without allocating a worker or taking a sleep assertion."""
+        if job["status"] != "queued":
+            if not self._workers.start(job, work_fn):
+                self._discard_unstarted_job(job["id"])
+                raise RuntimeError("JobRunner is shut down")
+            return
+        try:
+            if self._history.db_path:
+                inserted = self._history.insert_queued_row(
+                    job["id"], job["started_at"], job["config"], job["workspace_id"],
+                    job, job_type=job["type"],
+                )
+                if not inserted:
+                    raise ValueError("This job belongs to a library that is no longer available.")
+        except (sqlite3.Error, ValueError, TypeError, OverflowError, RecursionError):
+            # Failed persistence must release the singleton and path reservation.
+            self._discard_unstarted_job(job["id"])
+            raise
+        self._publish_queued(job["id"], {
+            "job": job, "work_fn": work_fn, "workspace_id": job["workspace_id"],
+            "on_never_started": on_never_started,
+        }, after_job)
+
+    def change_queue(self, job_id, after, workspace_id):
+        """Hold, release or wait for one exact successful job in this library."""
+        with self._lock:
+            self._queue.change_locked(job_id, after, workspace_id)
+        self._try_promote_queued()
+
     def _try_promote_queued(self):
-        """Promote the oldest queued pipeline if a slot is open.
+        """Drain eligible jobs. Each claim counts against its own limit."""
+        while self._promote_one():
+            pass
+
+    def _promote_one(self):
+        """Promote one eligible job if a slot is open.
 
         Single-pass: count active and in-flight promotions under
         ``self._lock`` and mark the oldest queued context as promoting, then
@@ -366,7 +420,7 @@ class JobRunner:
             with self._lock:
                 if self._queue.unclaim_locked(job_id, ctx):
                     self._queue.schedule_retry_locked()
-            log.exception("Failed to start queued Process run %s", job_id)
+            log.exception("Failed to start queued job %s", job_id)
             return
 
         retry_promotion = False
@@ -398,21 +452,32 @@ class JobRunner:
                 },
             )
         if retry_promotion:
-            self._try_promote_queued()
-            return
+            return True
 
-        log.info("Job %s started type=pipeline", job["id"])
+        log.info("Job %s started type=%s", job["id"], job["type"])
         if not self._workers.start(job, work_fn):
             self._cancel_unstarted_promoted_pipeline(job)
             self._notify_never_started(ctx)
+        return True
 
     def _install_promoted_pipeline_locked(self, job_id, ctx):
-        """Move a promoted pipeline from its queue context into the live jobs.
+        """Promote a registered job or move a pipeline into the live jobs.
 
         Returns ``(job, work_fn)``. Must be called with self._lock held.
         """
         # Move from queue context into the live jobs dict.
         self._queue.remove_locked(job_id)
+        work_fn = ctx["work_fn"]
+        if job_id in self._control.cancelled:
+            # The real work never runs, so its cleanup never does either.
+            def work_fn(job):
+                self._notify_never_started(ctx)
+                return {"cancelled": True, "never_started": True}
+        if "job" in ctx:
+            job = ctx["job"]
+            job["_start_time"] = time.time()
+            self._streams.publish_status_locked(job, "running")
+            return job, work_fn
         job = {
             "id": job_id,
             "type": "pipeline",
@@ -442,12 +507,6 @@ class JobRunner:
         self._prune_finished_jobs()
         self._jobs[job_id] = job
         self._streams.open_promoted_locked(job_id)
-        work_fn = ctx["work_fn"]
-        if job_id in self._control.cancelled:
-            # The real work never runs, so its cleanup never does either.
-            def work_fn(job, _ctx=ctx):
-                self._notify_never_started(_ctx)
-                return {"cancelled": True, "never_started": True}
         return job, work_fn
 
     def _cancel_unstarted_promoted_pipeline(self, job):
@@ -478,29 +537,16 @@ class JobRunner:
         job["_persisted"] = True
 
     def _record_terminal_queued_pipeline(self, job_id, ctx, status="cancelled"):
-        """Keep a terminal queued pipeline in the normal in-memory lifecycle."""
+        """Keep a canceled job that never started in the normal lifecycle."""
         finished_at = datetime.now().isoformat()
-        job = {
-            "id": job_id,
-            "type": "pipeline",
-            "status": status,
-            "started_at": ctx["started_at"],
-            "finished_at": finished_at,
-            "progress": {"current": 0, "total": 0, "current_file": ""},
-            "result": {"cancelled": True, "never_started": True},
-            "errors": [],
-            "config": ctx["config"],
-            "workspace_id": ctx["workspace_id"],
-            "steps": [],
-            "ephemeral": False,
-            "counts_for_badge": True,
-            "pausable": False,
-            "runtime_warning": ctx.get("runtime_warning"),
-            **queued_lineage(ctx),
-            "_ended_at": time.time(),
-            "_persisted": True,
-        }
+        job = ctx["job"] if "job" in ctx else synthesize_queued_view(job_id, ctx)
         with self._lock:
+            job.pop("queue_gate", None)
+            job.update(
+                status=status, finished_at=finished_at, _ended_at=time.time(), _persisted=True,
+                result={"cancelled": True, "never_started": True}, can_run_next=False,
+            )
+            self._queue.finished_locked(job)
             self._prune_finished_jobs()
             self._jobs[job_id] = job
             self._streams.ensure_locked(job_id)
@@ -508,7 +554,7 @@ class JobRunner:
 
     @staticmethod
     def _notify_never_started(ctx):
-        """Run the ``on_never_started`` hook a queued pipeline was enqueued with."""
+        """Run the cleanup hook a queued job was enqueued with."""
         hook = ctx.get("on_never_started")
         if hook is not None:
             hook()
@@ -524,9 +570,10 @@ class JobRunner:
             yield
 
     def start(self, job_type, work_fn, config=None, workspace_id=None,
-              ephemeral=False, runtime_warning=None, counts_for_badge=True,
+              visibility=_DEFAULT_JOB_VISIBILITY,
               pausable=None, blocks_local_transitions=None,
-              workspace_transfer_batch=None, workspace_paths=None, lineage=None):
+              workspace_transfer_batch=None, workspace_paths=None, lineage=None, after_job=None,
+              on_never_started=None):
         """Start a background job.
 
         Args:
@@ -535,17 +582,13 @@ class JobRunner:
                      job['progress'] and return a result dict.
             config: optional dict of job configuration (persisted to history)
             workspace_id: optional catalog key to associate with this job
-            ephemeral: if True, the job runs and streams events normally but
-                       is never written to ``job_history`` and holds no
-                       sleep assertion. Not for Vireo's own background work:
-                       start that with ``lineage=JobLineage.system(...)``,
-                       whose row survives a crash and whose no-op runs are
-                       dropped from history instead (see
-                       ``JobHistory.system_disposition``).
-            runtime_warning: optional user-facing warning metadata to expose
-                       while the job is running.
-            counts_for_badge: if False, the job remains visible in job lists
-                       but does not contribute to app/Dock attention badges.
+            visibility: history, warning, and badge options. Ephemeral jobs
+                        stream events normally but have no history row or sleep
+                        assertion. For Vireo's own background work, use
+                        ``lineage=JobLineage.system(...)`` to retain crash history
+                        and drop no-op runs (see ``JobHistory.system_disposition``).
+                        Runtime warnings are shown while the job runs. Jobs
+                        excluded from attention badges still appear in job lists.
             pausable: defaults to the job type's audited pause policy.
                       Unknown types must explicitly declare this option.
                       If True, pause_job() may suspend the worker the next
@@ -566,6 +609,9 @@ class JobRunner:
                       not is refused while any transfer runs in its workspace.
                       Only declare trees that bound everything the job
                       touches, its catalog writes included.
+            after_job: wait for this job to complete successfully before starting.
+            on_never_started: optional no-argument cleanup for a queued job
+                              whose work never runs. It must not raise.
             lineage: a ``JobLineage``: whether Vireo started this on its own
                       (and why), or which job it follows. Default: the
                       user's own job.
@@ -576,26 +622,22 @@ class JobRunner:
         job, work_fn = self._register_and_prepare(
             job_type, work_fn,
             config=config, workspace_id=workspace_id,
-            ephemeral=ephemeral, runtime_warning=runtime_warning,
-            counts_for_badge=counts_for_badge, pausable=pausable,
+            visibility=visibility, pausable=pausable,
             blocks_local_transitions=blocks_local_transitions,
             workspace_transfer_batch=workspace_transfer_batch,
             workspace_paths=workspace_paths,
-            lineage=lineage,
+            lineage=lineage, after_job=after_job,
         )
         log.info(
-            "Job %s started type=%s origin=%s", job["id"], job_type, job["origin"],
+            "Job %s registered type=%s origin=%s", job["id"], job_type, job["origin"],
         )
-        if not self._workers.start(job, work_fn):
-            self._discard_unstarted_job(job["id"])
-            raise RuntimeError("JobRunner is shut down")
+        self._launch_registered(job, work_fn, after_job, on_never_started=on_never_started)
         return job["id"]
 
     def _register_and_prepare(self, job_type, work_fn, *, config, workspace_id,
-                              ephemeral, runtime_warning, counts_for_badge,
-                              pausable, blocks_local_transitions,
+                              visibility, pausable, blocks_local_transitions,
                               workspace_transfer_batch=None,
-                              workspace_paths=None, lineage=None):
+                              workspace_paths=None, lineage=None, after_job=None):
         """Allocate an id and register the job dict under the runner lock.
 
         Returns the (job, work_fn) pair the caller should hand to a thread.
@@ -625,15 +667,17 @@ class JobRunner:
             job = new_job_dict(
                 job_id, job_type,
                 config=config, workspace_id=workspace_id,
-                ephemeral=ephemeral, counts_for_badge=counts_for_badge,
+                ephemeral=visibility.ephemeral, counts_for_badge=visibility.counts_for_badge,
                 pausable=pausable,
                 blocks_local_transitions=blocks_local_transitions,
-                runtime_warning=runtime_warning,
+                runtime_warning=visibility.runtime_warning,
                 workspace_paths=workspace_paths,
                 lineage=resolved,
             )
             self._prune_finished_jobs()
             job["workspace_transfer_batch"] = workspace_transfer_batch
+            if after_job or self._hold_new_job(job):
+                job.update(status="queued", queue_gate={"after": None})
             self._jobs[job_id] = job
             self._streams.open_locked(job_id)
         return job, work_fn
@@ -756,10 +800,10 @@ class JobRunner:
 
     def start_singleton(self, job_type, work_fn, *, singleton_key,
                         config=None, workspace_id=None,
-                        runtime_warning=None, counts_for_badge=True,
+                        visibility=_DEFAULT_JOB_VISIBILITY,
                         pausable=None, blocks_local_transitions=None,
                         exclusive_workspace=False, workspace_paths=None,
-                        lineage=None):
+                        lineage=None, after_job=None):
         """Start a job unless one with the same (type, singleton_key) is active.
 
         The existence check AND the new-job registration happen under a
@@ -776,6 +820,7 @@ class JobRunner:
         - ``joined_existing`` False means a fresh job was registered and
           its worker thread was started; ``existing_snapshot`` is None.
 
+        An explicit ``after_job`` holds this launch for a successful prerequisite.
         An ``exclusive_workspace`` job is a NAS transfer; its
         ``workspace_paths`` are the trees it moves, and only jobs whose own
         declared trees miss them may start while it runs (see ``start``). It
@@ -810,10 +855,10 @@ class JobRunner:
             job = new_job_dict(
                 job_id, job_type,
                 config=config, workspace_id=workspace_id,
-                ephemeral=False, counts_for_badge=counts_for_badge,
+                ephemeral=visibility.ephemeral, counts_for_badge=visibility.counts_for_badge,
                 pausable=pausable,
                 blocks_local_transitions=blocks_local_transitions,
-                runtime_warning=runtime_warning,
+                runtime_warning=visibility.runtime_warning,
                 singleton_key=singleton_key,
                 workspace_paths=workspace_paths,
                 lineage=resolved,
@@ -823,16 +868,16 @@ class JobRunner:
                 job["workspace_transfer_batch"] = job_id
                 work_fn = self._transfer_when_clear(work_fn)
             self._prune_finished_jobs()
+            if after_job or self._hold_new_job(job):
+                job.update(status="queued", queue_gate={"after": None})
             self._jobs[job_id] = job
             self._streams.open_locked(job_id)
 
         log.info(
-            "Job %s started type=%s singleton_key=%s",
+            "Job %s registered type=%s singleton_key=%s",
             job_id, job_type, singleton_key,
         )
-        if not self._workers.start(job, work_fn):
-            self._discard_unstarted_job(job_id)
-            raise RuntimeError("JobRunner is shut down")
+        self._launch_registered(job, work_fn, after_job)
         return job_id, False, None
 
     def _prune_finished_jobs(self):
@@ -960,15 +1005,12 @@ class JobRunner:
         )
         if self._history.db_path and not job.get("ephemeral"):
             self._persist_final(job, elapsed)
-        # Mark the in-memory job dict as fully persisted so test code
-        # can synchronize with `job_history` reads. Ephemeral jobs are
-        # also flagged so callers waiting on this don't hang.
-        job["_persisted"] = True
-        # A pipeline slot just opened — let any queued pipeline take
-        # its turn. Non-pipeline jobs (scan, thumbnails, etc.) also
-        # call through here but the queue check is cheap and the
-        # method is a no-op when nothing is queued.
-        if job["type"] == "pipeline":
+        # Publish the final dependency state and persistence marker together.
+        # Ephemeral jobs also set the marker so callers waiting on it finish.
+        with self._lock:
+            released = self._queue.finished_locked(job)
+            job["_persisted"] = True
+        if job["type"] == "pipeline" or released:
             self._try_promote_queued()
 
     def _persist_final(self, job, duration):
@@ -1070,7 +1112,7 @@ class JobRunner:
         ``runner.is_cancelled(job_id)`` and exit early if True. The
         terminal status flip happens in ``_run_job``.
 
-        For queued pipelines: atomically transition the persisted row
+        For queued jobs: atomically transition the persisted row
         to ``status='cancelled'`` and remove the in-memory context.
         If promotion already flipped the row to ``running`` but has not
         installed the job in ``_jobs`` yet, preserve the cancellation
@@ -1100,9 +1142,9 @@ class JobRunner:
                 if expected_status and expected_status != job["status"]:
                     return False
                 return self._control.request_running_cancel_locked(job_id)
-            if job is not None:
+            if job is not None and job["status"] != "queued":
                 return False
-            # Queued case: still in the pipeline queue, not _jobs yet.
+            # All queued jobs share the conditional history transition.
             if job_id in self._queue.queued:
                 if expected_status and expected_status != "queued":
                     return False
@@ -1179,7 +1221,7 @@ class JobRunner:
         return False
 
     def cancel_queued_jobs(self, workspace_id=None):
-        """Cancel queued pipelines, optionally scoped to one workspace."""
+        """Cancel queued jobs, optionally scoped to one workspace."""
         with self._lock:
             job_ids = [
                 job_id

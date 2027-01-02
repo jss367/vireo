@@ -14,6 +14,7 @@ Callers reach it as ``db.job_history`` (a fresh repository per access, see
 ``Database.job_history``); there are no forwarding wrappers on ``Database``.
 """
 
+import os
 import sqlite3
 from collections.abc import Sequence
 
@@ -119,6 +120,18 @@ class JobHistoryRepository:
             f"AND started_at >= ? AND type IN ({placeholders})",
             (workspace_id, since, *types),
         )
+
+    def replaced_website(self, workspace_id: int, job_id: str, destination: str) -> bool:
+        """A review belongs to the export inspected, even when the folder is reused."""
+        destination = os.path.realpath(destination)
+        rows = self.conn.execute(
+            """SELECT json_extract(config, '$.destination') FROM job_history
+               WHERE workspace_id = ? AND type = 'publish-site' AND status = 'completed'
+                 AND finished_at > (SELECT finished_at FROM job_history WHERE id = ?)
+                 AND CASE WHEN json_valid(config) THEN json_type(config, '$.destination') END = 'text'""",
+            (workspace_id, job_id),
+        )
+        return any(path and os.path.realpath(path) == destination for (path,) in rows)
 
     def last_publish_destination(self, workspace_id: int) -> str | None:
         """Recover the folder chosen before Website saved a workspace preference."""

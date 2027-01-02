@@ -39,6 +39,7 @@ from db import _SQLITE_PARAM_CHUNK_SIZE as SQLITE_PARAM_CHUNK_SIZE
 from db import Database, MissingPhotosCancelled
 from job_contract import ProgressInterval
 from job_runner.lineage import JobLineage
+from job_runner.options import JobVisibility
 from job_runner.work_control import repeat_on_pause
 from photo_payload import attach_nested_edit_recipes
 from services import workspace_folders
@@ -786,14 +787,22 @@ class MissingOriginals:
         def work(job: JobDict) -> JobResult:
             return self._run_scan_job(job, scan)
 
+        job_id: str | None = None
+
+        def clear_unstarted_scan() -> None:
+            with self.lock:
+                # Cancellation can arrive before start() returns the job ID.
+                inflight = self.inflight.get(key)
+                if inflight is not None and inflight in (token, job_id):
+                    self.inflight.pop(key, None)
+
         try:
             job_id = runner.start(
                 "missing_originals_scan",
                 work,
                 workspace_id=ws_id,
                 config={"scope": scan.scope_label, "folder_id": folder_id},
-                ephemeral=False,
-                counts_for_badge=True,
+                on_never_started=clear_unstarted_scan,
                 # The navbar's periodic check is Vireo's; "Check now" is yours.
                 lineage=(
                     JobLineage.system(
@@ -804,9 +813,7 @@ class MissingOriginals:
                 ),
             )
         except Exception:
-            with self.lock:
-                if self.inflight.get(key) is token:
-                    self.inflight.pop(key, None)
+            clear_unstarted_scan()
             raise
 
         with self.lock:
@@ -1029,7 +1036,7 @@ class MissingOriginals:
         job_id, _, _ = runner.start_singleton(
             "folder-health", work, singleton_key=f"auto-{catalog}", workspace_id=catalog,
             lineage=JobLineage.system("Check whether photo folders are available"),
-            counts_for_badge=False, blocks_local_transitions=False,
+            visibility=JobVisibility(counts_for_badge=False), blocks_local_transitions=False,
         )
         return job_id
 

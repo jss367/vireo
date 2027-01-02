@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+from job_runner.options import JobVisibility
 from library_setup import unlink_library_folders
 from page_scripts import page_with_scripts as _page_with_scripts
 from repositories.masks_features import PipelineFeatures
@@ -9441,7 +9442,7 @@ def test_api_photos_missing_automatic_skips_during_heavy_job(app_and_db):
         "scan",
         _hold_running,
         workspace_id=db.catalog_key,
-        ephemeral=True,
+        visibility=JobVisibility(ephemeral=True),
     )
     try:
         # Give the runner a moment to move the job to "running" so
@@ -9496,7 +9497,7 @@ def test_api_photos_missing_automatic_skips_during_missing_originals_scan(app_an
         "missing_originals_scan",
         _hold_running,
         workspace_id=db.catalog_key,
-        ephemeral=True,
+        visibility=JobVisibility(ephemeral=True),
     )
     try:
         # Give the runner a moment to move the job to "running" so

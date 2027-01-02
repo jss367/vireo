@@ -217,7 +217,7 @@ class WorkspaceReservations:
                                 and not j.get("parked")
                                 and (not j.get("workspace_transfer_batch") or j.get("exclusive_workspace"))]
                     starting = (self._queue.admissions.get(workspace_id)
-                                or any(c.get("workspace_id") == workspace_id for c in self._queue.queued.values()))
+                                or self._queue.pipeline_count_locked(workspace_id))
                     job["wants_library"] = (
                         first_batch == batch and not starting and all(j.get("yields_turn") for j in blocking)
                     )
@@ -269,7 +269,7 @@ class WorkspaceReservations:
         """
         parts = [describe_job(j, elapsed=False) for j in jobs]
         parts += [h["label"] for h in self.mutations.get(workspace_id, [])]
-        queued = sum(1 for c in self._queue.queued.values() if c.get("workspace_id") == workspace_id)
+        queued = self._queue.pipeline_count_locked(workspace_id)
         if queued:
             parts.append("a queued Process run" if queued == 1 else f"{queued} queued Process runs")
         if self._queue.admissions.get(workspace_id):
@@ -327,7 +327,7 @@ class WorkspaceReservations:
             self._raise_workspace_busy_locked(workspace_id, template, [transfer], [])
         if not exclusive:
             return bool(transfers)
-        queued = sum(1 for c in self._queue.queued.values() if c.get("workspace_id") == workspace_id)
+        queued = self._queue.pipeline_count_locked(workspace_id)
         admitting = self._queue.admissions.get(workspace_id, 0)
         holders = self.mutations.get(workspace_id, [])
         if active or queued or admitting or holders:

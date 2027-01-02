@@ -108,6 +108,30 @@ def test_automatic_missing_originals_check_defers_to_nas_transfer(app_and_db):
         wait_for_job_via_runner(runner, transfer)
 
 
+def test_cancel_held_missing_originals_check_allows_another_scan(app_and_db):
+    app, _ = app_and_db
+    runner = app._job_runner
+    client = app.test_client()
+    check_url = "/api/photos/missing/check"
+    hold = {"X-Vireo-Queue": "hold"}
+
+    first = client.post(check_url, json={}, headers=hold)
+    assert first.status_code == 202
+    first_id = first.json["job_id"]
+    assert runner.get(first_id)["status"] == "queued"
+    assert client.post(f"/api/jobs/{first_id}/cancel").status_code == 200
+    assert runner.get(first_id)["status"] == "cancelled"
+    assert client.get("/api/photos/missing").json["pending"] is False
+
+    second = client.post(check_url, json={}, headers=hold)
+    assert second.status_code == 202
+    second_id = second.json["job_id"]
+    assert second_id != first_id
+    release = client.post(f"/api/jobs/{second_id}/queue", json={"after": None})
+    assert release.status_code == 200
+    assert wait_for_job_via_runner(runner, second_id)["status"] == "completed"
+
+
 def test_folder_health_abandons_observations_when_transfer_starts(app_and_db, tmp_path, monkeypatch):
     import os
 

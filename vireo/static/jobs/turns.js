@@ -43,6 +43,10 @@ function blockerNames(job) {
 /** One sentence on what a live job waits for, or ''. @param {JobsRow} job */
 export function waitingText(job) {
   if (job.status === 'queued') {
+    const gate = job.queue_gate;
+    if (gate?.blocked) return 'Blocked. ' + gate.blocked;
+    if (gate?.after) return 'Waiting for ' + gate.label + ' to finish successfully.';
+    if (gate) return 'On hold until you choose when to start.';
     if (!job.queue_position) return '';
     return job.queue_position === 1 ? 'Next in line to start.' : 'Number ' + job.queue_position + ' in line to start.';
   }

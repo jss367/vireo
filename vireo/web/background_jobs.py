@@ -105,7 +105,7 @@ class JobLaunch:
 
         ``workspace_id`` defaults to the request's catalog key; any
         other keyword is forwarded to :meth:`jobs.JobRunner.start` unchanged
-        (``pausable``, ``runtime_warning``, ``ephemeral``, ...).
+        (``pausable``, ``visibility``, ...).
         """
         kwargs.setdefault("workspace_id", self.workspace_id)
         if has_request_context() and g.get("library_review"):

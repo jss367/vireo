@@ -348,12 +348,12 @@ class JobHistory:
                 conn.close()
 
     # ------------------------------------------------------------------
-    # Queued pipeline rows
+    # Queued jobs
     # ------------------------------------------------------------------
 
     def insert_queued_row(self, job_id, now_iso, config_blob, workspace_id,
-                          lineage=None):
-        """Persist a pipeline's ``queued`` row.
+                          lineage=None, *, job_type="pipeline"):
+        """Persist a job's ``queued`` row.
 
         ``lineage`` is the resolved ``origin`` / ``parent_job_id`` /
         ``reason`` fields. Uses a thread-local connection so we don't share
@@ -362,13 +362,13 @@ class JobHistory:
         lineage = lineage or {}
         conn = sqlite3.connect(self.db_path, timeout=30)
         try:
-            conn.execute(
+            inserted = conn.execute(
                 "INSERT INTO job_history "
                 "(id, type, status, started_at, config, workspace_id, "
                 " error_count, origin, parent_job_id, reason, task_scope) "
-                "VALUES (?, 'pipeline', 'queued', ?, ?, ?, 0, ?, ?, ?, ?)",
+                "VALUES (?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?, ?)",
                 (
-                    job_id, now_iso, json.dumps(config_blob), workspace_id,
+                    job_id, job_type, now_iso, json.dumps(config_blob, default=str), workspace_id,
                     lineage.get("origin") or "user",
                     lineage.get("parent_job_id"),
                     lineage.get("reason"),
@@ -376,6 +376,7 @@ class JobHistory:
                 ),
             )
             conn.commit()
+            return inserted.rowcount == 1
         finally:
             conn.close()
 

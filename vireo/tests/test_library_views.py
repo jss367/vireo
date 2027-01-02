@@ -971,6 +971,62 @@ def test_queued_cancel_releases_manifest_without_running(app_and_db, monkeypatch
         db.library.manifest(token)
 
 
+@pytest.mark.parametrize("job_type", ["export", "google-photos"])
+@pytest.mark.parametrize("stop", ["cancel", "shutdown"])
+def test_held_export_releases_manifest_without_running(app_and_db, monkeypatch, tmp_path, job_type, stop):
+    from PIL import Image
+
+    app, db = app_and_db
+    client = app.test_client()
+    runner = app._job_runner
+    monkeypatch.setattr(runner, "hold_requested", lambda: True)
+
+    def unexpected_worker(job, work):
+        pytest.fail(f"Held {job['type']} started a worker")
+
+    monkeypatch.setattr(runner._workers, "start", unexpected_worker)
+    originals = tmp_path / "originals"
+    originals.mkdir()
+    for name in ("bird1.jpg", "bird3.jpg"):
+        Image.new("RGB", (128, 96), "blue").save(originals / name)
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(originals),))
+    preview = client.post("/api/library/preview", json=dict(view=view(), action="export", selection=[1, 3]))
+    assert preview.status_code == 200, preview.json
+    token = preview.json["token"]
+    body = {"library_manifest": token}
+    if job_type == "export":
+        body["destination"] = str(tmp_path / "out")
+        preflight = client.post("/api/jobs/export/preflight", json=body)
+        assert preflight.status_code == 200, preflight.json
+    else:
+        google = app.extensions["publishing_schedule"].google
+        monkeypatch.setattr(google, "read", lambda: {
+            "connection": "test", "profile": "profile", "email": "owner@example.org",
+        })
+        body["album"] = "Birds"
+        preflight = client.post("/api/google-photos/preview", json=body)
+        assert preflight.status_code == 200, preflight.json
+        body["revision"] = preflight.json["revision"]
+    response = client.post(f"/api/jobs/{job_type}", json=body)
+    assert response.status_code == 200, response.json
+    job_id = response.json["job_id"]
+    assert runner.get(job_id)["status"] == "queued"
+    manifest, targets = db.library.manifest(token)
+    assert manifest["consumed"]
+    assert set(targets) == {1, 3}
+
+    if stop == "cancel":
+        assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 200
+    else:
+        assert runner.shutdown(timeout=30)
+
+    assert runner.get(job_id)["status"] == "cancelled"
+    with pytest.raises(ValueError, match="expired"):
+        db.library.manifest(token)
+    assert not db.conn.execute("SELECT 1 FROM library_targets WHERE token=?", (token,)).fetchall()
+
+
 def test_imported_view_highlights_use_only_scoped_contenders(shared):
     client, db, owner, _, _ = shared
     with db.transaction():

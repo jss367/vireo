@@ -87,10 +87,15 @@ interface JobsRow {
   repeat_count?: number; repeat_since?: string | null;
   // Taking turns (job_runner/turns.py) and a queued Process run's place in line.
   waiting_on?: {id: string; type: string; status: string}[]; parked?: boolean; wants_library?: boolean;
-  run_next_rank?: number; can_run_next?: boolean; queue_position?: number;
+  run_next_rank?: number; can_run_next?: boolean; queue_position?: number | null;
+  ephemeral?: boolean; queue_gate?: {after: string | null; label?: string; blocked?: string} | null;
 }
 interface JobsPlan {type: string; title: string; after: string; source: string}
-interface JobsSnapshot {history?: JobsRow[]; history_error?: string; active: JobsRow[]; planned?: JobsPlan[]; plans_unavailable?: boolean; active_workspace_id?: number | null; workspace_names?: Record<number,string>;keeping_awake?:boolean}
+interface JobsFollowUp {
+  type:string; title:string; note:string; destination:string;
+  export:string; status:'waiting'|'inspect'|'blocked';
+}
+interface JobsSnapshot {history?: JobsRow[]; history_error?: string; active: JobsRow[]; planned?: JobsPlan[]; follow_ups?: JobsFollowUp[]; plans_unavailable?: boolean; active_workspace_id?: number | null; workspace_names?: Record<number,string>;keeping_awake?:boolean}
 interface JobsPollLane {updated?:string;generation:number;pending:boolean;loaded:boolean;error:boolean;errorDetail:string;controller:AbortController|null}
 interface JobsImportEntry {id:string;status:string;startedAt:string;result:JobsResult;root?:string;config:JobsConfig;parent?:string;tagsApplied?:boolean;chainProcessJobIds?:string[];chained?:boolean;resumable?:boolean;hasFailedFiles?:boolean}
 interface JobsTakeover {tagsApplied:boolean;chained:boolean;by:string|null;byStartedAt:string|null;kind:string|null;parentInterrupted:boolean}

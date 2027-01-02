@@ -168,6 +168,7 @@ def test_guard_flags_a_job_dict_value_json_cannot_encode():
     the recorded violation, which would otherwise fail it at teardown.
     """
     import job_json
+    from job_runner.options import JobVisibility
     from jobs import JobRunner
     from wait import wait_for_job_via_runner
 
@@ -182,7 +183,7 @@ def test_guard_flags_a_job_dict_value_json_cannot_encode():
         del job["_photo_ids"]
         return {"ok": True}
 
-    job_id = runner.start("probe", work, ephemeral=True, pausable=False)
+    job_id = runner.start("probe", work, visibility=JobVisibility(ephemeral=True), pausable=False)
     try:
         assert parked.wait(synchronization_timeout(30))
         runner.list_jobs()
