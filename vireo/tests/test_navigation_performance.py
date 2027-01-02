@@ -2,18 +2,27 @@
 
 import pytest
 from repositories.collections import CollectionRepository
+from repositories.library_views import _EntireLibrary
 
 
 @pytest.fixture
 def counted(monkeypatch):
     calls = []
-    original = CollectionRepository.navigation_counts
+    browse_counts = CollectionRepository.navigation_counts
+    library_counts = _EntireLibrary.navigation_counts
 
-    def count(repo, section, scope):
+    def count_browse(repo, section, scope):
+        # Library records its own calls, including when it delegates here.
+        if not isinstance(repo, _EntireLibrary):
+            calls.append((repo.workspace_id, section))
+        return browse_counts(repo, section, scope)
+
+    def count_library(repo, section, scope):
         calls.append((repo.workspace_id, section))
-        return original(repo, section, scope)
+        return library_counts(repo, section, scope)
 
-    monkeypatch.setattr(CollectionRepository, "navigation_counts", count)
+    monkeypatch.setattr(CollectionRepository, "navigation_counts", count_browse)
+    monkeypatch.setattr(_EntireLibrary, "navigation_counts", count_library)
     return calls
 
 
@@ -63,7 +72,7 @@ def test_choice_is_ignored_only_in_its_own_section(app_and_db, counted):
 def test_write_during_read_does_not_cache_stale_counts(app_and_db, monkeypatch):
     app, writer = app_and_db
     client = app.test_client()
-    aggregate = CollectionRepository.navigation_counts
+    aggregate = _EntireLibrary.navigation_counts
     calls = []
 
     def change(repo, section, scope):
@@ -74,7 +83,7 @@ def test_write_during_read_does_not_cache_stale_counts(app_and_db, monkeypatch):
                 writer.conn.execute("UPDATE photos SET timestamp='1971-08-17' WHERE id=2")
         return result
 
-    monkeypatch.setattr(CollectionRepository, "navigation_counts", change)
+    monkeypatch.setattr(_EntireLibrary, "navigation_counts", change)
 
     def days():
         return {n["id"] for n in _library(client, "dates").get_json()["nodes"]}

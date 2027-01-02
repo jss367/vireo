@@ -278,6 +278,7 @@ def test_comparison_preserves_reference_navigation_and_links_zoom(live_server, p
     assert not errors, errors
     expect(page.locator('#browseCompareImgA')).to_have_attribute('data-photo-id', '2')
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '8')
+    expect(page.get_by_role('button', name='Add to favorites', exact=True)).to_be_enabled()
     page.locator('#browseCompareWrapA').dispatch_event('dblclick')
     expect(page.locator('#browseCompareZoomA')).to_have_text('200%')
     expect(page.locator('#browseCompareZoomB')).to_have_text('200%')
@@ -309,6 +310,8 @@ def test_reject_cannot_advance_again_before_the_next_photo_loads(live_server, pa
         reject.click()
     expect(page.locator('#browseCompareImgB')).to_be_hidden()
     expect(page.locator('#browseCompareWrapB')).to_contain_text('Loading')
+    expect(page.locator('#cullCompareBadgeB')).to_be_hidden()
+    expect(page.locator('#cullCompareBadgeA')).to_be_visible()
     expect(page.locator('#browseCompareImgA')).to_be_visible()
     expect(actions.locator('button:enabled')).to_have_count(0)
     # Dispatch even to a disabled button to exercise the decision guard.
@@ -379,6 +382,37 @@ def test_failed_reference_blocks_decisions_until_retry(live_server, page):
     expect(page.locator('#browseCompareImgA')).to_be_visible()
     reject.click()
     assert page.evaluate('cullState.cullRejectKeepers') == {'8': 2}
+
+
+def test_comparison_badges_follow_cull_decisions_and_the_selected_reference(live_server, page):
+    results = _results()
+    results['photos'][8].update(flag='rejected', flag_confirmation_status='confirmed')
+    _open(page, live_server, results)
+    page.locator('#cullReviewRejected').click()
+    page.get_by_role('button', name='Inspect Great blue heron-9.jpg', exact=True).click()
+    left = page.locator('#browseCompareWrapA .cull-compare-badge')
+    right = page.locator('#browseCompareWrapB .cull-compare-badge')
+    expect(left).to_be_visible()
+    expect(left).to_have_text('KEEP')
+    expect(right).to_be_visible()
+    expect(right).to_have_text('REJECT')
+    expect(page.locator('#browseCompareImgA')).to_have_accessible_description('KEEP')
+    expect(page.locator('#browseCompareImgB')).to_have_accessible_description('REJECT')
+
+    page.get_by_label('Favorite reference').select_option('5')
+    expect(left).to_have_text('Suggested keep')
+    expect(right).to_have_text('REJECT')
+    page.keyboard.press('Escape')
+
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    expect(right).to_have_text('Undecided')
+    page.locator('#browseCompareNext').click()
+    expect(right).to_have_text('REJECT')
+    page.locator('.cull-compare-actions').get_by_role('button', name='Keep undecided').click()
+    expect(right).to_have_text('Undecided')
+    expect(page.locator('#browseCompareMetaB')).not_to_contain_text('rejected')
+    page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True).click()
+    expect(right).to_have_text('REJECT')
 
 
 def test_apply_leaves_unreviewed_photos_unflagged(live_server, page):
@@ -721,6 +755,8 @@ def test_cull_fixed_selection_reviews_before_saving_and_keeps_deletion_separate(
     _card(page, 2).get_by_role('button', name='Compare:', exact=False).click()
     expect(page.locator('#browseCompareImgA')).to_have_attribute('data-photo-id', '1')
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '2')
+    expect(page.locator('#browseCompareWrapA .cull-compare-badge')).to_have_text('Suggested keep')
+    expect(page.locator('#browseCompareWrapB .cull-compare-badge')).to_have_text('Suggested reject')
     page.locator('.cull-compare-actions').get_by_role('button', name='Keep undecided').click()
     # Removing a candidate advances to the next reject without skipping it.
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '4')

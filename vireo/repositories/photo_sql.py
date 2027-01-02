@@ -225,10 +225,12 @@ def inclusive_date_to(date_to):
     return date_to
 
 
-PHOTO_DATE_ASC_ORDER = "p.timestamp IS NULL, p.timestamp ASC, p.filename ASC, p.id ASC"
+# SQLite can seek past undated photos on the timestamp index. Sorting by
+# "timestamp IS NULL" first would force a sort of the entire result.
+PHOTO_DATE_ASC_ORDER = "p.timestamp ASC NULLS LAST, p.filename ASC, p.id ASC"
 
 
-PHOTO_DATE_DESC_ORDER = "p.timestamp IS NULL, p.timestamp DESC, p.filename ASC, p.id ASC"
+PHOTO_DATE_DESC_ORDER = "p.timestamp DESC NULLS LAST, p.filename ASC, p.id ASC"
 
 
 # A photo's "prediction confidence" is the score of the one prediction the UI

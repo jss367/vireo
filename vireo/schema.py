@@ -32,6 +32,7 @@ from canonical_schema import (
     create_assignment_reviews,
     create_audit_reports,
     create_capture_time_history,
+    create_cull_coverage_index,
     create_current_flag_attribution,
     create_detection_evidence_reviews,
     create_edit_suggestions,
@@ -1342,6 +1343,7 @@ MIGRATIONS = (
     Migration(92, "keyword_type_chosen", _add_keyword_type_chosen),
     Migration(93, "highlight_common_names", partial(create_highlight_ranking_triggers, replace=True)),
     Migration(94, "corrected_detector_inputs", _carry_corrected_detector_inputs),
+    Migration(95, "cull_coverage_index", create_cull_coverage_index),
 )
 
 

@@ -151,8 +151,6 @@ def _folder_reachability(include_offline_folders):
 def _highlight_eligibility_joins(include_offline_folders):
     return f"""
                    JOIN photos p ON p.id = sh.photo_id
-                   JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-                    AND wf.workspace_id = sh.workspace_id
                    JOIN folders f ON f.id = p.folder_id
                     AND {_folder_reachability(include_offline_folders)}"""
 
@@ -1026,7 +1024,9 @@ class SpeciesCurationRepository:
         variables.
         """
         ws = self.workspace_id
-        params = [ws]
+        # Look up the saved choices directly. Joining the visibility union
+        # first builds an ID list for the entire catalog on every page.
+        params = [ws, ws]
         species_filter = ""
         if species_names is not None:
             species_filter = "AND s.species IN (SELECT value FROM json_each(?))"
@@ -1034,9 +1034,7 @@ class SpeciesCurationRepository:
         return self.conn.execute(
             f"""SELECT s.species, s.photo_id
                 FROM species_representatives s
-                JOIN photo_workspace_visibility wf ON wf.photo_id = s.photo_id
-                 AND wf.workspace_id = ?
-                WHERE 1=1 {species_filter}
+                WHERE {photo_visible_in_workspace_sql("s.photo_id")} {species_filter}
                 ORDER BY s.selected_order DESC, s.id DESC""",
             params,
         ).fetchall()
@@ -1732,9 +1730,7 @@ class SpeciesCurationRepository:
         if species is not None:
             species = self._keyword_taxa.resolve_species_display(species)
         ws = self.workspace_id
-        joins = """
-                   JOIN photo_workspace_visibility wf ON wf.photo_id = sh.photo_id
-                    AND wf.workspace_id = sh.workspace_id"""
+        joins = ""
         eligibility_filter = ""
         keyword_match = "1"
         if eligible_only:
@@ -1758,10 +1754,10 @@ class SpeciesCurationRepository:
                FROM (SELECT ? AS workspace_id, id, species, photo_id, selected_order
                      FROM species_representatives) sh
                {joins}
-               WHERE 1 = 1 {species_filter}
+               WHERE {photo_visible_in_workspace_sql("sh.photo_id")} {species_filter}
                {eligibility_filter}
                ORDER BY sh.species, sh.selected_order DESC, sh.id DESC""",
-            (ws, *species_params, *eligibility_params),
+            (ws, ws, ws, *species_params, *eligibility_params),
         ).fetchall()
         if eligible_only:
             rows = self._in_prediction_bucket(ws, rows)

@@ -819,6 +819,26 @@ def test_highlights_read_shapes(db, cur):
     db.verify_catalog_key(cur["ws"])
 
 
+def test_saved_highlights_use_folder_and_individual_visibility_once(db, cur):
+    p = cur["p"]
+    db.set_species_representative("Northern Cardinal", p["card1"])
+    db.set_species_representative("Northern Cardinal", p["outside"])
+    db.set_species_representative("American Robin", p["robin1"])
+    repo = db.species_curation
+
+    def selected():
+        return [row["photo_id"] for row in repo.get_life_list_selections(["Northern Cardinal"])]
+
+    assert selected() == [p["card1"]]
+    with db.transaction():
+        db.photo_visibility.grant(cur["ws"], [p["card1"], p["outside"]])
+    assert selected() == [p["outside"], p["card1"]]
+    for eligible in (False, True):
+        assert repo.get_highlights(eligible_only=eligible, names=["Northern Cardinal"]) == {
+            "Northern Cardinal": selected(),
+        }
+
+
 def _raw_highlight(db, species, photo_id):
     """Store a highlight row under ``species`` exactly as spelled."""
     db.conn.execute(

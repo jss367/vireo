@@ -1216,6 +1216,19 @@ def test_version_82_builds_metadata_index_for_existing_photos(tmp_path):
         ]) == [photo]
 
 
+def test_version_94_indexes_existing_cull_counts(tmp_path):
+    with Database(str(tmp_path / "catalog.db")) as db:
+        folder = workspace_folders.add_folder(db, "/photos", name="Photos")
+        photo = photo_ingest.add_photo(db, folder_id=folder, filename="heron.jpg",
+                                       extension=".jpg", file_size=100, file_mtime=1.0)
+        db.conn.execute("UPDATE photos SET quality_score=0.8 WHERE id=?", (photo,))
+        db.commit()
+        db.conn.execute("DROP INDEX idx_photos_cull_coverage")
+        db.conn.execute("PRAGMA user_version=94")
+        schema._apply_pending(db.conn)
+        assert db.stats.cull_coverage(db.library.relation([])) == {"masks": 0, "scored": 1}
+
+
 def test_version_84_preserves_places_with_unknown_accuracy(tmp_path):
     with Database(str(tmp_path / "places.db")) as db:
         kid = db.get_or_create_text_location("Lookout")

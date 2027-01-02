@@ -6,6 +6,7 @@ from typing import Any, NamedTuple
 
 from repositories.collections import PHOTO_SORT_ORDERS, STACK_COVER_ORDER, CollectionRepository, species_keyword_from
 from repositories.keyword_identity_sql import identity_sql
+from repositories.navigation import date_counts
 from repositories.photo_sql import (
     LIBRARY_VISIBLE as _VISIBLE,
 )
@@ -22,6 +23,11 @@ from settings_source import config_value
 VIEW_RECOVERY_SECONDS = 30 * 24 * 60 * 60
 
 _ONLINE = "f.status IN ('ok','partial')"
+# The Folders and Dates sidebars need only these three columns. The neighbor
+# index carries the row ID as well as folder and timestamp, even offline.
+_LIBRARY_TIMESTAMPS = f"""SELECT p.id, p.folder_id, p.timestamp
+    FROM photos p INDEXED BY idx_photos_neighbors JOIN folders f ON f.id=p.folder_id
+    WHERE {_VISIBLE} IS TRUE"""
 _TAG_LABEL = "coalesce(t.common_name, t.name, k.name)"
 _TAG_TAXON = """LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
                     ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END"""
@@ -85,6 +91,12 @@ class _EntireLibrary(CollectionRepository):
         # Evaluate membership on the scan or narrower filter's index. SQLite's
         # multi-index OR otherwise constructs both full grant lists first.
         return _VISIBLE + " IS TRUE", []
+
+    def navigation_counts(self, section, scope):
+        if (section == "dates" and not scope.rules and scope.folder_id is None
+                and scope.collection_id is None and getattr(scope, "include_offline", False)):
+            return date_counts(self.conn, _LIBRARY_TIMESTAMPS, [], self.effective_config())
+        return super().navigation_counts(section, scope)
 
     def stack_page(self, rules, folder, sort, page, size, anchor, stack_config):
         """Page by the first member in the requested order, then pick covers.
@@ -226,45 +238,25 @@ class LibraryRepository:
             {**photo, "model": model, "vector": vector},
         ).rowcount == 1
 
-    def _library_totals(self, model):
-        # Count linked folders through the covering folder_id index. The second
-        # arm adds only individual grants outside those folders, once per photo.
-        return dict(
-            self.conn.execute(
-                f"""
-                WITH linked AS (
-                    SELECT folder_id FROM library_folders
-                ), granted AS (
-                    SELECT f.status, (SELECT count(*) FROM photos p WHERE p.folder_id=f.id) AS n
-                    FROM folders f JOIN linked l ON f.id=l.folder_id
-                    UNION ALL
-                    SELECT f.status, 1 FROM photos p JOIN folders f ON f.id=p.folder_id
-                    WHERE p.id IN (SELECT photo_id FROM library_photos)
-                    AND f.id NOT IN (SELECT folder_id FROM linked)
-                )
-                SELECT coalesce(sum(n), 0) AS total,
-                       coalesce(sum(n) FILTER (WHERE {_ONLINE}), 0) AS available,
-                       (SELECT count(*) FROM photo_embeddings e
-                        JOIN photos p ON p.id=e.photo_id JOIN folders f ON f.id=p.folder_id
-                        WHERE e.model=? AND {VISUAL_VECTOR} AND {_VISIBLE} IS TRUE) AS indexed
-                FROM granted f
-                """,
-                (model,),
-            ).fetchone()
-        )
-
     def totals(self, rel, model):
+        # On All photos the folder index already has both IDs needed for
+        # visibility. Probe the embedding key once per photo without reading
+        # either the large photo rows or the vectors. Filtered views start
+        # from their own (usually much smaller) set of matching IDs.
         if rel.entire_library:
-            return self._library_totals(model)
+            source = f"""photos p INDEXED BY idx_photos_folder JOIN folders f ON f.id=p.folder_id
+                         WHERE {_VISIBLE} IS TRUE"""
+        else:
+            source = f"({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id"
         return dict(
             self.conn.execute(
                 f"""
             SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE {_ONLINE}) AS available,
                    COUNT(*) FILTER (WHERE EXISTS (
                        SELECT 1 FROM photo_embeddings e
-                       WHERE e.photo_id = p.id AND e.model = ? AND {VISUAL_VECTOR}
+                       WHERE e.photo_id = p.id AND e.model = ? AND e.variant IN ('', 'visual')
                    )) AS indexed
-            FROM ({rel.sql}) s JOIN photos p ON p.id = s.id JOIN folders f ON f.id = p.folder_id
+            FROM {source}
         """,
                 [model, *rel.params],
             ).fetchone()
@@ -292,13 +284,16 @@ class LibraryRepository:
 
     def folders(self, rel):
         visible = "library_visible_folders"
+        source = _LIBRARY_TIMESTAMPS if rel.entire_library else (
+            f"SELECT p.id, p.folder_id, p.timestamp FROM ({rel.sql}) s JOIN photos p ON p.id=s.id"
+        )
         rows = [
             dict(r)
             for r in self.conn.execute(
                 f"""
             WITH RECURSIVE direct AS (
                 SELECT p.folder_id AS id, count(*) AS total, max(p.timestamp) AS latest
-                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id GROUP BY p.folder_id
+                FROM ({source}) p GROUP BY p.folder_id
             ), ancestors(id) AS (
                 SELECT id FROM direct UNION
                 SELECT f.parent_id FROM folders f JOIN ancestors a ON a.id=f.id WHERE f.parent_id IS NOT NULL
@@ -382,11 +377,9 @@ class LibraryRepository:
     def _by_date(self, repo, rules, page, size, sort):
         # Walking the timestamp index lets LIMIT stop after the last tie on
         # this page, instead of sorting every visible photo. Keep the shared
-        # filename/id tie breaks. SQLite sorts NULLs last for DESC already;
-        # ascending callers must exclude them, as a capture period does.
+        # filename/id tie breaks and put undated photos last either way.
         folders, joins, where, params = repo.build_query_from_rules(rules, include_offline_folders=True)
         order = PHOTO_DATE_ASC_ORDER if sort == "date" else PHOTO_DATE_DESC_ORDER
-        order = order.removeprefix("p.timestamp IS NULL, ")
         return self.conn.execute(
             f"""
             SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
@@ -408,14 +401,20 @@ class LibraryRepository:
         args: dict[str, Any] = dict(folder_id=folder, include_offline_folders=True)
         if stacks:
             args["stack_config"] = stack_config
+        period = len(rules) == 1 and rules[0].get("field") == "capture_period" and rules[0].get("op") == "under"
+        indexed = sort in ("date", "date_desc") and (not rules or period) and folder is None and not stacks
+        if indexed:
+            # Switching tools carries the first visible photo along. When
+            # it's still on this page, avoid ranking the library to find it.
+            rows = self._by_date(repo, rules, page, size, sort)
+            if anchor is None or any(row["id"] == anchor for row in rows):
+                return page, None, rows
         if anchor is not None:
             locate = repo.query_browse_stack_position_first if stacks else repo.query_photo_position_first
             hit = locate(rules, [anchor], sort=sort, **args)
             if hit is not None:
                 page = hit[1] // size + 1
-        period = len(rules) == 1 and rules[0].get("field") == "capture_period" and rules[0].get("op") == "under"
-        indexed = (sort == "date_desc" and not rules) or (sort in ("date", "date_desc") and period)
-        if indexed and folder is None and not stacks:
+        if indexed:
             rows = self._by_date(repo, rules, page, size, sort)
         else:
             rows = read(rules, page=page, per_page=size, sort=sort, **args)

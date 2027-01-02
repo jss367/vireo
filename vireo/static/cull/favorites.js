@@ -345,7 +345,7 @@ export function cullFavoritesHtml(sg, si) {
     return '<div class="cull-favorites cull-favorites-empty"><h2>No favorites yet</h2>' +
       '<p class="cull-hint">Add a favorite below to compare photos side by side.</p></div>';
   }
-  const recommended = favorites.every(p => p.decision_source === 'suggestion' || p.decision_source === 'auto');
+  const recommended = favorites.every(isSuggested);
   var html = '<div class="cull-favorites"><div class="cull-favorites-top"><h2>' +
     (recommended ? 'Recommended keepers' : 'Keepers') + ' <span>' + favorites.length +
     '</span></h2><p class="cull-hint">Select a keeper to use as your comparison reference.</p></div>';
@@ -484,8 +484,10 @@ function cullComparePhotos() {
 function prepareCullPane(side, id) {
   const image = /** @type {HTMLImageElement} */ (document.getElementById('browseCompareImg' + side));
   const status = /** @type {HTMLElement} */ (document.getElementById('cullCompareStatus' + side));
+  const badge = /** @type {HTMLElement} */ (document.getElementById('cullCompareBadge' + side));
   if (image.dataset.photoId !== String(id) || image.hidden || !image.naturalWidth) {
     image.hidden = true;
+    badge.hidden = true;
     status.textContent = 'Loading photo…';
   }
   /** @param {() => boolean} current */
@@ -494,6 +496,7 @@ function prepareCullPane(side, id) {
     if (!current()) return false;
     if (!decoded || image.dataset.photoId !== String(id)) {
       image.hidden = true;
+      badge.hidden = true;
       // WebKit can reuse a failed load when the same URL is assigned again.
       image.removeAttribute('src');
       status.textContent = 'Photo unavailable. ';
@@ -506,6 +509,7 @@ function prepareCullPane(side, id) {
     }
     status.replaceChildren();
     image.hidden = false;
+    renderCullCompareBadges();
     return true;
   };
 }
@@ -528,6 +532,44 @@ function visibleCullPair() {
   return pair;
 }
 
+/** @param {CullDisplayPhoto} photo */
+function isSuggested(photo) {
+  return photo.decision_source === 'auto' || photo.decision_source === 'suggestion';
+}
+
+function addCullCompareBadges() {
+  for (const pane of ['A', 'B']) {
+    const image = /** @type {HTMLImageElement} */ (document.getElementById('browseCompareImg' + pane));
+    const badge = document.createElement('span');
+    badge.hidden = true;
+    badge.className = 'cull-compare-badge';
+    badge.id = 'cullCompareBadge' + pane;
+    image.setAttribute('aria-describedby', badge.id);
+    image.after(badge);
+  }
+}
+
+// A menu action or Undo can change the decisions while the same pair stays
+// open. Match the photos actually on screen without resetting linked zoom.
+export function renderCullCompareBadges() {
+  if (!state.browseCompare?.isOpen()) return;
+  const species = state.cullData?.species_groups.find(sg => sg.species_key === state.cullCompareState?.species);
+  const photos = cullGroupsForSpecies(species).flatMap(group => group.photos);
+  for (const pane of ['A', 'B']) {
+    const image = document.getElementById('browseCompareImg' + pane);
+    const badge = document.getElementById('cullCompareBadge' + pane);
+    if (!image || !badge) continue;
+    const id = Number(image.dataset.photoId);
+    const photo = image.hidden ? undefined : photos.find(p => p.photo_id === id);
+    badge.hidden = !photo;
+    if (!photo) continue;
+    const suggested = photo.action !== 'review' && isSuggested(photo);
+    badge.dataset.decision = suggested ? 'suggested' : photo.action;
+    badge.textContent = suggested ? 'Suggested ' + photo.action
+      : photo.action === 'review' ? 'Undecided' : photo.action.toUpperCase();
+  }
+}
+
 export async function renderCullComparison() {
   var seq = ++state.cullComparisonSeq;
   const shown = state.cullCompareState;
@@ -548,7 +590,7 @@ export async function renderCullComparison() {
   favorites.forEach(function(p) {
     var option = document.createElement('option');
     option.value = String(p.photo_id);
-    option.textContent = (p.decision_source === 'auto' || p.decision_source === 'suggestion' ? 'Suggested · ' : 'Your pick · ') + p.filename;
+    option.textContent = (isSuggested(p) ? 'Suggested · ' : 'Your pick · ') + p.filename;
     option.selected = p.photo_id === ref;
     select.appendChild(option);
   });
@@ -759,6 +801,7 @@ export function initializeCullFavorites() {
     status.setAttribute('role', 'status');
     document.getElementById('browseCompareWrap' + side)?.append(status);
   }
+  addCullCompareBadges();
   var actions = document.createElement('div');
   actions.className = 'cull-compare-actions';
   [['keep', 'Add to favorites'], ['review', 'Keep undecided'], ['reject', 'Reject']].forEach(function(entry) {
@@ -778,7 +821,11 @@ export function initializeCullFavorites() {
   actions.prepend(inspect);
   overlay.querySelectorAll('.browse-compare-pane')[1]?.appendChild(actions);
   var controller = createBrowseCompare({
-    findPhoto: function(id) { return (state.pipelineResults && state.pipelineResults.photos || []).find(function(p) { return p.id === id; }); },
+    findPhoto(id) {
+      // The saved flag can disagree with a pending decision shown on the badge.
+      const photo = cullSourcePhoto(id);
+      return photo ? {...photo, flag: undefined} : undefined;
+    },
     fetch: safeFetch, showToast: showToast, syncZoom: true,
   });
   const compare = state.browseCompare = {

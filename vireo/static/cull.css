@@ -159,6 +159,17 @@
 .browse-compare-stage[data-photo-menu="off"] .browse-compare-image-wrap { pointer-events: none; }
 .browse-compare-image-wrap [role="status"] button { pointer-events: auto; }
 .cull-compare-actions { display: flex; gap: 8px; padding: 10px 14px; }
+.cull-compare-badge {
+  position: absolute; top: 8px; right: 8px; z-index: 1; pointer-events: none;
+  padding: 5px 10px; border-radius: 5px; box-shadow: 0 1px 4px #0006;
+  background: #242930; color: #fff; font-size: 12px; font-weight: 700; line-height: 1.25;
+}
+.cull-compare-badge[data-decision="keep"] {
+  background: var(--success); color: var(--success-text); letter-spacing: .05em;
+}
+.cull-compare-badge[data-decision="reject"] {
+  background: var(--danger); color: var(--danger-text); letter-spacing: .05em;
+}
 #cullCompareReference { background: #181b20; color: #f4f4f4; border-color: #ffffff40; max-width: 320px; }
 @media (max-width: 900px), (max-height: 600px) {
   #cullToolbar:not([hidden]) { position: static; }

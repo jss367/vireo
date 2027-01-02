@@ -278,6 +278,19 @@ def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_
     expect(page.locator("#dialogBody")).to_contain_text("1 photo")
 
 
+def test_cull_compare_menu_updates_the_badge_without_resetting_zoom(live_server, page):
+    _serve_photos(page)
+    _open_cull(page, live_server, _results())
+    page.get_by_role("button", name="Compare: enc1-b.jpg").click()
+    image = page.locator("#browseCompareImgB")
+    expect(image).to_have_accessible_description("Undecided")
+    image.dblclick()
+    _menu(page, image).get_by_role("menuitem", name="Stage photo rejection").click()
+    expect(image).to_have_accessible_description("REJECT")
+    expect(page.locator("#browseCompareZoomB")).to_have_text("200%")
+    assert live_server["db"].photos.get(2)["flag"] == "none"
+
+
 def test_cull_inspection_menu_is_clickable_above_the_modal(live_server, page):
     _serve_photos(page)
     _open_cull(page, live_server, _results())
