@@ -62,3 +62,32 @@ def test_run_next_puts_a_waiting_job_ahead_of_the_running_one(live_server, page)
     finally:
         for release in releases:
             release.set()
+
+
+def test_hold_new_jobs_in_this_tab_and_release_after_a_different_type(live_server, page, tmp_path):
+    release = threading.Event()
+    parent = _comparison(live_server, release)
+    root = tmp_path / "scan"
+    root.mkdir()
+    try:
+        page.goto(live_server["url"] + "/jobs?view=queue")
+        page.locator("#holdNewJobs").check()
+        page.goto(live_server["url"] + "/library")
+        expect(page.locator("#queueModeLink")).to_be_visible()
+        job = page.evaluate("""async root => (await fetch('/api/jobs/scan', {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({root})
+        })).json()""", str(root))
+        child = job["job_id"]
+        page.locator("#queueModeLink").click()
+        expect(page.locator("#queueList")).to_contain_text("On hold")
+        page.locator("#holdNewJobs").uncheck()
+        expect(page.locator("#queueModeLink")).to_be_hidden()
+        page.locator(f'[data-job-timing="{child}"]').click()
+        page.locator("#jobTimingChoice").select_option(parent)
+        page.locator("#jobTiming").get_by_role("button", name="Save").click()
+        expect(page.locator("#queueList")).to_contain_text("finish successfully")
+        release.set()
+        expect(page.locator("#queueList")).to_contain_text("Nothing queued.", timeout=15000)
+        expect(page.locator(f'#historyList [data-job-id="{child}"]')).to_be_visible(timeout=15000)
+    finally:
+        release.set()

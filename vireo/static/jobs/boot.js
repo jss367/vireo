@@ -12,6 +12,7 @@ import { fetchHistory, fetchJobs, resolvePendingLinkedJob, retryJobsPolling } fr
 import { bindTroubleshooting } from './troubleshoot.js';
 import { bindSourceCleanupConfirm } from './source-cleanup.js';
 import { bindRunNext } from './turns.js';
+import { bindFollowUps } from './follow-ups.js';
 
 // Preserve the old inline script's order: list clicks, the cleanup checkbox,
 // detail pane clicks, then the initial fetches and pollers.
@@ -24,6 +25,7 @@ bindDetailPaneActions();
 bindPartsRecovery();
 bindRecovery();
 bindRunNext();
+bindFollowUps();
 bindTroubleshooting();
 jobsElement('retryJobsPolling', HTMLButtonElement).addEventListener('click', retryJobsPolling);
 jobsElement('includeRoutine', HTMLInputElement).addEventListener('change', () => fetchHistory());
@@ -55,6 +57,7 @@ if (linkedJobId) {
   state.pendingLinkedJobId = linkedJobId;
 } else {
   applyJobSearch();
+  if (new URLSearchParams(window.location.search).get('view') === 'queue') state.currentView = 'queue';
 }
 let lastPoll = 0;
 function refreshVisibleJobs() {

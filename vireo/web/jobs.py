@@ -25,9 +25,10 @@ from db import Database
 from flask import Blueprint, Response, g, jsonify, request
 from job_contract import ProgressInterval, counted_items, progress_event
 from job_runner.history import JobHistoryUnavailable
-from services import job_plans
+from services import job_plans, website_queue
 from source_volumes import SourceVolumes
 from web import job_recovery
+from web import website_queue as queue_controls
 from web.background_jobs import make_background_job
 from web.request_args import reject_visual_collection, too_many_photo_ids
 from werkzeug.exceptions import BadRequest
@@ -89,6 +90,7 @@ def create_jobs_blueprint(
     """
     blueprint = Blueprint("jobs", __name__)
     job_recovery.register(blueprint, get_db, get_runner)
+    queue_controls.register(blueprint, get_db, get_runner)
     background_job = make_background_job(get_runner, get_db, db_path, Database)
 
     def vireo_dir() -> str:
@@ -114,6 +116,7 @@ def create_jobs_blueprint(
             history_error = str(exc)
         payload = {
             "active": active,
+            "follow_ups": website_queue.snapshot(db, runner),
             **job_plans.snapshot(db, db_path, active),
             "history": history,
             # Vireo is overriding the system's idle-sleep setting while a
@@ -273,6 +276,21 @@ def create_jobs_blueprint(
             return json_error("job not found", 404)
         return json_error("This job is not waiting for its turn.", 409)
 
+    @blueprint.post("/api/jobs/<job_id>/queue")
+    def api_change_queue(job_id: str) -> ResponseReturnValue:
+        """Set a prerequisite, hold for manual release, or allow immediate scheduling."""
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or "after" not in body:
+            return json_error("Choose when to run this job.")
+        after = body["after"]
+        if after is not None and (not isinstance(after, str) or not after):
+            return json_error("Choose a job, hold, or release.")
+        try:
+            get_runner().change_queue(job_id, after, get_db().catalog_key)
+        except ValueError as exc:
+            return json_error(str(exc), 409)
+        return jsonify(ok=True)
+
     @blueprint.post("/api/jobs/control")
     def api_jobs_control() -> ResponseReturnValue:
         body = request.get_json(silent=True) or {}
@@ -285,11 +303,11 @@ def create_jobs_blueprint(
 
     @blueprint.post("/api/jobs/cancel-queued")
     def api_jobs_cancel_queued() -> ResponseReturnValue:
-        """Bulk-cancel every queued pipeline in a workspace.
+        """Bulk-cancel every queued job in a workspace.
 
         Body (optional): ``{"workspace_id": <id>}``. Default scope is
         the library — matching what the user sees on the Jobs
-        page. Running pipelines and queued pipelines in OTHER
+        page. Running jobs and queued jobs in OTHER
         workspaces are untouched.
 
         Returns ``{"cancelled": [job_ids...]}``.

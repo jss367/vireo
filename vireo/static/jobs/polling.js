@@ -77,6 +77,12 @@ export function retryJobsPolling() {
 /** @param {unknown} data @returns {asserts data is JobsSnapshot} */ export function validateActiveJobs(data) {
   if (!isJobsRecord(data)) throw new Error('Invalid active jobs response');
   validateJobRows(data.active);
+  if (data.follow_ups !== undefined && (!Array.isArray(data.follow_ups) ||
+      !data.follow_ups.every(row => isJobsRecord(row) && typeof row.export === 'string' &&
+        typeof row.type === 'string' && typeof row.status === 'string' && typeof row.title === 'string' &&
+        typeof row.note === 'string' && typeof row.destination === 'string'))) {
+    throw new Error('Invalid queue entries');
+  }
   if (data.workspace_names !== undefined && (!isJobsRecord(data.workspace_names) ||
       !Object.values(data.workspace_names).every(function(name) { return typeof name === 'string'; }))) {
     throw new Error('Invalid library names');
@@ -250,6 +256,7 @@ function applyPlans(data) {
   return fetchJobsSnapshot('active', '/api/jobs', validateActiveJobs, function(data) {
     const previous = state.activeJobs;
     state.activeJobs = data.active || [];
+    state.followUps = data.follow_ups || [];
     applyPlans(data);
     pruneStepViews();
     let refresh = historyChanged(data);

@@ -2,7 +2,7 @@ import {initializeSource} from './source.js';
 import { state } from './state.js';
 import {
   bindPublishFields, browsePublishDest, createPublishFolderBrowser, openPublishedSite, previewCover,
-  publishSettingsChanged, revealPublishedSite, startPublishSite,
+  loadPublishTiming, publishSettingsChanged, revealPublishedSite, startPublishSite,
 } from './publish.js';
 import {
   bindSiteExportEscape, browseSiteExportDest, closeSiteExportModal, openSiteExportModal, startSiteExport,
@@ -28,3 +28,11 @@ document.querySelectorAll('[data-site-on]').forEach(function(node) {
   node.addEventListener(event, handler);
 });
 void initializeSource(publishSettingsChanged);
+void loadPublishTiming().catch(() => {
+  // Immediate publishing remains available if the job list cannot load.
+  const timing = document.getElementById('publishTiming');
+  if (timing) {
+    timing.hidden = false;
+    timing.append('Could not load jobs. Reload to queue this export.');
+  }
+});

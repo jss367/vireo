@@ -4,6 +4,7 @@ import { jobsElement, state } from './state.js';
 import { renderMainPane } from './detail.js';
 import { activeProgress, formatElapsed, isLiveStatus, progressPct } from './format.js';
 import { jobCollectionText } from './job-card.js';
+import { followUpStatus } from './follow-ups.js';
 import { findJob, followUpText, groupOperations, isSystemJob, matchesOriginFilter, repeatText } from './lineage.js';
 import { fetchHistory } from './polling.js';
 import { selectJob } from './selection.js';
@@ -16,6 +17,7 @@ export function populateTypeFilter() {
   state.historyJobs.forEach(function(j) { types[j.type] = true; });
   state.activeJobs.forEach(function(j) { types[j.type] = true; });
   state.plannedJobs.forEach(function(j) { types[j.type] = true; });
+  state.followUps.forEach(job => { types[job.type] = true; });
   var current = sel.value;
   if (current) types[current] = true;
   let html = '<option value="">All types</option>';
@@ -234,17 +236,19 @@ export function filteredQueue() {
   const waiting = filteredLiveJobs().filter(inQueue).sort(queueOrder);
   const type = jobsElement('filterType', HTMLSelectElement).value;
   // A launch search looks for a real job receipt. Plans have no start time.
-  const plans = since || selectedOriginFilter() === 'system' ? [] :
+  const hideFuture = since || selectedOriginFilter() === 'system';
+  const plans = hideFuture ? [] :
     state.plannedJobs.filter(plan => !type || plan.type === type);
-  const total = state.activeJobs.filter(inQueue).length + state.plannedJobs.length;
-  const count = waiting.length + plans.length;
+  const followUps = hideFuture ? [] : state.followUps.filter(job => !type || job.type === type);
+  const total = state.activeJobs.filter(inQueue).length + state.plannedJobs.length + state.followUps.length;
+  const count = waiting.length + plans.length + followUps.length;
   const lane = state.jobsPollState.active;
   let note = '';
   if (!lane.loaded) note = lane.error ? 'Queue could not be loaded.' : 'Loading queue…';
   else if (state.plansUnavailable) note = 'External plans could not be loaded.';
   else if (!total) note = 'Nothing queued.';
   else if (total > count) note = (total - count) + ' hidden by filters.';
-  return {waiting, plans, count, note, hidden: total > count};
+  return {waiting, followUps, plans, count, note, hidden: total > count};
 }
 
 /** @param {ReturnType<typeof filteredQueue>} queue */
@@ -254,12 +258,14 @@ function renderQueueList(queue) {
   header.classList.toggle('selected', state.currentView === 'queue');
   // Keep scheduler order here, even for a job whose parent is also waiting.
   let html = queue.waiting.map(job => renderListItem(job, 'active')).join('');
-  for (const plan of queue.plans) {
+  for (const plan of [...queue.followUps, ...queue.plans]) {
+    const label = 'status' in plan ? followUpStatus(plan) : 'Planned';
+    const detail = 'note' in plan ? plan.note : plan.after;
     html += '<button type="button" class="job-list-item job-plan" data-view="queue">' +
       '<span class="job-list-item-header"><span class="job-list-item-dot"></span>' +
       '<span class="job-list-item-type">' + escapeHtml(plan.title) + '</span>' +
-      '<span class="job-origin-chip">Planned</span></span>' +
-      '<span class="job-list-item-detail">' + escapeHtml(plan.after) + '</span></button>';
+      '<span class="job-origin-chip">' + escapeHtml(label) + '</span></span>' +
+      '<span class="job-list-item-detail">' + escapeHtml(detail) + '</span></button>';
   }
   if (queue.note) html += '<div class="queue-note">' + escapeHtml(queue.note) +
     (queue.hidden ? ' <button type="button" class="btn-retry" data-show-queue>Show all</button>' : '') + '</div>';

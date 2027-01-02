@@ -14,6 +14,17 @@
   /** @type {Record<string, boolean>} */
   var SAFE_METHODS = {GET: true, HEAD: true, OPTIONS: true};
 
+  // The choice follows this tab between pages. Other clients keep their defaults.
+  function holdJobs() {
+    try { return global.sessionStorage?.getItem('vireo.holdJobs') === 'yes'; }
+    catch (_) { return false; }
+  }
+
+  global.addEventListener?.('pageshow', () => {
+    const link = global.document?.getElementById('queueModeLink');
+    if (link) link.hidden = !holdJobs();
+  });
+
   /** @param {RequestInfo | URL} input */
   function isSameOrigin(input) {
     try {
@@ -38,6 +49,7 @@
     );
     next.headers.set('X-Vireo-Client', 'browser');
     if (review) next.headers.set('X-Vireo-Review',review);
+    if (method === 'POST' && holdJobs()) next.headers.set('X-Vireo-Queue', 'hold');
     return next;
   }
 

@@ -892,3 +892,46 @@ def test_family_home_search_and_continuous_viewer_from_disk(page, tmp_path):
     page.locator("#find").fill("missing")
     expect(page.locator(".empty")).to_be_visible()
     expect(page.locator("#split")).to_be_disabled()
+
+
+def test_queue_website_waits_for_inspection_before_library_review(live_server, page, tmp_path):
+    import threading
+
+    from testing.waits import synchronization_timeout
+
+    _write_publish_sources(live_server, tmp_path)
+    db = live_server["db"]
+    link_seeded_species(db)
+    runner = live_server["app"]._job_runner
+    release = threading.Event()
+
+    def work(job):
+        assert release.wait(synchronization_timeout(60))
+        return {"ok": True}
+
+    parent = runner.start("scan", work, workspace_id=db.catalog_key)
+    destination = tmp_path / "site"
+    try:
+        page.goto(live_server["url"] + "/website")
+        page.locator("#publishDest").fill(str(destination))
+        page.locator("#publishAfter").select_option(parent)
+        page.locator("#publishReview").check()
+        page.get_by_role("button", name="Queue website export").click()
+        page.get_by_role("link", name="Open queue").click(timeout=10000)
+        expect(page.locator("#queueHeader")).to_have_text("Queue (2)")
+        page.get_by_role("button", name="When to start").click()
+        page.locator("#jobTimingChoice").select_option("hold")
+        page.locator("#jobTiming").get_by_role("button", name="Save").click()
+        expect(page.locator("#queueList")).to_contain_text("On hold")
+        release.set()
+        assert not destination.exists()
+        page.get_by_role("button", name="When to start").click()
+        page.locator("#jobTimingChoice").select_option("")
+        page.locator("#jobTiming").get_by_role("button", name="Save").click()
+        expect(page.get_by_role("button", name="Open website")).to_be_visible(timeout=60000)
+        assert (destination / "index.html").is_file()
+        assert not any(job["type"] == "representatives" for job in runner.list_jobs())
+        page.get_by_role("button", name="Remove review").click()
+        expect(page.locator("#queueList")).to_contain_text("Nothing queued.")
+    finally:
+        release.set()

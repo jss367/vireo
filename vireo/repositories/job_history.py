@@ -120,6 +120,17 @@ class JobHistoryRepository:
             (workspace_id, since, *types),
         )
 
+    def replaced_website(self, workspace_id: int, job_id: str, destination: str) -> bool:
+        """A review belongs to the export inspected, even when the folder is reused."""
+        return self.conn.execute(
+            """SELECT 1 FROM job_history
+               WHERE workspace_id = ? AND type = 'publish-site' AND status = 'completed'
+                 AND finished_at > (SELECT finished_at FROM job_history WHERE id = ?)
+                 AND CASE WHEN json_valid(config) THEN json_extract(config, '$.destination') END = ?
+               LIMIT 1""",
+            (workspace_id, job_id, destination),
+        ).fetchone() is not None
+
     def last_publish_destination(self, workspace_id: int) -> str | None:
         """Recover the folder chosen before Website saved a workspace preference."""
         row = self.conn.execute(

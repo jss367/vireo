@@ -20,6 +20,7 @@ declare class VireoFolderBrowser {constructor(options:{overlayId:string;defaultM
 interface WebsiteContenders {photo_ids:number[];species:number;no_animal:string[];offline:string[];process:Record<string,unknown>}
 interface WebsiteProcessPlan {run:Record<string,unknown>;time_hint?:string|null}
 interface Window {
+  formatJobType?(type:string):string;
   photoThumbnailUrl(photo:WebsitePhoto|null|undefined):string;
   showToast?(message:string,kind?:string):void;
   safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;

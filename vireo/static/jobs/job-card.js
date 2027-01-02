@@ -30,6 +30,9 @@ import {
 
 /** @param {JobsRow} job */ function renderJobControls(job) {
   var html = renderRunNext(job);
+  if (job.status === 'queued' && job.origin !== 'system' && !job.parent_job_id) {
+    html += '<button class="btn-pause" data-job-timing="' + escapeAttr(job.id) + '">When to start</button>';
+  }
   if (job.pausable && job.cancellable !== false && job.status === 'running') {
     html += '<button class="btn-pause" data-pause-job="' + escapeAttr(job.id) + '">Pause</button>';
   } else if (job.pausable && job.status === 'pausing') {
@@ -92,7 +95,11 @@ function renderCardHeader(job, options, isLive) {
     : controls;
   html += '</div>';
   const waiting = isLive ? waitingText(job) : '';
-  if (waiting) html += '<div class="job-turn-note">' + escapeHtml(waiting) + '</div>';
+  if (waiting) {
+    const prerequisite = job.queue_gate?.after;
+    const link = prerequisite ? ' <a href="/jobs?job=' + encodeURIComponent(prerequisite) + '">View prerequisite</a>' : '';
+    html += '<div class="job-turn-note">' + escapeHtml(waiting) + link + '</div>';
+  }
   if (isLive && (job.control_unavailable_reason || (!job.pausable && job.pause_unavailable_reason))) {
     html += '<div class="job-pause-banner">' + escapeHtml(job.control_unavailable_reason || job.pause_unavailable_reason) + '</div>';
   }

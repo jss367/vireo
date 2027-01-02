@@ -186,6 +186,17 @@
     </select>
 
     <p id="publishPrivacy" class="modal-hint" aria-live="polite"></p>
+    <div id="publishTiming" hidden>
+      <label for="publishAfter" class="modal-label">When to publish</label>
+      <select id="publishAfter" class="modal-input"><option value="">Publish now</option></select>
+      <div id="publishFollowUps" hidden>
+        <p class="modal-hint">After the selected job succeeds, Vireo will refresh the photo selection from this view using the settings above. The final photos and counts may change.</p>
+      </div>
+    </div>
+    <label class="publish-option">
+      <input id="publishReview" type="checkbox">
+      <span>Queue a full-library species review. Wait for me to inspect the exported website and approve the review in Jobs.</span>
+    </label>
     <div class="publish-preflight" id="publishPreflight" aria-live="polite">
       Calculating what will be published…
     </div>

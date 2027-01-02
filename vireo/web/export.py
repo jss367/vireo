@@ -28,6 +28,7 @@ from services import (
     site_front_page,
     site_source,
     website_contenders,
+    website_queue,
 )
 from services.photo_versions import export_version_options
 from source_volumes import SourceVolumes
@@ -1137,6 +1138,56 @@ def create_export_blueprint(
             return json_error(str(exc))
         return jsonify(website_contenders.choose(db, checked.unmeasured_moments))
 
+    def _refresh_site_selection(
+        db: Database, body: JsonDict, options: JsonDict, folder: str, checkpoint: Callable[[], None],
+    ) -> tuple[list[int], list[JsonDict], FrontPage | None]:
+        """Recompute the authorized view once, then freeze it for the normal publish checks."""
+        if os.path.realpath(options["destination"]) != folder:
+            raise ValueError("The destination folder changed. Choose the website folder again.")
+        site_source.protect_destination(db, folder, body["library_source"])
+        library_sources.reserve_output(db, folder)
+        summary, members = site_source.resolve(db, body)
+        if not members:
+            raise ValueError("No photos are ready in the saved view. Check the Website page.")
+        rules = site_source.view_rules(db, body)
+        front_page = site_front_page.chosen(db, options)
+        body["source_token"] = summary["source_token"]
+        site_source.bind(db, members, launch=body)
+        checked = SelectionReview(db, checkpoint)
+        life_list, highlights = _build_publish_site_payloads(
+            db, options, checked, rules=rules, front_page=front_page,
+        )
+        if not _publish_site_photo_ids(life_list, highlights):
+            raise ValueError("No photos are ready in the saved view. Check the Website page.")
+        if options.get("species_preset"):
+            body["selection_token"] = _selection_token(life_list, highlights)
+        return members, rules, front_page
+
+    def _submit_publication(
+        ctx: JobLaunch, work: Callable[[JobDict], JsonDict], job_config: JsonDict, body: JsonDict, folder: str,
+    ) -> ResponseReturnValue:
+        after = body.get("after_job")
+        if not after:
+            job_id = ctx.start_job("publish-site", work, pausable=True, config=job_config)
+        else:
+            try:
+                job_id, joined, existing = ctx.runner.start_singleton(
+                    "publish-site", work, singleton_key=folder, workspace_id=ctx.workspace_id,
+                    pausable=True, config=job_config, after_job=after,
+                )
+            except ValueError as exc:
+                return json_error(str(exc), 409)
+            if joined:
+                assert existing is not None
+                if existing["config"] != job_config or (existing.get("queue_gate") or {}).get("after") != after:
+                    return json_error("This folder already has a website export. Check Queue in Jobs.", 409)
+                return jsonify(job_id=job_id, queued=True)
+        if body.get("review_after_inspection"):
+            website_queue.remember(get_db(), job_id, folder)
+        if (ctx.runner.get(job_id) or {}).get("status") == "queued":
+            return jsonify(job_id=job_id, queued=True)
+        return jsonify(job_id=job_id)
+
     @blueprint.route("/api/jobs/publish-site", methods=["POST"])
     @background_job
     def api_job_publish_site(ctx: JobLaunch) -> ResponseReturnValue:
@@ -1146,7 +1197,20 @@ def create_export_blueprint(
         if error:
             return json_error(error)
         assert isinstance(body, dict)
-
+        after = body.get("after_job")
+        if after is not None and (not isinstance(after, str) or not after or after == "hold"):
+            return json_error("Choose a prerequisite job.")
+        if after:
+            parent = ctx.runner.get(after)
+            if (not parent or parent.get("ephemeral") or parent.get("workspace_id") != ctx.workspace_id
+                    or parent["status"] in ("failed", "cancelled")):
+                return json_error("Choose an available job in this library.", 409)
+        if not isinstance(body.get("review_after_inspection", False), bool):
+            return json_error("Choose whether to review the full library.")
+        if after and (body.get("refresh_selection") is not True or not isinstance(body.get("library_source"), dict)):
+            return json_error("Choose a view and allow Vireo to refresh its photo selection after the job succeeds.")
+        if (after or body.get("review_after_inspection")) and request.headers.get("X-Vireo-Review"):
+            return json_error("Open Website outside the Library review to queue follow-ups.", 409)
         destination = options["destination"]
         db = get_db()
         try:
@@ -1157,12 +1221,27 @@ def create_export_blueprint(
             library_sources.reserve_output(db, destination)
         except ValueError as exc:
             return json_error(str(exc))
+        return _launch_publication(ctx, body, options, members, rules, front_page)
+
+    def _launch_publication(
+        ctx: JobLaunch, body: JsonDict, options: JsonDict, members: list[int] | None,
+        rules: list[JsonDict], front_page: FrontPage | None,
+    ) -> ResponseReturnValue:
+        destination = options["destination"]
+        folder = os.path.realpath(destination)
+        db = get_db()
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         wc_max_size = config_value(db.get_effective_config(cfg.load()), "working_copy_max_size")
 
         def work(job: JobDict) -> JsonDict:
+            nonlocal members, rules, front_page
             with ctx.thread_db() as thread_db:
-                site_source.bind(thread_db, members, launch=body)
+                if body.get("after_job"):
+                    members, rules, front_page = _refresh_site_selection(
+                        thread_db, body, options, folder, lambda: ctx.checkpoint(job),
+                    )
+                else:
+                    site_source.bind(thread_db, members, launch=body)
                 return _publish_or_list_problems(publish, job, thread_db)
 
         def publish(job: JobDict, thread_db: Database, updating: str) -> JsonDict:
@@ -1238,7 +1317,10 @@ def create_export_blueprint(
 
         # Persist the scope for replay, but require a new preview token.
         job_config = {**options, "library_source": body["library_source"]} if members is not None else options
-        return ctx.start("publish-site", work, pausable=True, config=job_config)
+        if body.get("after_job"):
+            members = None  # The queue keeps the view, without retaining a library-sized list.
+            job_config["review_after_inspection"] = body.get("review_after_inspection", False)
+        return _submit_publication(ctx, work, job_config, body, folder)
 
     @blueprint.route("/api/jobs/<job_id>/published-site", methods=["POST"])
     def api_published_site_action(job_id: str) -> ResponseReturnValue:
@@ -1253,7 +1335,7 @@ def create_export_blueprint(
         action = body.get("action") if isinstance(body, dict) else None
         if action not in ("open", "reveal"):
             return json_error("action must be 'open' or 'reveal'")
-        job = get_runner().get(job_id)
+        job = get_runner().get(job_id) or website_queue.publication(get_db(), get_runner(), job_id)
         if not job or job.get("type") != "publish-site":
             return json_error("publish job not found", 404)
         result = job.get("result")

@@ -36,6 +36,7 @@ runs the selected process in the archive instead of staging.
 | `outcome.js` | Finished summaries, details and links. Only display server-authored prose. A recent iNaturalist comparison can reopen the standard review dialog with the original account, species and signed suggestion. |
 | `steps.js` | A job's step tree: progress bars, throughput and ETA, current file, errors, repair lists, and recent files |
 | `polling.js` | `fetchJobs()` (`/api/jobs`) and `fetchHistory()` (`/api/jobs/history`) |
+| `follow-ups.js` | Hold new jobs in this tab, change a queued job’s prerequisite, and inspect a website before approving a review |
 | `turns.js` | Jobs that wait for their turn: the Waiting status, the sentence on what a job waits for, and the Run next button |
 | `lineage.js` | Who started a job and what it follows: `groupOperations` (a root job with the follow-ups it started, at any depth), the "Started by Vireo" / "Following your Import" text, the repeat note for a system task's collapsed failures, and the origin filter |
 | `list.js` | The job list pane: the type, status and origin filters (`filteredHistory`, `applyFilters`), list items grouped by operation, the running badge, and the list click listener |
@@ -149,11 +150,36 @@ non-overlapping scheduled polls and automatic recovery in Chromium and WebKit.
 ## Queue
 
 The Jobs page separates the live rows in `/api/jobs` into Active and
-Queue. Queue includes Process runs with status `queued` and running jobs
+Queue. Queue includes jobs with status `queued` and running jobs
 with a nonempty `waiting_on` list. Paused jobs stay in Active. The two
 groups share the same selection and progress stream, so starting a job
 preserves its open detail pane. Process positions and comparison turns
 are independent. Each follows its own order from the runner.
+
+### Choosing when to start
+
+Select **Hold new jobs in this tab**, then submit work from its usual page.
+The navigation bar links back to Queue while this setting is on. Choose
+**When to start** on a queued job to release it, keep it on hold, or wait
+for another job. Turning the setting off leaves existing jobs alone.
+A successful prerequisite releases every job waiting for it. A failure,
+cancellation, or incomplete result leaves those jobs blocked. Choose a
+different prerequisite, release them explicitly, or cancel them.
+
+The tab sends `X-Vireo-Queue: hold` on same-origin POST requests. The runner
+applies it to user launches, including singleton jobs and Process runs.
+Automatic follow-ups, system tasks and temporary work keep their own timing.
+The hold applies after the launcher validates its request. A job still
+reserves its singleton and relevant library paths. It takes no worker or
+sleep assertion while queued. Resource limits still apply after release.
+
+`POST /api/jobs/<id>/queue` takes `{"after":"hold"}`, `{"after":null}`
+or `{"after":"<job id>"}`. Each job can have one direct prerequisite.
+The runner checks the library and rejects cycles under the same lock it
+uses for promotion. The `queue_gate` field explains the current wait.
+Queued work stays in this Vireo process when the tab closes. Restarting
+Vireo stops it and leaves a record in History. An update cannot release a
+hold or bypass an unfinished dependency by restarting the job.
 
 ### Sharing a plan from another service
 

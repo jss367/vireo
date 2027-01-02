@@ -369,6 +369,41 @@ export async function browsePublishDest() {
   publishFolderBrowser().open('destination');
 }
 
+/** Choose one exact live job in this library. */
+export async function loadPublishTiming() {
+  const picker = /** @type {HTMLSelectElement} */ (document.getElementById('publishAfter'));
+  /** @type {{active:{type:string,id:string,workspace_id:number,status:string,started_at:string,ephemeral?:boolean,config?:{collection_name?:string}}[],active_workspace_id:number}} */
+  const jobs = await safeFetch('/api/jobs', {}, {toast:false});
+  for (const job of jobs.active) {
+    if (job.ephemeral || job.workspace_id !== jobs.active_workspace_id ||
+        !['queued','running','pausing','paused'].includes(job.status)) continue;
+    const name = job.config?.collection_name || window.formatJobType?.(job.type) || job.type;
+    picker.add(new Option('After ' + name + ' · ' + new Date(job.started_at).toLocaleString(), job.id));
+  }
+  const timing = /** @type {HTMLElement} */ (document.getElementById('publishTiming'));
+  function updateTiming() {
+    const hold = document.getElementById('queueModeLink')?.hidden === false;
+    timing.hidden = picker.options.length < 2 && !hold;
+    const first = picker.options.item(0);
+    if (first) first.textContent = hold ? 'Keep on hold' : 'Publish now';
+    const followUps = /** @type {HTMLElement} */ (document.getElementById('publishFollowUps'));
+    const submit = /** @type {HTMLButtonElement} */ (document.getElementById('publishSubmitBtn'));
+    followUps.hidden = !picker.value;
+    submit.textContent = picker.value || hold ? 'Queue website export' : 'Publish';
+  }
+  window.addEventListener('pageshow', updateTiming);
+  picker.addEventListener('change', updateTiming);
+  updateTiming();
+}
+
+function showQueuedWebsite() {
+  setPublishStatus('Website export queued. Manage it in Jobs.');
+  const link = /** @type {HTMLAnchorElement} */ (document.getElementById('publishCheckJob'));
+  link.href = '/jobs?view=queue';
+  link.textContent = 'Open queue';
+  link.hidden = false;
+}
+
 export async function startPublishSite() {
   var dest = /** @type {HTMLInputElement} */ (document.getElementById('publishDest')).value.trim();
   var status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
@@ -387,25 +422,37 @@ export async function startPublishSite() {
   }
   btn.disabled = true;
   state.publishJob = null;
-  setPublishStatus('Starting publish…');
+  const prerequisite = /** @type {HTMLSelectElement} */ (document.getElementById('publishAfter'))?.value;
+  setPublishStatus(prerequisite ? 'Queuing website export…' : 'Starting publish…');
   const started = Date.now();
   jobLink('publishCheckJob', 'publish-site');
   try {
     var publishOptions = publishRequestOptions();
     publishOptions.destination = dest;
     if (publishOptions.species_preset) publishOptions.selection_token = selectionToken;
-    /** @type {{job_id:string}} */ var data = await safeFetch('/api/jobs/publish-site', {
+    const review = /** @type {HTMLInputElement} */ (document.getElementById('publishReview'));
+    /** @type {{job_id:string; queued?:boolean}} */ var data = await safeFetch('/api/jobs/publish-site', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({...publishOptions,...sourceRequest()}),
+      body: JSON.stringify({...publishOptions, ...sourceRequest(),
+        ...(prerequisite ? {after_job:prerequisite, refresh_selection:true} : {}),
+        ...(review?.checked ? {review_after_inspection:true} : {})}),
     });
     if (!data?.job_id) throw new Error('Missing job id.');
+    if (data.queued) {
+      showQueuedWebsite();
+      return;
+    }
     jobLink('publishCheckJob', 'publish-site', data.job_id);
     var job = {id: data.job_id, done: false};
     state.publishJob = job;
     setPublishStatus('Publishing…');
     followPublishJob(job);
   } catch (error) {
+    if (prerequisite) {
+      setPublishStatus(error instanceof Error ? error.message : 'Check the queue in Jobs.');
+      return;
+    }
     const code = Number(/** @type {{status?: number}} */ (error)?.status);
     if (code >= 400 && code < 500 && code !== 408) {
       setPublishStatus('Could not start publishing: ' + (error instanceof Error ? error.message : String(error)));
