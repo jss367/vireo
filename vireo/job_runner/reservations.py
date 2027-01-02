@@ -249,12 +249,16 @@ class WorkspaceReservations:
         active = self._active_locked(workspace_id)
         return bool(active) and all(j.get("yields_turn") for j in active)
 
-    def _active_locked(self, workspace_id):
-        """Live jobs that a new transfer has to wait for."""
+    def _active_locked(self, workspace_id, parked=False):
+        """Live jobs that a new transfer has to wait for.
+
+        ``parked`` adds the jobs parked between items. Those watch for a
+        transfer before they go on, but not for a synchronous edit.
+        """
         return [j for j in self._jobs.values()
                 if j.get("workspace_id") == workspace_id
                 and j.get("status") in ("running", "queued", "pausing", "paused")
-                and j.get("blocks_local_transitions", True) and not j.get("parked")]
+                and j.get("blocks_local_transitions", True) and (parked or not j.get("parked"))]
 
     def _transfer_blockers_locked(self, workspace_id, jobs):
         """Name what a waiting transfer waits for, as one phrase.
@@ -302,7 +306,7 @@ class WorkspaceReservations:
                  if edit else "Wait for {blockers} to finish before starting another job or change in this library."),
                 [], [exclusive_holder],
             )
-        active = self._active_locked(workspace_id)
+        active = self._active_locked(workspace_id, parked=mutation_label is not None)
         transfers = [j for j in active if j.get("exclusive_workspace")]
         conflict = None if defer_transfer_check else transfer_conflict(transfers, paths)
         if conflict is not None:

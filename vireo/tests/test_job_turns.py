@@ -105,6 +105,18 @@ def test_paused_long_job_does_not_hold_up_a_transfer(runner):
     loop.stop.set()
 
 
+def test_parked_job_still_refuses_an_exclusive_edit(runner):
+    """A parked job can go on at any moment, in the middle of the edit."""
+    loop = Loop(runner)
+    assert loop.entered.wait(WAIT)
+    assert runner.pause_job(loop.id)
+    wait_for(lambda: runner.get(loop.id).get("parked"))
+    with pytest.raises(WorkspaceBusyError), runner.workspace_mutation(1, exclusive=True):
+        pass
+    assert runner.resume_job(loop.id)
+    loop.stop.set()
+
+
 def test_paused_transfer_releases_the_jobs_that_stepped_aside(runner):
     loop = Loop(runner)
     release, started, held = threading.Event(), threading.Event(), threading.Event()
