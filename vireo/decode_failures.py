@@ -12,7 +12,7 @@ import logging
 import os
 
 import volume_reachability
-from image_loader import RAW_EXTENSIONS, embedded_preview
+from image_loader import NEAR_FULL_PREVIEW, RAW_EXTENSIONS, embedded_preview
 from PIL import Image
 
 log = logging.getLogger(__name__)
@@ -48,9 +48,12 @@ def decode_failure_is_lasting(path, expected_size=None):
     decoded = _decoded_size(path, data)
     if decoded is None:
         return True
-    expected = max(expected_size) if expected_size and all(expected_size) else 0
-    if max(decoded) < expected * 0.99:
-        return True
+    if expected_size and all(expected_size):
+        # Sorted, because either size may be turned on its side. Both edges
+        # count: a preview cropped to another shape can match the long one.
+        edges = zip(sorted(decoded), sorted(expected_size), strict=True)
+        if any(edge < expected * NEAR_FULL_PREVIEW for edge, expected in edges):
+            return True
     log.info("%s decodes after an earlier failed read; not marked as unreadable", path)
     return False
 

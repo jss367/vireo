@@ -126,6 +126,9 @@ def test_an_embedded_preview_counts_unless_a_full_size_image_was_needed(tmp_path
     decoder.size, decoder.preview = None, (1620, 1080)
     assert not decode_failures.decode_failure_is_lasting(path)
     assert decode_failures.decode_failure_is_lasting(path, (6000, 4000))
+    # A 16:9 preview of a 3:2 sensor is full size along one edge only.
+    decoder.preview = (6000, 3376)
+    assert decode_failures.decode_failure_is_lasting(path, (6000, 4000))
     decoder.preview = None
     assert decode_failures.decode_failure_is_lasting(path)
     # The sensor can be a few pixels larger or smaller than the catalog says.
