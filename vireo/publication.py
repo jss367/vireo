@@ -690,8 +690,7 @@ class Publication:
                     break
                 consider({**alternate, "crop": crop}, reference, framed)
                 if best is not plain and looks["best"].score < toned.score:
-                    best = plain
-                    break
+                    best, threshold = plain, minimum
             if best is plain and toned and toned.score > framed.score:
                 return tone
         return best

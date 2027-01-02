@@ -230,6 +230,26 @@ def test_a_gentler_tone_keeps_the_crop_when_the_best_tone_washes_it_out(monkeypa
     assert renders.call_count == 5
 
 
+def test_every_tone_that_passed_gets_a_turn_on_the_crop(monkeypatch):
+    run = _fake_run(monkeypatch)
+    tones = [{"adjustments": {"exposure": value}} for value in (2.4, 1.2, .4)]
+    with Image.new("RGB", (400, 300), "gray") as image:
+        dark = replace(measure_edit(image, BOX), middle=40.)
+    original, larger = Appearance(.5, 500, 0, 1), Appearance(.6, 500, 0, 1)
+    full, closer = (replace(original, score=.65), replace(original, score=.55)), larger
+    renders = Mock(side_effect=[
+        (full[0], replace(dark, middle=110.)), (full[1], replace(dark, middle=70.)),
+        (full[1], replace(dark, middle=60.)), (closer, dark),
+        (replace(closer, clipping=.3), replace(dark, middle=110.)),
+        # The second tone edits the crop better but leaves the worse photo.
+        (replace(closer, score=.62), replace(dark, middle=70.)),
+        (replace(closer, score=.7), replace(dark, middle=60.)),
+    ])
+    monkeypatch.setattr(run, "_measure", renders)
+    winner = run._compare_edits({}, {}, BOX, original, dark, tones, CROP, None, None)
+    assert winner == {**tones[2], "crop": CROP}
+
+
 def test_native_focus_respects_eye_setting_confidence_and_region(monkeypatch):
     import keypoints
 

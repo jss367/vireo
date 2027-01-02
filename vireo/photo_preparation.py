@@ -13,7 +13,7 @@ from pathlib import Path
 
 from artifact_flight import atomic_write_bytes
 from edit_recipe import normalize_recipe
-from publication_quality import framed_subject
+from publication_quality import REVIEW_EVIDENCE, framed_subject
 from site_selections import _digest, _settings, catalog_inputs
 from sql_chunks import chunked
 
@@ -258,7 +258,8 @@ class PreparationCache:
             if row["stamp"] == _digest((settings, catalog, source)):
                 row = dict(row, stamp=self.stamps[pid])
                 if _render_change(checks, row.get("render"), recipe):
-                    row.pop("render", None)
+                    # A review's evidence was measured on that rendering.
+                    row = {k: v for k, v in row.items() if k != "render" and not k.startswith(REVIEW_EVIDENCE)}
                 self.records[str(pid)] = row
                 break
 

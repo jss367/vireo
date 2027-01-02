@@ -2084,6 +2084,24 @@ def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
     assert not _saved_crop_change(None, None)
 
 
+@pytest.mark.parametrize("recipe", [None, {"rotation": 90}])
+def test_a_render_change_also_drops_the_review_evidence_measured_on_it(recipe):
+    from photo_preparation import PreparationCache, _crop_change
+    from publication_quality import REVIEW_EVIDENCE
+    from site_selections import _digest
+
+    evidence = REVIEW_EVIDENCE + "5-Aves"
+    cache = object.__new__(PreparationCache)
+    cache.settings, cache.previous = "new", {"old": (_crop_change,)}
+    cache.inputs, cache.stamps, cache.hits = {}, {}, set()
+    cache.records = {"1": {"stamp": _digest(("old", "catalog", "source")), "sample": "kept",
+                           "render": {"override": None}, evidence: {"evidence": {}}}}
+    cache.register(1, "catalog", "source", recipe)
+    assert cache.get(1, "sample") == "kept"
+    for kind in ("render", evidence):
+        assert (cache.get(1, kind) is not None) == bool(recipe)
+
+
 @pytest.mark.parametrize("version", [5, 6, 7, 8, 9])
 def test_ranking_change_invalidates_older_publication_results(tmp_path, monkeypatch, version):
     import site_selections
@@ -2121,7 +2139,7 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
 
 @pytest.mark.parametrize(("version", "current", "reason"), [
     (4, 6, "exposure"), (5, 6, "background noise"), (10, 11, "exposure"), (11, 12, "exposure"),
-    (12, 13, "noise"),
+    (12, 13, "noise"), (14, 15, "crops"),
 ])
 def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, current, reason):
     import publication

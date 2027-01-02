@@ -15,6 +15,8 @@ from quality import compute_exposure_stats, compute_subject_detail
 from species_memberships import FRAME_SPANNING_EXTENT
 
 FULL = dict(x=0., y=0., w=1., h=1.)
+#: The start of every stored key that holds measurements of a photo's finished edit.
+REVIEW_EVIDENCE = "representative-"
 
 
 class Pose(IntEnum):
