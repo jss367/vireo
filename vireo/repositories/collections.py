@@ -67,6 +67,7 @@ from repositories.navigation import (
     place_condition,
     place_counts,
 )
+from repositories.photo_review import REJECTION_STATUS_SQL
 from repositories.photo_sql import (
     LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
     PHOTO_COLS,
@@ -3192,12 +3193,10 @@ class _RuleQueryBuilder:
         return None
 
     def _flag_rule(self, field, op, value, rule):
-        """NULL means unflagged for legacy rows (older ingests, undo
-        paths). Browse's inline filter already COALESCEs; the rule
-        engine must agree or the Unflagged chip silently drops
-        those rows once Browse moves onto this path.
+        """Raw flags keep saved views intact, including NULL as unflagged.
+        The separate rejection status narrows the set before counting and paging.
         """
-        col = "COALESCE(p.flag, 'none')"
+        col = REJECTION_STATUS_SQL if field == "rejection_status" else "COALESCE(p.flag, 'none')"
         if op in ("equals", "is"):
             return f"{col} = ?", [value]
         if op == "is not":
@@ -3764,6 +3763,7 @@ _LEAF_RULE_BUILDERS = {
     "keyword": _RuleQueryBuilder._keyword_rule,
     "folder": _RuleQueryBuilder._folder_rule,
     "flag": _RuleQueryBuilder._flag_rule,
+    "rejection_status": _RuleQueryBuilder._flag_rule,
     "color_label": _RuleQueryBuilder._color_label_rule,
     "has_species": _RuleQueryBuilder._has_species_rule,
     "species_count": _RuleQueryBuilder._species_count_rule,

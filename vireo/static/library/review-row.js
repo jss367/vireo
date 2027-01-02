@@ -49,10 +49,15 @@ export function reviewRow(change) {
   // A write that finished is newer than a detail response still in flight.
   const written = new Set(/** @type {string[]} */ ([]));
   let ready = false;
+  let suggested = false;
   /** @param {string} value */
   const flag = value => button(value === 'flagged' ? 'Pick' : 'Reject',
-    () => change({action:'flag', value:shown.flag === value ? 'none' : value}), value === 'flagged' ? 'lv-pick' : 'lv-reject');
+    () => change({action:'flag', value:shown.flag === value && !suggested ? 'none' : value}),
+    value === 'flagged' ? 'lv-pick' : 'lv-reject');
   const pick = flag('flagged'), reject = flag('rejected');
+  const clear = button('Suggested reject ×', () => change({action:'flag', value:'none'}), 'lv-suggested-reject');
+  clear.title = hint('Clear suggested reject','unflag');
+  clear.setAttribute('aria-label','Clear suggested reject');
   const stars = [1,2,3,4,5].map(n => {
     const star = button('★', () => change({action:'rating', value:shown.rating === n ? 0 : n}));
     star.setAttribute('aria-label', n === 1 ? '1 star' : n + ' stars');
@@ -65,13 +70,16 @@ export function reviewRow(change) {
     return label;
   });
   const row = node('div','','lv-review');
-  row.append(group('lv-flags','Flag',[pick,reject]), group('lv-stars','Rating',stars),
+  row.append(group('lv-flags','Flag',[pick,reject,clear]), group('lv-stars','Rating',stars),
     group('lv-labels','Color label',labels));
 
   function draw() {
     for (const control of row.querySelectorAll('button')) control.disabled = !ready;
     reflect(pick, shown.flag === 'flagged', shown.flag === 'flagged' ? hint('Clear flag','unflag') : hint('Pick','flag'));
-    reflect(reject, shown.flag === 'rejected', shown.flag === 'rejected' ? hint('Clear flag','unflag') : hint('Reject','reject'));
+    clear.hidden = !suggested;
+    reject.textContent = suggested ? 'Confirm reject' : 'Reject';
+    const rejected = shown.flag === 'rejected' && !suggested;
+    reflect(reject, rejected, rejected ? hint('Clear flag','unflag') : hint(reject.textContent,'reject'));
     stars.forEach((star, i) => {
       const n = i + 1, current = shown.rating === n;
       star.classList.toggle('lv-on', n <= (shown.rating || 0));
@@ -90,12 +98,14 @@ export function reviewRow(change) {
     fill(data) {
       const read = {rating:Number(data.rating) || 0, flag:data.flag || 'none', color_label:data.color_label || ''};
       for (const field of fields) if (!written.has(field)) Object.assign(shown,{[field]:read[field]});
+      if (!written.has('flag')) suggested = read.flag === 'rejected' && data.rejection_status === 'suggested';
       ready = true;
       draw();
     },
     // A write for this photo finished.
     saved({action, value}) {
       Object.assign(shown,{[action]:value});
+      if (action === 'flag') suggested = false;
       written.add(action);
       draw();
     },

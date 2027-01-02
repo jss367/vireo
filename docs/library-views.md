@@ -101,7 +101,9 @@ Press **?** to see the active view’s shortcuts and what they affect. Search by
 
 **P**, **X** and **U** work on photos. In a burst, Review queues, or Cull, check the staged decisions before applying them. **Identify** uses **A** to accept, **R** to reject and **S** to skip a prediction on the highlighted card. An older profile may still use **X** to reject predictions.
 
-With the **Flag** card field on, look for a green flag labeled **Picked** or a red X labeled **Rejected** below the thumbnail. Unflagged photos have no badge. The viewer uses the same colors for the active **Pick** and **Reject** buttons.
+With the **Flag** card field on, **Picked** has a green flag and **Rejected** has a red X. A dashed amber **Suggested reject** badge means the photo has a reject flag without a recorded confirmation from you. This includes flags set by an assistant and older flags whose source is unknown. Unflagged photos have no badge.
+
+Choose **All rejects** to see both kinds together. To see just one kind, open **Filters → Rejection status** and choose **Suggested rejects** or **Confirmed rejects**. In the viewer, select **Confirm reject** to accept a suggestion or the **×** on **Suggested reject** to clear it. You can also press **X** to confirm or **U** to clear.
 
 Badges over a thumbnail mark virtual copies, photos submitted to iNaturalist, the **Best of all time** photo for a species, photos marked **No wildlife** and RAW and JPEG pairs. A pair badge names the file on screen first. After a visual search, a badge also shows how closely the photo matches. Badges stay on whichever card fields you choose, and each frame of an open stack shows its own.
 

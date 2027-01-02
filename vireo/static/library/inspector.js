@@ -10,7 +10,7 @@ import {inlinePredictions} from './predictions.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {(action:string, keywordType?:string)=>void} Saved */
 /** @typedef {import('./inspector-tags.js').Selection & {editable:boolean, revision:string, photo:Data|null, gps:LibraryGps|null, anchor_gps?:LibraryGps, anchor_name?:string,
- *  ratings:number[], flags:string[], colors:string[], wildlife_excluded:number}} Metadata */
+ *  ratings:number[], flags:string[], rejection_statuses:string[], colors:string[], wildlife_excluded:number}} Metadata */
 /** @typedef {import('./inspector-tags.js').Save} Save */
 
 const pane = el('libraryInspector');
@@ -134,12 +134,15 @@ function markControls(parent, data, save) {
   function control(name, action, options, values) {
     const label = node('label',name);
     const field = select(name,options);
-    if (values.length > 1) {
-      const mixed = new Option('Mixed','mixed');
+    const suggested = action === 'flag' && values.length === 1 &&
+      data.rejection_statuses.length === 1 && data.rejection_statuses[0] === 'suggested';
+    const multiple = values.length > 1 || (action === 'flag' && data.rejection_statuses.length > 1);
+    if (multiple || suggested) {
+      const mixed = new Option(suggested ? 'Suggested reject' : 'Mixed','mixed');
       mixed.disabled = true;
       field.add(mixed);
     }
-    const initial = values.length > 1 ? 'mixed' : String(values[0]);
+    const initial = multiple || suggested ? 'mixed' : String(values[0]);
     field.value = initial;
     field.addEventListener('change', () => {
       const value = field.value;

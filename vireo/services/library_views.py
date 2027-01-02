@@ -259,6 +259,7 @@ class ResolvedView:
         self.browse_rules(ids)
         db = self.db
         targets = db.library.selection_targets(ids)
+        db.library.attach_rejection_status(targets)
         labels = db.photo_labels.get_for_photos(ids)
         revision, mark_revision, keywords, unlocated, excluded = selection_metadata(db, ids)
         places = [tag for tag in keywords if tag["type"] == "location"]
@@ -275,6 +276,7 @@ class ResolvedView:
             gps=db.library.photo_point(ids[0]) if len(ids) == 1 else None,
             ratings=sorted({row["rating"] or 0 for row in targets}),
             flags=sorted({row["flag"] or "none" for row in targets}),
+            rejection_statuses=sorted({row["rejection_status"] for row in targets if row["flag"] == "rejected"}),
             colors=sorted({labels.get(pid, "") for pid in ids}),
             keywords=keywords, unlocated=len(unlocated), wildlife_excluded=excluded,
             revision=revision, mark_revision=mark_revision,

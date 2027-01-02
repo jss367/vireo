@@ -11,6 +11,16 @@ from collections.abc import Collection, Iterable, Iterator
 
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 
+# A matching live row with no attribution to another actor is the evidence
+# of a photographer's choice. Missing attribution stays unconfirmed in both
+# Cull and Library, even for flags imported from an older catalog.
+_MANUAL_FLAG = "a.photo_id IS NOT NULL AND a.source IS NULL AND a.reason IS NULL"
+REJECTION_STATUS_SQL = f"""CASE
+    WHEN p.flag IS NOT 'rejected' THEN ''
+    WHEN EXISTS (SELECT 1 FROM current_flag_attribution a
+                 WHERE a.photo_id=p.id AND a.flag IS p.flag AND {_MANUAL_FLAG})
+    THEN 'confirmed' ELSE 'suggested' END"""
+
 
 def remap_flag_attribution_keepers(conn: sqlite3.Connection, mapping: dict[int, int | None]) -> None:
     """Point rejects at the photo that absorbed their keeper when catalog photos merge.
@@ -163,12 +173,12 @@ class PhotoReviewRepository:
         if self.workspace_id is None:
             raise RuntimeError("Catalog unavailable")
         changed = self.conn.execute(
-            """UPDATE photos SET flag='flagged', working_copy_evicted_mtime=NULL WHERE id=? AND (flag='none' OR flag IS NULL)
+            f"""UPDATE photos SET flag='flagged', working_copy_evicted_mtime=NULL WHERE id=? AND (flag='none' OR flag IS NULL)
                AND EXISTS (SELECT 1 FROM photo_workspace_visibility
                            WHERE photo_id=photos.id AND workspace_id=?)
                AND NOT EXISTS (SELECT 1 FROM current_flag_attribution a
                                WHERE a.photo_id=photos.id AND a.flag IS photos.flag
-                                 AND a.source IS NULL AND a.reason IS NULL)""",
+                                 AND {_MANUAL_FLAG})""",
             (photo_id, self.workspace_id),
         ).rowcount
         return bool(changed)
@@ -317,9 +327,7 @@ class PhotoReviewRepository:
             placeholders = ",".join("?" for _ in chunk)
             rows = self.conn.execute(
                 f"""SELECT p.id, p.flag,
-                    CASE WHEN a.photo_id IS NOT NULL
-                              AND a.source IS NULL AND a.reason IS NULL
-                         THEN p.flag END AS confirmed_flag,
+                    CASE WHEN {_MANUAL_FLAG} THEN p.flag END AS confirmed_flag,
                     CASE WHEN a.workspace_id=? THEN a.source END AS flag_source,
                     CASE WHEN a.workspace_id=? THEN a.reason END AS flag_reason,
                     a.keeper_photo_id, k.filename AS keeper_filename, a.comparison,

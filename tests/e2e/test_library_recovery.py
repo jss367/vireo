@@ -366,7 +366,7 @@ def test_folder_health_refreshes_offline_status_without_interrupting_viewer(live
 
 def test_empty_reject_filter_can_be_cleared_and_missing_species_is_scoped(live_server, page):
     cards = _home(live_server, page)
-    add_filter(page, "Rejected")
+    add_filter(page, "All rejects")
     expect(page.locator(".lv-empty")).to_contain_text("No matching photos")
     page.locator(".lv-empty").get_by_role("button", name="Show all photos").click()
     expect(cards).to_have_count(5)
