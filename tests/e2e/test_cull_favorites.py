@@ -880,10 +880,21 @@ def test_compare_pan_and_actual_size_survive_reject_and_navigation(live_server, 
 def test_compare_retains_detail_while_originals_change_or_fail(live_server, page):
     _compare_frames(page)
     delayed = []
+    previews, originals = [], []
     page.route('**/photos/8/original', lambda route: delayed.append(route))
-    smaller = _frame(2400)
-    page.route('**/photos/9/original', lambda route: route.fulfill(content_type='image/jpeg', body=smaller))
+    page.route('**/photos/9/full', lambda route: previews.append(route))
+    page.route('**/photos/9/original', lambda route: originals.append(route))
     _open(page, live_server)
+    _card(page, 1).get_by_role('button', name='Select reference:', exact=False).click()
+    page.evaluate("""() => {
+        const decode = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = function() {
+            if (this.id === 'browseCompareImgB' && this.src.endsWith('/9/full')) {
+                window.decodingNextPreview = true;
+            }
+            return decode.call(this);
+        };
+    }""")
     _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
     badges = page.locator('.browse-compare-zoom-badge')
     right = page.locator('#browseCompareImgB')
@@ -891,8 +902,18 @@ def test_compare_retains_detail_while_originals_change_or_fail(live_server, page
     with page.expect_request('**/photos/8/original'):
         controls.get_by_role('button', name='200%').click()
     expect(badges).to_have_text(['200%', 'Loading original…'])
-    page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True).click()
+    reject = page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True)
+    with page.expect_request('**/photos/9/full'), page.expect_request('**/photos/9/original'):
+        reject.click()
     expect(right).to_have_attribute('data-photo-id', '9')
+    page.wait_for_function('window.decodingNextPreview')
+    expect(right).to_be_hidden()
+    expect(reject).to_be_disabled()
+    originals[0].fulfill(content_type='image/jpeg', body=_frame(2400))
+    expect(right).to_be_visible()
+    expect(reject).to_be_enabled()
+    expect(page.locator('#cullCompareStatusB')).to_be_empty()
+    previews[0].abort()
     expect(badges).to_have_text(['200%', '200%'])
     delayed[0].fulfill(content_type='image/jpeg', body=_frame(3600))
     page.set_viewport_size({'width': 992, 'height': 700})
@@ -905,3 +926,27 @@ def test_compare_retains_detail_while_originals_change_or_fail(live_server, page
     page.get_by_label('Favorite reference').select_option('2')
     expect(badges).to_have_text(['Preview only', '232%'])
     expect(page.locator('#browseCompareImgA')).to_have_attribute('src', '/photos/2/full')
+    reject.click()
+    assert page.evaluate('cullState.cullRejectKeepers') == {'8': 1, '9': 2}
+
+
+def test_compare_preview_keeps_native_zoom_while_original_is_pending(live_server, page):
+    _compare_frames(page)
+    originals = []
+    page.route('**/photos/9/original', lambda route: originals.append(route))
+    results = _results()
+    results['photos'][8].update(width=3600, height=2400)
+    _open(page, live_server, results)
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    page.get_by_role('group', name='Linked zoom').get_by_role('button', name='200%').click()
+    expect(page.locator('#browseCompareZoomB')).to_have_text('200%')
+
+    with page.expect_request('**/photos/9/original'):
+        page.locator('#browseCompareNext').click()
+    right = page.locator('#browseCompareImgB')
+    expect(right).to_have_attribute('src', '/photos/9/full')
+    expect(right).to_be_visible()
+    expect(page.locator('#browseCompareZoomB')).to_have_text('Loading original…')
+    expect(page.locator('.cull-compare-actions').get_by_role('button', name='Reject', exact=True)).to_be_enabled()
+    assert right.bounding_box()['width'] * page.evaluate('devicePixelRatio') == pytest.approx(7200, abs=0.1)
+    originals[0].fulfill(content_type='image/jpeg', body=_frame(3600))

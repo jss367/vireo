@@ -492,9 +492,15 @@ function prepareCullPane(side, id) {
   }
   /** @param {() => boolean} current */
   return async function reveal(current) {
-    const decoded = await image.decode().then(() => true, () => false);
-    if (!current()) return false;
-    if (!decoded || image.dataset.photoId !== String(id)) {
+    let decoded;
+    let source;
+    do {
+      source = image.src;
+      decoded = await image.decode().then(() => true, () => false);
+      if (!current() || image.dataset.photoId !== String(id)) return false;
+      // At retained zoom the original can replace the preview during decode.
+    } while (source !== image.src);
+    if (!decoded) {
       image.hidden = true;
       badge.hidden = true;
       // WebKit can reuse a failed load when the same URL is assigned again.
@@ -503,7 +509,11 @@ function prepareCullPane(side, id) {
       const retry = document.createElement('button');
       retry.className = 'browse-compare-btn';
       retry.textContent = 'Try again';
-      retry.addEventListener('click', renderCullComparison);
+      retry.addEventListener('click', () => {
+        // Force the viewer to assign a source even if it had loaded an original.
+        delete image.dataset.originalLoaded;
+        renderCullComparison();
+      });
       status.append(retry);
       return false;
     }
