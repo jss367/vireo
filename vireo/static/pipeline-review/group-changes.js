@@ -643,7 +643,9 @@ export function bindGroupReviewKeyboard() {
         }
         return;
       }
-      if (!grmState?.seeded && e.key !== 'Escape') return;
+      // Keys stage decisions while the saved flags load, as the buttons do.
+      // Seeding keeps them, and Apply stays disabled until it finishes.
+      if (!grmState) return;
       handleBurstKey(e, {
         close: closeGroupReview, step: stepBurstFrame, layout: showBurstLayout, eyes: grmToggleEyeAlign,
         zoom: grmToggleLoupeOneToOne, remove: grmRemoveFromGroup,

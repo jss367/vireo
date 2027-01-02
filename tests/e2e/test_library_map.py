@@ -302,7 +302,7 @@ def test_map_round_trip_preserves_temporarily_hidden_panels(live_server, page):
     _open(live_server, page, "browse")
     expect(page.locator("#libraryInspector")).to_be_visible()
     page.locator(".lv-card").first.locator("img").click()
-    page.keyboard.press("Tab")
+    page.keyboard.press("h")
     expect(page.locator("#librarySidebar")).to_be_hidden()
     page.locator("#navOverflowBtn").click()
     page.locator("#navPageSearch").fill("Map")

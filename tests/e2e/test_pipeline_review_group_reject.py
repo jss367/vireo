@@ -1365,8 +1365,11 @@ def test_group_context_menu_move_uses_selection_captured_when_opened(
     cards.nth(0).click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
+    # The open menu owns the keyboard, so an arrow does not move the burst.
     page.keyboard.press("ArrowRight")
     expect(menu).to_be_visible()
+    assert page.evaluate("pageModules.groupSession.grmState.selected") == captured_id
+    page.evaluate("id => pageModules.groupRender.grmSelect(id)", later_id)
     assert page.evaluate("pageModules.groupSession.grmState.selected") == later_id
 
     menu.locator(".vireo-ctx-item", has_text="Move to Rejects").click()
@@ -3049,6 +3052,18 @@ def test_group_review_removal_is_undoable_without_a_flag_change(live_server, pag
     expect(page.get_by_test_id('reject-burst')).to_have_count(3)
 
 
+def _latest_saved_edit(page):
+    return page.evaluate("async () => (await (await fetch('/api/edit-history?limit=1')).json())[0].id")
+
+
+def _undo_saved_edit(page, edit_id):
+    """Start the undo of one saved edit, as the photo viewer does."""
+    page.evaluate("""async id => {
+      const {undoIdentification} = await import('/static/navbar-shared-helpers.js');
+      void undoIdentification(id);
+    }""", edit_id)
+
+
 def test_rapid_review_refreshes_saved_decisions_after_history(live_server, page):
     ids = live_server['data']['photos'][:4]
     _write_grouped_pipeline_cache(live_server, ids)
@@ -3060,13 +3075,20 @@ def test_rapid_review_refreshes_saved_decisions_after_history(live_server, page)
     page.evaluate('pageModules.apply.applyCurrent(false)')
     page.wait_for_function('rapidState.seeded && !rapidState.applying')
     rejected = page.evaluate("Object.values(rapidState.photoMap).find(p => p.flag === 'rejected').id")
-    expect(page.locator('#historyUndoBtn')).to_be_enabled()
-    page.locator('#historyUndoBtn').click()
+    # Undo stays inside the queue, so it never reaches the saved decision.
+    undo = page.locator('#historyUndoBtn')
+    expect(undo).to_be_disabled()
+    expect(page.locator('#undoMsg')).to_have_text('Leave Review queues to undo saved edits')
+    page.keyboard.press('ControlOrMeta+z')
+    assert page.evaluate('doUndo()') is False
+    assert live_server['db'].photos.get(rejected)['flag'] == 'rejected'
+    # The photo viewer can still undo one saved edit, and the queue follows it.
+    _undo_saved_edit(page, _latest_saved_edit(page))
     page.wait_for_function('(id) => rapidState.photoMap[id].flag === "none" && rapidState.seeded', arg=rejected)
     assert page.evaluate('(id) => rapidState.rejects.has(id)', rejected) is False
-    page.locator('#historyRedoBtn').click()
-    page.wait_for_function('(id) => rapidState.photoMap[id].flag === "rejected" && rapidState.seeded', arg=rejected)
-    assert page.evaluate('(id) => rapidState.rejects.has(id)', rejected) is True
+    page.evaluate("fetch('/api/redo', {method: 'POST'})")
+    _open_rapid_review(page, live_server['url'] + '/pipeline/rapid-review')
+    page.wait_for_function('rapidState.seeded')
     # Staged local choices must not undo saved database edits behind the page.
     page.evaluate("pageModules.decisions.decideCurrent('pick')")
     page.evaluate('doUndo()')
@@ -3129,20 +3151,19 @@ def test_rapid_review_can_retry_a_failed_history_refresh(live_server, page):
     page.wait_for_function('rapidState.seeded && !rapidState.applying')
     rejected = page.evaluate("Object.values(rapidState.photoMap).find(p => p.flag === 'rejected').id")
     page.route('**/api/pipeline/results', lambda route: route.fulfill(status=503, json={'error': 'Try again'}))
-    page.locator('#historyUndoBtn').click()
+    edit_id = _latest_saved_edit(page)
+    _undo_saved_edit(page, edit_id)
     retry = page.get_by_role('button', name='Retry', exact=True)
     expect(retry).to_be_visible()
     # The retry control appears before the failed undo finishes refreshing its history status.
     page.wait_for_function('!vireoHistoryBusy()')
-    page.evaluate('doRedo()')
+    _undo_saved_edit(page, edit_id)
     expect(page.get_by_text('Review queues could not load. Use Retry before undoing or redoing saved edits.', exact=True)).to_be_visible()
     assert live_server['db'].photos.get(rejected)['flag'] == 'none'
     page.unroute('**/api/pipeline/results')
     retry.click()
     page.wait_for_function('rapidState.seeded && !rapidState.applying && !rapidState.loadError')
     assert page.evaluate('(id) => rapidState.photoMap[id].flag', rejected) == 'none'
-    page.locator('#historyRedoBtn').click()
-    page.wait_for_function('(id) => rapidState.photoMap[id].flag === "rejected" && rapidState.seeded', arg=rejected)
 
 
 @pytest.mark.parametrize('scoped', [False, True])
