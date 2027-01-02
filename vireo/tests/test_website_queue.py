@@ -136,14 +136,15 @@ def test_refresh_rechecks_view_without_an_open_page_and_fails_closed(queued_site
     assert not dest.exists()
 
 
-def test_inspection_cannot_approve_a_replaced_website(queued_site):
+@pytest.mark.parametrize("suffix", ["", "/"])
+def test_inspection_cannot_approve_a_replaced_website(queued_site, suffix):
     app, db, client, request, release, dest = queued_site
     export = _submit(client, request)
     release.set()
     wait_for_job_via_client(client, export, wait_for_history=True)
     assert _rows(client)[0]["status"] == "inspect"
     newer = app._job_runner.start("publish-site", lambda job: {"ok": True}, workspace_id=db.catalog_key,
-                                  config={"destination": str(dest)})
+                                  config={"destination": f"{dest}{suffix}"})
     wait_for_job_via_client(client, newer, wait_for_history=True)
     assert _rows(client)[0]["status"] == "blocked"
     assert client.post(f"/api/jobs/{export}/website-review", json={"action": "approve"}).status_code == 409

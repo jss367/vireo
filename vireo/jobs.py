@@ -355,7 +355,7 @@ class JobRunner:
         return (self.hold_requested() and job.get("origin") == "user"
                 and not job.get("parent_job_id") and not job.get("ephemeral"))
 
-    def _launch_registered(self, job, work_fn, after_job=None):
+    def _launch_registered(self, job, work_fn, after_job=None, on_never_started=None):
         """Hold an ordinary job without allocating a worker or taking a sleep assertion."""
         if job["status"] != "queued":
             if not self._workers.start(job, work_fn):
@@ -376,6 +376,7 @@ class JobRunner:
             raise
         self._publish_queued(job["id"], {
             "job": job, "work_fn": work_fn, "workspace_id": job["workspace_id"],
+            "on_never_started": on_never_started,
         }, after_job)
 
     def change_queue(self, job_id, after, workspace_id):
@@ -460,13 +461,17 @@ class JobRunner:
         """
         # Move from queue context into the live jobs dict.
         self._queue.remove_locked(job_id)
+        work_fn = ctx["work_fn"]
+        if job_id in self._control.cancelled:
+            # The real work never runs, so its cleanup never does either.
+            def work_fn(job):
+                self._notify_never_started(ctx)
+                return {"cancelled": True, "never_started": True}
         if "job" in ctx:
             job = ctx["job"]
             job["_start_time"] = time.time()
             self._streams.publish_status_locked(job, "running")
-            if job_id in self._control.cancelled:
-                return job, lambda job: {"cancelled": True, "never_started": True}
-            return job, ctx["work_fn"]
+            return job, work_fn
         job = {
             "id": job_id,
             "type": "pipeline",
@@ -496,12 +501,6 @@ class JobRunner:
         self._prune_finished_jobs()
         self._jobs[job_id] = job
         self._streams.open_promoted_locked(job_id)
-        work_fn = ctx["work_fn"]
-        if job_id in self._control.cancelled:
-            # The real work never runs, so its cleanup never does either.
-            def work_fn(job, _ctx=ctx):
-                self._notify_never_started(_ctx)
-                return {"cancelled": True, "never_started": True}
         return job, work_fn
 
     def _cancel_unstarted_promoted_pipeline(self, job):
@@ -549,7 +548,7 @@ class JobRunner:
 
     @staticmethod
     def _notify_never_started(ctx):
-        """Run the ``on_never_started`` hook a queued pipeline was enqueued with."""
+        """Run the cleanup hook a queued job was enqueued with."""
         hook = ctx.get("on_never_started")
         if hook is not None:
             hook()
@@ -567,7 +566,8 @@ class JobRunner:
     def start(self, job_type, work_fn, config=None, workspace_id=None,
               ephemeral=False, runtime_warning=None, counts_for_badge=True,
               pausable=None, blocks_local_transitions=None,
-              workspace_transfer_batch=None, workspace_paths=None, lineage=None, after_job=None):
+              workspace_transfer_batch=None, workspace_paths=None, lineage=None, after_job=None,
+              on_never_started=None):
         """Start a background job.
 
         Args:
@@ -608,6 +608,8 @@ class JobRunner:
                       Only declare trees that bound everything the job
                       touches, its catalog writes included.
             after_job: wait for this job to complete successfully before starting.
+            on_never_started: optional no-argument cleanup for a queued job
+                              whose work never runs. It must not raise.
             lineage: a ``JobLineage``: whether Vireo started this on its own
                       (and why), or which job it follows. Default: the
                       user's own job.
@@ -628,7 +630,7 @@ class JobRunner:
         log.info(
             "Job %s registered type=%s origin=%s", job["id"], job_type, job["origin"],
         )
-        self._launch_registered(job, work_fn, after_job)
+        self._launch_registered(job, work_fn, after_job, on_never_started=on_never_started)
         return job["id"]
 
     def _register_and_prepare(self, job_type, work_fn, *, config, workspace_id,

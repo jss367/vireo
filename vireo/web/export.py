@@ -9,6 +9,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack
+from functools import partial
 from statistics import median
 from typing import TYPE_CHECKING
 
@@ -743,11 +744,14 @@ def create_export_blueprint(
         except ValueError as exc:
             return json_error(str(exc))
         with ExitStack() as cleanup:
+            on_never_started = None
             if "library_manifest" in body:
                 token = body["library_manifest"]
                 work = library_actions.guard_job(get_db(), db_path, token, "export", work)
-                cleanup.callback(library_actions.release, db_path, token)
-            result = ctx.start("export", work, pausable=True, config=config_snapshot)
+                on_never_started = partial(library_actions.release, db_path, token)
+                cleanup.callback(on_never_started)
+            result = ctx.start("export", work, pausable=True, config=config_snapshot,
+                               on_never_started=on_never_started)
             cleanup.pop_all()
             return result
 

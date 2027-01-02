@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
+from functools import partial
 from typing import TYPE_CHECKING
 
 from db import Database
@@ -100,13 +102,15 @@ def create_google_blueprint(get_db: GetDb, get_runner: GetRunner, path: str, med
                                                   checkpoint=lambda: ctx.checkpoint(job), progress=progress,
                                                   paused=lambda: ctx.runner.pause_requested(job["id"]))
 
-        task = library_actions.guard_job(db, path, manifest, "export", work) if manifest else work
-        try:
-            return ctx.start("google-photos", task, pausable=True)
-        except RuntimeError:
-            if manifest:
-                library_actions.release(path, manifest)
-            raise
+        if not manifest:
+            return ctx.start("google-photos", work, pausable=True)
+        task = library_actions.guard_job(db, path, manifest, "export", work)
+        with ExitStack() as cleanup:
+            on_never_started = partial(library_actions.release, path, manifest)
+            cleanup.callback(on_never_started)
+            result = ctx.start("google-photos", task, pausable=True, on_never_started=on_never_started)
+            cleanup.pop_all()
+            return result
 
     return bp
 
