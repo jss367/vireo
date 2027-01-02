@@ -114,6 +114,16 @@ def test_reading_xmp_back_and_drift_ignore_parents(library):
     assert _names(db) == {"Osprey"}
 
 
+def test_parents_the_photo_already_has_match_the_sidecar(library):
+    db, photo_id, xmp = library
+    write_sidecar(xmp, flat_keywords=FLAT, hierarchical_keywords=PATHS)
+    for name in ("Birds", "Osprey"):
+        keyword_tagging.tag_photo(db, photo_id, db.keywords.add(name))
+    assert check_drift(db) == []
+    sync_from_xmp(db, [photo_id])
+    assert _tags(db, photo_id) == {("Birds", None), ("Osprey", None)}
+
+
 def test_catalog_import_drops_parents_in_library_and_sidecar(library):
     db, photo_id, xmp = library
     _import_photo_keywords(

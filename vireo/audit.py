@@ -141,7 +141,8 @@ def _photo_drift(db, photo, folder_path):
             "unreadable", "it changed while Vireo was checking it",
         )
         return _unreadable_sidecar_drift(photo, folder_path, db_keywords, *problem)
-    xmp_keywords, _ = drop_parent_keywords(db, *snapshot[:2])
+    # Only names in the sidecar's flat list count, with or without its parents.
+    xmp_keywords = snapshot[0] & drop_parent_keywords(db, *snapshot[:2], compared_photo=photo["id"])[0]
 
     # Use the reader's equivalence rules, including edge quotes, whitespace
     # and ASCII case. Keep original spellings for the Drift table.

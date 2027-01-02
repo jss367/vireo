@@ -117,7 +117,8 @@ def _drift(snapshot, *, stat_error=None):
     logger = SimpleNamespace(info=Mock(), warning=Mock())
     stat = Mock(side_effect=stat_error)
     paths = SimpleNamespace(splitext=posixpath.splitext, join=posixpath.join, exists=lambda path: True)
-    db = SimpleNamespace(audit=SimpleNamespace(file_rows=lambda *, targeted=False: rows),
+    db = SimpleNamespace(effective_config=dict,
+                         audit=SimpleNamespace(file_rows=lambda *, targeted=False: rows),
                          photo_keywords=SimpleNamespace(get_for_photo=lambda pid: keywords))
     import audit
 
@@ -129,7 +130,7 @@ def _drift(snapshot, *, stat_error=None):
             "DRIFT_RESOLUTIONS", "_UNREADABLE_SIDECAR_RESOLUTIONS",
             "_UNREADABLE_SIDECAR_ADVICE",
             "_CORRUPT_SIDECAR_NO_KEYWORDS_ADVICE",
-            "_UNREADABLE_SIDECAR_ERROR", "keyword_match_key",
+            "_UNREADABLE_SIDECAR_ERROR", "drop_parent_keywords", "keyword_match_key",
         )},
     }
     for helper in ("_unreadable_sidecar_drift", "_photo_drift"):

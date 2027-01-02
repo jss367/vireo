@@ -1079,7 +1079,9 @@ def _read_sidecar_keywords(db, photo_id, xmp_path):
         db, photo_id, xmp_path, xmp_keywords, sidecar_hierarchies,
         location_metadata=snapshot[2:],
     )
-    xmp_keywords, sidecar_hierarchies = drop_parent_keywords(db, xmp_keywords, sidecar_hierarchies)
+    xmp_keywords, sidecar_hierarchies = drop_parent_keywords(
+        db, xmp_keywords, sidecar_hierarchies, compared_photo=photo_id,
+    )
     pending_removals = db.pending_changes.keyword_removal_keys(photo_id)
     pending_hierarchical_removals = db.pending_changes.keyword_removal_keys(
         photo_id, hierarchical=True,

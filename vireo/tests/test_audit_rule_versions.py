@@ -29,7 +29,9 @@ SOURCES = {
 
 # Last reviewed (version, implementation fingerprint).
 REVIEWED = {
-    "drift": (1, "a51e7e134658f481"),
+    # Still version 1: with import_keyword_parents off, a parent keyword that only
+    # the sidecar has is no difference. An earlier audit reported at least as much.
+    "drift": (1, "ca50f907e77d84c7"),
     "orphans": (1, "2fa7d1fd98c5baf2"),
     "subjects": (2, "dabb091a7bdcf274"),
     "clocks": (1, "b972c670c2b7b5ba"),

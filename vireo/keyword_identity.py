@@ -118,7 +118,7 @@ def move_to_top_level(db, keyword_ids):
     return moved, blocked
 
 
-def drop_parent_keywords(db, flat_keywords, hierarchical_keywords):
+def drop_parent_keywords(db, flat_keywords, hierarchical_keywords, *, compared_photo=None):
     """Reduce ``Birds|Raptors|Osprey`` to ``Osprey`` when the library asks for it.
 
     Lightroom exports a keyword's parents both as a path and as flat keywords
@@ -128,6 +128,9 @@ def drop_parent_keywords(db, flat_keywords, hierarchical_keywords):
     existing keyword and creates no group. Returns both lists unchanged while
     ``import_keyword_parents`` is on, else ``(flat_set, hierarchical_list)``
     with every path's own keyword in the flat set.
+
+    ``compared_photo`` is for callers that treat a name missing from the
+    result as gone from the file: parents that photo is tagged with stay.
     """
     paths = [
         parts for parts in (entry.split('|') for entry in hierarchical_keywords)
@@ -137,6 +140,8 @@ def drop_parent_keywords(db, flat_keywords, hierarchical_keywords):
         return flat_keywords, hierarchical_keywords
     own = {keyword_match_key(parts[-1]): parts[-1] for parts in paths}
     parents = {keyword_match_key(part) for parts in paths for part in parts[:-1]} - own.keys()
+    if compared_photo is not None:
+        parents -= {keyword_match_key(k['name']) for k in db.photo_keywords.get_for_photo(compared_photo)}
     flat = {name for name in flat_keywords if keyword_match_key(name) not in parents}
     present = {keyword_match_key(name) for name in flat}
     flat.update(name for key, name in own.items() if key not in present)
