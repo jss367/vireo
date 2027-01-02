@@ -117,6 +117,31 @@ judging page. Reopen the same queue with the same reviewer name to resume
 at the first unanswered region. Held-out review requires an already frozen candidate profile and
 committed exact predictions generated before those judgments can be collected.
 
+### Quickly check a subset of animal detections
+
+For a fast second opinion, save the desired development sample IDs as a JSON array
+in review order. Each ID must be unique and belong to this bundle. Keep this
+queue and the resulting answers with the private evidence.
+
+```sh
+vireo-evaluate-keepers spot-check --bundle /scratch/native-region-review \
+  --reviewer 'Photographer' --queue /scratch/queue.json
+```
+
+Open `http://127.0.0.1:8098`. Use the buttons or press **1** for Yes, **2** for No
+or **3** for Unsure. The **Y**, **N** and **U** keys also work. Judge animal
+presence inside the crop. Only Yes leads to a second question about visible
+detail. A completed answer saves automatically and advances to the next
+unanswered crop. Use Previous to correct a mistake, Skip to come back later,
+and Space to switch between the fitted crop and native pixels. Click the
+full photo to enlarge it. Reopen with the same reviewer name to resume.
+
+Quick answers and their revision history live in `spot-checks/` as JSON bound
+to the frozen manifest and reviewer. A skipped detail question has a null
+answer. The quick check collects no inspection confirmations or written
+reasons. It stays separate from formal reviews, training data and benchmark
+reports. Use the full review for independent evaluation.
+
 ### Compare animal detections before choosing a subject
 
 For a development experiment, include multiple localized MegaDetector boxes per
