@@ -352,8 +352,11 @@ class JobRunner:
         self._try_promote_queued()
 
     def _hold_new_job(self, job):
+        # Discovery jobs watch a cache worker that starts independently.
+        # Keep the watcher running so cancellation reaches the walk.
         return (self.hold_requested() and job.get("origin") == "user"
-                and not job.get("parent_job_id") and not job.get("ephemeral"))
+                and not job.get("parent_job_id") and not job.get("ephemeral")
+                and job.get("type") != "new_images_walk")
 
     def _launch_registered(self, job, work_fn, after_job=None, on_never_started=None):
         """Hold an ordinary job without allocating a worker or taking a sleep assertion."""

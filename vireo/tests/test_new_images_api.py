@@ -1120,12 +1120,11 @@ def test_post_snapshot_202_reports_live_walk_progress(app_and_db, monkeypatch):
 
 def test_post_snapshot_registers_job_when_walk_needed(
         app_and_db, monkeypatch):
-    """A click-triggered walk must be just as visible in the bottom panel as
-    a navbar-triggered one: same recorded ``new_images_walk`` job."""
+    """Snapshot discovery stays visible and cancellable with hold mode on."""
     import threading
-    import time
 
     import new_images as new_images_module
+    from wait import wait_for_job_via_client
 
     app, db, ws_id, tmp_path = app_and_db
     folder = tmp_path / "photos"
@@ -1134,11 +1133,18 @@ def test_post_snapshot_registers_job_when_walk_needed(
 
     release = threading.Event()
     started = threading.Event()
+    observed_cancel = threading.Event()
     real_count = new_images_module.count_new_images_for_workspace
 
     def slow_count(*args, **kwargs):
         started.set()
-        release.wait(timeout=synchronization_timeout(5))
+        assert release.wait(timeout=synchronization_timeout(5))
+        try:
+            kwargs["should_yield"]()
+        except RuntimeError as exc:
+            if str(exc) == "Background work cancelled":
+                observed_cancel.set()
+            raise
         return real_count(*args, **kwargs)
 
     monkeypatch.setattr(
@@ -1147,25 +1153,26 @@ def test_post_snapshot_registers_job_when_walk_needed(
 
     try:
         with app.test_client() as client:
-            resp = client.post("/api/catalog/new-images/snapshot")
+            resp = client.post(
+                "/api/catalog/new-images/snapshot",
+                headers={"X-Vireo-Queue": "hold"},
+            )
             assert resp.status_code == 202
             assert started.wait(timeout=synchronization_timeout(2.0))
-            deadline = time.monotonic() + synchronization_timeout(2.0)
-            walk_jobs = []
-            while time.monotonic() < deadline:
-                active = client.get("/api/jobs").get_json()["active"]
-                walk_jobs = [
-                    j for j in active if j["type"] == "new_images_walk"
-                ]
-                if walk_jobs:
-                    break
-                time.sleep(0.02)
-            assert walk_jobs, (
-                "expected a new_images_walk job in /api/jobs while the "
-                "click-triggered walk is in flight"
-            )
-            assert walk_jobs[0]["status"] == "running"
-            assert walk_jobs[0]["workspace_id"] == ws_id
+            active = client.get("/api/jobs").get_json()["active"]
+            walk_jobs = [job for job in active if job["type"] == "new_images_walk"]
+            assert len(walk_jobs) == 1
+            job = walk_jobs[0]
+            assert job["status"] == "running"
+            assert job["workspace_id"] == ws_id
+            assert job["origin"] == "user"
+
+            cancelled = client.post(f"/api/jobs/{job['id']}/cancel")
+            assert cancelled.status_code == 200
+            release.set()
+            assert observed_cancel.wait(timeout=synchronization_timeout(2.0))
+            finished = wait_for_job_via_client(client, job["id"], wait_for_history=True)
+            assert finished["status"] == "cancelled"
     finally:
         release.set()
 

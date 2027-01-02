@@ -169,6 +169,7 @@ different prerequisite, release them explicitly, or cancel them.
 The tab sends `X-Vireo-Queue: hold` on same-origin POST requests. The runner
 applies it to user launches, including singleton jobs and Process runs.
 Automatic follow-ups, system tasks and temporary work keep their own timing.
+New-image discovery for a snapshot runs immediately as preparation.
 The hold applies after the launcher validates its request. A job still
 reserves its singleton and relevant library paths. It takes no worker or
 sleep assertion while queued. Resource limits still apply after release.
